@@ -53,7 +53,8 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   It resumes once Back has landed on Home, or after two seconds if no page opened, and the card then gets its full six seconds.
   Each card's saved logo and backdrop record the slide they were drawn for, so a card whose slide has changed since never flies an older slide's artwork, and the flight back is dropped if Search or another page replaces the one that opened, or Vivid resets to Home, the profile picker or sign-in.
   Its layout height is 960 points, 60 points in from every edge of the screen, with no page dots under the cards.
-  The picture is a wide band at the top of that space, 1,800 by 720 points (2.5:1), and the logo, details line and overview sit under it on the blurred artwork.
+  The picture is a wide band at the top of that space, 1,800 by 720 points (2.5:1) in the Original layout, with the logo over its bottom edge and the details line and overview under it on the blurred artwork.
+  [Centre Stage](#spotlight-layout) makes the picture 800 points tall and puts the whole logo on it.
   Behind the card, the current slide's artwork fills the whole first screen, blurred and darkened by 28%.
   The picture draws the same artwork at the same full-screen size and position and shows the part behind it, so the two are one picture.
   The picture's edges fall into a soft shadow, the same on all four sides, and the space around it darkens from nothing at the picture towards the screen's edges in one smooth falloff, to about a fifth black at the top and sides and nearer two fifths at the bottom, so the picture reads as the far wall of a recess rather than a card lifted off the screen.
@@ -91,11 +92,12 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   A new slide's colour fades in over the old one across 1.6 seconds (at once with Reduce Motion), and only opacity animates.
   The backdrop is part of the scrolling page: it is solid for the first 1,100 points and fades out over the next 520, which are off screen until Home scrolls, so the black canvas returns without an edge.
   Slide changes update only the backdrop, not the Home feed.
-  Theme Mode is the first row in the Appearance group, above [Detail Pages](#centre-stage), and opens an Off, Spotlight Only and Adaptive menu.
+  Theme Mode is the first row in the Appearance group, above [Spotlight Layout](#spotlight-layout) and [Detail Pages](#centre-stage), and opens an Off, Spotlight Only and Adaptive menu.
   The pane explains the selected mode and the footer says it applies to every profile on this Apple TV.
   It replaced an On and Off Spotlight Gradient row, and anyone who had that off starts on Off.
   Off shows the black canvas and looks up no backdrop colour, though the focus outline's tint is still prepared for each slide; Adaptive is described below.
   A Home without a spotlight has no backdrop.
+  The positions and sizes in the rest of this item are for Original, the default; [Spotlight layout](#spotlight-layout) lists what Centre Stage changes.
   The logo, the metadata line and the overview sit on the left under the picture, all starting 100 points from the screen's left edge, the same as the detail pages' logo (their heading sits beside the poster), so the logo flies straight up when a title opens.
   The picture carries no darkening for them.
   The logo hangs over the picture's bottom edge and casts a soft shadow on the picture only, down and to the right by up to 38 points and never more than about a third of the logo's height, which puts it in front of the picture.
@@ -140,7 +142,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   A new colour fades in over the one on screen across 0.9 seconds (at once with Reduce Motion), and one that arrives mid-fade starts from the blend that's showing, so quick moves never snap.
   Only opacity animates.
   The colour is kept while the player is open and starts again from the black canvas for a new profile or sign-in.
-- Each card's space is 960 points tall (its picture is the top 720) and 120 points narrower than the available viewport, with 60-point gaps that match the side margins, so no neighbouring card shows at rest.
+- Each card's space is 960 points tall (its picture is the top 720, or 800 in Centre Stage) and 120 points narrower than the available viewport, with 60-point gaps that match the side margins, so no neighbouring card shows at rest.
   Server backdrops fill the card without stretching (for an episode, its series background when one is known, the same as Home's Continue Watching and Next Up cards; a card keeps the artwork it was built with, unless Hide on Home Too covers or uncovers its still), using the existing face/head, person and saliency detection to guide cropping.
   Wide framing can still trim the image, especially with multiple subjects; detection cannot guarantee perfect composition.
   There is no spotlight TMDB lookup or blurred neighbouring-image overlay.
@@ -159,6 +161,26 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   While a spotlight exists, the first row does not keep a high-priority default-focus preference.
   Remembered horizontal card selections do not invalidate the whole Home feed.
   The owner reported smoother navigation after the native `.card` conversion and accepted the resulting Home behaviour on Apple TV.
+
+### Spotlight layout
+
+Settings > General > Appearance > Spotlight Layout chooses where a slide's logo, metadata line and overview sit: Original, the default, or Centre Stage.
+Centre Stage puts all three in the middle of the screen and makes the picture taller, so the whole logo sits on it and the blur starts just above the metadata line.
+The choice is saved on the Apple TV under `vivid.tv.spotlightStyle` and applies to every profile on it.
+The small television in Settings shows the chosen layout.
+iPhone and iPad don't have the setting.
+
+- Centre Stage's picture is 1,800 by 800 points; Original's is 1,800 by 720.
+  The card, the shading around it, the focus pull and the countdown pill all take the height from `TVSpotlightStyle.pictureHeight`, so they line up in both.
+- The carousel, the focus pull's timing and the metadata line's contents are the same in both.
+- The logo keeps the same box and height, 20 points above the picture's bottom edge, and is centred by its lettering as on the [Centre Stage](#centre-stage) detail page.
+- The logo's shadow on the picture falls straight down by up to 11 points instead of down and to the right, so it is even on both sides.
+- The overview is that page's synopsis: as many whole sentences as fit two lines, at 30 points, with the lines set to about the same length.
+- The focus outline runs all the way round the picture, as no logo crosses it.
+- The metadata line and overview sit 16 points lower, clear of the picture.
+- As Home leaves for the rows the text grows from the middle of the screen instead of from the left.
+- The setting is separate from Detail Pages, and the logo flies between either Spotlight layout and either detail page.
+  With either one on Centre Stage, the page's text clears in the first 0.1 seconds of the way back, before Home's text shows.
 
 ## Studios & Networks
 
@@ -970,7 +992,7 @@ Its posters and loading placeholders use Home’s Large poster size.
 <table width="100%">
   <thead><tr><th align="left">Area</th><th align="left" width="10000">Entry points</th></tr></thead>
   <tbody>
-    <tr><td>Home and spotlight</td><td><a href="../iosApp/iosApp/tvOS/Components/TVHomeDiscoveryFeed.swift">TVHomeDiscoveryFeed</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeSpotlightCarousel.swift">Spotlight carousel</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeSpotlightArtwork.swift">Spotlight slide</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeSpotlightBackdrop.swift">Spotlight backdrop</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeRowArtwork.swift">Row artwork loading</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeScrollDiagnostics.swift">Scroll diagnostics</a>, <a href="../iosApp/iosApp/tvOS/Components/TVThemeMode.swift">Theme</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeSpotlightPreferences.swift">Spotlight and Home card preferences</a>, <a href="../iosApp/iosApp/tvOS/Components/TVSpotlightBackdropImage.swift">Artwork framing</a>, <a href="../iosApp/iosApp/tvOS/Components/TVSpotlightLogoFlight.swift">Spotlight to detail flight</a></td></tr>
+    <tr><td>Home and spotlight</td><td><a href="../iosApp/iosApp/tvOS/Components/TVHomeDiscoveryFeed.swift">TVHomeDiscoveryFeed</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeSpotlightCarousel.swift">Spotlight carousel</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeSpotlightArtwork.swift">Spotlight slide</a>, <a href="../iosApp/iosApp/tvOS/Components/TVSpotlightStyle.swift">Spotlight layout</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeSpotlightBackdrop.swift">Spotlight backdrop</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeRowArtwork.swift">Row artwork loading</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeScrollDiagnostics.swift">Scroll diagnostics</a>, <a href="../iosApp/iosApp/tvOS/Components/TVThemeMode.swift">Theme</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeSpotlightPreferences.swift">Spotlight and Home card preferences</a>, <a href="../iosApp/iosApp/tvOS/Components/TVSpotlightBackdropImage.swift">Artwork framing</a>, <a href="../iosApp/iosApp/tvOS/Components/TVSpotlightLogoFlight.swift">Spotlight to detail flight</a></td></tr>
     <tr><td>Studios &amp; Networks</td><td><a href="../iosApp/iosApp/Components/StudiosNetworksStore.swift">StudiosNetworksStore</a>, <a href="../iosApp/iosApp/Components/StudiosNetworksCatalogue.swift">brand catalogue</a>, <a href="../iosApp/iosApp/Components/StudiosNetworksMatching.swift">matching</a>, <a href="../iosApp/iosApp/Components/StudiosNetworksSources.swift">library, TMDb and disk reads</a>, <a href="../iosApp/iosApp/Components/StudioNetworkLibraryFilter.swift">library filter</a>, <a href="../iosApp/iosApp/Components/StudioNetworkLogo.swift">logos</a>, <a href="../iosApp/iosApp/tvOS/Components/TVStudiosNetworks.swift">Apple TV row, pages and settings</a></td></tr>
     <tr><td>Collections row</td><td><a href="../iosApp/iosApp/Components/HomeCollectionsStore.swift">HomeCollectionsStore</a>, <a href="../iosApp/iosApp/tvOS/Components/TVHomeCollections.swift">Apple TV row and settings</a></td></tr>
     <tr><td>Local metadata</td><td><a href="../iosApp/iosApp/tvOS/Caching/TVHomeMetadataCache.swift">TVHomeMetadataCache</a></td></tr>

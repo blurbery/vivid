@@ -56,10 +56,10 @@ final class SettingsContractManifestTests: XCTestCase {
 
     func testTheManifestListsEveryInventoryBehaviourOnce() {
         let ids = FrozenSettings.all.map(\.id)
-        XCTAssertEqual(ids.count, 138)
+        XCTAssertEqual(ids.count, 139)
         XCTAssertEqual(Set(ids).count, ids.count, "An inventory ID is listed twice")
         let groups = Dictionary(grouping: ids) { String($0.prefix { $0.isLetter }) }.mapValues(\.count)
-        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 10, "H": 10, "N": 5, "D": 7, "P": 23,
+        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 11, "H": 10, "N": 5, "D": 7, "P": 23,
                                 "S": 18, "V": 17, "I": 11, "M": 1, "X": 6, "B": 6])
         for setting in FrozenSettings.all where setting.home != .retired {
             XCTAssertEqual(setting.touch.isEmpty, setting.platforms == .appleTV, "\(setting.id): touch homes don't match its platforms")
@@ -292,6 +292,12 @@ final class SettingsContractManifestTests: XCTestCase {
         XCTAssertEqual(TVThemeMode.defaultValue(in: store.defaults), .spotlightOnly)
         store.defaults.set(false, forKey: "vivid.tv.spotlightGradient")
         XCTAssertEqual(TVThemeMode.defaultValue(in: store.defaults), .off)
+    }
+
+    func testSpotlightLayoutKeepsItsKeyValuesAndDefault() {
+        XCTAssertEqual(TVSpotlightStyle.storageKey, "vivid.tv.spotlightStyle")
+        XCTAssertEqual(TVSpotlightStyle.allCases.map(\.rawValue), ["centreStage", "original"])
+        XCTAssertEqual(TVSpotlightStyle.defaultValue, .original)
     }
 
     func testDetailPagesKeepsItsKeyValuesAndDefault() {
@@ -769,6 +775,9 @@ enum FrozenSettings {
         .init("G10", "Episodes & Extras", .appleTV, scope: "D", default: "shelves",
               keys: [("vivid.tv.detailExtrasStyle", "tvOS/Screens/Detail/TVDetailExtrasStyle.swift")],
               touch: [], appleTV: ["ChoiceRow(title: \"Episodes & Extras\""], home: .settings),
+        .init("G11", "Spotlight Layout", .appleTV, scope: "D", default: "original",
+              keys: [("vivid.tv.spotlightStyle", "tvOS/Components/TVSpotlightStyle.swift")],
+              touch: [], appleTV: ["ChoiceRow(title: \"Spotlight Layout\""], home: .settings),
         .init("H1", "Spotlight rows", .both, scope: "C", default: "first three rows with items",
               keys: [("tvos.homeSpotlight.v1.", "tvOS/Components/TVHomeSpotlightPreferences.swift")],
               touch: ["SpotlightPage()"], appleTV: ["HomeScreenPage()"], home: .settings),

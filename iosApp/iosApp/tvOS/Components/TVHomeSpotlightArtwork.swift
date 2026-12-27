@@ -179,21 +179,23 @@ struct TVHomeSpotlightArtwork: View {
     /// passed.
     @State private var logoRetryScope: String?
     @State private var logoRetryGeneration = 0
+    @AppStorage(TVSpotlightStyle.storageKey) private var style = TVSpotlightStyle.defaultValue
 
     private struct LogoLoad: Equatable {
         let url: String?
         let retryGeneration: Int
     }
 
-    /// The centred card starts 60 points in from the screen edge (the
-    /// carousel's margin), so this puts the logo and details on the detail
-    /// pages' logo edge and the logo flies straight up when a title opens.
+    /// For Original. The card on show starts 60 points in from the screen
+    /// edge (the carousel's margin), so this puts the logo and details on
+    /// that detail page's logo edge and the logo flies straight up to it.
     private static let contentLeadingInset = TVDetailHeroLayout.horizontalInset - 60
     /// The box the logo is fitted into, from its bottom-left corner.
     private static let logoBox = CGSize(width: 680, height: 225)
-    /// The top of the logo's box, which ends 60 points under the picture,
-    /// so a good part of the logo hangs over the picture's bottom edge.
-    private static let textTop = TVHomeSpotlightCarousel.pictureHeight + 60 - logoBox.height
+    /// The top of the logo's box, the same in both layouts. It ends 60
+    /// points under Original's picture, so a good part of that logo hangs
+    /// over the picture's bottom edge, and 20 points above Centre Stage's.
+    private static let textTop = TVSpotlightStyle.original.pictureHeight + 60 - logoBox.height
     /// How much further than the picture the text, and the logo's shadow,
     /// travel while the carousel slides. The shadow moves less than the
     /// logo, as it lies on the picture behind it.
@@ -209,8 +211,11 @@ struct TVHomeSpotlightArtwork: View {
     /// How far the logo's shadow falls from it: further for a taller logo,
     /// and never more than about a third of its height, past which it
     /// reads as a second logo.
+    /// In Centre Stage it falls straight down, and less far, so it is even
+    /// on both sides and isn't cut off by the picture's edge just below.
     private func shadowOffset(_ logo: UIImage) -> CGSize {
-        TVSpotlightLogoFlight.shadowOffset(logoHeight: logo.size.height * logoScale(logo))
+        let offset = TVSpotlightLogoFlight.shadowOffset(logoHeight: logo.size.height * logoScale(logo))
+        return isCentred ? CGSize(width: 0, height: offset.height * 0.3) : offset
     }
 
     /// The artwork this slide should show while Hide on Home Too covers its
@@ -221,6 +226,17 @@ struct TVHomeSpotlightArtwork: View {
         guard HomeEpisodeSpoilers.coversImages(of: slide.item) else { return nil }
         let content = slide.content
         return content.backdropUrl ?? content.fallbackArtworkUrl ?? ""
+    }
+
+    private var isCentred: Bool { style == .centreStage }
+    /// Where each line sits across the card, and the logo in its box.
+    private var textAlignment: Alignment { isCentred ? .center : .leading }
+    private var logoAlignment: Alignment { isCentred ? .bottom : .bottomLeading }
+
+    /// Moves a centred logo so its lettering is in the middle, as on the
+    /// Centre Stage detail page. Nothing for a logo on the left.
+    private func logoShift(_ logo: UIImage) -> CGFloat {
+        isCentred ? TVLogoOptics.shift(of: logo) * logo.size.width * logoScale(logo) : 0
     }
 
     private var edgeCrossingWidth: CGFloat {
@@ -244,7 +260,8 @@ struct TVHomeSpotlightArtwork: View {
             // picture sat about 850 points further left than it does. The
             // flying copy then showed beside the card's own picture.
             let inset = TVHomeSpotlightCarousel.artworkInset
-            let pictureHeight = TVHomeSpotlightCarousel.pictureHeight
+            let pictureHeight = style.pictureHeight
+            let advanceAnchor = UnitPoint(x: isCentred ? 0.5 : 0.03, y: 0.8)
             ZStack(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
@@ -280,7 +297,7 @@ struct TVHomeSpotlightArtwork: View {
                             .renderingMode(.template)
                             .resizable().scaledToFit()
                             .foregroundStyle(.black)
-                            .frame(width: Self.logoBox.width, height: Self.logoBox.height, alignment: .bottomLeading)
+                            .frame(width: Self.logoBox.width, height: Self.logoBox.height, alignment: logoAlignment)
                             .blur(radius: TVSpotlightLogoFlight.shadowRadius)
                             // Blurred once into a flat image, with room
                             // around it so the blur isn't cut off.
@@ -291,11 +308,13 @@ struct TVHomeSpotlightArtwork: View {
                             // in between, so it is the only shadow the logo
                             // ever has and nothing swaps.
                             .opacity(Double(TVSpotlightLogoFlight.shadowOpacity))
-                            .offset(x: Self.contentLeadingInset + shadowOffset(logo).width,
+                            .offset(x: (isCentred ? logoShift(logo) : Self.contentLeadingInset) + shadowOffset(logo).width,
                                     y: Self.textTop + shadowOffset(logo).height)
                             // As wide as the card: the depth effect measures
-                            // from its view's centre.
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            // from its view's centre. Beside the wider
+                            // artwork, infinity is wider than the card,
+                            // which would centre the shadow off the logo.
+                            .frame(maxWidth: isCentred ? geometry.size.width : .infinity, alignment: textAlignment)
                             .modifier(TVSpotlightForeground(depth: Self.shadowDepth))
 
                     }
@@ -310,7 +329,8 @@ struct TVHomeSpotlightArtwork: View {
                     TVSpotlightFocusRing(
                         artworkURL: slide.content.backdropUrl ?? slide.content.fallbackArtworkUrl,
                         isFocused: focusRing,
-                        gapWidth: Self.contentLeadingInset + edgeCrossingWidth + 110
+                        // A centred logo sits wholly on the picture.
+                        gapWidth: isCentred ? 0 : Self.contentLeadingInset + edgeCrossingWidth + 110
                     )
                     .frame(width: geometry.size.width, height: pictureHeight)
                 }
@@ -330,7 +350,7 @@ struct TVHomeSpotlightArtwork: View {
                             focusPull.padding(.leading, -inset.x)
                         }
                 }
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: isCentred ? .center : .leading, spacing: 18) {
                     if let logo {
                         Image(uiImage: logo)
                             .resizable().interpolation(.high).scaledToFit()
@@ -339,7 +359,12 @@ struct TVHomeSpotlightArtwork: View {
                                                                       image: logo, frame: frame)
                             }
                             .opacity(TVSpotlightLogoFlight.shared.hiddenSourceID == zoomSourceID ? 0 : 1)
-                            .frame(width: Self.logoBox.width, height: Self.logoBox.height, alignment: .bottomLeading)
+                            // At once: the press that opens a title animates
+                            // what it changes, and a logo fading out here
+                            // showed as a second one under the flying copy.
+                            .animation(nil, value: TVSpotlightLogoFlight.shared.hiddenSourceID == zoomSourceID)
+                            .frame(width: Self.logoBox.width, height: Self.logoBox.height, alignment: logoAlignment)
+                            .offset(x: logoShift(logo))
                             // A light one close in for definition; the long
                             // one on the picture does the lifting.
                             .shadow(color: .black.opacity(Double(TVSpotlightLogoFlight.closeShadowOpacity)),
@@ -353,8 +378,8 @@ struct TVHomeSpotlightArtwork: View {
                         Text(slide.content.title)
                             .font(.system(size: 62, weight: .bold))
                             .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .frame(width: TVSpotlightOverview.width, height: Self.logoBox.height, alignment: .bottomLeading)
+                            .multilineTextAlignment(isCentred ? .center : .leading)
+                            .frame(width: TVSpotlightOverview.width, height: Self.logoBox.height, alignment: logoAlignment)
                             .shadow(color: .black.opacity(0.5), radius: 22, x: 0, y: 6)
                     }
                     Group {
@@ -376,23 +401,31 @@ struct TVHomeSpotlightArtwork: View {
                     // same height rated or not: room for the 29-point line
                     // and its 22-point rating badge. As wide as the
                     // overview, so two genres and a badge fit at full size.
-                    .frame(width: TVSpotlightOverview.width, height: 44, alignment: .leading)
+                    .frame(width: TVSpotlightOverview.width, height: 44, alignment: textAlignment)
                     .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 2)
                     // Each line sits a little further back than the logo.
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: textAlignment)
                     .modifier(TVSpotlightForeground(depth: -0.07))
+                    // Clear of the taller picture's bottom edge.
+                    .padding(.top, isCentred ? 16 : 0)
                     if let overview = slide.item.overview?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !overview.isEmpty, !HomeEpisodeSpoilers.hidesOverview(of: slide.item) {
-                        TVSpotlightOverview(text: overview)
-                            .frame(width: TVSpotlightOverview.width, alignment: .leading)
-                            .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .modifier(TVSpotlightForeground(depth: -0.13))
+                        Group {
+                            if isCentred {
+                                // The Centre Stage detail page's synopsis,
+                                // so it reads the same once the page opens.
+                                TVDetailCentredSynopsisText(overview: overview)
+                            } else {
+                                TVSpotlightOverview(text: overview)
+                                    .frame(width: TVSpotlightOverview.width, alignment: .leading)
+                            }
+                        }
+                        .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 2)
+                        .frame(maxWidth: .infinity, alignment: textAlignment)
+                        .modifier(TVSpotlightForeground(depth: -0.13))
                     }
                 }
                 .foregroundStyle(.white)
-                // The logo's box ends 60 points under the picture, so the
-                // logo straddles its bottom edge.
                 .padding(.top, Self.textTop)
                 .padding(.leading, Self.contentLeadingInset)
                 // The same both sides, so the lines inside measure their
@@ -407,7 +440,7 @@ struct TVHomeSpotlightArtwork: View {
                                         - proxy.frame(in: .scrollView(axis: .vertical)).minY)
                     return content
                         .scaleEffect(TVHomeSpotlightCarousel.advance(travelled: travelled),
-                                     anchor: UnitPoint(x: 0.03, y: 0.8))
+                                     anchor: advanceAnchor)
                         .opacity(TVHomeSpotlightCarousel.textOpacity(travelled: travelled))
                 }
             }

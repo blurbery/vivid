@@ -166,12 +166,14 @@ private struct TVDetailCentredLogoImage: View {
 }
 
 /// Clears the page's text as a Spotlight flight back to Home starts, before
-/// Home's own text shows in the same place.
+/// Home's own text shows in the same place. That is when either of them has
+/// its text in the middle.
 struct TVDetailFlightFade: ViewModifier {
     let isEnabled: Bool
+    @AppStorage(TVSpotlightStyle.storageKey) private var spotlightStyle = TVSpotlightStyle.defaultValue
 
     func body(content: Content) -> some View {
-        let isLeaving = isEnabled && TVSpotlightLogoFlight.shared.hidesDetailText
+        let isLeaving = (isEnabled || spotlightStyle == .centreStage) && TVSpotlightLogoFlight.shared.hidesDetailText
         content
             .opacity(isLeaving ? 0 : 1)
             .animation(.linear(duration: 0.1), value: isLeaving)

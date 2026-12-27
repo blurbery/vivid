@@ -90296,6 +90296,48 @@
         }
       }
     },
+    "Spotlight Layout" : {
+      "comment" : "Apple TV setting: how the Spotlight at the top of Home is laid out",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotlight-Layout"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disposición de Destacados"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disposition d’À la une"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スポットライトのレイアウト"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotlight-indeling"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聚光灯布局"
+          }
+        }
+      }
+    },
     "Spotlight, Home sections, studios and collections." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -97581,6 +97623,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主页的最后一行。已选择 %1$lld 个，共 %2$lld 个。"
+          }
+        }
+      }
+    },
+    "The logo and details are in the middle, with a taller picture." : {
+      "comment" : "Under the Spotlight Layout setting on Apple TV",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logo und Details stehen in der Mitte, mit einem höheren Bild."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El logotipo y los detalles están en el centro, con una imagen más alta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le logo et les détails sont au centre, avec une image plus haute."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ロゴと詳細を中央に表示し、画像を縦に広くします。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het logo en de details staan in het midden, met een hogere afbeelding."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "徽标和详细信息居中显示，图片更高。"
+          }
+        }
+      }
+    },
+    "The logo and details are on the left, under the picture." : {
+      "comment" : "Under the Spotlight Layout setting on Apple TV",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logo und Details stehen links unter dem Bild."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El logotipo y los detalles están a la izquierda, bajo la imagen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le logo et les détails sont à gauche, sous l’image."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ロゴと詳細を画像の下の左側に表示します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het logo en de details staan links, onder de afbeelding."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "徽标和详细信息显示在图片下方左侧。"
           }
         }
       }
