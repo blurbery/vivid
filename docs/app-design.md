@@ -746,7 +746,7 @@ Version and quality are chosen on each download; Settings → Downloads has no d
 Each smaller quality is labelled with the highest resolution its bitrate allows, never above the source's (for example "4K · 20 Mbps" or "720p · 2 Mbps"; Silo's own reported resolution where it gives one) and an approximate size per hour.
 Smaller-file choices follow the active server's download capabilities, separately from playback quality.
 Silo retains its existing prepared-download API and only offers smaller qualities when the server has Downloads → Advanced → "Prepare device-friendly copies" on and the account's access group allows transcoded downloads; Emby and Jellyfin use the server's playback transcoder, with Emby's conversion service as a fallback.
-Where an account can't download, the download control stays in place with an X through it and explains why when tapped.
+Where an account can't download, there is no Download button, except to delete a movie already saved or while one of a series' episodes is downloading.
 While Silo prepares a smaller download, its row shows the server's progress and time left (or its place in the queue), the poster, and an estimate of the converted size until the real size is known.
 In-progress downloads offer Cancel All, and the series download sheet can cancel that series' unfinished downloads, including any waiting; finished ones are kept.
 The storage card at the top of Downloads sums up what's on the device in one line under the storage figure, such as "12 ready · 9 hr 40 min to watch · 1 failed", in the card's small secondary text with steady-width digits.

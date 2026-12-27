@@ -233,9 +233,15 @@ enum SiloRemoteLeftovers {
         let accessToken: String
     }
 
+    private struct State {
+        /// The access tokens an open panel is using, which stay.
+        var inUse: Set<String> = []
+        /// The list, while the Keychain won't save it.
+        var unsaved: [Session]?
+    }
+
     private static let key = "vivid.silo.panel.sessions.v1"
-    /// The access tokens an open panel is using, which stay.
-    private static let inUse = OSAllocatedUnfairLock(initialState: Set<String>())
+    private static let state = OSAllocatedUnfairLock(initialState: State())
 
     static func add(serverURL: String, accessToken: String) {
         change {
@@ -246,12 +252,12 @@ enum SiloRemoteLeftovers {
 
     /// The panel is done with its own.
     static func release(accessToken: String) {
-        _ = inUse.withLock { $0.remove(accessToken) }
+        _ = state.withLock { $0.inUse.remove(accessToken) }
     }
 
     /// The ones no open panel is using.
     static func all() -> [Session] {
-        inUse.withLock { used in read().filter { !used.contains($0.accessToken) } }
+        state.withLock { state in read(state).filter { !state.inUse.contains($0.accessToken) } }
     }
 
     /// Ends each of those. A server that can't be reached or can't answer, or
@@ -273,19 +279,22 @@ enum SiloRemoteLeftovers {
     }
 
     private static func change(_ edit: @Sendable (inout [Session], inout Set<String>) -> Void) {
-        inUse.withLock { used in
-            var sessions = read()
-            edit(&sessions, &used)
+        state.withLock { state in
+            var sessions = read(state)
+            edit(&sessions, &state.inUse)
             let keychain = SharedKeychain(audience: .currentUser)
+            var isSaved = false
             if sessions.isEmpty {
-                _ = keychain.delete(key)
+                isSaved = keychain.delete(key)
             } else if let data = try? JSONEncoder().encode(sessions) {
-                _ = keychain.set(String(decoding: data, as: UTF8.self), for: key)
+                isSaved = keychain.set(String(decoding: data, as: UTF8.self), for: key)
             }
+            state.unsaved = isSaved ? nil : sessions
         }
     }
 
-    private static func read() -> [Session] {
+    private static func read(_ state: State) -> [Session] {
+        if let unsaved = state.unsaved { return unsaved }
         guard let raw = SharedKeychain(audience: .currentUser).get(key) else { return [] }
         return (try? JSONDecoder().decode([Session].self, from: Data(raw.utf8))) ?? []
     }

@@ -159,6 +159,14 @@ final class SiloV2TransportTests: XCTestCase {
             let ended = await delivered { status }
             XCTAssertFalse(ended, "\(status)")
         }
+        // Refused before it goes out: a server not asked about its API yet.
+        for status in [429, 500, 403] {
+            let http = await makeClient()
+            SiloV2TransportStub.configure { _ in (status, [:], "{}") }
+            let ended = await http.logoutSession(serverURL: "http://silo-v2-test.invalid", accessToken: "fake")
+            XCTAssertFalse(ended, "\(status) from the check")
+            XCTAssertEqual(SiloV2TransportStub.requests().compactMap { $0.url?.path }, ["/api/v2/system/info"])
+        }
         let offline = await delivered { throw URLError(.notConnectedToInternet) }
         XCTAssertFalse(offline)
         for status in [200, 401] {

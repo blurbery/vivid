@@ -290,8 +290,8 @@ actor HTTPClient {
     /// may not have arrived: an account switch had the gate closed, so the
     /// request was never sent or was cancelled on its way (asking again once
     /// the gate opens can work), the device is offline, the server wasn't
-    /// reached at `serverURL` (no reply, or a proxy reporting it down), or it
-    /// answered 429 or a 5xx. Any other reply counts as delivered.
+    /// reached at `serverURL`, or it answered 429 or a 5xx, there or to the
+    /// check for its API. Any other reply counts as delivered.
     @discardableResult
     func logoutSession(serverURL: String, accessToken: String) async -> Bool {
         guard let revision = try? captureRequestDispatchRevision() else { return false }
@@ -302,10 +302,9 @@ actor HTTPClient {
         do {
             let (_, response) = try await perform(request: request, dispatchRevision: revision, reportReachability: false)
             return response.statusCode != 429 && response.statusCode < 500
-        } catch HTTPError.requestIdentityChanged {
-            return false
         } catch {
-            return ![.offline, .unreachable].contains(LoginPreparationFailure.classify(error, enteredPIN: false))
+            // Also when the check for Silo's API failed, so it never went out.
+            return false
         }
     }
 
