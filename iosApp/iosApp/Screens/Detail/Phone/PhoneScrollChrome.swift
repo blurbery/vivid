@@ -73,6 +73,9 @@ extension View {
 struct PhoneDetailTopChrome<Accessory: View>: View {
     let title: String
     let isScrollGlassEnabled: Bool
+    /// The page draws the bar's glass itself (`MobileTitleBarGlass`), to put
+    /// its tabs on it. The bar's title and controls stay here.
+    let pageDrawsGlass: Bool
     let scrollState: PhoneDetailScrollState
     let leadingSystemName: String?
     let leadingAccessibilityLabel: String?
@@ -88,6 +91,7 @@ struct PhoneDetailTopChrome<Accessory: View>: View {
     init(
         title: String,
         isScrollGlassEnabled: Bool,
+        pageDrawsGlass: Bool = false,
         scrollState: PhoneDetailScrollState,
         leadingSystemName: String?,
         leadingAccessibilityLabel: String?,
@@ -96,6 +100,7 @@ struct PhoneDetailTopChrome<Accessory: View>: View {
     ) {
         self.title = title
         self.isScrollGlassEnabled = isScrollGlassEnabled
+        self.pageDrawsGlass = pageDrawsGlass
         self.scrollState = scrollState
         self.leadingSystemName = leadingSystemName
         self.leadingAccessibilityLabel = leadingAccessibilityLabel
@@ -113,12 +118,14 @@ struct PhoneDetailTopChrome<Accessory: View>: View {
         let glassShown = showsScrollGlass
         ZStack(alignment: .top) {
             if glassShown {
-                MobileScrollFade(scrollState: scrollState, curve: .strip) {
-                    MobileChromeGlassStrip(reduceTransparency: reduceTransparency)
-                        .equatable()
+                if !pageDrawsGlass {
+                    MobileScrollFade(scrollState: scrollState, curve: .strip) {
+                        MobileChromeGlassStrip(reduceTransparency: reduceTransparency)
+                            .equatable()
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
                 MobileScrollFade(scrollState: scrollState, curve: .title) {
                     scrollTitle
                 }
@@ -433,12 +440,15 @@ private struct MobileChromeGlassStrip: View, Equatable {
             .frame(maxWidth: .infinity)
             .frame(height: VividTheme.topBarIconHitSize + 18)
             .background(alignment: .bottom) {
-                fill.ignoresSafeArea(edges: .top)
+                MobileTitleBarFill(reduceTransparency: reduceTransparency).ignoresSafeArea(edges: .top)
             }
     }
+}
 
-    @ViewBuilder
-    private var fill: some View {
+private struct MobileTitleBarFill: View {
+    let reduceTransparency: Bool
+
+    var body: some View {
         if reduceTransparency {
             Color(white: 0.16).opacity(0.98)
         } else {
@@ -446,6 +456,24 @@ private struct MobileChromeGlassStrip: View, Equatable {
                 .vividGlass(in: Rectangle(), tint: .black.opacity(0.10))
                 .overlay(Color.white.opacity(0.025))
         }
+    }
+}
+
+/// The title bar's glass, for a page that draws it under its own tabs. It
+/// fades in with the scroll as the bar's does.
+struct MobileTitleBarGlass: View {
+    let scrollState: PhoneDetailScrollState
+    /// From the top of the screen.
+    let height: CGFloat
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        MobileScrollFade(scrollState: scrollState, curve: .strip) {
+            MobileTitleBarFill(reduceTransparency: reduceTransparency)
+                .frame(height: height)
+        }
+        .accessibilityHidden(true)
     }
 }
 

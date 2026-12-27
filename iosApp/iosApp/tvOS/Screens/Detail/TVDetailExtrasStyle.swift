@@ -1,9 +1,8 @@
-#if os(tvOS)
 import SwiftUI
 
-/// Settings > General > Appearance > Episodes & Extras, on Apple TV only:
-/// what sits under the opening screen of the movie and series pages. It works
-/// with either `TVDetailPageStyle`.
+/// Settings > General > Episodes & Extras: what sits under the opening screen
+/// of the movie and series pages, on iPhone, iPad and Apple TV. On Apple TV it
+/// works with either `TVDetailPageStyle`. Each device keeps its own choice.
 enum TVDetailExtrasStyle: String, CaseIterable, Identifiable {
     /// Rows of cards that scroll up the page.
     case shelves
@@ -22,8 +21,8 @@ enum TVDetailExtrasStyle: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .shelves: String(localized: "detailExtras.shelves", defaultValue: "Shelves", comment: "Apple TV detail page layout: rows of cards under the opening screen")
-        case .list: String(localized: "detailExtras.list", defaultValue: "List", comment: "Apple TV detail page layout: tabs with the episodes in a list")
+        case .shelves: String(localized: "detailExtras.shelves", defaultValue: "Shelves", comment: "Detail page layout: rows of cards under the opening screen")
+        case .list: String(localized: "detailExtras.list", defaultValue: "List", comment: "Detail page layout: tabs with the episodes in a list")
         }
     }
 
@@ -35,4 +34,3 @@ enum TVDetailExtrasStyle: String, CaseIterable, Identifiable {
         }
     }
 }
-#endif

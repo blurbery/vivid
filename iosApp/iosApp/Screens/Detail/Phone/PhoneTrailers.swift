@@ -48,7 +48,7 @@ struct MobileTrailersSection: View {
             ),
             presenting: pendingTrailer
         ) { entry in
-            Button("Open") { open(entry) }
+            Button("Open") { Self.open(entry, with: openURL) }
             Button("Cancel", role: .cancel) {}
         } message: { entry in
             Text(verbatim: entry.title)
@@ -90,12 +90,18 @@ struct MobileTrailersSection: View {
     }
 
     /// Opens the YouTube app when it's installed, otherwise the web page.
-    private func open(_ entry: TrailerRailEntry) {
+    static func open(_ entry: TrailerRailEntry, with openURL: OpenURLAction) {
         guard case .remote(let video) = entry,
               let appURL = TrailerRail.youtubeDeepLinkURL(siteKey: video.siteKey),
               let webURL = TrailerRail.youtubeWatchURL(siteKey: video.siteKey) else { return }
         let hasApp = URL(string: "youtube://").map { UIApplication.shared.canOpenURL($0) } ?? false
         openURL(hasApp ? appURL : webURL)
+    }
+
+    /// The YouTube still, when the video's key makes a valid address.
+    static func stillURL(_ entry: TrailerRailEntry) -> URL? {
+        guard case .remote(let video) = entry else { return nil }
+        return TrailerRail.thumbnailURL(siteKey: video.siteKey)
     }
 }
 
@@ -149,7 +155,7 @@ private struct MobileTrailersRail: View {
 
     private func thumbnail(_ entry: TrailerRailEntry) -> some View {
         let size = CGSize(width: 240, height: 135)
-        let still = Self.stillURL(entry)
+        let still = MobileTrailersSection.stillURL(entry)
         return ZStack {
             if let still {
                 AsyncImageView(url: still.absoluteString, targetSize: size, contentMode: .fill)
@@ -167,12 +173,6 @@ private struct MobileTrailersRail: View {
         }
         .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: VividTheme.cornerRadius))
-    }
-
-    /// The YouTube still, when the video's key makes a valid address.
-    private static func stillURL(_ entry: TrailerRailEntry) -> URL? {
-        guard case .remote(let video) = entry else { return nil }
-        return TrailerRail.thumbnailURL(siteKey: video.siteKey)
     }
 }
 #endif

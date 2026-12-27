@@ -21250,6 +21250,47 @@
         }
       }
     },
+    "Collapsed" : {
+      "comment" : "VoiceOver: an episode row that is closed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reduziert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contraído"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réduit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "折りたたみ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Samengevouwen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已折叠"
+          }
+        }
+      }
+    },
     "CONNECTION" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -35067,7 +35108,7 @@
       }
     },
     "detailExtras.list" : {
-      "comment" : "Apple TV detail page layout: tabs with the episodes in a list",
+      "comment" : "Detail page layout: tabs with the episodes in a list",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -35115,7 +35156,7 @@
       }
     },
     "detailExtras.shelves" : {
-      "comment" : "Apple TV detail page layout: rows of cards under the opening screen",
+      "comment" : "Detail page layout: rows of cards under the opening screen",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -35158,6 +35199,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "横排"
+          }
+        }
+      }
+    },
+    "detailList.similar" : {
+      "comment" : "Short iPhone tab name for More Like This, titles like this one. Keep it to one short word if you can.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ähnlich"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Similar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Similares"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Similaires"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "類似"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vergelijkbaar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相似"
           }
         }
       }
@@ -41137,6 +41226,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "展开分集"
+          }
+        }
+      }
+    },
+    "Expanded" : {
+      "comment" : "VoiceOver: an episode row that is open, showing its details",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erweitert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desplegado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Développé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uitgevouwen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已展开"
           }
         }
       }

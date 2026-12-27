@@ -700,6 +700,7 @@ The list replaces the shelves on movie and series pages with one screen of tabs:
 A section with nothing to show has no tab, and one that is still loading joins the bar when it's ready.
 The page opens on its first tab, which on a movie is usually Trailers.
 The choice is saved on the Apple TV under `vivid.tv.detailExtrasStyle` and applies to every profile on it.
+iPhone and iPad have [their own version](app-design.md#episodes--extras-on-iphone-and-ipad).
 Season and episode pages don't change with it.
 
 - The page is exactly one screen tall, so it never scrolls past the point where the logo settles, and the background is the opening screen's own blurred artwork.

@@ -14,11 +14,15 @@ struct MobileMoviePage: View {
     @State private var tmdbScore: TMDbRatingResult?
     @State private var collectionRow: MovieCollectionRowStore.Row?
     @State private var similarTitles = MobileSimilarTitles()
+    @State private var listScroller = MobileDetailListScroller()
+    @AppStorage(TVDetailExtrasStyle.storageKey) private var extrasStyle = TVDetailExtrasStyle.defaultValue
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var model: ItemDetailViewModel { session.model }
     private var isEpisode: Bool { detail.type == "episode" }
+    /// An episode's own page keeps the shelves.
+    private var showsList: Bool { extrasStyle == .list && detail.type == "movie" }
     private var effectiveVersion: FileVersion? { session.effectiveMovieVersion(detail) }
     private var resumePosition: Double? { session.resumePosition(detail) }
 
@@ -46,10 +50,12 @@ struct MobileMoviePage: View {
                     } underOverview: {
                         underOverview
                     }
-                    belowFold
+                    if showsList { listPage } else { belowFold }
                 }
                 .padding(.bottom, 40)
+                .coordinateSpace(.named(MobileDetailListSpace.content))
             }
+            .detailListScroll(showsList ? listScroller : nil)
             .ignoresSafeArea(edges: .top)
             .coordinateSpace(.named("phone-detail-scroll"))
             .detailScrollDismissal()
@@ -365,6 +371,26 @@ struct MobileMoviePage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // Episodes have no More Like This.
         .loadsSimilarTitles(similarTitles, contentId: contentId, detail: detail, isEnabled: !isEpisode)
+    }
+
+    /// The same sections as tabs.
+    private var listPage: some View {
+        MobileDetailList<EmptyView>(
+            detail: detail,
+            contentId: contentId,
+            scroller: listScroller,
+            scrollState: scrollState,
+            similarTitles: similarTitles,
+            collection: collectionRow,
+            version: effectiveVersion,
+            runtime: PlaybackEditions.runtimeMinutes(
+                version: effectiveVersion, versions: detail.versions ?? [], fallback: detail.runtime
+            ),
+            tmdbScore: tmdbScore?.value(for: contentId),
+            navigation: navigation,
+            episodes: nil
+        )
+        .loadsSimilarTitles(similarTitles, contentId: contentId, detail: detail)
     }
 
     private var episodesSection: some View {

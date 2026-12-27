@@ -772,7 +772,8 @@ Used counts only the active profile’s downloads from the current server.
 On a Silo profile, Requests starts with a Silo Requests row, above My Requests: a green light and Configured when the server takes requests for the profile, a red light and Not configured when it doesn't, Checking… while Vivid asks, and Couldn’t check, with no light, when the check fails.
 Requests shows a My Requests row whenever the account has a request source, including a Silo account whose server handles requests itself, then the Seerr connection.
 On a Silo profile whose server takes requests itself, a line under the Seerr connection says requests go to that server and Seerr is used only when Vivid can’t confirm that the server takes requests; on a profile the server refuses, it says the server doesn't let this profile make requests.
-General contains Language, Posters and Tab Bar.
+General contains Language, Posters, Detail Pages and Tab Bar.
+On iPhone and iPad, Detail Pages holds Episodes & Extras.
 Apple TV adds Appearance with Theme Mode, Spotlight Layout, Detail Pages and Episodes & Extras after Language.
 On iPhone and iPad, General also has a Notifications group with New Episode Alerts and Request Alerts, followed by iPhone Search or iPad Search.
 Home contains Spotlight, Home Sections, Studios & Networks, Collections and Combine Next Up with Continue Watching, then a Storage group with Home Cache.
@@ -990,7 +991,7 @@ This applies to cached metadata too.
 First-time missing metadata still depends on server enrichment.
 
 Movie and series detail pages place TMDb Trailers before Cast & Crew, followed by server-only More Like This and Media Information on iOS and tvOS.
-With Episodes & Extras set to List on Apple TV, the same sections are tabs instead of rows, and Media Information is part of Details (see [List](apple-tv-browsing.md#list)).
+With Episodes & Extras set to List, the same sections are tabs instead of rows, and Media Information is part of Details (see [List](apple-tv-browsing.md#list) on Apple TV and [Episodes & Extras on iPhone and iPad](#episodes--extras-on-iphone-and-ipad)).
 On Apple TV the Trailers row also lists the title's own trailers and extras from the server after the YouTube ones (see [Apple TV Browsing](apple-tv-browsing.md#trailers-and-more-like-this)); iPhone and iPad show the YouTube trailers only.
 Movie pages add a row for the movie's TMDb collection (for example Scream Collection) between More Like This and Media Information.
 Movie and series pages also show the TMDb user score after the quality badges on Apple TV, beside the age rating under the metadata pills on iPhone, and at the end of the technical row after the quality badges on iPad, as TMDb's Primary Short logo followed by the score to one decimal; it is hidden without a signed-in account and profile, without a TMDb match, or when nobody has rated the title.
@@ -1088,6 +1089,37 @@ Local signed build `0.14.3 (19)` passed and opened on the Mac as Designed for iP
 Adaptive grid arithmetic filled all 22 checked width/spacing combinations.
 Physical iPad rotation has not been verified.
 The same application sources were subsequently uploaded as iPhone/iPad TestFlight `0.14.3 (16)`; see the [build record](release/versioning.md#recorded-apple-builds).
+
+### Episodes & Extras on iPhone and iPad
+
+Settings > General > Detail Pages > Episodes & Extras chooses what sits under the opening screen of movie and series pages: Shelves, the default, or List.
+blurbery approved the List design on 27 December 2026.
+The choice is saved on the device under `vivid.tv.detailExtrasStyle`, the key Apple TV uses, and applies to every profile on it.
+The opening screens, season pages and episode pages are the same with either.
+
+List has the Apple TV list's tabs: Episodes, Trailers, Cast & Crew, More Like This and Details, with Collection on a movie that belongs to one.
+A section with nothing to show has no tab, and Trailers has one with a retry when they couldn't be loaded.
+iPhone and the Duo's cover screen use the short names Cast and Similar.
+Names that still don't fit scroll inside the bar.
+
+- The tabs scroll with the page, then pin: under the title bar's glass on iPhone, in line with the clock on the Duo's cover and landscape inner screen, under the status icons on its upright inner screen, and level with the X on iPad.
+  On an iPad window 1,000 points or wider the title's logo appears beside the X once they pin, when the tabs leave room for it.
+- Changing tab never moves the opening screen.
+  Once the tabs have pinned, a new tab or season starts at its own top, and tapping the current tab goes back to it.
+- An episode's row has its number, title and length, and a tick or a ring when it's watched or part-way through.
+  An episode still to air shows its date and can't be chosen.
+- Tapping a row chooses that episode without playing it, as tapping a shelf card does, so Play, its selectors and Details follow it.
+  Its picture has a Play button, and Watched and More sit under it.
+  Touch and hold on a row has the shelf card's menu.
+- On iPhone, the Duo's cover and iPad windows under 700 points, the chosen row opens in place, and tapping it again closes it.
+  The tapped row holds its place on screen, and moves only as far as it must to show all of itself.
+- On the Duo's inner screen and wider iPad windows, a panel beside the list shows the chosen episode and stays put while the list scrolls.
+  In landscape on the Duo, the gap between them is on the fold.
+  At accessibility text sizes the rows open in place there too.
+- On the Duo's cover, the tabs, the list and every other section keep one width beside the status strip all the way down the page, so nothing moves as it scrolls past the buttons.
+- The list never widens the page, which would move the opening screen and the Duo's controls.
+- On iPad, once the tabs have pinned, Up and Down on a keyboard choose an episode, Return plays it, and Left and Right change tab, at any window width.
+- Hide Episode Spoilers, upcoming episodes and a season that couldn't be read follow the same rules as the shelves.
 
 ### Widgets, Siri and Spotlight
 

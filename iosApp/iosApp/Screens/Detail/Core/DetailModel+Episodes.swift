@@ -683,16 +683,7 @@ extension ItemDetailViewModel {
     }
     #endif
 
-    // MARK: - Episode favourites (Apple TV)
-
-    #if os(tvOS)
-    /// Stops a scheduled or running favourite refresh; a refresh already
-    /// asking the server discards its answers.
-    func cancelDeferredEpisodeFavoriteStateRefresh() {
-        favoriteRefresh?.cancel()
-        favoriteRefresh = nil
-        favoriteRefreshTurn += 1
-    }
+    // MARK: - Episode favourites
 
     /// Favourites or unfavourites one episode (or the page's own title).
     /// Nothing changes on screen until the server accepts it.
@@ -718,8 +709,49 @@ extension ItemDetailViewModel {
         episodeFavoriteEdits[contentId, default: 0] += 1
         episodeFavoriteStates[contentId] = isFavorite
         dropStaleCacheEntries(contentId: contentId)
+        #if os(tvOS)
         ItemDetailCache.shared.titleChanges.send(.init(contentId: contentId, isFavorite: isFavorite))
+        #elseif os(iOS)
+        episodeFavoriteCheckedAt[contentId] = .now
+        #endif
         return true
+    }
+
+    #if os(iOS)
+    /// Whether one episode is a favourite, for the chosen episode's More menu
+    /// in the list page. A list's own flag counts only once the server has
+    /// just sent that list, as a kept one can hold a favourite changed since.
+    /// Without flags the server is asked, again after each new read of the
+    /// season. Nothing older than a change made here replaces it.
+    func loadEpisodeFavorite(contentId: String) async {
+        guard let episode = episodes.first(where: { $0.contentId == contentId }) else { return }
+        let readAt = pageReadStarts[episode.seasonNumber]
+        if let checkedAt = episodeFavoriteCheckedAt[contentId], readAt.map({ $0 <= checkedAt }) ?? true { return }
+        // Jellyfin can list the version Continue Watching opened in place of
+        // the one its favourites hold, so that one is always asked about.
+        if let flag = episode.isFavorite, jellyfinResumeEpisode?.contentId != contentId {
+            guard isEpisodePageConfirmed else { return }
+            episodeFavoriteStates[contentId] = flag
+            episodeFavoriteCheckedAt[contentId] = readAt ?? .now
+            return
+        }
+        let scope = VividCacheScope.current
+        let edits = episodeFavoriteEdits[contentId, default: 0]
+        let askedAt = ContinuousClock.now
+        guard let answer = try? await requests.isFavorite(contentId), !Task.isCancelled,
+              scope == VividCacheScope.current, edits == episodeFavoriteEdits[contentId, default: 0] else { return }
+        episodeFavoriteStates[contentId] = answer
+        episodeFavoriteCheckedAt[contentId] = askedAt
+    }
+    #endif
+
+    #if os(tvOS)
+    /// Stops a scheduled or running favourite refresh; a refresh already
+    /// asking the server discards its answers.
+    func cancelDeferredEpisodeFavoriteStateRefresh() {
+        favoriteRefresh?.cancel()
+        favoriteRefresh = nil
+        favoriteRefreshTurn += 1
     }
 
     /// Another detail page may have changed a favourite while this one
