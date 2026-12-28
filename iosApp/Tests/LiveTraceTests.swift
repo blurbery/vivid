@@ -130,6 +130,11 @@ final class LiveTraceTests: XCTestCase {
     func testAWatchedTitleIsMarkedTheNormalWay() async throws {
         for server in Server.allCases {
             let sent = stub()
+            let heard = Sent()
+            let observer = NotificationCenter.default.addObserver(forName: .watchedMarkDidChange, object: nil, queue: nil) {
+                if let mark = $0.object as? WatchedMarkChange, mark.played { heard.add(mark.contentId) }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
             let programme = LiveProgrammeStub(isPreview: false)
             let (model, epoch) = try player(at: 1_500, on: programme)
             try await connect(model, to: server)
@@ -138,6 +143,7 @@ final class LiveTraceTests: XCTestCase {
             play(model, epoch, to: 3_590)
             XCTAssertNotNil(model.completedPlaybackContentId, "\(server)")
             await model.naturalEndProgressTask?.value
+            XCTAssertEqual(heard.all, ["11111111111111111111111111111111"], "\(server): Live's channels hear it at once")
             await close(model)
             XCTAssertFalse(sent.marks.isEmpty, "\(server): \(sent.all)")
             XCTAssertFalse(sent.positions.isEmpty, "\(server): a watched title reports as any other")
@@ -228,12 +234,6 @@ final class LiveTraceTests: XCTestCase {
         XCTAssertNotNil(other.completedPlaybackContentId)
     }
 
-    func testJumpingAndRepeatingAreNotWatching() throws {
-        let programme = LiveProgrammeStub(isPreview: false)
-        let (model, epoch) = try player(at: 0, on: programme)
-        // The same ten minutes, over and over.
-        for _ in 0..<5 {
-            model.currentTime = 0
     /// Swiping Home at full screen leaves Live there, with the title playing
     /// on in Picture in Picture or as sound alone.
     func testPlayingOnInAWindowOrTheBackgroundIsNotWatching() throws {
@@ -257,6 +257,12 @@ final class LiveTraceTests: XCTestCase {
         }
     }
 
+    func testJumpingAndRepeatingAreNotWatching() throws {
+        let programme = LiveProgrammeStub(isPreview: false)
+        let (model, epoch) = try player(at: 0, on: programme)
+        // The same ten minutes, over and over.
+        for _ in 0..<5 {
+            model.currentTime = 0
             play(model, epoch, to: 600)
         }
         XCTAssertFalse(model.hasWatchedHalfAtFullScreen)
