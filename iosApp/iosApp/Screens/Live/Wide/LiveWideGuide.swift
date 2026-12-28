@@ -138,6 +138,9 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     /// what's kept when its size changes.
     private var position: CGPoint = .zero
     private var clock: Timer?
+    /// Between the app leaving the screen and coming back to it. The app's
+    /// own state still reads background as it's told it's coming back.
+    private var isBehind = UIApplication.shared.applicationState == .background
     private var rowsBuilt = Date.distantPast
     private var hasOpened = false
     /// Set when a touch lands while the guide is still moving. That touch
@@ -336,7 +339,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     }
 
     private func startClock() {
-        guard clock == nil, window != nil, UIApplication.shared.applicationState != .background else { return }
+        guard clock == nil, window != nil, !isBehind else { return }
         // One small step a second: the now line, the rings and the time left
         // follow the real clock, and a title that ends hands over.
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -365,11 +368,15 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
 
     @objc private func cameToFront() {
         // Hours may have gone by: everything is read again for now.
+        isBehind = false
         readRows()
         startClock()
     }
 
-    @objc private func wentBehind() { stopClock() }
+    @objc private func wentBehind() {
+        isBehind = true
+        stopClock()
+    }
 
     @objc private func clockChanged() {
         // A new day, time zone or clock style changes every time shown.
