@@ -142,10 +142,11 @@ Starting a title with ordinary Play leaves the queue intact.
 
 Next Up offers queued titles before the following episode and follows the usual autoplay and sleep timer settings.
 When the queue is empty, the normal Next Up rules apply to the current title.
+A [Live channel](../cores/vivid.md#lives-player) is the exception: Next Up offers the channel's own next title, and the queue waits.
 If SharePlay starts joining before the player opens, the queued title stays in the queue without starting locally.
 A failed or cancelled start leaves the title in place.
 Retry it or remove it from the queue.
-Downloads, Shuffle and SharePlay keep their own playback order.
+Downloads, Shuffle, SharePlay and Live channels keep their own playback order.
 
 The queue lives in memory on this device for the active server and profile.
 Returning to the profile picker, changing accounts or servers, signing out or quitting the app clears it.

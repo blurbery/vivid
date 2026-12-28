@@ -608,7 +608,7 @@ This does not modify any media-server backend.
 
 ## Live
 
-Live is an optional tab, off until it is switched on in Settings > General > Tab Bar, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
+Live is an optional tab, off until it is switched on in Settings > General > Customise Tab Bar, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
 This section covers its Apple TV page; the channels, their timetables and the player are described with the code that owns them.
 
 The page reads left to right, as time does.
