@@ -170,6 +170,20 @@ final class LiveGuideCanvasTests: XCTestCase {
         XCTAssertEqual(canvas.row("one")?.blocks.count, 3)
     }
 
+    func testWordsCanBeDrawnAgainWithoutMovingAnything() {
+        let canvas = canvas(twoRows)
+        let beta = twoRows[0].programmes[1]
+        canvas.setFocus(.programme(beta.id), animated: false)
+        let frame = canvas.frame(of: .programme(beta.id))
+        // A page that hides spoilers changes what titles may say.
+        canvas.titleFor = { _ in "Episode 1" }
+        canvas.redrawWords()
+        XCTAssertEqual(canvas.row("one")?.cell.titleLabel.text, "Episode 1")
+        XCTAssertEqual(canvas.focus, .programme(beta.id))
+        XCTAssertEqual(canvas.frame(of: .programme(beta.id)), frame)
+        XCTAssertEqual(canvas.currentProgramme("one")?.title.id, "alpha")
+    }
+
     func testTheGuideCanBeDrawnRightToLeft() {
         let canvas = LiveGuideCanvas(metrics: metrics, mirrored: true)
         canvas.frame = CGRect(x: 0, y: 0, width: 1860, height: 582)

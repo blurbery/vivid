@@ -66,7 +66,7 @@ struct TVLiveInfoPanel: View {
             eyebrow(who)
         }
         logo(programme.title)
-        Text(verbatim: LiveGuideText.detail(programme))
+        Text(verbatim: TVLiveWords.detail(programme))
             .font(.system(size: 30, weight: .semibold))
             .foregroundStyle(Color.vividTextPrimary)
             .lineLimit(1)
@@ -77,7 +77,7 @@ struct TVLiveInfoPanel: View {
             .foregroundStyle(Color.vividTextBody)
             .lineLimit(1)
             .frame(height: 36)
-        if let overview = programme.episode?.overview ?? programme.title.overview, !overview.isEmpty {
+        if let overview = LiveSpoilers.overview(of: programme), !overview.isEmpty {
             paragraph(overview, topGap: 10)
         }
     }

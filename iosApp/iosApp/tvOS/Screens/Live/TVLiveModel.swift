@@ -41,9 +41,6 @@ final class TVLiveModel {
         let channel: LiveChannel
         /// The row's top on screen, where the menu opens.
         let rowTop: CGFloat
-        let canMoveUp: Bool
-        let canMoveDown: Bool
-        let canGoBackToLive: Bool
     }
 
     struct Setup {
@@ -86,6 +83,7 @@ final class TVLiveModel {
     @ObservationIgnored private(set) lazy var canvas: LiveGuideCanvas = {
         let canvas = LiveGuideCanvas(metrics: .television, mirrored: isRightToLeft)
         canvas.onHandover = { [weak self] id in self?.rowMovedOn(id) }
+        canvas.titleFor = { TVLiveWords.title($0) }
         return canvas
     }()
     @ObservationIgnored private(set) lazy var flight: LiveLineUpFlight = {
@@ -102,6 +100,7 @@ final class TVLiveModel {
     @ObservationIgnored private var lastMinute = -1
     @ObservationIgnored private var hasOpened = false
     @ObservationIgnored private var isWatchingStore = false
+    @ObservationIgnored private var isWatchingSpoilers = false
     /// What the words are about, kept while the top bar has the remote.
     @ObservationIgnored private var subjectFocus: Focus?
     @ObservationIgnored private var restKey = ""
@@ -130,6 +129,7 @@ final class TVLiveModel {
         store.pageAppeared()
         reload(animated: false)
         startClock()
+        watchSpoilers()
         if !hasOpened {
             hasOpened = true
             canvas.play(.opening)
@@ -147,6 +147,25 @@ final class TVLiveModel {
     func becameActive() {
         guard clock != nil else { return }
         timePassed()
+    }
+
+    /// Hide Episode Spoilers changed, in Settings or from another device:
+    /// the guide's words are drawn again. The words above it follow by
+    /// themselves, since they read the setting as they are drawn.
+    private func watchSpoilers() {
+        guard !isWatchingSpoilers else { return }
+        isWatchingSpoilers = true
+        withObservationTracking {
+            _ = TVLiveWords.spoilerSettings
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isWatchingSpoilers = false
+                guard self.clock != nil else { return }
+                self.canvas.redrawWords()
+                self.watchSpoilers()
+            }
+        }
     }
 
     private func startClock() {
@@ -403,11 +422,10 @@ final class TVLiveModel {
             id = guide.rows[found.row].id
         case .add: return
         }
-        guard let channel = store.channel(id), let index = guide.index(of: id) else { return }
+        guard let channel = store.channel(id), guide.index(of: id) != nil else { return }
         let top = (canvas.rowFrame(id)?.minY ?? 0) + Self.canvasFrame.minY
         returnChannel = id
-        menu = Menu(channel: channel, rowTop: top, canMoveUp: index > 0, canMoveDown: index < guide.rows.count - 1,
-                    canGoBackToLive: playback.channelID == id && !playback.isWithTimetable)
+        menu = Menu(channel: channel, rowTop: top)
         zone = .menu
         focusClaim &+= 1
     }
@@ -428,43 +446,30 @@ final class TVLiveModel {
 
     @ObservationIgnored private var removedRow: Int?
 
-    enum MenuAction: Hashable {
-        case startOver, backToLive, edit, shuffleAgain, moveUp, moveDown, remove
-    }
+    typealias MenuAction = LiveChannelMenu.Action
 
-    /// One of a channel's menu rows. The VoiceOver list calls it too, with
-    /// no menu open.
+    /// One of a channel's menu rows. What it does to the channel and to
+    /// what's playing is `LiveChannelMenu`'s, as on every device; the guide
+    /// and the box follow here. The VoiceOver list calls it too, with no
+    /// menu open.
     func perform(_ action: MenuAction, on channel: LiveChannel) {
         let id = channel.id
+        if action == .remove { removedRow = guide.index(of: id) }
+        var opensSetup = false
+        LiveChannelMenu.perform(action, on: channel) { opensSetup = true }
         switch action {
-        case .startOver:
+        case .startOver, .backToLive, .edit:
             closeMenu()
-            playback.startOver(channel: id)
-        case .backToLive:
-            closeMenu()
-            playback.backToLive(channel: id)
-        case .edit:
-            closeMenu()
-            guard zone == .guide else { return }
-            edit(channel)
         case .shuffleAgain:
-            store.shuffleAgain(id)
             reload(animated: false)
-            if playback.channelID == id { playback.backToLive(channel: id) }
             closeMenu()
             canvas.play(.reshuffled(id))
-        case .moveUp, .moveDown:
-            store.move(id, by: action == .moveUp ? -1 : 1)
-            reload(animated: true)
-            closeMenu()
-        case .remove:
-            removedRow = guide.index(of: id)
-            if playback.channelID == id { playback.stop() }
-            store.remove(id)
+        case .moveUp, .moveDown, .remove:
             reload(animated: true)
             closeMenu()
         }
         canvas.tunedChannelID = playback.channelID
+        if opensSetup, zone == .guide { edit(channel) }
     }
 
     // MARK: Choosing a channel

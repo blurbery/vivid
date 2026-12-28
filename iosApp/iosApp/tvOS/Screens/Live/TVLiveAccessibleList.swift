@@ -25,15 +25,15 @@ struct TVLiveAccessibleList: View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    channel(row, isFirst: index == 0, isLast: index == rows.count - 1, now: now)
+                    channel(row, isFirst: index == 0, now: now)
                     ForEach(later(row, now: now)) { programme in
                         Button { playback.play(programme) } label: {
-                            Text(verbatim: "\(LiveGuideText.time(programme.start)) · \(LiveGuideText.title(programme))")
+                            Text(verbatim: "\(LiveGuideText.time(programme.start)) · \(TVLiveWords.title(programme))")
                                 .font(.system(size: 26, weight: .medium))
                                 .padding(.leading, 60)
                         }
                         .buttonStyle(RowStyle())
-                        .accessibilityLabel(Text(verbatim: "\(row.name), \(LiveGuideText.title(programme)), \(LiveGuideText.time(programme.start))"))
+                        .accessibilityLabel(Text(verbatim: "\(row.name), \(TVLiveWords.title(programme)), \(LiveGuideText.time(programme.start))"))
                     }
                 }
                 if !store.isFull {
@@ -62,9 +62,9 @@ struct TVLiveAccessibleList: View {
     }
 
     @ViewBuilder
-    private func channel(_ row: LiveGuideRow, isFirst: Bool, isLast: Bool, now: Date) -> some View {
+    private func channel(_ row: LiveGuideRow, isFirst: Bool, now: Date) -> some View {
         let current = row.current(at: now)
-        let words = current.map(LiveGuideText.title) ?? LiveGuideText.message(for: row.status) ?? ""
+        let words = current.map(TVLiveWords.title) ?? LiveGuideText.message(for: row.status) ?? ""
         let left = current.map { LiveGuideText.left(minutes: LiveGuideText.minutesLeft($0, at: now)) }
         Button {
             if row.status == .failed { store.retry(row.id) } else if current != nil { playback.press(channel: row.id) }
@@ -84,21 +84,9 @@ struct TVLiveAccessibleList: View {
         .accessibilityLabel(Text(verbatim: [row.name, words, left ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")))
         .accessibilityActions {
             if let channel = store.channel(row.id) {
-                Button(String(localized: "Start Over")) { model.perform(.startOver, on: channel) }
-                if playback.channelID == row.id, !playback.isWithTimetable {
-                    Button(String(localized: "Back to Live", comment: "Rejoins a Live channel where its timetable is now")) {
-                        model.perform(.backToLive, on: channel)
-                    }
+                ForEach(LiveChannelMenu.sections(for: channel).flatMap { $0 }) { action in
+                    Button(action.title) { model.perform(action, on: channel) }
                 }
-                Button(String(localized: "Edit Channel")) { model.perform(.edit, on: channel) }
-                if !(channel.source.kind == .series && channel.options.playsInOrder) {
-                    Button(String(localized: "Shuffle Again", comment: "Puts a Live channel's titles in a new order")) {
-                        model.perform(.shuffleAgain, on: channel)
-                    }
-                }
-                if !isFirst { Button(String(localized: "Move Up")) { model.perform(.moveUp, on: channel) } }
-                if !isLast { Button(String(localized: "Move Down")) { model.perform(.moveDown, on: channel) } }
-                Button(String(localized: "Remove")) { model.perform(.remove, on: channel) }
             }
         }
     }

@@ -61,6 +61,10 @@ final class LiveGuideCanvas: UIView {
     }
     /// What's on changed on this channel, because its title ended.
     var onHandover: ((String) -> Void)?
+    /// What a title is called in the guide. A page that hides episode
+    /// spoilers gives its own, and calls `redrawWords()` when the setting
+    /// changes.
+    var titleFor: (LiveProgramme) -> String = LiveGuideText.title
 
     // MARK: Parts
 
@@ -351,7 +355,7 @@ final class LiveGuideCanvas: UIView {
         let current = row.current
         row.currentStart = current?.start.timeIntervalSinceReferenceDate
         row.cell.configure(name: row.data.name,
-                           title: current.map(LiveGuideText.title),
+                           title: current.map(titleFor),
                            message: current == nil ? LiveGuideText.message(for: row.data.status) ?? "" : nil,
                            metrics: metrics, fonts: fonts)
     }
@@ -631,7 +635,7 @@ final class LiveGuideCanvas: UIView {
     private func makeBlock(_ programme: LiveProgramme, start: CGFloat, in row: Row) -> LiveGuideBlock {
         let block = blockPool.popLast() ?? LiveGuideBlock(mirrored: isMirrored)
         let length = max(0, place(of: programme.end) - start - metrics.gap)
-        block.configure(programme, start: start, length: length, metrics: metrics, fonts: fonts)
+        block.configure(programme, title: titleFor(programme), start: start, length: length, metrics: metrics, fonts: fonts)
         row.strip.addSubview(block)
         return block
     }
@@ -882,6 +886,22 @@ final class LiveGuideCanvas: UIView {
     func commitOffset(_ target: CGPoint) { offset = target }
 
     // MARK: Starting again
+
+    /// Draws every title's words again, for when what they may say has
+    /// changed. Nothing moves and the box stays where it is.
+    func redrawWords() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for row in rowViews {
+            release(blocksOf: row, keepingFocused: false)
+            showCurrent(row)
+        }
+        updateRowsInTime(crossing: false)
+        layoutScroll()
+        CATransaction.commit()
+        applyTuned(animated: false)
+        refreshFocus()
+    }
 
     /// New sizes: everything is drawn again.
     private func rebuild() {

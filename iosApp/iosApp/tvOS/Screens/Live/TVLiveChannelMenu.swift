@@ -1,9 +1,10 @@
 #if os(tvOS)
 import SwiftUI
 
-/// What pressing and holding a channel shows: Start Over, Back to Live once
-/// behind, then the channel's own settings. Its rows are ordinary buttons in
-/// a focus scope of their own, and the guide is disabled while it is open.
+/// What pressing and holding a channel shows. The rows, their words and
+/// their symbols are `LiveChannelMenu`'s, the same on every device; this is
+/// only how Apple TV draws them. They are ordinary buttons, and the guide is
+/// disabled while the menu is open.
 struct TVLiveChannelMenu: View {
     let model: TVLiveModel
     let menu: TVLiveModel.Menu
@@ -12,32 +13,9 @@ struct TVLiveChannelMenu: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasArrived = false
 
-    private struct Row: Identifiable {
-        let action: TVLiveModel.MenuAction
-        let title: String
-        let symbol: String
-        var id: TVLiveModel.MenuAction { action }
-    }
-
-    /// The rows in their three groups.
-    private var groups: [[Row]] {
-        let channel = menu.channel
-        var play = [Row(action: .startOver, title: String(localized: "Start Over"), symbol: "arrow.counterclockwise")]
-        if menu.canGoBackToLive {
-            play.append(Row(action: .backToLive,
-                            title: String(localized: "Back to Live", comment: "Rejoins a Live channel where its timetable is now"),
-                            symbol: AppTab.live.icon))
-        }
-        var manage = [Row(action: .edit, title: String(localized: "Edit Channel"), symbol: "ellipsis")]
-        // A series in order has no shuffle to do again.
-        if !(channel.source.kind == .series && channel.options.playsInOrder) {
-            manage.append(Row(action: .shuffleAgain,
-                              title: String(localized: "Shuffle Again", comment: "Puts a Live channel's titles in a new order"),
-                              symbol: "shuffle"))
-        }
-        if menu.canMoveUp { manage.append(Row(action: .moveUp, title: String(localized: "Move Up"), symbol: "chevron.up")) }
-        if menu.canMoveDown { manage.append(Row(action: .moveDown, title: String(localized: "Move Down"), symbol: "chevron.down")) }
-        return [play, manage, [Row(action: .remove, title: String(localized: "Remove"), symbol: "trash")]]
+    /// The rows, a section at a time, as every device's guide has them.
+    private var groups: [[LiveChannelMenu.Action]] {
+        LiveChannelMenu.sections(for: LiveStore.shared.channel(menu.channel.id) ?? menu.channel)
     }
 
     static let width: CGFloat = 440
@@ -66,16 +44,16 @@ struct TVLiveChannelMenu: View {
                         .padding(.horizontal, 24)
                         .padding(.vertical, 8)
                 }
-                ForEach(groups[index]) { row in
-                    Button { model.perform(row.action, on: menu.channel) } label: {
+                ForEach(groups[index]) { action in
+                    Button { model.perform(action, on: menu.channel) } label: {
                         HStack {
-                            Text(verbatim: row.title)
+                            Text(verbatim: action.title)
                             Spacer(minLength: 12)
-                            Symbol(name: row.symbol)
+                            Symbol(name: action.symbol)
                         }
                     }
                     .buttonStyle(RowStyle())
-                    .focused(focus, equals: .menu(row.action))
+                    .focused(focus, equals: .menu(action))
                 }
             }
         }
@@ -112,7 +90,8 @@ struct TVLiveChannelMenu: View {
         @Environment(\.isFocused) private var isFocused
 
         var body: some View {
-            Image(systemName: name)
+            // Live's own symbol is Vivid's, not the system's.
+            Image(vividSymbol: name)
                 .font(.system(size: 26, weight: .medium))
                 .opacity(isFocused ? 1 : 0.72)
                 .accessibilityHidden(true)
