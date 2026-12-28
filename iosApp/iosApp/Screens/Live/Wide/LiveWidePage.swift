@@ -7,6 +7,7 @@ import SwiftUI
 struct LiveWidePage: View {
     @State private var sheet: LiveSheet?
     @State private var flight = LiveLineUpFlight()
+    @State private var guide = LiveWideGuideController()
     /// Moves on as the words about what's on need to change.
     @State private var now = Date.now
     @Environment(AppRouter.self) private var router
@@ -23,6 +24,17 @@ struct LiveWidePage: View {
                 Color.black
                 LiveWideArtwork(title: subject?.programme.title, size: layout.artworkFrame.size)
                     .padding(.leading, layout.artworkFrame.minX)
+                LiveWideGuide(
+                    content: .current(),
+                    pageWidth: layout.size.width,
+                    bottomClearance: layout.bottomClearance,
+                    controller: guide,
+                    onRequest: handle
+                )
+                .frame(width: max(0, layout.size.width - LiveWideLayout.guideLeading),
+                       height: max(0, layout.size.height - layout.guideTop))
+                .padding(.leading, LiveWideLayout.guideLeading)
+                .padding(.top, layout.guideTop)
                 LiveWideHeadline(subject: subject, hasChannels: !store.channels.isEmpty, layout: layout, now: now)
                     .padding(.leading, layout.infoFrame.minX)
                     .padding(.top, layout.infoFrame.minY)
@@ -35,7 +47,13 @@ struct LiveWidePage: View {
         .ignoresSafeArea(.container, edges: .vertical)
         .background(Color.black.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .liveSheets($sheet, flight: flight)
+        .liveSheets($sheet, flight: flight) { channel in
+            guide.reveal(added: channel.id)
+        }
+        .onAppear {
+            // The line-up's cards land where the guide says their titles are.
+            flight.target = { [guide] id in guide.titleFrame(for: id) }
+        }
         .onChange(of: sheet?.id) { _, shown in
             if shown != nil { router.tabSheetDidPresent() }
         }
@@ -50,6 +68,22 @@ struct LiveWidePage: View {
             try? await Task.sleep(for: .seconds(max(0.05, next.timeIntervalSinceNow)))
             guard !Task.isCancelled else { return }
             now = .now
+        }
+    }
+
+    private func handle(_ request: LiveWideGuideRequest) {
+        let store = LiveStore.shared
+        switch request {
+        case .channel(let id):
+            // The first press plays it in the preview, the second opens it
+            // full screen. A channel that couldn't load tries again.
+            if store.status(id) == .failed { store.retry(id) } else { LivePlayback.shared.press(channel: id) }
+        case .programme(let programme):
+            sheet = .programme(programme)
+        case .edit(let id):
+            if let channel = store.channel(id) { sheet = .edit(channel) }
+        case .add:
+            sheet = .add
         }
     }
 

@@ -519,6 +519,49 @@ On iPad, Search, library pages, Watchlist, Favourites and collection poster grid
 The Library tab, its library row and hold-to-rearrange, the pushed library pages and the Home and Library tab bar editor were checked in the iOS simulator only.
 None of it has been checked on a physical iPhone or iPad, and iCloud sync of the library order between devices has not been tested.
 
+### Live on iPad and the open iPhone Duo
+
+Live is an optional tab, off by default, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
+A page at least 700 points wide, which is an iPad window of that width or the Duo's inner screen in landscape, gets the layout described here; anything narrower gets the iPhone one.
+The page's own width decides, so folding the Duo, Split View and resizing a Stage Manager window all follow one rule, and the preview keeps playing through the change.
+
+- **The top:** the preview is at the leading side, 36% of the page wide (41% under 1,000 points, which covers the open Duo) and black until a channel is chosen.
+  Beside it are the channel's name, the title's logo, its episode or year line, its times with how long is left, and its overview.
+  A series channel that still has its series' name leaves the channel's name out, because the logo already says it.
+  Behind the words is the title's main backdrop, never an episode's still, placed around its subject with the same face, person and saliency detection as Home's Spotlight and faded towards the words and the guide.
+  While nothing plays, the top describes what's on the first channel.
+  With no channels it says "Nothing on yet" and what Live is for.
+- **The preview's buttons:** Start Over and AirPlay stand in one bottom corner and Full Screen in the other, only while something plays.
+  Once the viewer has started a title over or opened a later one, Start Over and AirPlay give way to Back to Live.
+  A tap on the preview opens what's playing full screen, which is Vivid's normal player.
+- **The guide:** the now line divides it.
+  On its leading side each channel's name, what's on and the time left with its ring stay put; on the other the rest of the evening is drawn to scale, each later title on its channel's line at its start time, with the hours along the top.
+  The one box on the page marks the channel that's playing.
+  The drawing is the one Apple TV uses, under a single scroll view that locks to the direction the finger starts in, with the system's own momentum and bounce.
+  A tap on the clock returns to now.
+- **Presses:** a tap on a channel plays it in the preview, part-way in where its timetable is, and a second tap opens it full screen.
+  A tap on a later title opens its sheet with Watch Now.
+  A press and hold anywhere on a channel's row, or a secondary click, opens the channel's menu: the native menu posters and episodes have, lifted from the channel's name and what's on.
+  It offers Start Over, Back to Live once the viewer is behind, Edit Channel, Shuffle Again except for a series in order, Move Up, Move Down and Remove.
+  When the menu closes the row is set down where the channel now is, and a removed channel's row just fades.
+  A hold never also counts as a tap, the menu never opens while the guide is moving, and a touch that stops the guide presses nothing.
+  A channel that couldn't load tries again when tapped.
+- **The clock:** the now line, the rings, the time left and the hours follow the real clock while the page is open.
+  When a title ends its row moves on by itself, and later titles keep arriving at the far end.
+  The guide's place is kept as a distance ahead of now, so time passing never moves it, interrupts its momentum or takes it from under a finger.
+  Coming back from the background reads every channel again for the present moment.
+- **Larger text:** the words at the top grow with the text size and give up the overview, then the channel's name, before anything is cut off.
+  The guide's rows and words grow by the same amount, up to the size the rest of Vivid's text stops at; its widths and scale stay, so it still lines up with the preview.
+- **VoiceOver:** each channel is one element that reads its name, what's on and the time left, and is marked selected while it plays.
+  Its actions are the channel menu's: Start Over, Back to Live, Edit Channel, Shuffle Again, Move Up, Move Down and Remove.
+  Scrolling with three fingers moves a screen at a time and reads the time now under the now line, and while the guide is scrolled on, a Now button returns it.
+- **Hardware keyboard:** the channels and Add Channel take the keyboard's focus, and Return or Space presses the focused one.
+- **The Duo's side strip:** in landscape the page keeps to the width beside the strip and takes its proportions from that width.
+  Live never sends the Duo a rotation request.
+
+The iPad and open Duo page was checked in the iOS simulator only, on the demonstration library used to build it.
+It hasn't been checked on a physical iPad or iPhone Duo, with a real pointer or keyboard, or against a real server.
+
 ### Home spotlight
 
 Home uses full-width artwork from the configured spotlight sections.
