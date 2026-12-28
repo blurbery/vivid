@@ -8,6 +8,8 @@ struct LivePhoneGuideInput: Equatable {
     /// The channel in the preview.
     var playing: String?
     var metrics: LivePhoneGuideMetrics
+    /// Which episode names Hide Episode Spoilers covers.
+    var spoilers = ""
     /// Room under the last row.
     var bottomRoom: CGFloat
     /// Where the guide's top edge comes to rest in the window. The page may
@@ -20,7 +22,7 @@ struct LivePhoneGuideInput: Equatable {
 enum LivePhoneGuideAction {
     case press(LiveChannel)
     case programme(LiveProgramme)
-    case menu(LiveChannel)
+    case edit(LiveChannel)
     case add
     case retry(LiveChannel)
 }
@@ -33,7 +35,7 @@ enum LivePhoneGuideAction {
 /// momentum, catching it with a touch, and telling a turn from a scroll, a tap
 /// and a hold are all the system's own.
 @MainActor
-final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
+final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInteractionDelegate {
     private let clockScroller = LivePhoneScrollView()
     /// Holds everything drawn, and stays on screen as the clock scrolls.
     private let pane = UIView()
@@ -56,6 +58,10 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
     private var isMovingScroller = false
     private var isApplying = false
     private var timeTexts: [Int: String] = [:]
+    /// The channel whose menu is open, and what the page said meanwhile. Rows
+    /// keep their places until the lifted one is back in its own.
+    private var menuChannel: String?
+    private var waitingInput: LivePhoneGuideInput?
 
     private struct Slide {
         let from: Date
@@ -158,6 +164,10 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
     // MARK: Input
 
     func apply(_ next: LivePhoneGuideInput) {
+        if menuChannel != nil {
+            waitingInput = next
+            return
+        }
         guard next != input else { return }
         isApplying = true
         defer { isApplying = false }
@@ -170,7 +180,7 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
             focusBox.image = Self.focusImage(next.metrics)
             layoutPane()
         }
-        if isResized {
+        if isResized || previous?.spoilers != next.spoilers {
             startAgain(at: clock())
         } else if previous?.rows != next.rows || previous?.bottomRoom != next.bottomRoom {
             syncRows(from: previous?.rows)
@@ -532,22 +542,16 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
     // MARK: Touches
 
     private func addGestures() {
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
-        hold.minimumPressDuration = 0.5
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
-        // Only one of them ever acts.
-        tap.require(toFail: hold)
-        let secondary = UITapGestureRecognizer(target: self, action: #selector(secondaryClicked))
-        secondary.buttonMaskRequired = .secondary
-        // A finger's tap has no buttons and would count as well.
-        secondary.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
-        for gesture in [hold, tap, secondary] { pane.addGestureRecognizer(gesture) }
+        pane.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        // The system tells a hold from a scroll, a turn and a tap, and gives
+        // a pointer its secondary click.
+        list.addInteraction(UIContextMenuInteraction(delegate: self))
     }
 
-    private func row(at gesture: UIGestureRecognizer) -> LivePhoneGuideRow? {
-        let point = gesture.location(in: pane)
-        guard list.frame.contains(point), let input else { return nil }
-        let index = Int((gesture.location(in: list).y / input.metrics.rowHeight).rounded(.down))
+    /// The row at a point in the list.
+    private func row(at point: CGPoint) -> LivePhoneGuideRow? {
+        guard let input, list.bounds.contains(point) else { return nil }
+        let index = Int((point.y / input.metrics.rowHeight).rounded(.down))
         guard input.rows.indices.contains(index) else { return nil }
         return rows[input.rows[index].id]
     }
@@ -559,7 +563,7 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
         if header.frame.contains(point) {
             let clock = metrics.place(CGRect(x: metrics.leading, y: 0, width: metrics.columnEnd - metrics.leading, height: metrics.headerHeight), in: metrics.width)
             if clock.contains(point) { goHome() }
-        } else if let row = row(at: gesture) {
+        } else if let row = row(at: gesture.location(in: list)) {
             open(row, programme: row.programme(at: gesture.location(in: row)))
         } else if !addRow.isHidden, addRow.frame.contains(gesture.location(in: list)) {
             perform(.add)
@@ -574,20 +578,70 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
             return
         }
         switch row.state.status {
-        case .failed: perform(.retry(channel))
-        case .unavailable, .allWatched, .empty: perform(.menu(channel))
+        case .failed, .unavailable, .empty: perform(.retry(channel))
+        // Unwatched Only is what emptied it, and is changed there.
+        case .allWatched: perform(.edit(channel))
         case .loading, .ready: break
         }
     }
 
-    @objc private func held(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began, let row = row(at: gesture) else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        perform(.menu(row.state.channel))
+    // MARK: The channel's menu
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard slide == nil, let row = row(at: location) else { return nil }
+        let channel = row.state.channel
+        return UIContextMenuConfiguration(identifier: channel.id as NSString, previewProvider: nil) { [weak self] _ in
+            LiveChannelMenu.uiMenu(for: channel, onEdit: { self?.perform(.edit(channel)) })
+        }
     }
 
-    @objc private func secondaryClicked(_ gesture: UITapGestureRecognizer) {
-        if let row = row(at: gesture) { perform(.menu(row.state.channel)) }
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+        highlightPreviewForItemWithIdentifier identifier: any NSCopying
+    ) -> UITargetedPreview? {
+        liftedRow(identifier)
+    }
+
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+        dismissalPreviewForItemWithIdentifier identifier: any NSCopying
+    ) -> UITargetedPreview? {
+        liftedRow(identifier)
+    }
+
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        menuChannel = configuration.identifier as? String
+    }
+
+    func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        let finish = { [weak self] in
+            guard let self else { return }
+            // Another row's menu may have opened as this one closed.
+            guard self.menuChannel == configuration.identifier as? String else { return }
+            self.menuChannel = nil
+            let waiting = self.waitingInput
+            self.waitingInput = nil
+            if let waiting { self.apply(waiting) }
+        }
+        if let animator { animator.addCompletion(finish) } else { finish() }
+    }
+
+    /// Just the row, on a card of its own, as the app's posters and episodes
+    /// lift.
+    private func liftedRow(_ identifier: any NSCopying) -> UITargetedPreview? {
+        guard let id = identifier as? String, let row = rows[id], row.window != nil else { return nil }
+        let parameters = UIPreviewParameters()
+        parameters.backgroundColor = UIColor(Color.vividSurfaceElevated)
+        parameters.visiblePath = UIBezierPath(
+            roundedRect: row.bounds.insetBy(dx: 6, dy: 0), cornerRadius: LivePhoneGuideMetrics.capRadius
+        )
+        return UITargetedPreview(view: row, parameters: parameters)
     }
 
     // MARK: VoiceOver
@@ -605,11 +659,17 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
                 return true
             })
         }
-        actions.append(UIAccessibilityCustomAction(name: String(localized: "Channel Options")) { [weak self, weak row] _ in
-            guard let row else { return false }
-            self?.perform(.menu(row.state.channel))
+        let channel = row.state.channel
+        actions.append(UIAccessibilityCustomAction(name: String(localized: "Edit Channel")) { [weak self] _ in
+            self?.perform(.edit(channel))
             return true
         })
+        if !channel.options.playsInOrder {
+            actions.append(UIAccessibilityCustomAction(name: String(localized: "Shuffle Again")) { _ in
+                LiveStore.shared.shuffleAgain(id)
+                return true
+            })
+        }
         let place = input?.rows.firstIndex { $0.id == id } ?? 0
         if place > 0 {
             actions.append(UIAccessibilityCustomAction(name: String(localized: "Move Up")) { _ in
@@ -623,6 +683,10 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
                 return true
             })
         }
+        actions.append(UIAccessibilityCustomAction(name: String(localized: "Remove")) { _ in
+            LiveStore.shared.remove(id)
+            return true
+        })
         return actions
     }
 
@@ -639,10 +703,11 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
 
     // MARK: The line-up's landing
 
-    /// Makes a new channel's row, brings it into sight and draws its line out
+    /// Brings a new or edited channel's row into sight and draws its line out
     /// while its titles fly to it.
     func arrive(_ channel: LiveChannel) {
-        if rows[channel.id] == nil, var next = input {
+        // The page may not have caught up with the store yet.
+        if var next = input {
             next.rows = LivePhoneGuideRowState.all(in: .shared)
             apply(next)
         }

@@ -26,6 +26,7 @@ struct LivePhoneGuide: View {
     let perform: (LivePhoneGuideAction) -> Void
     @State private var store = LiveStore.shared
     @State private var playback = LivePlayback.shared
+    @State private var settings = PlayerSettings.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -35,6 +36,7 @@ struct LivePhoneGuide: View {
                 rows: LivePhoneGuideRowState.all(in: store),
                 playing: playback.channelID,
                 metrics: metrics,
+                spoilers: "\(settings.episodeSpoilerScope) \(settings.hidesEpisodeTitles)",
                 bottomRoom: bottomRoom,
                 restingTop: restingTop,
                 isActive: scenePhase == .active && playback.phase != .fullScreen

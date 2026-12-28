@@ -101,19 +101,22 @@ enum LivePhoneText {
     }
 
     /// What a row calls a title. On a series' own channel every title is the
-    /// same series, so its episodes go by their names.
+    /// same series, so its episodes go by their names, where Hide Episode
+    /// Spoilers allows it.
+    @MainActor
     static func rowTitle(_ programme: LiveProgramme, in channel: LiveChannel) -> String {
-        if channel.source.kind == .series, let episode = programme.episode { return episode.title }
-        return programme.title.title
+        channel.source.kind == .series ? LiveSpoilers.title(of: programme) : programme.title.title
     }
 
     /// "S1:E3 · Bliss" for an episode, "2024 · Science Fiction, Adventure"
     /// for a film.
+    @MainActor
     static func detail(_ programme: LiveProgramme) -> String {
         if let episode = programme.episode {
             let code = String(localized: "S\(String(episode.season)):E\(String(episode.number))",
                               comment: "Season and episode number, for example S1:E3")
-            return episode.title.isEmpty ? code : "\(code) · \(episode.title)"
+            let hidesName = PlayerSettings.shared.hidesEpisodeTitles && LiveSpoilers.covers(episode)
+            return episode.title.isEmpty || hidesName ? code : "\(code) · \(episode.title)"
         }
         let genres = programme.title.genres.prefix(2).joined(separator: ", ")
         return [programme.title.year.map { String($0) }, genres.isEmpty ? nil : genres]

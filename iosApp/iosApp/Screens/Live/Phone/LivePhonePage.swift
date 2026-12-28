@@ -12,7 +12,6 @@ struct LivePhonePage: View {
     /// The later title whose sheet was opened last. Playing it from there
     /// brings the clock back to now.
     @State private var openedProgramme: LiveProgramme.ID?
-    @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.duoSideStrip) private var duoSideStrip
@@ -41,9 +40,6 @@ struct LivePhonePage: View {
             let guide = guide
             flight.target = { [weak guide] in guide?.titleRect($0) }
             store.pageAppeared()
-        }
-        .onChange(of: sheet?.id) { _, id in
-            if id != nil { router?.tabSheetDidPresent() }
         }
         .onChange(of: playback.programme?.id) { _, id in
             if let id, id == openedProgramme { guide.goHome() }
@@ -131,8 +127,8 @@ struct LivePhonePage: View {
         case .programme(let programme):
             openedProgramme = programme.id
             sheet = .programme(programme)
-        case .menu(let channel):
-            sheet = .channelMenu(channel)
+        case .edit(let channel):
+            sheet = .edit(channel)
         case .add:
             sheet = .add
         case .retry(let channel):
