@@ -42,6 +42,8 @@ extension PlaybackSessionBridge {
         var mobileDataQuality: SavedQuality? = nil
         var serverBurnInSubtitleIndex: Int?
         var handoff: DeviceHandoffSnapshot? = nil
+        /// Set for a player that leaves no trace (`PlayerViewModel.leavesNoTrace`).
+        var leavesNoTrace = false
     }
 
     /// The item a start is for, as each server describes it.

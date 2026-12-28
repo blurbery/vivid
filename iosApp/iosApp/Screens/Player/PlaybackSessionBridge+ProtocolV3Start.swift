@@ -116,8 +116,11 @@ extension PlaybackSessionBridge {
             playbackAttemptId: playbackAttemptId,
             qualityPreference: serverQualityPreference(quality),
             subtitleFidelityPreference: "preserve",
-            progressPersistence: nil,
-            startPosition: reservedAttemptId == nil ? startPosition : startPosition ?? 0,
+            // Silo then saves no place, history or scrobble from the session,
+            // even if it only expires. It turns such a start down without a
+            // position. A replan keeps what its session started with.
+            progressPersistence: leavesNoTrace ? PlaybackProtocolV3.ProgressPersistence.client : nil,
+            startPosition: reservedAttemptId == nil && !leavesNoTrace ? startPosition : startPosition ?? 0,
             audioTrackId: audio.map { Self.trackIdentifier(fileId: fileId, kind: "audio", index: $0) },
             audioTrackIndex: audio,
             subtitleTrackId: subtitleCombinedIndex.flatMap {
@@ -139,15 +142,16 @@ extension PlaybackSessionBridge {
         // runs shielded from cancellation, and anything it allocated after
         // the caller left is retired rather than left for the server's idle
         // timeout.
+        let api = playbackAPI
         let response = try await PlaybackCancellationShield.run {
             do {
-                return try await VividAPI.shared.startPlaybackV3(request: request)
+                return try await api.startPlaybackV3(request: request)
             } catch HTTPError.network {
                 // One more try with the identical request and
                 // playback_attempt_id, so an unclear first answer can't
                 // create a second logical attempt. It stays inside the shield
                 // so the reclaim below sees how it really ended.
-                return try await VividAPI.shared.startPlaybackV3(request: request)
+                return try await api.startPlaybackV3(request: request)
             }
         } reclaim: { [self] abandoned in
             if let leftover = Self.allocatedSessionId(in: abandoned) {

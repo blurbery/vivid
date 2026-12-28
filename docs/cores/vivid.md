@@ -56,13 +56,16 @@ Leaving the app ends a title that's playing in the preview, and coming back join
 At full screen the normal player's rules apply, and a title that fell behind the timetable while Vivid was away is replaced by what's on now.
 A call or lost headphones pause it as any other player, until the viewer presses Play.
 Picture in Picture starts from full screen only, shows the page under it, and ends when Live stops.
+Another video still in Picture in Picture ends when Live starts to play.
 
 Live leaves no trace.
 `PlayerViewModel.leavesNoTrace` is true for any player with a programme, so no recovery or reload can lose it.
-Emby and Jellyfin only get pings and an end without a position, as for a cinema intro, and Silo is told zero as soon as each session is committed.
-Remembered cuts, detail pages, Home, device handoff, Prism and playback from a phone never hear of it, and an AirPlay receiver's session reports no position either.
+Emby and Jellyfin only get pings and an end without a position, as for a cinema intro, and Silo is asked to keep nothing from the session (see [Silo](silo.md)).
+Remembered cuts, detail pages, Home, device handoff, Prism and playback from a phone never hear of it, and an AirPlay receiver's session is started and reported the same way.
 The one exception is a title that has really been watched: when at least half of it has played at full screen and it reaches its normal completion point, it's marked watched the normal way, trackers included.
 Seconds played are counted, so skipping along the timeline or watching the same scene again doesn't add up to it.
+Nor do seconds in Picture in Picture or with Vivid in the background.
+Each watched mark a server accepts, on Live or anywhere else in Vivid, is told through `watchedMarkDidChange` with the title, its server and its profile.
 
 ## Inputs from a server core
 

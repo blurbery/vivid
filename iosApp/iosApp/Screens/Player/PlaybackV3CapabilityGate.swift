@@ -61,6 +61,13 @@ actor PlaybackV3CapabilityGate {
         return available
     }
 
+    #if DEBUG
+    /// Answers for the active server without asking it, until cleared with nil.
+    func answerForTesting(_ capability: NeutralProtocolV3Capability?) async {
+        availabilityByServerId[await TokenStore.shared.getActiveServerId()] = capability
+    }
+    #endif
+
     private func capability(forServer serverId: String) async throws -> NeutralProtocolV3Capability {
         if let cached = availabilityByServerId[serverId] {
             return cached

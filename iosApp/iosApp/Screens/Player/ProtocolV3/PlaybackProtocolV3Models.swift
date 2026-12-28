@@ -57,6 +57,12 @@ enum PlaybackProtocolV3 {
         static let regular = "regular"
     }
 
+    /// `progress_persistence` values: `client` for a player that leaves no
+    /// trace. The server's own policy is always sent as an absent field.
+    enum ProgressPersistence {
+        static let client = "client"
+    }
+
     /// Delivery classes are the unit a client negotiates in
     /// `client_playback_context.deliveries`. They are deliberately coarser than
     /// the four plan-level `delivery` outcomes the server reports back: the

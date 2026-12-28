@@ -436,21 +436,7 @@ extension PlayerViewModel {
     func markProtocolV3VividLoadCommitted() {
         guard activePreparedProtocolV3 != nil, let epoch = activeVividLoadEpoch else { return }
         committedProtocolV3LoadEpoch = epoch
-        withholdSiloPosition()
         completeProtocolV3FirstFrameIfCommitted(epoch)
-    }
-
-    /// A Silo session that hears nothing can save the position it was asked to
-    /// start at once it expires (a v1 server's does). The ten-second report sends zero for a title
-    /// that leaves no trace, but Vivid can be gone before the first one, so
-    /// each session is told as soon as it's this player's.
-    private func withholdSiloPosition() {
-        guard leavesNoTrace, completedPlaybackContentId == nil else { return }
-        let position = currentTime.isFinite ? max(0, currentTime) : 0
-        let paused = !vividPlaybackController.shouldPlayWhenReady
-        Task { [sessionBridge] in
-            _ = await sessionBridge.reportProgress(position: position, isPaused: paused, eligible: false)
-        }
     }
 
     private func completeProtocolV3FirstFrameIfCommitted(_ epoch: VividPlaybackController.LoadEpoch) {
