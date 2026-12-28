@@ -15,10 +15,4 @@ extension View {
     func livePreviewSlot(cornerRadius: CGFloat) -> some View {
         background(Color.black, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
-
-    /// The same, with the page's buttons over the picture. The player's own
-    /// host draws `controls` above its video.
-    func livePreviewSlot<Controls: View>(cornerRadius: CGFloat, @ViewBuilder controls: () -> Controls) -> some View {
-        livePreviewSlot(cornerRadius: cornerRadius).overlay { controls() }
-    }
 }

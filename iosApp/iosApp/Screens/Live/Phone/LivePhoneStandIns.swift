@@ -1,7 +1,18 @@
 #if os(iOS)
+import SwiftUI
 import UIKit
 
-/// Stands in until the real menu arrives with `feat/live-shared`.
+// Delete this file once `feat/live-player` and the channel menu from
+// `feat/live-shared` are merged. Both bring the real thing.
+
+extension View {
+    /// The preview's place with the page's buttons over the picture.
+    func livePreviewSlot<Controls: View>(cornerRadius: CGFloat, @ViewBuilder controls: () -> Controls) -> some View {
+        livePreviewSlot(cornerRadius: cornerRadius).overlay { controls() }
+    }
+}
+
+/// The channel menu.
 @MainActor
 enum LiveChannelMenu {
     static func uiMenu(for channel: LiveChannel, onEdit: @escaping () -> Void) -> UIMenu {
