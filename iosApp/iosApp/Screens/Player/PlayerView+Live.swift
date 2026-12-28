@@ -69,7 +69,9 @@ extension PlayerView {
                 }
             }
             .allowsHitTesting(hasControls)
-            .accessibilityHidden(!hasControls)
+            // Never "not hidden", which would show VoiceOver the system volume
+            // slider the controls keep out of sight.
+            .accessibilityHidden(true, isEnabled: !hasControls)
     }
 
     #if os(tvOS)

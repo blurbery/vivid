@@ -33,7 +33,7 @@ iPhone and iPad animate its frame, since their screens have other shapes.
 Its frames are exact, and nothing in the picture may ignore the safe area: SwiftUI stretches a view that does as soon as it touches the safe area's edge, which a preview under the status bar does.
 On iPhone the picture turns as it grows while the screen and the page stay upright, and the screen turns only once the picture covers it, without animation; going back it stands up first.
 The page keeps its size and layout meanwhile, and the status bar changes only while the page is out of sight, because it moves the safe area on iPad.
-At full screen it's the normal player with the normal controls.
+At full screen it's the normal player with the normal controls, and VoiceOver reads only the player.
 In the preview it has no controls, focus, gestures or keyboard shortcuts, and leaves the status bar, orientation, idle timer, theme music and Picture in Picture alone.
 
 What follows a title comes from the channel through `PlayerProgramme` in place of the queue, Shuffle and the series order.
@@ -41,6 +41,8 @@ In the preview the next title follows by itself, whatever Auto-play says, and au
 At full screen the normal Next Up offers the channel's next title.
 A viewer who has stayed with the timetable gets each title at its time.
 Up to 10 seconds either way is let go, so load times don't add up; up to two minutes late is made up at the start of the next title, and up to 45 seconds early is waited out.
+A file can be minutes shorter than its listed length, and then the next title starts at once, ahead of the timetable.
+The channel still counts as with the timetable, and a press, Back to Live, a failed title or coming back to the app never starts the title that ended again.
 Anyone who has paused, rewound or started over gets the next title from its beginning.
 A title that can't play is reported to `LiveStore` and skipped, three times in a row at most; a server that can't be reached stops Live at once with its message.
 
