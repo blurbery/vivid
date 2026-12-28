@@ -51,6 +51,9 @@ struct MediaCard: View {
     /// iPhone and iPad: runs as a card with a content id opens item detail
     /// itself, where `action` isn't called.
     let onOpen: (() -> Void)?
+    /// What Add to Live makes a channel from: the series or collection the
+    /// card stands for. Nil for a film or an episode, which offer nothing.
+    let liveSource: LiveSource?
 
     @State private var watchedOverride: Bool?
     @State private var favoriteOverride: Bool?
@@ -91,7 +94,8 @@ struct MediaCard: View {
         episodeAccessibilityLabel: String? = nil,
         homeEpisode: SectionItem? = nil,
         onUserStateChanged: ((MediaItemUserState) -> Void)? = nil,
-        onOpen: (() -> Void)? = nil
+        onOpen: (() -> Void)? = nil,
+        liveSource: LiveSource? = nil
     ) {
         self.title = title
         self.posterUrl = posterUrl
@@ -114,6 +118,15 @@ struct MediaCard: View {
         self.homeEpisode = homeEpisode
         self.onUserStateChanged = onUserStateChanged
         self.onOpen = onOpen
+        self.liveSource = liveSource
+    }
+
+    /// The card as Live's picker would show it, made only when its menu
+    /// needs it.
+    private func liveCandidate() -> LiveCandidate? {
+        guard let liveSource else { return nil }
+        let poster = posterUrl.isEmpty ? [] : [LiveCandidate.Artwork(url: posterUrl, thumbhash: thumbhash)]
+        return LiveCandidate(source: liveSource, name: title, posters: poster)
     }
 
     // MARK: State
@@ -267,7 +280,7 @@ struct MediaCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
-        .personalListContextMenu(personalListItems)
+        .personalListContextMenu(personalListItems, live: liveCandidate, open: open)
         .frame(width: size.width)
     }
 
@@ -355,7 +368,7 @@ struct MediaCard: View {
         )
         .tvSeriesPlayWait(playsSeries ? contentId : nil, isFocused: isCardFocused)
         .onPlayPauseCommand(perform: playAction)
-        .modifier(CardContextMenu(isEnabled: hasContextMenu) { contextMenuItems })
+        .modifier(CardContextMenu(isEnabled: hasContextMenu, live: liveCandidate, open: action) { contextMenuItems })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
     }
@@ -429,17 +442,24 @@ struct MediaCard: View {
 }
 
 #if os(tvOS)
-/// A context menu only when there is something to put in it.
+/// A context menu only when there is something to put in it. While the
+/// Live tab is on, a series or collection card's menu ends with Add to Live,
+/// and one with nothing else gains Open and Add to Live.
 private struct CardContextMenu<MenuItems: View>: ViewModifier {
     let isEnabled: Bool
+    let live: () -> LiveCandidate?
+    let open: () -> Void
     @ViewBuilder let items: () -> MenuItems
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if isEnabled {
-            content.contextMenu { items() }
+            content.contextMenu {
+                items()
+                AddToLiveMenuRow(candidate: live)
+            }
         } else {
-            content
+            content.addToLiveMenu(live, open: open)
         }
     }
 }

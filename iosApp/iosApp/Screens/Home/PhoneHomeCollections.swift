@@ -89,6 +89,12 @@ struct PhoneHomeCollectionsRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(libraryCollectionAccessibilityLabel(entry.collection))
+        .addToLiveMenu({ LiveCandidate(collection: entry.collection, libraryID: entry.libraryID) }) {
+            router.navigate(to: .libraryCollection(
+                libraryId: entry.libraryID, collectionId: entry.id,
+                title: entry.collection.name, kind: entry.collection.kind ?? .regular
+            ))
+        }
     }
 
     /// The name, and the title count when captions show metadata, following

@@ -505,6 +505,14 @@ enum TVDetailMoreMenuRows {
         }
     }
 
+    /// Add to Live or Remove from Live for a series, while the Live tab is
+    /// on. Nothing otherwise.
+    static func addToLive(seriesID: String, title: String, posterURL: String?, posterThumbhash: String?) -> some View {
+        AddToLiveMenuRow {
+            LiveCandidate(seriesID: seriesID, title: title, posterURL: posterURL, posterThumbhash: posterThumbhash)
+        }
+    }
+
     /// Plays the series' episodes in a random order.
     static func shuffle(action: @escaping () -> Void) -> some View {
         Button(action: action) {

@@ -132,7 +132,8 @@ extension TVMainTabView {
                 prefersDefaultFocus: isFirst,
                 namespace: scope,
                 onFocus: { lastFocusedKey = entry.key },
-                action: { open(entry, shelf: shelf) }
+                action: { open(entry, shelf: shelf) },
+                libraryID: entry.libraryId
             )
             .frame(maxWidth: .infinity)
             .onScrollVisibilityChange(threshold: 0.01) { isVisible in
@@ -450,6 +451,8 @@ private struct CollectionPosterCard: View {
     let namespace: Namespace.ID?
     let onFocus: () -> Void
     let action: () -> Void
+    /// The library the collection was read from, for Add to Live.
+    let libraryID: Int
 
     @FocusState private var isFocused: Bool
 
@@ -473,6 +476,7 @@ private struct CollectionPosterCard: View {
             .buttonStyle(.card)
             .focused($isFocused)
             .applyDefaultFocusIfNeeded(prefersDefaultFocus, namespace: namespace)
+            .addToLiveMenu({ LiveCandidate(collection: collection, libraryID: libraryID) }, open: action)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityText)
             .accessibilityAddTraits(.isButton)

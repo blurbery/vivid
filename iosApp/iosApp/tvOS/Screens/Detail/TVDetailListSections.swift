@@ -93,6 +93,9 @@ struct TVDetailListPeople: View {
                     .buttonStyle(TVDetailListItemStyle(isCurrent: false, cornerRadius: 24))
                     .focused($focusedId, equals: person.id)
                     .disabled(!focus.canFocus(isCurrent: person.id == current))
+                    .addToLiveMenu({ .person(person) }) {
+                        if let id = person.personId { onSelect(id) }
+                    }
                     .accessibilityLabel(Text(verbatim: [person.name, person.role].compactMap { $0 }.joined(separator: ", ")))
                 }
             }

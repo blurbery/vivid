@@ -170,16 +170,19 @@ extension View {
     }
 
     /// A poster's list menu, starting with Play Next Episode on a series. A
-    /// poster without the menu gains none.
+    /// poster without the menu gains none, unless it's a series and the Live
+    /// tab is on: then every series poster's menu ends with Add to Live.
     @ViewBuilder
-    func tvPosterMenu(_ items: PersonalListMenuItems?, playNext: (() -> Void)?) -> some View {
+    func tvPosterMenu(_ items: PersonalListMenuItems?, playNext: (() -> Void)?,
+                      live: @escaping () -> LiveCandidate?, open: @escaping () -> Void) -> some View {
         if let items, let playNext {
             contextMenu {
                 TVPlayNextEpisodeButton(action: playNext)
                 items
+                AddToLiveMenuRow(candidate: live)
             }
         } else {
-            personalListContextMenu(items)
+            personalListContextMenu(items, live: live, open: open)
         }
     }
 }

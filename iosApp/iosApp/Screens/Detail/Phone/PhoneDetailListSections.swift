@@ -177,6 +177,9 @@ struct MobileDetailListPeople: View {
                     cell(person, photo: isPad ? CGSize(width: 52, height: 70) : CGSize(width: 44, height: 58))
                 }
                 .buttonStyle(.plain)
+                .addToLiveMenu({ .person(person) }) {
+                    if let id = person.personId { onSelect(id) }
+                }
                 .accessibilityLabel(Text(verbatim: [person.name, person.role].compactMap { $0 }.joined(separator: ", ")))
             }
         }

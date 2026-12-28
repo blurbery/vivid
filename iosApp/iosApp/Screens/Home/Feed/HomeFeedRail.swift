@@ -584,19 +584,32 @@ private struct HomeCardMenu: ViewModifier {
         onSetWatched != nil || item.userState != nil || removesFromContinueWatching
     }
 
+    @Environment(AppRouter.self) private var router
+
     @ViewBuilder
     func body(content: Content) -> some View {
         if hasActions {
             content
-                .contextMenu { menuItems }
+                .contextMenu {
+                    menuItems
+                    AddToLiveMenuRow(candidate: liveCandidate)
+                }
                 .onChange(of: item.userState) {
                     playedOverride = nil
                     favoriteOverride = nil
                     watchlistOverride = nil
                 }
         } else {
-            content
+            content.addToLiveMenu(liveCandidate) { router.presentItemDetail(contentId: item.contentId) }
         }
+    }
+
+    /// The series the card stands for, made only when its menu needs it.
+    /// Nil for a film or an episode.
+    private func liveCandidate() -> LiveCandidate? {
+        guard VividMediaType.isSeries(item.type), !item.contentId.isEmpty else { return nil }
+        return LiveCandidate(seriesID: item.contentId, title: item.title, posterURL: item.posterUrl,
+                             posterThumbhash: item.posterThumbhash)
     }
 
     @ViewBuilder

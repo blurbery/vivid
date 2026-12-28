@@ -66,6 +66,11 @@ struct TVStudiosNetworksRow: View {
                             .buttonStyle(.card)
                             .focused($focusedTile, equals: id)
                             .accessibilityLabel(store.brand(id)?.name ?? id)
+                            .addToLiveMenu({ LiveCandidate(brandID: id, name: store.brand(id)?.name ?? id) }) {
+                                lastTile = id
+                                onOpen()
+                                router.navigate(to: .studioNetwork(brandId: id))
+                            }
                         }
                     }
                 }
