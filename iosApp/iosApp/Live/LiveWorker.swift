@@ -1,0 +1,446 @@
+import Foundation
+
+/// What reading a channel came to.
+struct LiveReading: Sendable {
+    var status: LiveStore.Status
+    var timeline: LiveTimeline?
+    var window = LiveWindow()
+    /// When the channel next needs looking at.
+    var checkAt: Date
+}
+
+/// A stretch of a timetable worked out ahead, so reading it costs nothing.
+struct LiveWindow: Sendable {
+    /// Two hours past what the guide shows, so it's made again every two.
+    static let ahead: TimeInterval = Double(LiveStore.hoursAhead + 2) * 3600
+    static let behind: TimeInterval = 2 * 3600
+
+    var start = Date.distantPast
+    var end = Date.distantPast
+    var programmes: [LiveProgramme] = []
+
+    init() {}
+
+    init(_ timeline: LiveTimeline, now: Date) {
+        start = now.addingTimeInterval(-Self.behind)
+        end = now.addingTimeInterval(Self.ahead)
+        programmes = timeline.programmes(from: start, to: end)
+    }
+}
+
+/// Reads line-ups and works out timetables for one server and profile, away
+/// from the main actor.
+actor LiveWorker {
+    /// Line-ups are read again once a day.
+    static let refreshInterval: TimeInterval = 24 * 3600
+    /// After a failure, and before Silo's signed artwork links expire.
+    static let retryDelay: TimeInterval = 5 * 60
+    static let artworkLead: TimeInterval = 15 * 60
+    /// A title that couldn't play is left out this long on this device.
+    static let blockedFor: TimeInterval = 24 * 3600
+    /// Films without a length that get their own read each time a line-up is
+    /// read. The rest wait for the next one.
+    static let lengthReads = 12
+    static let detailLifetime: TimeInterval = 7 * 24 * 3600
+    /// How long the episodes of series whose turn has passed are kept.
+    static let restingEpisodes: TimeInterval = 3 * 24 * 3600
+
+    let scope: LiveScope
+    private let server: LiveServer
+    private let disk: LiveDiskCache
+    private var lineups: [String: LiveLineup] = [:]
+    private var blocked: [String: Date]?
+
+    init(scope: LiveScope, server: LiveServer, disk: LiveDiskCache) {
+        self.scope = scope
+        self.server = server
+        self.disk = disk
+    }
+
+    // MARK: Channels
+
+    /// The channel from its saved line-up alone. Nil when that isn't enough
+    /// to say what's on now.
+    func saved(_ channel: LiveChannel, now: Date = Date()) async -> LiveReading? {
+        guard let line = await lineup(channel.id) else { return nil }
+        var timeline = LiveTimeline(channel, pools: pools(line, channel, now: now))
+        guard !Self.isBehind(timeline, channel) else { return nil }
+        timeline.block(await blockedNow(now))
+        let reading = reading(timeline, line: line, now: now)
+        return reading.window.programmes.contains { $0.isOn(at: now) } ? reading : nil
+    }
+
+    /// Brings a channel up to date, reading the server only for what's
+    /// missing, old or no longer matches the channel's synced place. Nil when
+    /// it was cancelled. The timeline's channel differs from `channel` when
+    /// its titles changed and it carries on from a new place.
+    func refresh(_ channel: LiveChannel, showing: LiveTimeline?, movedAt: Date = .distantPast, force: Bool = false,
+                 now: Date = Date()) async -> LiveReading? {
+        let known = await lineup(channel.id)
+        // What's on by the titles known so far, for any new ones to follow.
+        let before = showing?.renamed(channel) ?? known.map { LiveTimeline(channel, pools: pools($0, channel, now: now)) }
+        do {
+            // Once is enough: two devices may never see quite the same titles.
+            let isBehind = before.map { Self.isBehind($0, channel) } ?? false
+            let catchesUp = isBehind && (known.map { $0.titlesReadAt < movedAt } ?? true)
+            var line: LiveLineup
+            var channel = channel
+            if let known, !force, !catchesUp, !needsTitles(known, now: now) {
+                line = known
+            } else {
+                line = try await readTitles(channel.source, previous: known, now: now)
+            }
+            // A studio that has grown past what plays at once, or shrunk a
+            // long way back, begins taking turns or stops.
+            let rotation = channel.source.kind == .series ? nil : channel.rotation
+            let suits = rotation?.suits(line.titles) ?? (LiveRotation(line.titles) == nil)
+            if !suits {
+                channel.rotation = LiveRotation(line.titles)
+                channel.anchor = now
+            }
+            let pools = try await loadedPools(&line, channel, force: force || catchesUp, now: now)
+            if line != known { keep(line, for: channel.id) }
+            let seconds = Int(now.timeIntervalSince1970)
+            var timeline: LiveTimeline
+            if let before, !before.isEmpty {
+                timeline = suits ? before.changing(to: pools, now: seconds) : before.handingOver(to: channel, pools: pools, now: seconds)
+            } else {
+                timeline = LiveTimeline(channel, pools: pools)
+            }
+            timeline.block(await blockedNow(now))
+            return Task.isCancelled ? nil : reading(timeline, line: line, now: now)
+        } catch {
+            if Task.isCancelled || error is CancellationError { return nil }
+            return await failed(channel, error, known: known, before: before, now: now)
+        }
+    }
+
+    private func failed(_ channel: LiveChannel, _ error: Error, known: LiveLineup?, before: LiveTimeline?, now: Date) async -> LiveReading {
+        let retry = now.addingTimeInterval(Self.retryDelay)
+        if LiveLibraryReader.isGone(error) {
+            // The titles it last had may be gone as well. If it comes back,
+            // the clock says where it has got to.
+            forget(channel.id)
+            return LiveReading(status: .unavailable, checkAt: retry)
+        }
+        guard let known, var timeline = before else { return LiveReading(status: .failed, checkAt: retry) }
+        timeline.block(await blockedNow(now))
+        var reading = reading(timeline, line: known, now: now)
+        // The titles are known, but not the ones on now.
+        if reading.status == .ready, !reading.window.programmes.contains(where: { $0.isOn(at: now) }) { reading.status = .failed }
+        reading.checkAt = min(reading.checkAt, retry)
+        return reading
+    }
+
+    private func reading(_ timeline: LiveTimeline, line: LiveLineup, now: Date) -> LiveReading {
+        guard !timeline.isEmpty else {
+            let isWatched = timeline.channel.options.unwatchedOnly && line.isPlayable
+            return LiveReading(status: isWatched ? .allWatched : .empty, checkAt: line.titlesReadAt.addingTimeInterval(Self.refreshInterval))
+        }
+        let window = LiveWindow(timeline, now: now)
+        let short = window.end.addingTimeInterval(-Double(LiveStore.hoursAhead) * 3600)
+        let old = line.titlesReadAt.addingTimeInterval(Self.refreshInterval)
+        let next = min(short, old, Self.artworkEnds(window) ?? short)
+        return LiveReading(status: .ready, timeline: timeline, window: window, checkAt: max(next, now.addingTimeInterval(Self.retryDelay)))
+    }
+
+    /// The channel's synced place was worked out for titles this device
+    /// hasn't seen yet.
+    private static func isBehind(_ timeline: LiveTimeline, _ channel: LiveChannel) -> Bool {
+        timeline.pools.contains { set, pool in
+            channel.positions[set]?.lineup.map { $0 != pool.fingerprint } ?? false
+        }
+    }
+
+    /// Fifteen minutes before the first signed link in the window stops
+    /// working. Only what it shows is checked, not the whole library.
+    private static func artworkEnds(_ window: LiveWindow) -> Date? {
+        let titles = Dictionary(window.programmes.map { ($0.title.id, $0.title) }) { first, _ in first }.values
+        let links = titles.flatMap { [$0.posterURL, $0.backdropURL, $0.logoURL] }
+        return links.compactMap { $0.flatMap(SiloAPICompatibility.artworkExpiry) }.min()?.addingTimeInterval(-artworkLead)
+    }
+
+    private func needsTitles(_ line: LiveLineup, now: Date) -> Bool {
+        let age = now.timeIntervalSince(line.titlesReadAt)
+        if age < 0 || age >= Self.refreshInterval { return true }
+        // Links read a moment ago that are already ending would only be read
+        // again and again.
+        guard age > Self.retryDelay else { return false }
+        let links = line.titles.flatMap { [$0.posterURL, $0.backdropURL, $0.logoURL] }.prefix(60)
+        let ends = links.compactMap { $0.flatMap(SiloAPICompatibility.artworkExpiry) }.min()
+        return ends.map { $0 <= now.addingTimeInterval(Self.artworkLead) } ?? false
+    }
+
+    // MARK: Changing
+
+    /// The channel with other options or another seed, with what's on now
+    /// playing out first.
+    func changed(_ old: LiveChannel, to channel: LiveChannel, showing: LiveTimeline?, now: Date = Date()) async throws -> LiveReading {
+        guard var line = await lineup(old.id) else { throw LiveServer.StudioNotReady() }
+        let seconds = Int(now.timeIntervalSince1970)
+        let before = showing ?? LiveTimeline(old, pools: pools(line, old, now: now))
+        let pools = try await loadedPools(&line, channel, force: false, now: now)
+        keep(line, for: channel.id)
+        var timeline = before.following(channel, pools: pools, now: seconds)
+        timeline.block(await blockedNow(now))
+        return reading(timeline, line: line, now: now)
+    }
+
+    // MARK: Line-ups
+
+    private func lineup(_ channelID: String) async -> LiveLineup? {
+        if let line = lineups[channelID] { return line }
+        let saved = await disk.readLineup(channelID, scope)
+        if let line = lineups[channelID] { return line }
+        lineups[channelID] = saved
+        return saved
+    }
+
+    func keep(_ line: LiveLineup, for channelID: String) {
+        lineups[channelID] = line
+        disk.writeLineup(line, channelID, scope)
+    }
+
+    func forget(_ channelID: String) {
+        lineups[channelID] = nil
+        disk.remove(channelID, scope)
+    }
+
+    private func readTitles(_ source: LiveSource, previous: LiveLineup?, now: Date) async throws -> LiveLineup {
+        let auth = try await server.signIn()
+        let listing = try await server.listing(source, auth)
+        var line = LiveLineup(titlesReadAt: now)
+        line.titles = listing.titles
+        line.listedSeries = Set(listing.episodes.keys)
+        let listed = Set(listing.titles.map(\.id))
+        if let previous {
+            line.episodes = previous.episodes.filter { listed.contains($0.key) }
+            line.episodesReadAt = previous.episodesReadAt.filter { listed.contains($0.key) }
+            line.seasons = previous.seasons.filter { listed.contains($0.key) }
+            line.details = previous.details.filter { listed.contains($0.key) && now.timeIntervalSince($0.value.readAt) < Self.detailLifetime }
+        }
+        line.episodes.merge(listing.episodes) { _, new in new }
+        line.applyDetails()
+        // The length of films the list sent without one. One that still has
+        // none is left out of the channel.
+        let missing = line.titles.filter { $0.kind == .movie && $0.seconds == nil && line.details[$0.id] == nil }
+            .prefix(Self.lengthReads).map(\.id)
+        if !missing.isEmpty {
+            line.details.merge(await details(of: missing, auth: auth, now: now)) { _, new in new }
+            line.applyDetails()
+        }
+        try Task.checkCancellation()
+        return line
+    }
+
+    private func pools(_ line: LiveLineup, _ channel: LiveChannel, variant: LiveVariant? = nil, sets: Set<Int>? = nil, now: Date) -> [Int: LivePool] {
+        var pools: [Int: LivePool] = [:]
+        for set in sets ?? Self.sets(channel, now: now) {
+            // Half a set would give other titles than the whole one.
+            guard Self.series(in: line, channel, sets: [set]).allSatisfy({ line.episodes[$0] != nil }) else { continue }
+            pools[set] = LivePool(line, variant: variant ?? LiveVariant(channel), seed: channel.seed, rotation: channel.rotation, set: set)
+        }
+        return pools
+    }
+
+    private static func series(in line: LiveLineup, _ channel: LiveChannel, sets: Set<Int>) -> [String] {
+        line.titles.filter { title in
+            title.kind == .series && (channel.rotation.map { sets.contains($0.set(of: title.id, seed: channel.seed)) } ?? true)
+        }.map(\.id)
+    }
+
+    private static func sets(_ channel: LiveChannel, now: Date, isEmpty: (Int) -> Bool = { _ in false }) -> Set<Int> {
+        LiveTimeline.sets(channel, from: now, to: now.addingTimeInterval(LiveWindow.ahead), isEmpty: isEmpty)
+    }
+
+    /// The sets on now and next, with their series' episodes read. A set that
+    /// turns out to have nothing to play brings in the one that stands in.
+    private func loadedPools(_ line: inout LiveLineup, _ channel: LiveChannel, force: Bool, now: Date) async throws -> [Int: LivePool] {
+        var loaded: [Int: LivePool] = [:]
+        while true {
+            let sets = Self.sets(channel, now: now) { loaded[$0]?.isEmpty == true }.subtracting(loaded.keys)
+            guard !sets.isEmpty else { break }
+            try await readEpisodes(&line, of: Self.series(in: line, channel, sets: sets), force: force, now: now)
+            loaded.merge(pools(line, channel, sets: sets, now: now)) { _, new in new }
+        }
+        if channel.rotation != nil {
+            let old = line.episodesReadAt.filter { now.timeIntervalSince($0.value) > Self.restingEpisodes }.keys
+            for series in old {
+                line.episodes[series] = nil
+                line.seasons[series] = nil
+                line.episodesReadAt[series] = nil
+            }
+        }
+        return loaded
+    }
+
+    /// Any series that fails fails the whole read, so a channel never quietly
+    /// loses part of its library.
+    private func readEpisodes(_ line: inout LiveLineup, of series: [String], force: Bool, now: Date) async throws {
+        let due = series.filter { id in
+            guard !line.listedSeries.contains(id) else { return false }
+            guard !force, line.episodes[id] != nil, let readAt = line.episodesReadAt[id] else { return true }
+            return now.timeIntervalSince(readAt) >= Self.refreshInterval || readAt > now
+        }
+        guard !due.isEmpty else { return }
+        let server = server, auth = try await server.signIn()
+        try await withThrowingTaskGroup(of: (String, LiveServer.SeriesEpisodes).self) { group in
+            for id in due {
+                let known = line.episodes[id].map { LiveServer.SeriesEpisodes(episodes: $0, seasons: line.seasons[id] ?? []) }
+                group.addTask { (id, try await server.episodes(id, force ? nil : known, auth)) }
+            }
+            for try await (id, read) in group {
+                line.episodes[id] = read.episodes
+                line.seasons[id] = read.seasons
+                line.episodesReadAt[id] = now
+            }
+        }
+    }
+
+    private func details(of ids: [String], auth: LiveServer.Auth?, now: Date) async -> [String: LiveTitleDetail] {
+        let server = server
+        return await withTaskGroup(of: (String, LiveTitleDetail?).self) { group in
+            for id in ids {
+                group.addTask {
+                    let title = try? await server.title(id, auth)
+                    return (id, title.map { LiveTitleDetail(seconds: $0.seconds, logoURL: $0.logoURL, readAt: now) })
+                }
+            }
+            var details: [String: LiveTitleDetail] = [:]
+            for await (id, detail) in group { details[id] = detail }
+            return details
+        }
+    }
+
+    // MARK: Logos
+
+    /// Titles in the timetable still without a logo, soonest first. Home's
+    /// studio index holds none, and neither do lists from Silo servers
+    /// before v2, so those channels read each title they show once a week.
+    func titlesNeedingLogos(_ channel: LiveChannel, _ programmes: [LiveProgramme], now: Date = Date()) async -> [String] {
+        guard let line = await lineup(channel.id) else { return [] }
+        let hasLogos = line.titles.contains { $0.logoURL != nil && line.details[$0.id]?.logoURL == nil }
+        guard channel.source.kind == .studio || !hasLogos else { return [] }
+        var seen = Set<String>()
+        return programmes.filter { $0.end > now && $0.title.logoURL == nil && line.details[$0.title.id] == nil }
+            .map(\.title.id).filter { seen.insert($0).inserted }
+    }
+
+    func readLogos(_ ids: [String], for channelID: String, now: Date = Date()) async -> [String: LiveTitleDetail] {
+        guard let auth = try? await server.signIn() else { return [:] }
+        let found = await details(of: ids, auth: auth, now: now)
+        guard !found.isEmpty, var line = await lineup(channelID) else { return found }
+        line.details.merge(found) { _, new in new }
+        line.applyDetails()
+        keep(line, for: channelID)
+        return found
+    }
+
+    // MARK: Watched and left out
+
+    /// Records a watched mark. Returns the channels it changes.
+    func setWatched(_ contentID: String, _ watched: Bool, in channels: [LiveChannel]) async -> [String] {
+        var changed: [String] = []
+        var isKnown = false
+        for channel in channels {
+            guard var line = await lineup(channel.id) else { continue }
+            isKnown = isKnown || line.contains(contentID)
+            guard line.setWatched(contentID, watched) else { continue }
+            keep(line, for: channel.id)
+            changed.append(channel.id)
+        }
+        // A whole season has an ID no line-up holds. Asking what it is only
+        // matters to a channel that leaves out what's watched.
+        guard !isKnown, channels.contains(where: { $0.options.unwatchedOnly && !(lineups[$0.id]?.episodes.isEmpty ?? true) }),
+              let auth = try? await server.signIn(), let season = try? await server.season(contentID, auth) else { return changed }
+        for channel in channels {
+            guard var line = await lineup(channel.id),
+                  line.setWatched(series: season.seriesID, season: season.number, watched) else { continue }
+            keep(line, for: channel.id)
+            changed.append(channel.id)
+        }
+        return changed
+    }
+
+    func block(_ contentID: String, now: Date = Date()) async {
+        var all = await allBlocked(now: now)
+        all[contentID] = now.addingTimeInterval(Self.blockedFor)
+        blocked = all
+        disk.writeBlocked(all, scope)
+    }
+
+    private func allBlocked(now: Date) async -> [String: Date] {
+        if blocked == nil {
+            let saved = await disk.readBlocked(scope)
+            if blocked == nil { blocked = saved }
+        }
+        let current = (blocked ?? [:]).filter { $0.value > now }
+        blocked = current
+        return current
+    }
+
+    private func blockedNow(_ now: Date) async -> Set<String> { Set(await allBlocked(now: now).keys) }
+
+    // MARK: Setting up
+
+    /// Everything the line-up needs, with the titles ready for each option,
+    /// so changing one on the page waits for nothing.
+    func draft(_ candidate: LiveCandidate, channel: LiveChannel, isNew: Bool, now: Date) async throws -> LiveDraft {
+        let isSeries = candidate.source.kind == .series
+        let known = isNew ? nil : await lineup(channel.id)
+        var channel = channel
+        var line: LiveLineup
+        // A series shows its episodes' own pictures, so theirs are renewed
+        // too. Other channels show posters only.
+        let isEnding = known?.hasEndingArtwork(now: now) ?? false
+        if let known, !needsTitles(known, now: now), !isEnding {
+            line = known
+        } else {
+            line = try await readTitles(candidate.source, previous: known, now: now)
+        }
+        if isNew, !isSeries { channel.rotation = LiveRotation(line.titles) }
+        _ = try await loadedPools(&line, channel, force: isSeries && isEnding, now: now)
+        // The edited channel keeps the titles it's showing until it's next
+        // read, so opening the set-up never moves it.
+        var pools: [LiveVariant: [Int: LivePool]] = [:]
+        for unwatchedOnly in [false, true] {
+            for playsInOrder in isSeries ? [false, true] : [false] {
+                let variant = LiveVariant(isSeries: isSeries, options: LiveOptions(playsInOrder: playsInOrder, unwatchedOnly: unwatchedOnly))
+                pools[variant] = self.pools(line, channel, variant: variant, now: now)
+            }
+        }
+        let episodes = isSeries ? line.titles.first.flatMap { line.episodes[$0.id] } ?? [] : []
+        var candidate = candidate
+        if candidate.posters.isEmpty, candidate.source.kind == .collection || isSeries {
+            candidate.posters = line.titles.lazy.compactMap { title in
+                title.posterURL.map { LiveCandidate.Artwork(url: $0, thumbhash: title.posterThumbhash) }
+            }.prefix(isSeries ? 1 : 3).map { $0 }
+        }
+        return LiveDraft(
+            candidate: candidate, titles: line.titles, episodes: episodes, count: isSeries ? episodes.count : line.titles.count,
+            totalSeconds: line.totalSeconds, seed: channel.seed, anchor: channel.anchor, editing: isNew ? nil : channel,
+            openedAt: now, rotation: channel.rotation, lineup: line, pools: pools
+        )
+    }
+}
+
+private extension LiveLineup {
+    /// The set-up shows the first few titles or episodes, so theirs are the
+    /// links that matter there.
+    func hasEndingArtwork(now: Date) -> Bool {
+        let stills = titles.count == 1 ? titles.first.flatMap { episodes[$0.id] } ?? [] : []
+        let links = titles.prefix(12).map(\.posterURL) + stills.prefix(12).map(\.stillURL)
+        let ends = links.compactMap { $0.flatMap(SiloAPICompatibility.artworkExpiry) }.min()
+        return ends.map { $0 < now.addingTimeInterval(LiveWorker.artworkLead) } ?? false
+    }
+
+    /// How long everything here runs. Series whose episodes haven't been read
+    /// count as long as the ones that have.
+    var totalSeconds: Double {
+        let films = titles.reduce(0) { $0 + ($1.seconds ?? 0) }
+        let read = titles.compactMap { episodes[$0.id] }.map { $0.reduce(0) { $0 + ($1.seconds ?? 0) } }
+        guard !read.isEmpty else { return films }
+        let series = titles.filter { $0.kind == .series }.count
+        return films + read.reduce(0, +) / Double(read.count) * Double(series)
+    }
+}

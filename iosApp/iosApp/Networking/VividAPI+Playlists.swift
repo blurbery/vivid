@@ -17,4 +17,15 @@ extension VividAPI {
             query: ["offset": String(offset), "limit": String(limit)]
         )
     }
+
+    /// The same page decoded into the caller's own shape, for fields
+    /// `BrowseItem` doesn't keep.
+    func playlistItems<Page: Decodable & Sendable>(
+        playlistId: String, offset: Int, limit: Int, as _: Page.Type, expectedAuth: CapturedOrdinaryRequestAuth?
+    ) async throws -> Page {
+        try await http.get(
+            "/api/v1/playlists/\(playlistId)/items",
+            query: ["offset": String(offset), "limit": String(limit)], expectedAuth: expectedAuth
+        )
+    }
 }

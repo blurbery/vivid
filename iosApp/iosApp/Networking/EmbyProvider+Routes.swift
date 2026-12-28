@@ -96,6 +96,10 @@ extension EmbyAdapter {
             let result = try await items("/Shows/\(EmbyConnection.id(route.parts[4]))/Episodes", query: Self.episodesQuery(season: route.parts[6]))
             return ["episodes": result["items"] ?? []]
         }
+        if let series = route.capture("catalog/series/*/episodes"), method == "GET" {
+            let result = try await items("/Shows/\(EmbyConnection.id(series))/Episodes", query: Self.wholeSeriesQuery)
+            return ["episodes": result["items"] ?? []]
+        }
         if route.parts.count == 4, ["favorites", "watched"].contains(route.parts[2]) {
             return try await userDataRoute(route.parts[2], id: route.parts[3], method: method)
         }
@@ -293,6 +297,14 @@ extension EmbyAdapter {
             "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
         ]
     }
+
+    /// Every episode of a series that has a file, for Live. The files are
+    /// asked for because an episode without any reads as missing, but not
+    /// their tracks, which a long series has thousands of.
+    static let wholeSeriesQuery = [
+        "Fields": "PremiereDate,Overview,MediaSources,UserData", "IsMissing": "false", "Recursive": "false",
+        "IncludeItemTypes": "Episode", "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
+    ]
 
     /// An item's files for the download menus.
     static let fileFields = "MediaSources,MediaStreams"

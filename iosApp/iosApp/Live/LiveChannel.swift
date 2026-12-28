@@ -58,9 +58,30 @@ struct LiveChannel: Codable, Identifiable, Hashable, Sendable {
     var seed: UInt64
     /// Where the timetable starts counting from, in whole seconds.
     var anchor: Date
+    /// Set when it has more series than it can play at once.
+    var rotation: LiveRotation?
+    /// Where the channel stood when its titles last changed, by set. A
+    /// channel without a rotation has one set, 0.
+    var positions: [Int: LivePosition] = [:]
 
     var id: String { source.channelID }
     var name: String { options.name ?? sourceName }
+}
+
+/// A channel's place at one moment, from which every other moment follows.
+/// Everything else comes from the clock, so this is all that's kept.
+struct LivePosition: Codable, Hashable, Sendable {
+    /// Seconds since 1970, or into the set's own time in a rotation.
+    var time: Int
+    var round = 0
+    /// How far into the round's shuffle it was. Nil at the round's start.
+    var after: UInt64?
+    /// How many episodes on each series is from where the round's number
+    /// alone would put it, for those that aren't.
+    var skips: [String: Int] = [:]
+    /// The titles this was worked out for (`LivePool.fingerprint`), so a
+    /// second device that sees the same change doesn't move the channel too.
+    var lineup: UInt64?
 }
 
 /// A film or series as Live needs it.

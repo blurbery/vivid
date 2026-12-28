@@ -57,18 +57,10 @@ extension EmbyAdapter: MediaServerClient {
         }
         if expecting == EpisodesResponse.self,
            route.parts.count == 8, route.parts[2] == "catalog", route.parts[3] == "series", route.parts[7] == "episodes" {
-            let page = try await typedItems(
-                "/Shows/\(EmbyConnection.id(route.parts[4]))/Episodes", query: Self.episodesQuery(season: route.parts[6])
-            )
-            return EpisodesResponse(episodes: try page.items.map { item in
-                guard let episode = item.episodeListItem else {
-                    throw MediaServerItem.missingField(
-                        item.seasonNumber == nil ? "seasonNumber" : "episodeNumber",
-                        in: String(describing: EpisodesResponse.self)
-                    )
-                }
-                return episode
-            })
+            return try await typedEpisodes(seriesID: route.parts[4], query: Self.episodesQuery(season: route.parts[6]))
+        }
+        if expecting == EpisodesResponse.self, let series = route.capture("catalog/series/*/episodes") {
+            return try await typedEpisodes(seriesID: series, query: Self.wholeSeriesQuery)
         }
         if expecting == EpisodeFilesResponse.self, let id = route.capture("catalog/items/*/files") {
             let raw = try await typedItem(id, fields: Self.fileFields)
@@ -80,6 +72,20 @@ extension EmbyAdapter: MediaServerClient {
     }
 
     // MARK: - Fetching
+
+    /// A season's episodes, or a whole series' without a season in `query`.
+    private func typedEpisodes(seriesID: String, query: [String: String]) async throws -> EpisodesResponse {
+        let page = try await typedItems("/Shows/\(EmbyConnection.id(seriesID))/Episodes", query: query)
+        return EpisodesResponse(episodes: try page.items.map { item in
+            guard let episode = item.episodeListItem else {
+                throw MediaServerItem.missingField(
+                    item.seasonNumber == nil ? "seasonNumber" : "episodeNumber",
+                    in: String(describing: EpisodesResponse.self)
+                )
+            }
+            return episode
+        })
+    }
 
     /// ``rawItem(_:fields:)`` as a DTO.
     func typedItem(_ id: String, fields: String = EmbyAdapter.fields) async throws -> EmbyItemDTO {
