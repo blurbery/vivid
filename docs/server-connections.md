@@ -1304,6 +1304,7 @@ Saved-account storage alone does not establish provider compatibility.
 
 Live turns a collection or playlist, a whole series, a studio or network, or a person into a channel that runs by the clock.
 The tab is off by default, and nothing below happens until its page is opened or Add to Live is used.
+Turning the tab off again stops all of it: Live asks the server for nothing, whatever is watched or synced meanwhile, and catches up when its page is next opened.
 
 #### What syncs
 
@@ -1358,6 +1359,7 @@ Requests are pinned to the server, sign-in and profile they began under, and Liv
 
 A line-up is read again once a day, or every two hours with Unwatched Only on, sooner when Silo's signed artwork links are about to expire, and when another device has moved the channel for titles this one hasn't seen.
 A failed read keeps the saved line-up and tries again after five minutes.
+While Live's page is up every channel is checked once a minute, on the device, for whether it's time to read it again.
 Line-ups are kept compressed in the device's caches, apart for each server and profile, and are read again if the system clears them.
 A collection's tile in the picker reads its first six titles once, as it comes into view, for its stacked posters.
 On Apple TV the same read says what's in it above the tiles, with the first title's background behind the words; a series, a studio and the people offered first bring theirs with the list, so no tile asks for anything more.

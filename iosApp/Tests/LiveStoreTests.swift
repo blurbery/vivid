@@ -12,6 +12,7 @@ final class LiveStoreTests: XCTestCase {
     private var saved: [LiveScope: Data] = [:]
     private var scope: LiveScope? = LiveScope(server: "server-a", profile: "one")
     private var folder: URL!
+    private var isOn = true
 
     override func setUp() async throws {
         server = StandInServer(LiveSample(films: 12, series: 3).lineup)
@@ -24,7 +25,7 @@ final class LiveStoreTests: XCTestCase {
 
     private func makeStore() -> LiveStore {
         LiveStore(environment: LiveEnvironment(
-            scope: { [weak self] in self?.scope }, server: server.server, disk: LiveDiskCache(folder: folder),
+            scope: { [weak self] in self?.scope }, isOn: { [weak self] in self?.isOn ?? false }, server: server.server, disk: LiveDiskCache(folder: folder),
             load: { [weak self] scope in self?.saved[scope] },
             save: { [weak self] data, scope in self?.saved[scope] = data }
         ))
@@ -104,6 +105,24 @@ final class LiveStoreTests: XCTestCase {
         XCTAssertEqual(store.channel(channel.id)?.name, "Mine")
     }
 
+    /// Left open until what was on has ended, a set-up follows what's on now.
+    func testAnEditLeftOpenStillFollowsWhatsOn() async throws {
+        server.lineup = LiveSample(films: 0, series: 1).lineup
+        for index in server.lineup.episodes["s0"]!.indices { server.lineup.episodes["s0"]![index].seconds = 60 }
+        let store = makeStore()
+        let channel = try await add(Self.series, to: store)
+        let worker = LiveWorker(scope: scope!, server: server.server, disk: LiveDiskCache(folder: nil))
+        // As if it had been opened five minutes ago.
+        var draft = try await worker.draft(Self.series, channel: channel, isNew: false, showing: nil, now: .now.addingTimeInterval(-300))
+        draft.scope = scope
+        let onNow = try XCTUnwrap(store.programme(channel.id))
+        let shown = store.preview(draft, options: LiveOptions(playsInOrder: true), limit: 4)
+        // A title may end between the two.
+        let isOn = shown.first?.contentID == onNow.contentID || shown.first?.contentID == store.programme(channel.id)?.contentID
+        XCTAssertTrue(isOn)
+        XCTAssertEqual(shown.dropFirst().first?.episode?.id, "s0x1x1")
+    }
+
     func testTenIsTheMostButAMergeKeepsMore() async throws {
         let store = makeStore()
         for index in 0..<10 { _ = try await add(Self.candidate("c\(index)"), to: store) }
@@ -119,8 +138,10 @@ final class LiveStoreTests: XCTestCase {
         saved[scope!] = LiveChannelsDocument.merged(mine, other).encoded
         store.reloadChannels()
         XCTAssertEqual(store.channels.count, 10)
+        store.pageAppeared()
         store.remove("collection.regular.c3")
         XCTAssertEqual(store.channels.count, 10, "The eleventh takes the place")
+        try await wait("the eleventh to load") { store.status("collection.regular.elsewhere") == .ready }
     }
 
     func testQuickAddMovingAndRemoving() async throws {
@@ -355,6 +376,165 @@ final class LiveStoreTests: XCTestCase {
         let next = try XCTUnwrap(store.programme(after: old))
         XCTAssertEqual(next.start, old.end)
         XCTAssertNotEqual(next.contentID, old.contentID)
+    }
+
+    /// With nothing else to play, it follows itself straight away.
+    func testTheOnlyTitleFollowsItself() async throws {
+        server.lineup.titles = [LiveSample.film("only", seconds: 3600)]
+        let store = makeStore()
+        let channel = try await add(Self.candidate(), to: store)
+        let onNow = try XCTUnwrap(store.programme(channel.id)), next = try XCTUnwrap(store.programme(after: onNow))
+        XCTAssertEqual(next.start, onNow.end)
+        XCTAssertEqual(next.contentID, "only")
+    }
+
+    func testAShuffleSurvivesOpeningTheAppAgain() async throws {
+        server.lineup.titles = (0..<3).map { LiveSample.film("f\($0)", seconds: 7200) }
+        let store = makeStore()
+        let channel = try await add(Self.candidate(), to: store)
+        store.pageAppeared()
+        for _ in 0..<8 {
+            store.shuffleAgain(channel.id)
+            let shown = store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600))
+            let second = makeStore()
+            second.pageAppeared()
+            try await wait("the same titles") { second.status(channel.id) == .ready }
+            XCTAssertEqual(second.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600)).map(\.id), shown.map(\.id))
+        }
+    }
+
+    // MARK: Looking again
+
+    /// Nothing asks a row with no titles what's on, so its next look can't
+    /// wait to be asked.
+    func testAnUnavailableChannelIsLookedAtAgain() async throws {
+        let store = makeStore()
+        let channel = try await add(Self.candidate(), to: store)
+        store.pageAppeared()
+        try await Task.sleep(for: .milliseconds(100))
+        server.failure = HTTPError.http(statusCode: 404, body: nil)
+        store.retry(channel.id)
+        try await wait("unavailable") { store.status(channel.id) == .unavailable }
+        server.failure = nil
+        store.refreshDue(at: .now.addingTimeInterval(60))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(store.status(channel.id), .unavailable, "Not before it's due")
+        store.refreshDue(at: .now.addingTimeInterval(LiveWorker.retryDelay + 1))
+        try await wait("it to come back") { store.status(channel.id) == .ready }
+    }
+
+    /// A spoiler has to be hidden again, so the guide needs telling.
+    func testAnEpisodeMarkedUnwatchedIsRedrawn() async throws {
+        server.lineup = LiveSample(films: 0, series: 1).lineup
+        for episode in server.lineup.episodes["s0"]! { server.setWatched(episode.id) }
+        let store = makeStore()
+        let channel = try await add(Self.series, to: store)
+        store.pageAppeared()
+        try await wait("its first look") { store.status(channel.id) == .ready }
+        try await Task.sleep(for: .milliseconds(100))
+        let onNow = try XCTUnwrap(store.programme(channel.id)), revision = store.revision(channel.id)
+        XCTAssertEqual(onNow.episode?.isWatched, true)
+        mark(onNow.contentID, false)
+        try await wait("the mark") { store.programme(channel.id)?.episode?.isWatched == false }
+        XCTAssertGreaterThan(store.revision(channel.id), revision)
+        XCTAssertEqual(store.programme(channel.id)?.id, onNow.id)
+    }
+
+    func testAChannelRemovedElsewhereTakesItsLineUp() async throws {
+        let store = makeStore()
+        let gone = try await add(Self.candidate("gone"), to: store), stays = try await add(Self.candidate("stays"), to: store)
+        store.pageAppeared()
+        try await wait("both line-ups") { savedLineups().count == 2 }
+        // Even with a read under way.
+        server.delay = .milliseconds(100)
+        store.retry(gone.id)
+        sync(store) { $0.remove(gone.id) }
+        try await wait("its line-up to go") { savedLineups().count == 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(savedLineups().count, 1)
+        // Or while Vivid was closed.
+        sync(makeStore()) { $0.remove(stays.id) }
+        let second = makeStore()
+        second.pageAppeared()
+        try await wait("the other to go") { savedLineups().isEmpty }
+    }
+
+    // MARK: Turned off
+
+    func testTurnedOffItAsksNothing() async throws {
+        let store = makeStore()
+        let channel = try await add(Self.series, to: store, options: LiveOptions(unwatchedOnly: true))
+        store.pageAppeared()
+        try await wait("its timetable") { store.status(channel.id) == .ready }
+        try await Task.sleep(for: .milliseconds(100))
+        isOn = false
+        let requests = server.requests
+        mark("a film nobody knows", true)
+        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        sync(store) { $0.set(LiveChannel(source: Self.candidate().source, sourceName: "New", seed: 1, anchor: .now)) }
+        store.refreshDue(at: .now.addingTimeInterval(48 * 3600))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(server.requests, requests)
+        // What happened meanwhile is caught up with once it's back.
+        server.lineup.titles.append(LiveSample.film("new", seconds: 6000))
+        isOn = true
+        store.pageAppeared()
+        try await wait("both channels") { store.channels.allSatisfy { store.status($0.id) == .ready } }
+        try await wait("a new read") { server.requests > requests + 2 }
+    }
+
+    // MARK: Big studios
+
+    private func bigStudio(seed: UInt64, anchor: Date, unwatchedOnly: Bool = false) -> LiveChannel {
+        LiveChannel(source: .studio(brandID: "b"), sourceName: "Studio", options: LiveOptions(unwatchedOnly: unwatchedOnly), seed: seed,
+                    anchor: anchor, rotation: LiveRotation(server.lineup.titles))
+    }
+
+    /// However the seed deals them, and with nothing saved.
+    func testABigStudioReadsTwoSetsOfSeriesAtMost() async throws {
+        server.lineup = LiveSample(films: 0, series: 36, episodes: 6).lineup
+        for seed in 0..<40 {
+            let worker = LiveWorker(scope: scope!, server: server.server, disk: LiveDiskCache(folder: nil)), before = server.episodeReads
+            let reading = await worker.refresh(bigStudio(seed: UInt64(seed), anchor: .now.addingTimeInterval(-24 * 3600)), showing: nil)
+            XCTAssertEqual(reading?.status, .ready, "Seed \(seed)")
+            XCTAssertLessThanOrEqual(server.episodeReads - before, LiveRotation.seriesLimit, "Seed \(seed)")
+        }
+    }
+
+    /// The server says these series aren't watched, though each episode is.
+    /// It's looked through a little at a time, and the one left is found.
+    func testAStudioWatchedNearlyToTheEndIsLookedThroughSlowly() async throws {
+        var lineup = LiveSample(films: 0, series: 120, episodes: 3).lineup
+        for id in lineup.episodes.keys where id != "s77" {
+            for index in lineup.episodes[id]!.indices { lineup.episodes[id]![index].isWatched = true }
+        }
+        server.lineup = lineup
+        var most = 0
+        for seed in 0..<6 {
+            let worker = LiveWorker(scope: scope!, server: server.server, disk: LiveDiskCache(folder: nil))
+            let channel = bigStudio(seed: UInt64(seed), anchor: .now, unwatchedOnly: true)
+            var looks = 0, before = 0, reading: LiveReading?
+            repeat {
+                before = server.episodeReads
+                reading = await worker.refresh(channel, showing: nil)
+                looks += 1
+                XCTAssertLessThanOrEqual(server.episodeReads - before, LiveRotation.seriesLimit)
+                if reading?.status == .loading { XCTAssertLessThan(try XCTUnwrap(reading).checkAt.timeIntervalSinceNow, 60) }
+            } while reading?.status == .loading && looks < 20
+            XCTAssertEqual(reading?.status, .ready)
+            XCTAssertEqual(reading?.window.programmes.first?.title.id, "s77")
+            most = max(most, looks)
+        }
+        XCTAssertGreaterThan(most, 1)
+    }
+
+    /// Whatever a guide asks for has been worked out already, right up to the
+    /// next time it's done.
+    func testEveryGuideReadsWhatsPreparedForIt() {
+        XCTAssertGreaterThanOrEqual(LiveWindow.ahead, Double(LiveStore.hoursAsked) * 3600 + LiveWindow.renewal)
+        #if os(iOS)
+        XCTAssertLessThanOrEqual(LivePhoneGuideMetrics.loadsAhead, TimeInterval(LiveStore.hoursAsked) * 3600)
+        #endif
     }
 }
 

@@ -57,6 +57,9 @@ actor LiveWorker {
     private let disk: LiveDiskCache
     private var lineups: [String: LiveLineup] = [:]
     private var blocked: [String: Date]?
+    /// Channels that have been removed, so a read still under way doesn't
+    /// put their line-ups back.
+    private var forgotten: Set<String> = []
 
     init(scope: LiveScope, server: LiveServer, disk: LiveDiskCache) {
         self.scope = scope
@@ -83,6 +86,7 @@ actor LiveWorker {
     /// its titles changed and it carries on from a new place.
     func refresh(_ channel: LiveChannel, showing: LiveTimeline?, movedAt: Date = .distantPast, force: Bool = false,
                  now: Date = Date()) async -> LiveReading? {
+        forgotten.remove(channel.id)
         let known = await lineup(channel.id)
         // What's on by the titles known so far, for any new ones to follow.
         let before = showing?.renamed(channel) ?? known.map { timeline(channel, $0, now: now) }
@@ -128,7 +132,7 @@ actor LiveWorker {
         if LiveLibraryReader.isGone(error) {
             // The titles it last had may be gone as well. If it comes back,
             // the clock says where it has got to.
-            forget(channel.id)
+            drop(channel.id)
             return LiveReading(status: .unavailable, checkAt: retry)
         }
         guard let known, var timeline = before else { return LiveReading(status: .failed, checkAt: retry) }
@@ -216,15 +220,31 @@ actor LiveWorker {
         return saved
     }
 
-    func keep(_ line: LiveLineup, for channelID: String) {
+    /// A channel being added or edited, with the line-up from its set-up.
+    func adopt(_ line: LiveLineup, for channelID: String) {
+        forgotten.remove(channelID)
+        keep(line, for: channelID)
+    }
+
+    private func keep(_ line: LiveLineup, for channelID: String) {
+        guard !forgotten.contains(channelID) else { return }
         lineups[channelID] = line
         disk.writeLineup(line, channelID, scope)
     }
 
+    /// The channel has been removed, here or on another device.
     func forget(_ channelID: String) {
+        forgotten.insert(channelID)
+        drop(channelID)
+    }
+
+    private func drop(_ channelID: String) {
         lineups[channelID] = nil
         disk.remove(channelID, scope)
     }
+
+    /// Clears out line-ups left by channels removed while Vivid was closed.
+    func prune(keeping channelIDs: [String]) { disk.removeAll(scope, except: channelIDs) }
 
     private func readTitles(_ source: LiveSource, previous: LiveLineup?, now: Date) async throws -> LiveLineup {
         let auth = try await server.signIn(for: scope)
@@ -395,9 +415,9 @@ actor LiveWorker {
             changed.append(channel.id)
         }
         // A whole season has an ID no line-up holds. Asking what it is only
-        // matters to a channel that leaves out what's watched.
-        guard !isKnown, channels.contains(where: { $0.options.unwatchedOnly && !(lineups[$0.id]?.episodes.isEmpty ?? true) }),
-              let auth = try? await server.signIn(), let season = try? await server.season(contentID, auth) else { return changed }
+        // matters to a channel with episodes in it.
+        guard !isKnown, channels.contains(where: { !(lineups[$0.id]?.episodes.isEmpty ?? true) }),
+              let auth = try? await server.signIn(for: scope), let season = try? await server.season(contentID, auth) else { return changed }
         for channel in channels {
             guard var line = await lineup(channel.id),
                   line.setWatched(series: season.seriesID, season: season.number, watched) else { continue }
@@ -430,7 +450,7 @@ actor LiveWorker {
 
     /// Everything the line-up needs, with the titles ready for each option,
     /// so changing one on the page waits for nothing.
-    func draft(_ candidate: LiveCandidate, channel: LiveChannel, isNew: Bool, now: Date) async throws -> LiveDraft {
+    func draft(_ candidate: LiveCandidate, channel: LiveChannel, isNew: Bool, showing: LiveTimeline? = nil, now: Date) async throws -> LiveDraft {
         let isSeries = candidate.source.kind == .series
         let known = isNew ? nil : await lineup(channel.id)
         var channel = channel
@@ -447,11 +467,24 @@ actor LiveWorker {
         _ = try await loadedPools(&line, channel, everything: true, force: isSeries && isEnding, now: now)
         // The edited channel keeps the titles it's showing until it's next
         // read, so opening the set-up never moves it.
-        var pools: [LiveVariant: [Int: LivePool]] = [:]
+        let current = isNew ? nil : showing ?? timeline(channel, line, now: now)
+        var plans: [LiveVariant: LiveDraft.Plan] = [:]
         for unwatchedOnly in [false, true] {
             for playsInOrder in isSeries ? [false, true] : [false] {
-                let variant = LiveVariant(isSeries: isSeries, options: LiveOptions(playsInOrder: playsInOrder, unwatchedOnly: unwatchedOnly))
-                pools[variant] = self.pools(line, channel, variant: variant, now: now)
+                var planned = channel
+                planned.options.playsInOrder = playsInOrder
+                planned.options.unwatchedOnly = unwatchedOnly
+                // Marked as if it were wanted, which it can still be.
+                planned.options.tonightsFilm = true
+                let variant = LiveVariant(planned), pools = self.pools(line, planned, variant: variant, now: now)
+                let timeline: LiveTimeline
+                if let current {
+                    timeline = variant == LiveVariant(channel) ? current.renamed(planned)
+                        : current.following(planned, pools: pools, now: Int(now.timeIntervalSince1970))
+                } else {
+                    timeline = LiveTimeline(planned, pools: pools)
+                }
+                plans[variant] = LiveDraft.Plan(timeline, now: now)
             }
         }
         let episodes = isSeries ? line.titles.first.flatMap { line.episodes[$0.id] } ?? [] : []
@@ -464,7 +497,7 @@ actor LiveWorker {
         return LiveDraft(
             candidate: candidate, titles: line.titles, episodes: episodes, count: isSeries ? episodes.count : line.titles.count,
             totalSeconds: line.totalSeconds, seed: channel.seed, anchor: channel.anchor, editing: isNew ? nil : channel,
-            openedAt: now, rotation: channel.rotation, lineup: line, pools: pools
+            openedAt: now, lineup: line, plans: plans
         )
     }
 }
