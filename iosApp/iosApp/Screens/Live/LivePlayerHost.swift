@@ -67,6 +67,11 @@ struct LivePlayerHost<Page: View>: View {
                 .environment(\.layoutDirection, .leftToRight)
             }
             .background { WindowInsetsReader(insets: $insets).accessibilityHidden(true) }
+            #if os(tvOS)
+            // While the picture grows, focus is between the page and the
+            // player, and Back would go past both to the shell.
+            .onExitCommand(perform: playback.phase == .expanding ? { playback.returnToPreview() } : nil)
+            #endif
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             .onChange(of: playback.phase) { _, phase in holdPage(during: phase) }
