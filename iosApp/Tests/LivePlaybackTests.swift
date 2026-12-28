@@ -191,6 +191,18 @@ final class LivePlaybackTests: XCTestCase {
 
     // MARK: The clock
 
+    /// The engine stops a moment before it says a title has ended.
+    func testATitleThatPlayedOutIsntPaused() throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        XCTAssertFalse(room.playback.isPaused)
+        room.player.isPlaying = false
+        XCTAssertTrue(room.playback.isPaused)
+        room.player.currentTime = 3_599
+        XCTAssertFalse(room.playback.isPaused)
+    }
+
     func testPausingLeavesTheTimetableAndMinutesCountDown() throws {
         let room = Room(self, elapsed: 1_200)
         room.playback.press(channel: "a")

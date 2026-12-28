@@ -77,4 +77,7 @@ protocol PlayerProgramme: AnyObject {
     func playerReachedEnd(sleepTimerStopped: Bool)
     /// The title loaded, or the one that was to follow it, stopped for good.
     func playerFailed(_ failure: ProgrammeFailure, message: String)
+    /// Returns once the last title's picture, about to be taken down for the
+    /// next one, has something over it.
+    func lastPictureIsCovered() async
 }

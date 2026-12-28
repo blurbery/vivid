@@ -230,7 +230,7 @@ extension PlayerView {
             // following another fades in over its last frame.
             if isShown, !playback.followsOn { Color.black }
             if isShown, let title, let url = title.backdropURL {
-                LiveArtworkImage(url: url, thumbhash: title.backdropThumbhash, fade: playback.followsOn ? 0.5 : 0.26)
+                LiveArtworkImage(url: url, thumbhash: title.backdropThumbhash, fade: playback.followsOn ? LivePlayback.followingFade : 0.26)
                     .id(playback.programme?.id)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.linear(duration: 0.26))))
             }

@@ -38,6 +38,7 @@ In the preview it has no controls, focus, gestures or keyboard shortcuts, and le
 
 What follows a title comes from the channel through `PlayerProgramme` in place of the queue, Shuffle and the series order.
 In the preview the next title follows by itself, whatever Auto-play says, and automatic skips wait for full screen.
+Its artwork fades in over the last picture of the title before, which stays up until the fade is over.
 At full screen the normal Next Up offers the channel's next title.
 A viewer who has stayed with the timetable gets each title at its time.
 Up to 10 seconds either way is let go, so load times don't add up; up to two minutes late is made up at the start of the next title, and up to 45 seconds early is waited out.

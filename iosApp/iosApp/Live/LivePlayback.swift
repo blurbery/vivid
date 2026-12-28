@@ -67,8 +67,13 @@ final class LivePlayback {
     /// over that one's last frame instead of over black.
     private(set) var followsOn = false
 
-    /// The player has its first picture and isn't playing it.
-    var isPaused: Bool { hasPicture && player?.isPlaying == false }
+    /// The player has its first picture and isn't playing it. A title that has
+    /// just played out isn't paused: the next one is on its way. The time is
+    /// only read while nothing plays, so a page isn't redrawn with it.
+    var isPaused: Bool {
+        guard hasPicture, let player, !player.isPlaying else { return false }
+        return !(player.duration > 0 && player.duration - player.currentTime < 2)
+    }
     var channelID: String? { programme?.channelID }
     var isFullScreen: Bool { phase == .expanding || phase == .fullScreen || phase == .returning }
 
@@ -102,6 +107,9 @@ final class LivePlayback {
     /// that one starts at its beginning, off the timetable.
     static let mostPassedOver: TimeInterval = 120
     static let longestWait: TimeInterval = 45
+    /// How long the next title's artwork takes to fade in over the last
+    /// picture of the one before.
+    static let followingFade: TimeInterval = 0.5
     /// How many titles in a row may fail before Live gives up on the channel.
     static let failuresBeforeStopping = 3
 
@@ -119,6 +127,8 @@ final class LivePlayback {
     /// The start of the first title in an unbroken run of one following
     /// another.
     @ObservationIgnored private var runBegan: Date?
+    /// When that fade is over. The picture under it stays up until then.
+    @ObservationIgnored private var covered: ContinuousClock.Instant?
     /// A title that ended early leaves the next one waiting for its time.
     @ObservationIgnored private var waitingToStart: (@MainActor () -> Void)?
     @ObservationIgnored private var clock: Task<Void, Never>?
@@ -248,6 +258,8 @@ final class LivePlayback {
         hasPicture = false
         followsOn = followingOn
         artworkStandsIn = true
+        let fades = followingOn && next.title.backdropURL != nil && !UIAccessibility.isReduceMotionEnabled
+        covered = fades ? .now + .seconds(Self.followingFade) : nil
         if phase == .idle { phase = .preview }
         var position: Double
         var wait: TimeInterval = 0
@@ -624,6 +636,11 @@ extension LivePlayback: PlayerProgramme {
             guard let self, self.starts == start else { return }
             if gone { self.stop(saying: message) } else { self.moveOn(from: failed) }
         }
+    }
+
+    func lastPictureIsCovered() async {
+        guard let covered else { return }
+        try? await Task.sleep(until: covered, clock: .continuous)
     }
 
     /// Leaves a title that can't play for what's on now, or for what follows
