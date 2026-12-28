@@ -45,7 +45,9 @@ struct LivePlayerHost<Page: View>: View {
             .opacity(playback.phase == .fullScreen ? 0 : 1)
             .allowsHitTesting(!playback.fillsScreen)
             .disabled(isPageOutOfReach)
-            .accessibilityHidden(playback.fillsScreen)
+            // Never "not hidden", which would show VoiceOver the UIKit views
+            // a page keeps from it.
+            .accessibilityHidden(true, isEnabled: playback.fillsScreen)
             // Only the page is held. This is always the size of the window,
             // turned or not, and so is the player over it.
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
@@ -167,7 +169,7 @@ private struct LivePictureLayer: View {
                     .opacity(playback.isFullScreen ? 0 : 1)
                     .animation(.easeOut(duration: 0.15), value: playback.isFullScreen)
                     .allowsHitTesting(!playback.isFullScreen)
-                    .accessibilityHidden(playback.isFullScreen)
+                    .accessibilityHidden(true, isEnabled: playback.isFullScreen)
             }
         }
         .onChange(of: slot, initial: true) { _, slot in

@@ -28,8 +28,10 @@ final class LivePlayerHostTests: XCTestCase {
     /// A channel of one short clip after another, each two seconds long.
     @MainActor
     private final class Channel {
-        let first = Date.now
+        let first: Date
         let titles: Int
+        /// How long the timetable gives each title, whatever the clip lasts.
+        let listed: Double
         private(set) var opened: [Double] = []
         private(set) var players = 0
         private(set) var playback: LivePlayback!
@@ -39,12 +41,14 @@ final class LivePlayerHostTests: XCTestCase {
 
         struct WeakBox<Object: AnyObject> { weak var object: Object? }
 
-        init(file: URL, titles: Int) {
+        init(file: URL, titles: Int, listed: Double = clipLength, elapsed: Double = 0) {
             self.titles = titles
+            self.listed = listed
+            first = .now.addingTimeInterval(-elapsed)
             let timetable = LivePlayback.Timetable(
                 channels: { ["clips"] },
-                current: { [unowned self] _ in self.programme(Int(Date.now.timeIntervalSince(self.first) / clipLength)) },
-                after: { [unowned self] in self.programme(Int(($0.start.timeIntervalSince(self.first) / clipLength).rounded()) + 1) },
+                current: { [unowned self] _ in self.programme(Int(Date.now.timeIntervalSince(self.first) / self.listed)) },
+                after: { [unowned self] in self.programme(Int(($0.start.timeIntervalSince(self.first) / self.listed).rounded()) + 1) },
                 couldNotPlay: { XCTFail("\($0.contentID) should have played") }
             )
             playback = LivePlayback(timetable: timetable) { [unowned self] in
@@ -56,7 +60,13 @@ final class LivePlayerHostTests: XCTestCase {
                 recorder.prepareFreshPlayback = { [unowned self, unowned model] position in
                     self.opened.append(position ?? 0)
                     if let core = model.vividEngine.surface.core { self.cores.append(WeakBox(object: core)) }
-                    return try Self.prepared(file, id: model.lastLoadRequest?.contentId ?? "", at: position ?? 0)
+                    // A start past the end of a file is moved inside it, as it
+                    // is for every server.
+                    let id = model.lastLoadRequest?.contentId ?? ""
+                    let start = await PlaybackSessionBridge().resolvedStartPosition(
+                        .init(contentId: id, startFromBeginning: false, resumePosition: position, allowNearEndResume: true),
+                        storedPosition: nil, storedDuration: nil, selectedDuration: clipLength)
+                    return try Self.prepared(file, id: id, at: start ?? 0)
                 }
                 return model
             }
@@ -64,8 +74,8 @@ final class LivePlayerHostTests: XCTestCase {
 
         private func programme(_ index: Int) -> LiveProgramme? {
             guard index >= 0, index < titles else { return nil }
-            let start = first.addingTimeInterval(Double(index) * clipLength)
-            return LiveProgramme(channelID: "clips", start: start, end: start.addingTimeInterval(clipLength),
+            let start = first.addingTimeInterval(Double(index) * listed)
+            return LiveProgramme(channelID: "clips", start: start, end: start.addingTimeInterval(listed),
                                  title: LiveTitle(id: "clip\(index)", kind: .movie, title: "Clip \(index)"), episode: nil)
         }
 
@@ -398,6 +408,114 @@ final class LivePlayerHostTests: XCTestCase {
     }
     #endif
 
+    // MARK: Around the picture
+
+    /// A page with a button of SwiftUI's and an element of UIKit's, as the
+    /// guide is.
+    private struct SpokenPage: View {
+        final class Guide: UIView {}
+        struct GuideView: UIViewRepresentable {
+            let label: String
+            func makeUIView(context: Context) -> Guide {
+                let view = Guide()
+                view.isAccessibilityElement = true
+                view.accessibilityLabel = label
+                return view
+            }
+
+            func updateUIView(_ view: Guide, context: Context) {}
+        }
+
+        var body: some View {
+            VStack {
+                Color.clear.frame(width: 320, height: 180).livePreviewSlot(cornerRadius: 12) {
+                    Button("Over the picture") {}
+                }
+                Button("On the page") {}
+                GuideView(label: "Guide row").frame(width: 200, height: 40)
+                GuideView(label: "Kept from VoiceOver").frame(width: 200, height: 40).accessibilityHidden(true)
+            }
+        }
+    }
+
+    /// What VoiceOver would find, following UIKit's own rules for what's
+    /// hidden and what's modal.
+    private func spoken(in window: UIWindow) -> [String] {
+        func isModal(_ element: NSObject) -> Bool { element.accessibilityViewIsModal }
+        func walk(_ element: NSObject, _ found: inout [String]) {
+            if element.accessibilityElementsHidden { return }
+            if let view = element as? UIView, view.isHidden || view.alpha < 0.01 { return }
+            if element.isAccessibilityElement {
+                found.append(element.accessibilityLabel ?? "")
+                return
+            }
+            var children = (element.accessibilityElements as? [NSObject]) ?? []
+            if children.isEmpty, let view = element as? UIView { children = view.subviews }
+            if let modal = children.last(where: isModal) { children = [modal] }
+            children.forEach { walk($0, &found) }
+        }
+        var found: [String] = []
+        walk(window, &found)
+        return found.filter { !$0.isEmpty }
+    }
+
+    private func find(_ name: String, in element: NSObject) -> NSObject? {
+        if element.isAccessibilityElement { return element.accessibilityLabel == name ? element : nil }
+        var children = (element.accessibilityElements as? [NSObject]) ?? []
+        if children.isEmpty, let view = element as? UIView { children = view.subviews }
+        for child in children { if let found = find(name, in: child) { return found } }
+        return nil
+    }
+
+    /// SwiftUI only describes itself once something asks for it.
+    private func turnOnAccessibility() throws {
+        let library = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+        typealias Read = @convention(c) () -> Int32
+        typealias Write = @convention(c) (Int32) -> Void
+        let read = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSAutomationEnabled")), to: Read.self)
+        let write = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled")), to: Write.self)
+        let before = read()
+        write(1)
+        addTeardownBlock { write(before) }
+    }
+
+    func testThePageIsOutOfVoiceOversReachAtFullScreen() async throws {
+        try turnOnAccessibility()
+        let channel = Channel(file: try file(), titles: 1_000, listed: 600)
+        let window = try await show(channel, page: SpokenPage())
+        channel.playback.press(channel: "clips")
+        try await wait("a first picture") { channel.playback.hasPicture }
+        let player = try XCTUnwrap(channel.playback.player)
+        player.vividPlaybackController.pause()
+        try await wait("the page speaks") { !self.spoken(in: window).isEmpty }
+        let page = spoken(in: window)
+        XCTAssertEqual(Set(page), ["Over the picture", "On the page", "Guide row"])
+
+        channel.playback.expand()
+        try await wait("full screen") { channel.playback.phase == .fullScreen }
+        player.setControlsVisible(true, cause: .other)
+        try await Task.sleep(for: .milliseconds(400))
+        let open = spoken(in: window)
+        XCTAssertTrue(Set(open).isDisjoint(with: page), "\(open)")
+        #if os(iOS)
+        XCTAssertEqual(open.first, "Close Player")
+        XCTAssertFalse(open.contains { $0.contains("No Volume") }, "the system's own slider stays hidden: \(open)")
+        #endif
+
+        #if os(iOS)
+        // VoiceOver's Escape, from wherever it is in the controls.
+        player.isVoiceOverRunning = { true }
+        var element = find("Close Player", in: window)
+        while let next = element, !next.accessibilityPerformEscape() { element = next.value(forKey: "accessibilityContainer") as? NSObject }
+        XCTAssertNotNil(element, "Escape does something")
+        #else
+        channel.playback.returnToPreview()
+        #endif
+        try await wait("the preview") { channel.playback.phase == .preview }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(Set(spoken(in: window)), Set(page), "and all of it is back")
+    }
+
     /// The page mirrors, and the picture goes to wherever its slot went.
     func testRightToLeftThePictureStillFindsItsPlace() async throws {
         let channel = Channel(file: try file(), titles: 1_000)
@@ -435,6 +553,29 @@ final class LivePlayerHostTests: XCTestCase {
         try await Task.sleep(for: .seconds(1.2))
         XCTAssertEqual(channel.playback.phase, .preview, "the overtaken move changes nothing later")
         XCTAssertEqual(channel.playback.player?.vividEngine.displayMatching, .deferred)
+    }
+
+    /// The timetable can have a title down for longer than its file, and a
+    /// viewer can join it after the file is already over. The channel moves on
+    /// to the next title. It neither starts the same one again nor gives up.
+    func testAChannelJoinedPastTheEndOfAFileMovesOn() async throws {
+        let channel = Channel(file: try file(), titles: 1_000, listed: 600, elapsed: 300)
+        _ = try await show(channel)
+        channel.playback.press(channel: "clips")
+        XCTAssertEqual(channel.playback.programme?.title.id, "clip0")
+        try await wait("the next title plays") { channel.playback.programme?.title.id == "clip1" && channel.playback.hasPicture }
+        XCTAssertEqual(channel.opened.map { $0.rounded() }, [300, 0])
+        XCTAssertNil(channel.playback.failure)
+        XCTAssertTrue(channel.playback.isWithTimetable)
+
+        // Its own end comes far too early as well, and a press on the channel
+        // as that happens opens full screen.
+        try await wait("the one after it follows") { channel.playback.programme?.title.id == "clip2" }
+        channel.playback.press(channel: "clips")
+        try await wait("full screen") { channel.playback.phase == .fullScreen }
+        XCTAssertEqual(channel.playback.programme?.title.id, "clip2")
+        XCTAssertEqual(channel.opened.map { $0.rounded() }, [300, 0, 0])
+        XCTAssertEqual(channel.players, 1)
     }
 
     // MARK: Left playing

@@ -314,6 +314,7 @@ final class LiveProgrammeStub: PlayerProgramme {
     func playerReached(_ position: Double, of duration: Double) {}
     func playerReachedEnd(sleepTimerStopped: Bool) { ends.append(sleepTimerStopped) }
     func playerFailed(_ failure: ProgrammeFailure, message: String) { failures.append(failure) }
+    func lastPictureIsCovered() async {}
 }
 
 private extension PlaybackSessionBridge {

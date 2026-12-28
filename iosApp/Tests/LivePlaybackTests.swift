@@ -191,6 +191,18 @@ final class LivePlaybackTests: XCTestCase {
 
     // MARK: The clock
 
+    /// The engine stops a moment before it says a title has ended.
+    func testATitleThatPlayedOutIsntPaused() throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        XCTAssertFalse(room.playback.isPaused)
+        room.player.isPlaying = false
+        XCTAssertTrue(room.playback.isPaused)
+        room.player.currentTime = 3_599
+        XCTAssertFalse(room.playback.isPaused)
+    }
+
     func testPausingLeavesTheTimetableAndMinutesCountDown() throws {
         let room = Room(self, elapsed: 1_200)
         room.playback.press(channel: "a")
@@ -320,6 +332,100 @@ final class LivePlaybackTests: XCTestCase {
         room.playback.expand()
         XCTAssertEqual(room.last?.contentID, "a1")
         XCTAssertEqual(room.last?.fromBeginning, true)
+    }
+
+    /// Lengths can be listed minutes too long. The next title begins at once
+    /// then, ahead of the timetable, which still has the one that ended. That
+    /// one is over for this viewer, so nothing may start it again.
+    func testATitleThatEndedMinutesEarlyIsNeverStartedAgain() async throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.press(channel: "a")
+        room.showPicture(length: 3_000)
+        room.pass(1_800)
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        let next = Start(contentID: "a1", position: nil, fromBeginning: true, isAutomatic: true)
+        XCTAssertEqual(room.last, next, "ten minutes early: it doesn't wait")
+        XCTAssertTrue(room.playback.isWithTimetable, "there's nothing to go back to")
+
+        // A press opens it, still opening or playing.
+        room.playback.press(channel: "a")
+        XCTAssertTrue(room.playback.isFullScreen)
+        try await settle("full screen") { room.playback.phase == .fullScreen }
+        room.showPicture()
+        room.pass(60)
+        XCTAssertTrue(room.playback.isWithTimetable)
+        room.playback.returnToPreview()
+        try await settle("the preview") { room.playback.phase == .preview }
+        room.playback.press(channel: "a")
+        XCTAssertTrue(room.playback.isFullScreen)
+        XCTAssertEqual(room.starts, [room.starts[0], next])
+
+        // Neither does Back to Live, wherever it's pressed from.
+        room.playback.backToLive(channel: "a")
+        XCTAssertEqual(room.last?.contentID, "a1")
+        XCTAssertEqual(room.last?.fromBeginning, true)
+        room.playback.startOver(channel: "a")
+        XCTAssertTrue(room.playback.isWithTimetable, "still ahead of it")
+
+        // Another channel and back is a fresh start.
+        room.playback.press(channel: "b")
+        room.playback.press(channel: "a")
+        XCTAssertEqual(room.last?.contentID, "a0")
+    }
+
+    func testAheadOfTheTimetableAFailureAndAReturnGoForwards() async throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.press(channel: "a")
+        room.showPicture(length: 3_000)
+        room.pass(1_800)
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        room.showPicture()
+        room.pass(120)
+        room.playback.leftApp()
+        XCTAssertEqual(room.playback.phase, .idle)
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.last?.contentID, "a1")
+        XCTAssertEqual(try XCTUnwrap(room.last?.position), 120, accuracy: 1, "where it was left")
+
+        room.playback.playerFailed(.title, message: "Broken")
+        try await settle("the title after it") { room.last?.contentID == "a2" }
+        room.playback.press(channel: "a")
+        XCTAssertTrue(room.playback.isFullScreen, "ahead by a whole title, and still that channel")
+        XCTAssertEqual(room.last?.contentID, "a2")
+    }
+
+    /// Ahead isn't for ever: the time it gained goes to the next long one.
+    func testAheadOfTheTimetableItFallsBackInStep() throws {
+        let room = Room(self, elapsed: 3_000)
+        room.playback.press(channel: "a")
+        room.showPicture(length: 3_300)
+        room.pass(300)
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        XCTAssertEqual(room.last?.fromBeginning, true)
+        // Five minutes ahead, and this one runs five minutes over.
+        room.showPicture(length: 3_900)
+        room.pass(3_900)
+        XCTAssertTrue(room.playback.isWithTimetable)
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        XCTAssertEqual(room.last?.contentID, "a2")
+        XCTAssertEqual(try XCTUnwrap(room.playback.programme).start.timeIntervalSinceNow, 0, accuracy: 1)
+        // Then a long pause, which is falling behind as ever.
+        room.showPicture()
+        room.pass(300, playing: false)
+        XCTAssertFalse(room.playback.isWithTimetable)
+        room.playback.press(channel: "a")
+        XCTAssertTrue(room.playback.isFullScreen, "the same title is still on")
+    }
+
+    /// A title picked from the guide isn't one the channel ran on to.
+    func testAPickedLaterTitleLeavesTheChannelWhereItIs() throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.play(try XCTUnwrap(room.plans["a"]?[2]))
+        room.showPicture()
+        XCTAssertFalse(room.playback.isWithTimetable)
+        room.playback.press(channel: "a")
+        XCTAssertEqual(room.last?.contentID, "a0")
+        XCTAssertEqual(try XCTUnwrap(room.last?.position), 1_200, accuracy: 1)
     }
 
     // MARK: Titles that won't play

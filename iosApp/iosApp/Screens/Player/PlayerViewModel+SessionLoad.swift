@@ -400,6 +400,7 @@ extension PlayerViewModel {
             guard isCurrentLoad() else { return }
             PlaybackTrialTrace.previousWritesFinished()
             await self.realtimeClient.unbind()
+            await self.programme?.lastPictureIsCovered()
             guard isCurrentLoad() else { return }
 
             do {

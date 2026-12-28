@@ -36,7 +36,9 @@ final class LivePlayback {
     private(set) var hasPicture = false
     /// Still with the timetable, so its times describe what's playing and the
     /// channel's next title starts at its time. Pausing, rewinding, skipping
-    /// ahead or starting over leaves it.
+    /// ahead or starting over leaves it. A channel that ran ahead by itself,
+    /// as titles ended before their time, hasn't left it: there's nothing for
+    /// Back to Live to go back to.
     private(set) var isWithTimetable = true
     /// Whole minutes left, rounded up. Changes once a minute.
     private(set) var minutesLeft = 0
@@ -65,8 +67,13 @@ final class LivePlayback {
     /// over that one's last frame instead of over black.
     private(set) var followsOn = false
 
-    /// The player has its first picture and isn't playing it.
-    var isPaused: Bool { hasPicture && player?.isPlaying == false }
+    /// The player has its first picture and isn't playing it. A title that has
+    /// just played out isn't paused: the next one is on its way. The time is
+    /// only read while nothing plays, so a page isn't redrawn with it.
+    var isPaused: Bool {
+        guard hasPicture, let player, !player.isPlaying else { return false }
+        return !(player.duration > 0 && player.duration - player.currentTime < 2)
+    }
     var channelID: String? { programme?.channelID }
     var isFullScreen: Bool { phase == .expanding || phase == .fullScreen || phase == .returning }
 
@@ -100,6 +107,9 @@ final class LivePlayback {
     /// that one starts at its beginning, off the timetable.
     static let mostPassedOver: TimeInterval = 120
     static let longestWait: TimeInterval = 45
+    /// How long the next title's artwork takes to fade in over the last
+    /// picture of the one before.
+    static let followingFade: TimeInterval = 0.5
     /// How many titles in a row may fail before Live gives up on the channel.
     static let failuresBeforeStopping = 3
 
@@ -114,6 +124,11 @@ final class LivePlayback {
     /// How far behind the timetable the title began, or ahead of it when
     /// negative. The viewer's own moves are measured from here.
     @ObservationIgnored private var beganBehind: TimeInterval = 0
+    /// The start of the first title in an unbroken run of one following
+    /// another.
+    @ObservationIgnored private var runBegan: Date?
+    /// When that fade is over. The picture under it stays up until then.
+    @ObservationIgnored private var covered: ContinuousClock.Instant?
     /// A title that ended early leaves the next one waiting for its time.
     @ObservationIgnored private var waitingToStart: (@MainActor () -> Void)?
     @ObservationIgnored private var clock: Task<Void, Never>?
@@ -136,12 +151,25 @@ final class LivePlayback {
 
     // MARK: Choosing what plays
 
+    /// What a channel is showing this viewer now. Mostly the timetable's
+    /// title. But a file can be minutes shorter than it's listed, and then
+    /// the channel has moved on while the timetable still has the title that
+    /// ended here. That one is over, and what followed it is what's on.
+    private func onNow(_ id: String, playing: LiveProgramme?, runBegan: Date?) -> LiveProgramme? {
+        guard let listed = timetable.current(id) else { return nil }
+        guard let playing, let runBegan, playing.channelID == id,
+              listed.start >= runBegan, listed.start < playing.start else { return listed }
+        return playing
+    }
+
+    private func onNow(_ id: String) -> LiveProgramme? { onNow(id, playing: programme, runBegan: runBegan) }
+
     /// A press on a channel or its current title. The first plays it in the
     /// preview at the timetable's point, the second opens it full screen. One
     /// that's playing a few seconds either side of the timetable is still
     /// that channel, so the press doesn't start it again.
     func press(channel id: String) {
-        guard let current = timetable.current(id) else { return }
+        guard let current = onNow(id) else { return }
         let isOn = programme?.id == current.id || (channelID == id && isWithTimetable)
         if isOn { expand() } else { begin(current, at: .timetable) }
     }
@@ -154,13 +182,13 @@ final class LivePlayback {
     /// The title that's on, or the one playing if it's this channel's, from
     /// its beginning.
     func startOver(channel id: String) {
-        let own = programme?.channelID == id ? programme : timetable.current(id)
+        let own = programme?.channelID == id ? programme : onNow(id)
         if let own { begin(own, at: .position(0)) }
     }
 
     /// Rejoins the channel where the timetable is.
     func backToLive(channel id: String) {
-        if let current = timetable.current(id) { begin(current, at: .timetable) }
+        if let current = onNow(id) { begin(current, at: .timetable) }
     }
 
     func togglePause() {
@@ -216,11 +244,13 @@ final class LivePlayback {
     }
 
     /// Every title starts here, in the one player. `followingOn` keeps the
-    /// viewer's picks from the title before.
+    /// viewer's picks from the title before. `run` is when the run of titles
+    /// it carries on began, nil for a title that starts one.
     private func begin(_ next: LiveProgramme, at point: StartPoint, followingOn: Bool = false,
-                       startOrigin: PlaybackStartOrigin? = nil) {
+                       run: Date? = nil, startOrigin: PlaybackStartOrigin? = nil) {
         starts += 1
         let start = starts
+        if !followingOn, next.id != programme?.id { runBegan = run ?? next.start }
         leftOnScreen = nil
         waitingToStart = nil
         failure = nil
@@ -228,6 +258,8 @@ final class LivePlayback {
         hasPicture = false
         followsOn = followingOn
         artworkStandsIn = true
+        let fades = followingOn && next.title.backdropURL != nil && !UIAccessibility.isReduceMotionEnabled
+        covered = fades ? .now + .seconds(Self.followingFade) : nil
         if phase == .idle { phase = .preview }
         var position: Double
         var wait: TimeInterval = 0
@@ -427,17 +459,21 @@ final class LivePlayback {
         let minutes = max(0, Int(((duration - position) / 60).rounded(.up)))
         if minutes != minutesLeft { minutesLeft = minutes }
         let behind = Date.now.timeIntervalSince(programme.start) - position
-        let isWith = abs(behind - beganBehind) < Self.timetableTolerance
+        // One that began ahead has that much to lose before it's behind.
+        let isWith = behind > beganBehind - Self.timetableTolerance
+            && behind < max(beganBehind, 0) + Self.timetableTolerance
         if isWith != isWithTimetable { isWithTimetable = isWith }
     }
 
-    /// A title that starts with the timetable is measured from wherever that
-    /// put it. Any other is only with it if that's where it happens to be.
+    /// A title that starts with the timetable, or before its time because
+    /// the one it followed had ended, is measured from wherever that put it.
+    /// Any other is only with it if that's where it happens to be.
     private func settleClock(startingAt position: Double, after wait: TimeInterval = 0, isWithTimetable isWith: Bool) {
         beganBehind = 0
-        guard isWith, let programme else { return }
+        guard let programme else { return }
+        let ranAhead = programme.start > .now && programme.start > runBegan ?? programme.start
         let behind = Date.now.timeIntervalSince(programme.start) + wait - position
-        if abs(behind) < Self.timetableTolerance { beganBehind = behind }
+        if isWith || ranAhead, behind < Self.timetableTolerance { beganBehind = behind }
     }
 
     /// While a title is paused the timetable moves on without it, and nothing
@@ -459,6 +495,7 @@ final class LivePlayback {
 
     private struct LeftOnScreen {
         let programme: LiveProgramme
+        let runBegan: Date?
         let position: Double
         let wasWithTimetable: Bool
         let isFullScreen: Bool
@@ -470,7 +507,7 @@ final class LivePlayback {
     /// up again. A title that was paused stays as it is.
     func leftApp() {
         guard let programme, let player, !isPaused else { return }
-        let left = LeftOnScreen(programme: programme, position: player.currentTime,
+        let left = LeftOnScreen(programme: programme, runBegan: runBegan, position: player.currentTime,
                                 wasWithTimetable: isWithTimetable, isFullScreen: phase == .fullScreen)
         if phase == .fullScreen {
             leftOnScreen = left
@@ -491,7 +528,7 @@ final class LivePlayback {
     func returnedToApp() {
         guard let left = leftOnScreen else { return }
         leftOnScreen = nil
-        let current = timetable.current(left.programme.channelID)
+        let current = onNow(left.programme.channelID, playing: left.programme, runBegan: left.runBegan)
         if left.isFullScreen {
             // It may have played on without the picture, or in Picture in
             // Picture, and still be with the timetable.
@@ -503,10 +540,11 @@ final class LivePlayback {
         }
         // Who's watching is asked first, and may change whose Live this is.
         guard phase == .idle, !asksWhoIsWatching() else { return }
-        if left.wasWithTimetable, let current {
+        let ranAhead = current?.id == left.programme.id && left.programme.start > .now
+        if left.wasWithTimetable, !ranAhead, let current {
             begin(current, at: .timetable, startOrigin: .automatic)
         } else {
-            begin(left.programme, at: .position(left.position), startOrigin: .automatic)
+            begin(left.programme, at: .position(left.position), run: left.runBegan, startOrigin: .automatic)
         }
     }
 
@@ -522,6 +560,7 @@ final class LivePlayback {
 extension LivePlayback {
     /// Test seams: time passes without waiting for it.
     func shiftProgrammeForTesting(by seconds: TimeInterval) {
+        runBegan = runBegan?.addingTimeInterval(seconds)
         programme = programme.map {
             LiveProgramme(channelID: $0.channelID, start: $0.start.addingTimeInterval(seconds),
                           end: $0.end.addingTimeInterval(seconds), title: $0.title, episode: $0.episode)
@@ -599,14 +638,19 @@ extension LivePlayback: PlayerProgramme {
         }
     }
 
+    func lastPictureIsCovered() async {
+        guard let covered else { return }
+        try? await Task.sleep(until: covered, clock: .continuous)
+    }
+
     /// Leaves a title that can't play for what's on now, or for what follows
     /// when that is still the same title.
     private func moveOn(from failed: LiveProgramme?) {
         guard let failed else { return stop() }
-        if let current = timetable.current(failed.channelID), current.contentID != failed.contentID {
+        if let current = onNow(failed.channelID), current.contentID != failed.contentID {
             begin(current, at: .timetable, startOrigin: .automatic)
         } else if let next = timetable.after(failed) {
-            begin(next, at: .position(0), startOrigin: .automatic)
+            begin(next, at: .position(0), run: runBegan, startOrigin: .automatic)
         } else {
             stop()
         }
