@@ -107,7 +107,7 @@ struct MobileSeriesPage: View {
         .environment(\.mobileMoreAction, requestMoreSeasons.map {
             MobileMoreAction(title: "Request More Seasons", icon: "plus", action: $0)
         })
-        .environment(\.mobileMoreLive, liveCandidate)
+        .environment(\.mobileMoreLive, liveCandidate())
         .checksForMoreSeasons(
             tmdbId: detail.tmdbId.flatMap(Int.init),
             isPageLoaded: !model.episodes.isEmpty || model.isEpisodePageConfirmed,

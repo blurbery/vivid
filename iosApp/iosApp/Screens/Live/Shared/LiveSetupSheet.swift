@@ -111,7 +111,8 @@ struct LiveSetupPage: View {
             LiveLineUpView(draft: draft, options: options, style: isWide ? .touchWide : .touch, flight: flight)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 2)
+        // Room for the ring round what's on now.
+        .padding(.horizontal, 4)
         .accessibilityElement(children: .contain)
     }
 
