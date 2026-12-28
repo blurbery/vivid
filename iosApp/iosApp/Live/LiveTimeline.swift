@@ -361,12 +361,10 @@ struct LiveTimeline: Sendable {
         guard first < last else { return [] }
         let slots = slots(from: first, to: last)
         let films = channel.options.tonightsFilm ? tonightsFilms(among: slots, calendar: calendar) : []
-        var programmes = slots.enumerated().compactMap { index, slot in
-            programme(slot, beside: slots, at: index, isTonightsFilm: films.contains(slot.start))
-        }
-        if let ends = kept.last?.end {
-            programmes.removeAll { $0.start < ends }
-            programmes.insert(contentsOf: kept.filter { $0.end > start && $0.start < end }, at: 0)
+        let programmes = slots.compactMap { programme($0, isTonightsFilm: films.contains($0.start)) }
+        if let begins = kept.first?.start, let ends = kept.last?.end, begins < end, ends > start {
+            return programmes.filter { $0.end <= begins } + kept.filter { $0.end > start && $0.start < end }
+                + programmes.filter { $0.start >= ends }
         }
         return programmes
     }
@@ -383,11 +381,13 @@ struct LiveTimeline: Sendable {
         return nil
     }
 
-    private func programme(_ slot: LiveLine.Slot, beside slots: [LiveLine.Slot], at index: Int, isTonightsFilm: Bool) -> LiveProgramme? {
+    private func programme(_ slot: LiveLine.Slot, isTonightsFilm: Bool) -> LiveProgramme? {
         guard let line = pool(of: slot) else { return nil }
         var item = slot.item
         if blocked.contains(item.contentID) {
-            let beside = [index - 1, index + 1].filter(slots.indices.contains).map { slots[$0].item.title }
+            // Looked up afresh, so the choice doesn't depend on where the
+            // stretch asked for begins and ends.
+            let beside = slots(from: slot.start - 1, to: slot.end + 1).filter { $0.start != slot.start }.map(\.item.title)
             item = line.standIn(for: slot, blocked: blocked, beside: beside) ?? item
         }
         return LiveProgramme(

@@ -213,6 +213,10 @@ final class LiveTimelineTests: XCTestCase {
         let before = old.programmes(from: Self.date(0), to: Self.date(Self.day)), after = new.programmes(from: Self.date(0), to: Self.date(Self.day))
         XCTAssertEqual(after.first, before.first)
         XCTAssertEqual(after[1].start, before[0].end)
+        let earlier = new.programmes(from: Self.date(-Self.day), to: Self.date(1))
+        XCTAssertEqual(earlier.last, before.first)
+        XCTAssertGreaterThan(earlier.count, 5, "What was on before is still there to look back at")
+        XCTAssertTrue(zip(earlier, earlier.dropFirst()).allSatisfy { $0.end <= $1.start })
         XCTAssertNotEqual(after.map(\.contentID), before.map(\.contentID))
     }
 
@@ -225,6 +229,9 @@ final class LiveTimelineTests: XCTestCase {
             XCTAssertEqual(after.map(\.start), before.map(\.start))
             XCTAssertFalse(after.contains { $0.contentID == broken })
             XCTAssertEqual(zip(before, after).filter { $0.contentID != broken && $0 != $1 }.count, 0)
+            for programme in after {
+                XCTAssertEqual(timeline.programmes(from: programme.start, to: programme.end), [programme], "Asked for alone, it's the same")
+            }
         }
         var only = LiveSample(films: 1, series: 0).timeline(anchor: Self.now)
         only.block(["f0"])
