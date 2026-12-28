@@ -75,6 +75,19 @@ struct LiveSeasonMark: Codable, Equatable, Sendable {
     let episodeCount: Int
     let played: Bool
     let watchedCount: Int?
+    var readAt: Date
+
+    /// Its names, lengths and pictures can change without its counts.
+    static let lifetime: TimeInterval = 7 * 24 * 3600
+
+    /// Whether these counts say everything about which episodes have been
+    /// watched. Part-way through a season they don't: one marked unwatched
+    /// and another watched add up to the same.
+    func stillDescribes(_ season: LiveSeasonMark) -> Bool {
+        number == season.number && episodeCount == season.episodeCount && played == season.played
+            && watchedCount == season.watchedCount && (played || watchedCount == 0)
+            && season.readAt.timeIntervalSince(readAt) < Self.lifetime
+    }
 }
 
 /// What a title's own page has that its list left out.

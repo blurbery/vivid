@@ -1351,7 +1351,7 @@ Requests are pinned to the server, sign-in and profile they began under, and Liv
 |---|---|---|
 | Titles of a collection, playlist or person | The catalogue, 200 a page, until the server says there are no more | The same |
 | Titles of a studio or network | Home's studio index on the device | The same |
-| Episodes of a series | One request a season, and only seasons whose counts have changed on later reads | One request for the whole series |
+| Episodes of a series | One request a season. Later reads skip a season that's all watched or all unwatched with the same counts, for up to seven days | One request for the whole series |
 | Logos the list leaves out | The title's own page, once a week, for titles the guide shows | Studios only |
 
 A line-up is read again once a day, or every two hours with Unwatched Only on, sooner when Silo's signed artwork links are about to expire, and when another device has moved the channel for titles this one hasn't seen.

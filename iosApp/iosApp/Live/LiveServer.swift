@@ -261,17 +261,19 @@ struct LiveLibraryReader: Sendable {
         let list = try await gate.run { [api] in try await api.seasons(seriesId: seriesID, expectedAuth: auth) }
         let seasons = list.seasons.filter { !($0.isSpecials ?? false) && $0.seasonNumber > 0 }.map(LiveSeasonMark.init)
         let kept = Dictionary(grouping: previous?.episodes ?? [], by: \.season)
-        let known = Set(previous?.seasons.map(\.number) ?? [])
+        var marks: [LiveSeasonMark] = []
         var bySeason: [Int: [LiveEpisode]] = [:]
         // Any season that fails fails the series, so one is never quietly
         // left out.
         try await withThrowingTaskGroup(of: (Int, [LiveEpisode]).self) { group in
             for season in seasons {
-                if known.contains(season.number), previous?.seasons.contains(season) == true,
+                if let mark = previous?.seasons.first(where: { $0.stillDescribes(season) }),
                    let episodes = kept[season.number], episodes.count == season.episodeCount {
                     bySeason[season.number] = episodes
+                    marks.append(mark)
                     continue
                 }
+                marks.append(season)
                 group.addTask { [api, gate] in
                     let answer = try await gate.run {
                         try await api.episodes(seriesId: seriesID, seasonNumber: season.number, expectedAuth: auth)
@@ -281,7 +283,7 @@ struct LiveLibraryReader: Sendable {
             }
             for try await (number, episodes) in group { bySeason[number] = episodes }
         }
-        return .init(episodes: seasons.flatMap { bySeason[$0.number] ?? [] }, seasons: seasons)
+        return .init(episodes: seasons.flatMap { bySeason[$0.number] ?? [] }, seasons: marks)
     }
 
     static func live(_ episodes: [EpisodeListItem], seriesID: String, isNative: Bool, now: Date = Date()) -> [LiveEpisode] {
@@ -591,7 +593,7 @@ extension LiveTitle {
 extension LiveSeasonMark {
     init(_ season: Season) {
         self.init(number: season.seasonNumber, episodeCount: season.episodeCount, played: season.userData?.played ?? false,
-                  watchedCount: season.userData?.watchedCount)
+                  watchedCount: season.userData?.watchedCount, readAt: Date())
     }
 }
 

@@ -59,7 +59,7 @@ final class LiveLibraryReaderTests: XCTestCase {
             let counts = counts.withLock { $0 }
             if url.path == "/api/v2/catalog/series/s1/seasons" {
                 let seasons = [(0, 1)] + counts.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
-                return #"{"items":[\#(seasons.map { #"{"content_id":"sn\#($0.0)","season_number":\#($0.0),"episode_count":\#($0.1)}"# }.joined(separator: ","))]}"#
+                return #"{"items":[\#(seasons.map { #"{"content_id":"sn\#($0.0)","season_number":\#($0.0),"episode_count":\#($0.1),"user_data":{"played":false,"watched_count":0}}"# }.joined(separator: ","))]}"#
             }
             guard let season = Int(url.pathComponents.dropLast().last ?? ""), let count = counts[season] else { return nil }
             return #"{"items":[\#((1...count).map { #"{"content_id":"e\#(season)-\#($0)","season_number":\#(season),"episode_number":\#($0),"title":"T","runtime":45,"air_date":"2020-01-01"}"# }.joined(separator: ","))]}"#
@@ -75,6 +75,38 @@ final class LiveLibraryReaderTests: XCTestCase {
         XCTAssertEqual(second.episodes.count, 6)
         XCTAssertEqual(LiveReaderStub.urls("/api/v2/catalog/series/s1/seasons/1/episodes").count, 0, "Nothing changed in season 1")
         XCTAssertEqual(LiveReaderStub.urls("/api/v2/catalog/series/s1/seasons/2/episodes").count, 1)
+    }
+
+    /// One marked unwatched and another watched leave the season's counts as
+    /// they were, so a part-watched season is always read.
+    func testAPartWatchedSeasonIsReadAgain() async throws {
+        let watched = Mutex(1)
+        let (reader, auth) = try await silo { url in
+            func data(_ played: Bool, _ count: Int?) -> String {
+                #""user_data":{"played":\#(played),"is_favorite":false\#(count.map { ",\"watched_count\":\($0)" } ?? "")}"#
+            }
+            if url.path.hasSuffix("/seasons") {
+                return #"{"items":[{"content_id":"a","season_number":1,"episode_count":2,\#(data(false, 1))},{"content_id":"b","season_number":2,"episode_count":2,\#(data(true, 2))},{"content_id":"c","season_number":3,"episode_count":2,\#(data(false, 0))}]}"#
+            }
+            guard let season = Int(url.pathComponents.dropLast().last ?? "") else { return nil }
+            let items = [1, 2].map { number in
+                #"{"content_id":"e\#(season)-\#(number)","season_number":\#(season),"episode_number":\#(number),"title":"T","runtime":45,"air_date":"2020-01-01",\#(data(season == 2 || season == 1 && number == watched.withLock { $0 }, nil))}"#
+            }
+            return #"{"items":[\#(items.joined(separator: ","))]}"#
+        }
+        let first = try await reader.episodes(of: "s1", previous: nil, auth: auth)
+        XCTAssertEqual(first.episodes.filter(\.isWatched).map(\.id), ["e1-1", "e2-1", "e2-2"])
+        LiveReaderStub.clear()
+        watched.withLock { $0 = 2 }
+        let second = try await reader.episodes(of: "s1", previous: first, auth: auth)
+        XCTAssertEqual(second.episodes.filter(\.isWatched).map(\.id), ["e1-2", "e2-1", "e2-2"])
+        XCTAssertEqual(LiveReaderStub.urls("/episodes").count, 1, "All or none watched can't hide anything")
+        // Even those are read again in time, as names and pictures change.
+        var old = second
+        for index in old.seasons.indices { old.seasons[index].readAt = Date(timeIntervalSinceNow: -LiveSeasonMark.lifetime - 1) }
+        LiveReaderStub.clear()
+        _ = try await reader.episodes(of: "s1", previous: old, auth: auth)
+        XCTAssertEqual(LiveReaderStub.urls("/episodes").count, 3)
     }
 
     func testAFailedSeasonFailsTheSeriesAndAMissingSeriesIsEmpty() async throws {
