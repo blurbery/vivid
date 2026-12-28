@@ -145,6 +145,7 @@ final class TVLiveModel {
     }
 
     func disappeared() {
+        store.pageDisappeared()
         clock?.invalidate()
         clock = nil
         rest?.cancel()

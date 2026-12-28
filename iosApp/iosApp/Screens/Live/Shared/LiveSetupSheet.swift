@@ -134,6 +134,8 @@ struct LiveSetupPage: View {
                 // The cards lift off, then the sheet closes under them.
                 await flight.drop { onLanded(channel) }
                 isLanding = false
+                // What's playing may have no place in the new timetable.
+                if draft.editing != nil { LivePlayback.shared.timetableChanged(channel: channel.id) }
             }
         case .failure(let reason):
             refusal = reason
