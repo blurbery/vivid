@@ -10,7 +10,6 @@ struct LiveWidePage: View {
     @State private var guide = LiveWideGuideController()
     /// Moves on as the words about what's on need to change.
     @State private var now = Date.now
-    @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -53,9 +52,6 @@ struct LiveWidePage: View {
         .onAppear {
             // The line-up's cards land where the guide says their titles are.
             flight.target = { [guide] id in guide.titleFrame(for: id) }
-        }
-        .onChange(of: sheet?.id) { _, shown in
-            if shown != nil { router.tabSheetDidPresent() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = .now }
