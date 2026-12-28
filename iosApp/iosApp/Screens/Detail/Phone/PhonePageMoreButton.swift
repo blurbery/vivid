@@ -13,7 +13,7 @@ extension EnvironmentValues {
     @Entry var mobileMoreAction: MobileMoreAction? = nil
     /// Set by a series page, whose More button offers Add to Live while the
     /// Live tab is on.
-    @Entry var mobileMoreLive: (() -> LiveCandidate?)? = nil
+    @Entry var mobileMoreLive: LiveCandidate? = nil
 }
 
 /// More on series and season pages, the same button movie pages have. Shown
@@ -32,7 +32,7 @@ struct MobilePageMoreButton: View {
             MobileNamedMenu(caption: "More") {
                 MobileStartOverMenuButton(action: startOver)
                 if let live {
-                    AddToLiveMenuRow(candidate: live)
+                    AddToLiveMenuButton(candidate: live)
                 }
                 if let extra {
                     Button(action: extra.action) {
