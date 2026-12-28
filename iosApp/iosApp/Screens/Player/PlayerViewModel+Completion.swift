@@ -4,6 +4,7 @@ import Foundation
 ///
 /// Reaching 90% of the duration, a valid credits marker or a confirmed
 /// natural end latches the item as watched, once, without stopping playback.
+/// On Live at least half of it must also have played at full screen.
 /// The server (or, offline, the download store) gets the real position
 /// straight away; the watched write itself follows progress and Stop.
 extension PlayerViewModel {
@@ -57,7 +58,8 @@ extension PlayerViewModel {
                   position: position, duration: duration,
                   credits: PlaybackCompletionPolicy.usableCredits(
                       [currentSelectedVersion?.credits, creditsRange], duration: duration),
-                  endedNaturally: endedNaturally) else {
+                  endedNaturally: endedNaturally),
+              !leavesNoTrace || hasWatchedHalfAtFullScreen else {
             return false
         }
         completedPlaybackContentId = detail.contentId

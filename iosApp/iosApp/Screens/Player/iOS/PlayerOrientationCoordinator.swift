@@ -356,7 +356,27 @@ final class PlayerOrientationCoordinator {
 
     // MARK: - Player sessions
 
-    func activatePlayer() {
+    /// The side `activatePlayer` is about to turn an upright iPhone to, for
+    /// a picture that turns by itself first (Live). Nil when the screen stays
+    /// as it is.
+    var openingSide: UIInterfaceOrientationMask? {
+        guard interfaceOrientation?.isPortrait == true, Self.playerOpensLandscapeLocked(
+            mode: PlayerSettings.shared.playerOrientationMode, isDuo: PhoneDuo.isDuo
+        ), UIDevice.current.userInterfaceIdiom == .phone else { return nil }
+        return landscapeSideToUse()
+    }
+
+    /// The side the screen lies on now, when closing the player will stand it
+    /// up again: iPhone, and iPhone Duo's cover screen.
+    var sideToStandUpFrom: UIInterfaceOrientationMask? {
+        guard currentBrowsingOrientations == .portrait,
+              let current = interfaceOrientation, current.isLandscape else { return nil }
+        return current.exactMask
+    }
+
+    /// `side` is the one already asked for with `openingSide`, so the screen
+    /// can't choose another in between.
+    func activatePlayer(turningTo side: UIInterfaceOrientationMask? = nil) {
         refreshInterfaceOrientation()
         // `player.orientation_mode` is the saved lock. A landscape lock opens
         // the session locked to the preferred landscape side; rotate freely
@@ -366,7 +386,7 @@ final class PlayerOrientationCoordinator {
             isDuo: PhoneDuo.isDuo
         )
         turnsOnReturn = false
-        let savedLock = opensLocked ? landscapeSideToUse() : nil
+        let savedLock = opensLocked ? side ?? landscapeSideToUse() : nil
         rotationState.activate(lockedOrientation: savedLock)
         guard requestsGeometryToFollowDevice else {
             invalidateAllScenes()

@@ -154,7 +154,9 @@ extension PlayerViewModel {
             rate: prismEffectivePlaybackSpeed
         )
         countCutPlay(until: movieTime)
+        countProgrammePlay(until: movieTime)
         currentTime = movieTime
+        programme?.playerReached(movieTime, of: duration)
         observeHandoffPlayback()
         updatePlaybackCompletion(at: movieTime)
         updateNextUpPresentation(for: movieTime)
@@ -364,8 +366,9 @@ extension PlayerViewModel {
         songIdentification.loadDidStart()
         // Preview sheets are asked for only now, so they never share the
         // connection or the main thread with startup.
-        scrubPreviewProvider.playbackStarted()
+        if programme?.isPreview != true { scrubPreviewProvider.playbackStarted() }
         handleFileLoaded()
+        programme?.playerShowedPicture()
         if activePreparedProtocolV3 == nil, isVividLoadEstablished { finishQueuedStart(started: true) }
         if isNextUpTransitioning {
             isNextUpTransitioning = false
@@ -382,7 +385,7 @@ extension PlayerViewModel {
             loadNextUpOnDeckItems(for: detail)
         }
         // After a Next Up hand-off has finished, so Prism sees a ready player.
-        if !isPlayingCinemaIntro { PrismCenter.shared.playerStarted(self) }
+        if !isPlayingCinemaIntro, !leavesNoTrace { PrismCenter.shared.playerStarted(self) }
         if activePreparedProtocolV3 != nil {
             pendingProtocolV3FirstFrameEpoch = epoch
             completeProtocolV3FirstFrameIfCommitted(epoch)
@@ -433,7 +436,21 @@ extension PlayerViewModel {
     func markProtocolV3VividLoadCommitted() {
         guard activePreparedProtocolV3 != nil, let epoch = activeVividLoadEpoch else { return }
         committedProtocolV3LoadEpoch = epoch
+        withholdSiloPosition()
         completeProtocolV3FirstFrameIfCommitted(epoch)
+    }
+
+    /// A Silo session that hears nothing can save the position it was asked to
+    /// start at once it expires (a v1 server's does). The ten-second report sends zero for a title
+    /// that leaves no trace, but Vivid can be gone before the first one, so
+    /// each session is told as soon as it's this player's.
+    private func withholdSiloPosition() {
+        guard leavesNoTrace, completedPlaybackContentId == nil else { return }
+        let position = currentTime.isFinite ? max(0, currentTime) : 0
+        let paused = !vividPlaybackController.shouldPlayWhenReady
+        Task { [sessionBridge] in
+            _ = await sessionBridge.reportProgress(position: position, isPaused: paused, eligible: false)
+        }
     }
 
     private func completeProtocolV3FirstFrameIfCommitted(_ epoch: VividPlaybackController.LoadEpoch) {

@@ -1,0 +1,559 @@
+import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
+@testable import Vivid
+#endif
+
+/// Live's one player: what a press plays and from where, what follows, what
+/// happens to a title that won't play, and how it stays with the timetable.
+/// No title is really loaded: each start is recorded and then "played".
+@MainActor
+final class LivePlaybackTests: XCTestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        VividPlaybackHold.shared.resetForTesting()
+    }
+
+    override func tearDown() async throws {
+        VividPlaybackHold.shared.resetForTesting()
+        try await super.tearDown()
+    }
+
+    // MARK: Fixtures
+
+    private struct Start: Equatable {
+        let contentID: String
+        let position: Double?
+        let fromBeginning: Bool
+        let isAutomatic: Bool
+    }
+
+    /// Two channels of ten films each, back to back, and the player on them.
+    @MainActor
+    private final class Room {
+        var plans: [String: [LiveProgramme]] = [:]
+        private(set) var leftOut: [String] = []
+        private(set) var starts: [Start] = []
+        private(set) var players: [PlayerViewModel] = []
+        private(set) var playback: LivePlayback!
+        var last: Start? { starts.last }
+        var player: PlayerViewModel { players[players.count - 1] }
+
+        init(_ test: XCTestCase, elapsed: Double = 1_200, length: Double = 3_600, listed: Double? = nil) {
+            for channel in ["a", "b"] {
+                plans[channel] = Room.plan(channel, first: .now.addingTimeInterval(-elapsed), length: listed ?? length)
+            }
+            let timetable = LivePlayback.Timetable(
+                channels: { [unowned self] in self.plans.keys.sorted() },
+                current: { [unowned self] id in self.plans[id]?.first { $0.isOn(at: .now) } },
+                after: { [unowned self] programme in
+                    guard let plan = self.plans[programme.channelID] else { return nil }
+                    guard let index = plan.firstIndex(where: { $0.id == programme.id }) else {
+                        return plan.first { $0.isOn(at: programme.end) }
+                    }
+                    return plan.indices.contains(index + 1) ? plan[index + 1] : nil
+                },
+                couldNotPlay: { [unowned self] programme in self.leftOut.append(programme.contentID) }
+            )
+            playback = LivePlayback(timetable: timetable) { [unowned self] in
+                let model = (try? PlayerPolishFixture.make(in: test, position: 0).model) ?? PlayerViewModel()
+                model.vividPlaybackController.activateAudioSession = { true }
+                model.debugFreshLoadInterceptor = { [unowned self, unowned model] request, origin in
+                    self.starts.append(Start(contentID: request.contentId, position: model.testRecorder?.freshResumePosition,
+                                             fromBeginning: request.startFromBeginning, isAutomatic: origin.isAutomatic))
+                    return true
+                }
+                self.players.append(model)
+                return model
+            }
+            playback.asksWhoIsWatching = { false }
+            test.addTeardownBlock { @MainActor in self.playback.stop() }
+        }
+
+        static func plan(_ channel: String, first: Date, length: Double, count: Int = 10) -> [LiveProgramme] {
+            (0..<count).map { index in
+                let start = first.addingTimeInterval(Double(index) * length)
+                return LiveProgramme(channelID: channel, start: start, end: start.addingTimeInterval(length),
+                                     title: LiveTitle(id: "\(channel)\(index)", kind: .movie, title: "\(channel) \(index)"),
+                                     episode: nil)
+            }
+        }
+
+        /// The last start opens and shows its first picture.
+        func showPicture(length: Double = 3_600) {
+            let model = player
+            model.isPlaying = true
+            model.isLoading = false
+            model.duration = length
+            model.currentTime = last?.position ?? 0
+            model.hasReachedEndOfFile = false
+            playback.playerShowedPicture()
+        }
+
+        /// Time passes for the title and the clock alike, by moving the
+        /// timetable back instead of waiting.
+        func pass(_ seconds: Double, playing: Bool = true) {
+            for (channel, plan) in plans {
+                plans[channel] = plan.map {
+                    LiveProgramme(channelID: $0.channelID, start: $0.start.addingTimeInterval(-seconds),
+                                  end: $0.end.addingTimeInterval(-seconds), title: $0.title, episode: $0.episode)
+                }
+            }
+            playback.shiftProgrammeForTesting(by: -seconds)
+            if playing { player.currentTime += seconds }
+            playback.describeForTesting(position: player.currentTime, duration: player.duration)
+        }
+    }
+
+    private func settle(_ what: String, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition() && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(condition(), what)
+    }
+
+    private func open(_ room: Room) async throws {
+        room.playback.expand()
+        try await settle("full screen") { room.playback.phase == .fullScreen }
+    }
+
+    // MARK: Pressing
+
+    func testTheFirstPressJoinsTheChannelAndTheSecondOpensIt() async throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.press(channel: "a")
+        XCTAssertEqual(room.playback.phase, .preview)
+        XCTAssertEqual(room.playback.channelID, "a")
+        XCTAssertFalse(room.playback.hasPicture)
+        XCTAssertFalse(room.playback.isPaused, "a title that's opening isn't paused")
+        XCTAssertTrue(room.playback.isWithTimetable)
+        XCTAssertEqual(room.playback.minutesLeft, 40)
+        XCTAssertEqual(room.last?.contentID, "a0")
+        XCTAssertEqual(try XCTUnwrap(room.last?.position), 1_200, accuracy: 2)
+        XCTAssertEqual(room.last?.fromBeginning, false)
+
+        room.showPicture()
+        XCTAssertTrue(room.playback.hasPicture)
+        room.playback.press(channel: "a")
+        XCTAssertTrue(room.playback.isFullScreen)
+        try await settle("grown") { room.playback.phase == .fullScreen }
+        room.playback.returnToPreview()
+        try await settle("shrunk") { room.playback.phase == .preview }
+        XCTAssertEqual(room.starts.count, 1, "neither move loads anything")
+        XCTAssertEqual(room.players.count, 1)
+    }
+
+    func testPressingAChannelThatsAFewSecondsLateOpensIt() throws {
+        let room = Room(self, elapsed: 3_590)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        // The timetable has moved on, the picture hasn't quite.
+        room.pass(12, playing: false)
+        XCTAssertTrue(room.playback.isWithTimetable)
+        room.playback.press(channel: "a")
+        XCTAssertTrue(room.playback.isFullScreen)
+        XCTAssertEqual(room.starts.count, 1)
+    }
+
+    func testTappingAroundLandsOnTheLastChannel() throws {
+        let room = Room(self)
+        for channel in ["a", "b", "a", "b", "a", "b"] { room.playback.press(channel: channel) }
+        XCTAssertEqual(room.playback.channelID, "b")
+        XCTAssertEqual(room.last?.contentID, "b0")
+        XCTAssertEqual(room.players.count, 1, "one player for all of it")
+        XCTAssertFalse(room.playback.hasPicture)
+        XCTAssertTrue(room.playback.artworkStandsIn, "no other title's picture shows")
+    }
+
+    func testStartingOverAndGoingBackToLive() throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        room.playback.startOver(channel: "a")
+        XCTAssertEqual(room.last, Start(contentID: "a0", position: nil, fromBeginning: true, isAutomatic: false))
+        XCTAssertFalse(room.playback.isWithTimetable)
+        XCTAssertEqual(room.playback.minutesLeft, 60)
+        room.showPicture()
+        room.playback.backToLive(channel: "a")
+        XCTAssertTrue(room.playback.isWithTimetable)
+        XCTAssertEqual(try XCTUnwrap(room.last?.position), 1_200, accuracy: 2)
+    }
+
+    func testALaterTitlePlaysFromItsBeginning() throws {
+        let room = Room(self)
+        let later = try XCTUnwrap(room.plans["a"]?[3])
+        room.playback.play(later)
+        XCTAssertEqual(room.last, Start(contentID: "a3", position: nil, fromBeginning: true, isAutomatic: false))
+        XCTAssertFalse(room.playback.isWithTimetable)
+        room.playback.play(later)
+        XCTAssertTrue(room.playback.isFullScreen, "the second press opens it")
+    }
+
+    // MARK: The clock
+
+    func testPausingLeavesTheTimetableAndMinutesCountDown() throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        room.pass(55)
+        XCTAssertEqual(room.playback.minutesLeft, 40, "40 to 39 comes a minute after")
+        room.pass(10)
+        XCTAssertEqual(room.playback.minutesLeft, 39)
+        XCTAssertTrue(room.playback.isWithTimetable)
+        room.player.isPlaying = false
+        XCTAssertTrue(room.playback.isPaused)
+        room.pass(30, playing: false)
+        XCTAssertTrue(room.playback.isWithTimetable, "a moment's pause isn't leaving")
+        room.pass(30, playing: false)
+        XCTAssertFalse(room.playback.isWithTimetable)
+        XCTAssertEqual(room.playback.minutesLeft, 39, "a paused title has as much left as before")
+    }
+
+    // MARK: What follows
+
+    func testThePreviewRollsOnWhateverAutoPlaySays() throws {
+        for autoPlay in [true, false] {
+            let room = Room(self, elapsed: 3_598)
+            room.playback.press(channel: "a")
+            PlayerSettings.shared.setAutoPlayNextEpisode(autoPlay)
+            room.showPicture()
+            room.pass(3)
+            room.playback.playerReachedEnd(sleepTimerStopped: false)
+            XCTAssertEqual(room.last, Start(contentID: "a1", position: nil, fromBeginning: true, isAutomatic: true))
+            XCTAssertEqual(room.playback.programme?.title.id, "a1")
+            XCTAssertTrue(room.playback.isWithTimetable)
+            XCTAssertEqual(room.playback.phase, .preview)
+            XCTAssertTrue(room.playback.followsOn)
+        }
+    }
+
+    func testTheSameTitleTwiceInARowPlaysTwice() throws {
+        let room = Room(self, elapsed: 3_598)
+        room.plans["a"] = room.plans["a"]?.map {
+            LiveProgramme(channelID: $0.channelID, start: $0.start, end: $0.end,
+                          title: LiveTitle(id: "same", kind: .movie, title: "Same"), episode: nil)
+        }
+        room.playback.press(channel: "a")
+        room.showPicture()
+        let first = room.playback.programme?.id
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        XCTAssertEqual(room.starts.map(\.contentID), ["same", "same"])
+        XCTAssertNotEqual(room.playback.programme?.id, first)
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        XCTAssertEqual(room.starts.count, 3)
+    }
+
+    func testTheSleepTimerEndsLive() throws {
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        room.playback.playerReachedEnd(sleepTimerStopped: true)
+        XCTAssertEqual(room.playback.phase, .idle)
+        XCTAssertNil(room.playback.player)
+        XCTAssertEqual(room.starts.count, 1)
+    }
+
+    /// Lateness from loading is let go, then made up: it never adds up.
+    func testDriftNeverAddsUpOverALongRun() throws {
+        let room = Room(self, elapsed: 0, length: 120)
+        room.plans["a"] = Room.plan("a", first: .now, length: 120, count: 2_000)
+        room.playback.press(channel: "a")
+        var worst = 0.0
+        for _ in 0..<1_500 {
+            room.showPicture(length: 120)
+            let left = 120 - room.player.currentTime
+            // Each title takes three seconds to open and then plays out.
+            room.pass(3, playing: false)
+            room.pass(left)
+            XCTAssertTrue(room.playback.isWithTimetable)
+            room.playback.playerReachedEnd(sleepTimerStopped: false)
+            let programme = try XCTUnwrap(room.playback.programme)
+            worst = max(worst, abs(Date.now.timeIntervalSince(programme.start) - (room.last?.position ?? 0)))
+        }
+        XCTAssertLessThanOrEqual(worst, LivePlayback.timetableSlack + 1)
+        XCTAssertEqual(room.players.count, 1)
+        XCTAssertEqual(Set(room.starts.map(\.contentID)).count, room.starts.count, "every title had its turn")
+    }
+
+    /// A viewer who has moved about gets each title from its beginning.
+    func testOffTheTimetableTheNextTitleStartsAtItsBeginning() throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        room.pass(600, playing: false)
+        XCTAssertFalse(room.playback.isWithTimetable)
+        room.pass(2_400)
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        XCTAssertEqual(room.last, Start(contentID: "a1", position: nil, fromBeginning: true, isAutomatic: true))
+        XCTAssertFalse(room.playback.isWithTimetable)
+    }
+
+    /// Lengths are sometimes only listed to the minute.
+    func testATitleThatRanALittleLongIsMadeUpInTheNext() throws {
+        let room = Room(self, elapsed: 3_590)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        room.pass(50)
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        XCTAssertEqual(try XCTUnwrap(room.last?.position), 40, accuracy: 1)
+        XCTAssertTrue(room.playback.isWithTimetable)
+
+        // One listed minutes short doesn't cost the next its opening.
+        room.showPicture()
+        room.pass(3_560 + 400)
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        XCTAssertEqual(room.last?.fromBeginning, true)
+        XCTAssertFalse(room.playback.isWithTimetable)
+    }
+
+    func testATitleThatEndedEarlyWaitsForTheNextOnesTime() async throws {
+        let room = Room(self, elapsed: 3_570)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        room.pass(18)
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        XCTAssertEqual(room.playback.programme?.title.id, "a1")
+        XCTAssertTrue(room.playback.artworkStandsIn)
+        XCTAssertEqual(room.starts.count, 1, "12 seconds early: its artwork is up, and it waits")
+        XCTAssertTrue(room.playback.isWithTimetable)
+        // Opening it doesn't leave the viewer waiting.
+        room.playback.expand()
+        XCTAssertEqual(room.last?.contentID, "a1")
+        XCTAssertEqual(room.last?.fromBeginning, true)
+    }
+
+    // MARK: Titles that won't play
+
+    func testATitleThatWontPlayIsLeftOutAndSkipped() async throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.press(channel: "a")
+        room.playback.playerFailed(.title, message: "Broken")
+        try await settle("the next one") { room.starts.count == 2 }
+        XCTAssertEqual(room.leftOut, ["a0"])
+        XCTAssertEqual(room.last?.contentID, "a1")
+        room.showPicture()
+        XCTAssertNil(room.playback.failure)
+    }
+
+    func testAnEndlessRunOfFailuresStops() async throws {
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        for _ in 0..<6 where room.playback.phase != .idle {
+            let count = room.starts.count
+            room.playback.playerFailed(.title, message: "Broken")
+            try await settle("moved on or stopped") { room.starts.count > count || room.playback.phase == .idle }
+        }
+        XCTAssertEqual(room.starts.count, LivePlayback.failuresBeforeStopping)
+        XCTAssertEqual(room.playback.phase, .idle)
+        XCTAssertEqual(room.playback.failure, "Broken")
+        // Another press tries again, and the message goes.
+        room.playback.press(channel: "a")
+        XCTAssertNil(room.playback.failure)
+        XCTAssertEqual(room.playback.phase, .preview)
+    }
+
+    func testAServerThatsAwayStopsAtOnceAndBlamesNoTitle() async throws {
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        room.playback.playerFailed(.service, message: "No server")
+        try await settle("stopped") { room.playback.phase == .idle }
+        XCTAssertEqual(room.leftOut, [])
+        XCTAssertEqual(room.starts.count, 1)
+        XCTAssertEqual(room.playback.failure, "No server")
+    }
+
+    /// A failure heard after the viewer has moved on changes nothing.
+    func testALateFailureDoesntTouchTheNewChannel() async throws {
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        room.playback.playerFailed(.title, message: "Broken")
+        room.playback.press(channel: "b")
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(room.last?.contentID, "b0")
+        XCTAssertEqual(room.starts.count, 2)
+    }
+
+    // MARK: Leaving and coming back
+
+    func testComingBackRejoinsTheChannelWhereItIsNow() throws {
+        let room = Room(self, elapsed: 1_200)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        room.playback.leftApp()
+        XCTAssertEqual(room.playback.phase, .idle, "the preview doesn't play to nobody")
+        // Five hours on.
+        room.plans["a"] = Room.plan("a", first: .now.addingTimeInterval(-19_200), length: 3_600)
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.last?.contentID, "a5")
+        XCTAssertEqual(try XCTUnwrap(room.last?.position), 1_200, accuracy: 2)
+        XCTAssertEqual(room.last?.isAutomatic, true, "nobody pressed Play")
+        XCTAssertTrue(room.playback.isWithTimetable)
+    }
+
+    /// Another profile may be chosen, and this channel may not be theirs.
+    func testComingBackWaitsForWhoIsWatching() throws {
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        room.playback.leftApp()
+        room.playback.asksWhoIsWatching = { true }
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.playback.phase, .idle)
+        XCTAssertEqual(room.starts.count, 1)
+    }
+
+    func testComingBackFindsAnEarlierPlaceWhereItWas() throws {
+        let room = Room(self)
+        room.playback.startOver(channel: "a")
+        room.showPicture()
+        room.player.currentTime = 300
+        room.playback.leftApp()
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.last?.contentID, "a0")
+        XCTAssertEqual(room.last?.position, 300)
+        // Paused, it's left as it is.
+        room.showPicture()
+        room.player.isPlaying = false
+        room.playback.leftApp()
+        XCTAssertEqual(room.playback.phase, .preview)
+    }
+
+    func testFullScreenRejoinsOnlyWhenItHasFallenBehind() async throws {
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        try await open(room)
+        // It played on without the picture.
+        room.playback.leftApp()
+        XCTAssertEqual(room.playback.phase, .fullScreen)
+        room.pass(600)
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.starts.count, 1)
+        // It slept.
+        room.playback.leftApp()
+        room.pass(4_000, playing: false)
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.starts.count, 2)
+        XCTAssertEqual(room.last?.contentID, "a1")
+        XCTAssertEqual(room.playback.phase, .fullScreen)
+    }
+
+    func testRemovingTheChannelEndsThePreview() async throws {
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        XCTAssertFalse(room.playback.hasLostItsChannel)
+        try await open(room)
+        room.plans["a"] = nil
+        XCTAssertFalse(room.playback.hasLostItsChannel, "it plays on at full screen")
+        room.playback.returnToPreview()
+        try await settle("shrunk") { room.playback.phase == .preview }
+        XCTAssertTrue(room.playback.hasLostItsChannel)
+    }
+
+    // MARK: Next Up at full screen
+
+    func testNextUpOffersTheChannelsNextTitle() throws {
+        let programme = LiveProgrammeStub(isPreview: false)
+        programme.following = programme.entry("film", slot: "a@2")
+        let model = try PlayerPolishFixture.make(in: self, position: 3_580).model
+        model.programme = programme
+        var asked: [PlayerViewModel.LoadRequest] = []
+        model.debugFreshLoadInterceptor = { request, _ in asked.append(request); return true }
+        // An episode is ending and a film follows it.
+        model.loadNextUpCandidate(for: try XCTUnwrap(model.currentWatchDetail))
+        XCTAssertEqual(model.nextUpEpisode?.contentId, "film")
+        XCTAssertTrue(model.showNextUpScreen, "inside the prompt window it opens as it does for any episode")
+        XCTAssertTrue(PlayerNextUpScreen(viewModel: model, onClose: {}).isMovie)
+        XCTAssertEqual(PlayerNextUpScreen(viewModel: model, onClose: {}).titleName, "Title film")
+        model.playNextEpisodeNow()
+        XCTAssertEqual(asked.map(\.contentId), ["film"])
+        XCTAssertEqual(asked.first?.startFromBeginning, true, "never the viewer's own place in it")
+        XCTAssertEqual(programme.movedOn, ["a@2"])
+    }
+
+    func testThePreviewNeverOpensNextUp() throws {
+        let programme = LiveProgrammeStub(isPreview: true)
+        programme.following = programme.entry("film", slot: "a@2")
+        let fixture = try PlayerPolishFixture.make(in: self, position: 3_580)
+        let model = fixture.model
+        model.programme = programme
+        model.loadNextUpCandidate(for: try XCTUnwrap(model.currentWatchDetail))
+        model.handleVividEvent(.init(epoch: fixture.epoch, event: .playerTime(3_595)))
+        XCTAssertFalse(model.showNextUpScreen)
+        XCTAssertEqual(model.testRecorder?.preparedNextStarts.map(\.contentId), ["film"], "its start is worked out")
+        model.handleVividEvent(.init(epoch: fixture.epoch, event: .playerTime(3_599)))
+        model.handleVividEvent(.init(epoch: fixture.epoch, event: .ended))
+        XCTAssertFalse(model.showNextUpScreen)
+        XCTAssertEqual(programme.ends, [false])
+        XCTAssertEqual(model.testRecorder?.preparedNextStarts.count, 1, "and only once")
+    }
+
+    /// The channel's next title can be the one that's ending.
+    func testNextUpPlaysTheSameTitleAgain() throws {
+        let programme = LiveProgrammeStub(isPreview: false)
+        programme.following = programme.entry(PlayerPolishFixture.contentId, slot: "again")
+        let model = try PlayerPolishFixture.make(in: self, position: 3_580).model
+        model.programme = programme
+        var asked = 0
+        model.debugFreshLoadInterceptor = { _, _ in asked += 1; return true }
+        model.loadNextUpCandidate(for: try XCTUnwrap(model.currentWatchDetail))
+        model.playNextEpisode(startOrigin: .automatic)
+        XCTAssertEqual(asked, 1, "it isn't taken for the title already on screen")
+    }
+
+    func testNextUpWaitsForATitlesTime() throws {
+        let programme = LiveProgrammeStub(isPreview: false)
+        programme.following = programme.entry("film", slot: "a@2")
+        programme.nextStart = (0, 20)
+        let model = try PlayerPolishFixture.make(in: self, position: 3_580).model
+        model.programme = programme
+        var asked = 0
+        model.debugFreshLoadInterceptor = { _, _ in asked += 1; return true }
+        model.loadNextUpCandidate(for: try XCTUnwrap(model.currentWatchDetail))
+        model.playNextEpisode(startOrigin: .automatic)
+        XCTAssertEqual(asked, 0)
+        XCTAssertEqual(model.nextUpCountdownSeconds, 20)
+        model.playNextEpisodeNow()
+        XCTAssertEqual(asked, 1, "Play Now doesn't wait")
+    }
+
+    func testLeavingFullScreenClosesNextUp() throws {
+        let programme = LiveProgrammeStub(isPreview: false)
+        programme.following = programme.entry("film", slot: "a@2")
+        let model = try PlayerPolishFixture.make(in: self, position: 3_580).model
+        model.programme = programme
+        model.loadNextUpCandidate(for: try XCTUnwrap(model.currentWatchDetail))
+        model.showNextUpNow()
+        XCTAssertEqual(model.programmeLeftFullScreen(), .playing)
+        XCTAssertFalse(model.showNextUpScreen)
+        XCTAssertNil(model.nextUpCountdownSeconds)
+        model.beginNextUpPostroll(videoEnded: true)
+        XCTAssertEqual(model.programmeLeftFullScreen(), .ended)
+    }
+
+    /// A title that fails in the preview goes to Live, not to Retry.
+    func testAFailedStartInThePreviewGoesToTheProgramme() async throws {
+        struct ServerDown: Error {}
+        let programme = LiveProgrammeStub(isPreview: true)
+        let model = try PlayerPolishFixture.make(in: self, position: 0).model
+        model.programme = programme
+        for (error, failure) in [(PlaybackErrorInfo(kind: .vodSourceFailed, message: "Broken") as Error, ProgrammeFailure.title),
+                                 (URLError(.cannotConnectToHost), .service), (ServerDown(), .service),
+                                 (HTTPError.http(statusCode: 404, body: nil), .title),
+                                 (HTTPError.http(statusCode: 503, body: nil), .service),
+                                 (PlaybackErrorInfo(kind: .audioSessionUnavailable, message: "Busy"), .service)] {
+            model.testRecorder?.prepareFreshPlayback = { _ in throw error }
+            model.playProgramme(programme.entry("film", slot: "a@1"), at: 0, followingOn: false, startOrigin: .automatic)
+            await model.freshLoadTask?.value
+            XCTAssertEqual(programme.failures.last, failure, "\(error)")
+            XCTAssertNil(model.error)
+            XCTAssertFalse(model.showNextUpScreen)
+        }
+        programme.isPreview = false
+        model.testRecorder?.prepareFreshPlayback = { _ in throw ServerDown() }
+        model.playProgramme(programme.entry("film", slot: "a@1"), at: 0, followingOn: false, startOrigin: .automatic)
+        await model.freshLoadTask?.value
+        XCTAssertNotNil(model.error, "at full screen it's the normal Retry")
+    }
+}

@@ -225,19 +225,26 @@ extension PlayerViewModel {
         cinemaIntroLookupTask = nil
         if request.cinemaIntro == nil { cinemaIntroQueue = nil }
         // Handoff can suppress the final report even after the item played.
-        let refreshOutgoingItem = !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
+        let refreshOutgoingItem = !isPlayingCinemaIntro
+            && ((hasStartedPlayback && !leavesNoTrace) || completedPlaybackContentId != nil)
         let priorProgressEligible = progressIsEligible(at: progressPosition ?? currentTime)
         let skipPriorProgress = suppressHandoffProgress
         let priorCompletedContentId = skipPriorProgress ? nil : completedPlaybackContentId
         let (priorPlay, priorSentAt) = (editionPlay, ContinuousClock.now)
         let isNewItem = lastLoadRequest?.contentId != request.contentId
             || (pendingQueueEntry != nil && request.startFromBeginning && request.cinemaIntro == nil)
+            || beginsProgrammeTitle
         reloadsEpisode = !isNewItem && currentItemIsEpisode
         // Read while the outgoing title is still the active load.
         let followsAnotherTitle = isNewItem && lastLoadRequest != nil && hasActiveVividSession
         PlaybackSessionRecorder.shared.setFollowedPrevious(
             followsAnotherTitle ? (startOrigin.isAutomatic ? "automatic" : "viewer") : nil
         )
+        if beginsProgrammeTitle {
+            beginsProgrammeTitle = false
+            programmeWatched = []
+            programmeStartPrepared = false
+        }
         if isNewItem {
             hasStartedPlayback = false
             completedPlaybackContentId = nil
@@ -289,7 +296,7 @@ extension PlayerViewModel {
             releaseOfflinePlaybackHold()
         }
         // An intro changes nothing a detail page shows.
-        if request.cinemaIntro == nil { contentIdsNeedingDetailRefresh.insert(request.contentId) }
+        if request.cinemaIntro == nil, !leavesNoTrace { contentIdsNeedingDetailRefresh.insert(request.contentId) }
         hasReachedEndOfFile = false
         // Retire the outgoing epoch now. The engine is only disposed several
         // awaits later, and until this is nil a late end or failure from the
@@ -680,7 +687,7 @@ extension PlayerViewModel {
     ) {
         let session = prepared.session
         followEdition(of: prepared, request: request)
-        if request.offlineDownloadId == nil, request.cinemaIntro == nil { rememberStreamedVersion(prepared) }
+        if request.offlineDownloadId == nil, request.cinemaIntro == nil, !leavesNoTrace { rememberStreamedVersion(prepared) }
         activePlaybackSessionId = session.sessionId
         autoSkippedIntroKey = nil
         autoSkippedCreditsKey = nil
@@ -723,8 +730,10 @@ extension PlayerViewModel {
         lastLoadRequest?.edition = opened
         activePreparedProtocolV3 = prepared.protocolV3
         // A Prism group never shares an intro: a session that arrives during
-        // one loads the group's title over it.
-        if !isPlayingCinemaIntro || PrismCenter.shared.coordinator == nil {
+        // one loads the group's title over it. Nor does it share Live.
+        if leavesNoTrace {
+            // Prism never hears of it.
+        } else if !isPlayingCinemaIntro || PrismCenter.shared.coordinator == nil {
             PrismCenter.shared.playerPrepared(self, start: start)
         }
         // Known now, whoever's speed it is, so the first sound is already at it.
@@ -845,6 +854,12 @@ extension PlayerViewModel {
         isNextUpTransitioning = false
         let (message, shown) = PlaybackFailureText.describe(error)
         if skipFailedCinemaIntro(message) { return }
+        // The preview has no Retry: Live moves on, or says what went wrong.
+        if let programme, programme.isPreview {
+            stopAfterRecoverableLoadFailure()
+            programme.playerFailed(ProgrammeFailure(error), message: shown ?? PlaybackFailureText.localized(message))
+            return
+        }
         // A queue entry stays in place until playback starts. Retry the
         // same edition and picks rather than falling through to the series.
         if pendingQueueEntry != nil {
@@ -875,8 +890,14 @@ extension PlayerViewModel {
             let offersMore = loadScope == playbackQueue.scopeID
             nextUpStartError = offersMore ? shown ?? message : nil
             // A shuffle offers the episode after the one that failed, so one
-            // unplayable episode doesn't end it. Autoplay stays off.
-            nextUpEpisode = offersMore ? shuffleSuccessor(of: lastLoadRequest?.contentId) : nil
+            // unplayable episode doesn't end it. Autoplay stays off. So does
+            // a channel, once it has left the failed one out.
+            if let programme {
+                programme.playerFailed(ProgrammeFailure(error), message: shown ?? PlaybackFailureText.localized(message))
+                offerProgramme(offersMore ? programme.following : nil)
+            } else {
+                nextUpEpisode = offersMore ? shuffleSuccessor(of: lastLoadRequest?.contentId) : nil
+            }
             nextUpAutoplayCancelled = true
             isLoadingNextUpEpisode = false
             showNextUpScreen = true
@@ -948,6 +969,7 @@ extension PlayerViewModel {
         error = shown ?? message
         isLoading = false
         isPlaying = false
+        reportProgrammeFailure()
     }
 
     // MARK: Session renewal
@@ -1100,6 +1122,7 @@ extension PlayerViewModel {
         showNextUpScreen = isNextUpTransitioning
         if !isNextUpTransitioning {
             queuedNextUpEntry = nil
+            nextProgramme = nil
             nextUpEpisode = nil
             nextUpOnDeckItems = []
         }

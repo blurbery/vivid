@@ -144,6 +144,10 @@ struct TVMainTabView: View {
             if router.path.isEmpty {
                 // Fades with the page transition rather than popping.
                 topBar
+                    // Live's full-screen player is part of its page.
+                    .opacity(router.isLiveFullScreen ? 0 : 1)
+                    .animation(.easeInOut(duration: 0.3), value: router.isLiveFullScreen)
+                    .disabled(router.isLiveFullScreen)
                     .transition(.opacity.animation(.easeInOut(duration: 0.3)))
             }
         }
@@ -164,14 +168,14 @@ struct TVMainTabView: View {
         .environment(router)
         .environment(\.liveIsOn, showsLive)
         .modifier(FocusWatchdog(
-            isActive: scenePhase == .active && router.presentedPlayer == nil,
+            isActive: scenePhase == .active && router.presentedPlayer == nil && !router.isLiveFullScreen,
             onRepair: repairFocus
         ))
         // Menu pressed while nothing has focus (a moment after a menu closes
         // or a page goes) brings focus back instead of leaving the app.
         .background(
             MenuPressBridge(
-                isActive: scenePhase == .active && router.presentedPlayer == nil,
+                isActive: scenePhase == .active && router.presentedPlayer == nil && !router.isLiveFullScreen,
                 onlyWithoutFocus: true,
                 // A player pushed as a page, not presented over the shell.
                 isBlocked: { ThemeMusicCenter.shared.isVideoPlayerOnScreen },
@@ -306,7 +310,7 @@ struct TVMainTabView: View {
             // A closure, not the bare method: with complete concurrency
             // checking the compiler can't type-check a method reference here.
             onExit: selectedRoot == .home ? nil : { returnHomeInBar() },
-            isCovered: !router.path.isEmpty || router.presentedPlayer != nil
+            isCovered: !router.path.isEmpty || router.presentedPlayer != nil || router.isLiveFullScreen
         )
     }
 
@@ -479,6 +483,7 @@ struct TVMainTabView: View {
     /// Nothing is over the bar: no startup screen, pushed page or player.
     private var barIsUncovered: Bool {
         isEnabled && scenePhase == .active && router.path.isEmpty && router.presentedPlayer == nil
+            && !router.isLiveFullScreen
     }
 
     private func selectRoot(_ root: Root, animated: Bool = true) {

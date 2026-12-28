@@ -105,6 +105,8 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var transientRecoveryBudget: VividTransientRecoveryBudget?
     var refreshSourceHeaders: (@Sendable () async -> [String: String]?)?
     var preferLosslessAudio = false
+    /// Kept across loads, as each one has a core of its own.
+    private(set) var displayMatching = DisplayMatching.automatic
     /// The persistent host view, kept across loads.
     let surface = VividMPVHostView()
 
@@ -355,6 +357,37 @@ final class VividMPVPlayer: NSObject, ObservableObject {
         if let id = activeSubtitleTrackIndex, pictureInPictureFiles[id] != nil { selectSubtitleTrack(index: id) }
         if let id = secondarySubtitleID, pictureInPictureFiles[id] != nil { selectSecondarySubtitleTrack(index: id) }
     }
+}
+
+// MARK: - Display matching
+
+extension VividMPVPlayer {
+    /// When Apple TV follows a title's frame rate and range.
+    enum DisplayMatching {
+        /// As the title opens and whenever it changes: every full-screen player.
+        case automatic
+        /// Not yet: the picture is still a small one in a page.
+        case deferred
+    }
+
+    /// Changing to `automatic` during playback matches the title that's
+    /// playing, with no reload and no seek. The mode it's already in is left
+    /// alone. Does nothing on iPhone and iPad.
+    func setDisplayMatching(_ matching: DisplayMatching) {
+        displayMatching = matching
+        #if os(tvOS)
+        core?.setDisplayMatchingDeferred(matching == .deferred)
+        #endif
+    }
+
+    #if os(tvOS)
+    /// Puts matching off and returns the TV to `rate`, keeping the range a
+    /// title set. Returns whether the TV was asked for anything.
+    func returnRefreshRate(to rate: Double) -> Bool {
+        setDisplayMatching(.deferred)
+        return VividPlayerDisplayCriteria.returnRefreshRate(to: rate, window: surface.window)
+    }
+    #endif
 }
 
 // MARK: - The load's core

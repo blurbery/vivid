@@ -202,6 +202,15 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
                                           window: surface?.displayWindow)
     }
 
+    #if os(tvOS)
+    /// Puts Match Content off while the picture doesn't fill the screen, or
+    /// writes what the stream now asks for, once, with no reload.
+    final func setDisplayMatchingDeferred(_ deferred: Bool) {
+        displayCriteria.setDeferred(deferred)
+        if !deferred { scheduleCachedDisplayApply() }
+    }
+    #endif
+
     final override func applyExtendedDynamicRange(signalPeak: Double) {
         #if os(iOS)
         VividPlayerDisplayCriteria.applyExtendedDynamicRange(to: surface?.layer, signalPeak: signalPeak)

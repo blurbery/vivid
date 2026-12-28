@@ -29,6 +29,10 @@ struct PlayerSurfaceLayout<Surface: View, Content: View>: View {
     /// Holds the video to the top of the screen, this tall, while the iPhone
     /// Duo is half folded like a laptop. Nil fills the screen.
     var topRegionHeight: CGFloat? = nil
+    /// Reaches past the safe area to the edges of the screen. Live gives the
+    /// picture its exact frame instead: a small one against the status bar
+    /// would be stretched under it.
+    var fillsSafeArea = true
     @ViewBuilder let surface: () -> Surface
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -87,7 +91,7 @@ struct PlayerSurfaceLayout<Surface: View, Content: View>: View {
                         .overlay { Color.black.opacity(isTransitioning ? 1 : 0) }
                         .animation(nil, value: isTransitioning)
                 }
-                .ignoresSafeArea()
+                .ignoresSafeArea(edges: fillsSafeArea ? .all : [])
                 .allowsHitTesting(false)
                 .accessibilityHidden(isPreview)
             }

@@ -37,7 +37,7 @@ extension PlayerViewModel {
     }
 
     private func playingHandoffItem(allowBuffering: Bool = false) -> Bool {
-        guard !isDisposed, !handoffRetired, !isPlayingCinemaIntro,
+        guard !isDisposed, !handoffRetired, !isPlayingCinemaIntro, !leavesNoTrace,
               !isAirPlayVideoHandedOff,
               !vividPlaybackController.airPlayHandOffOwnsOutputRoute,
               !PrismCenter.shared.isActive, !PrismCenter.shared.isBusy,

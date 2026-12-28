@@ -707,7 +707,7 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
 
     /// Merges observer changes into one main-thread write. It has no disposal
     /// check of its own: disposal sets the hold, which it respects.
-    private func scheduleCachedDisplayApply() {
+    final func scheduleCachedDisplayApply() {
         guard displayCriteria.markApplyScheduled() else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
