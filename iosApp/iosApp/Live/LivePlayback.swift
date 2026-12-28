@@ -65,11 +65,13 @@ final class LivePlayback {
 
     /// What Live's player asks of the store. Tests give it their own.
     struct Timetable {
+        var channels: @MainActor () -> [String]
         var current: @MainActor (_ channelID: String) -> LiveProgramme?
         var after: @MainActor (LiveProgramme) -> LiveProgramme?
         var couldNotPlay: @MainActor (LiveProgramme) -> Void
 
         @MainActor static let store = Timetable(
+            channels: { LiveStore.shared.channels.map(\.id) },
             current: { LiveStore.shared.programme($0) },
             after: { LiveStore.shared.programme(after: $0) },
             couldNotPlay: { LiveStore.shared.couldNotPlay($0) }
@@ -448,11 +450,11 @@ final class LivePlayback {
         }
     }
 
-    /// The channel was removed. What's at full screen plays on until the
-    /// viewer comes back to the page.
-    func channelsChanged(to ids: [String]) {
-        guard phase == .preview, let channelID, !ids.contains(channelID) else { return }
-        stop()
+    /// The channel playing in the preview has been removed. One at full
+    /// screen plays on until the viewer comes back to the page.
+    var hasLostItsChannel: Bool {
+        guard phase == .preview, let channelID else { return false }
+        return !timetable.channels().contains(channelID)
     }
 }
 

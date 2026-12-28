@@ -45,6 +45,7 @@ final class LivePlaybackTests: XCTestCase {
                 plans[channel] = Room.plan(channel, first: .now.addingTimeInterval(-elapsed), length: listed ?? length)
             }
             let timetable = LivePlayback.Timetable(
+                channels: { [unowned self] in self.plans.keys.sorted() },
                 current: { [unowned self] id in self.plans[id]?.first { $0.isOn(at: .now) } },
                 after: { [unowned self] programme in
                     guard let plan = self.plans[programme.channelID] else { return nil }
@@ -424,13 +425,17 @@ final class LivePlaybackTests: XCTestCase {
         XCTAssertEqual(room.playback.phase, .fullScreen)
     }
 
-    func testRemovingTheChannelStopsIt() throws {
+    func testRemovingTheChannelEndsThePreview() async throws {
         let room = Room(self)
         room.playback.press(channel: "a")
-        room.playback.channelsChanged(to: ["a", "b"])
-        XCTAssertEqual(room.playback.phase, .preview)
-        room.playback.channelsChanged(to: ["b"])
-        XCTAssertEqual(room.playback.phase, .idle)
+        room.showPicture()
+        XCTAssertFalse(room.playback.hasLostItsChannel)
+        try await open(room)
+        room.plans["a"] = nil
+        XCTAssertFalse(room.playback.hasLostItsChannel, "it plays on at full screen")
+        room.playback.returnToPreview()
+        try await settle("shrunk") { room.playback.phase == .preview }
+        XCTAssertTrue(room.playback.hasLostItsChannel)
     }
 
     // MARK: Next Up at full screen

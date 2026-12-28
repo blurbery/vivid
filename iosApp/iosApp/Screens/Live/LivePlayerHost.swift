@@ -71,12 +71,8 @@ struct LivePlayerHost<Page: View>: View {
                 default: break
                 }
             }
-            .onChange(of: LiveStore.shared.channels.map(\.id)) { _, ids in
-                playback.channelsChanged(to: ids)
-            }
-            .onChange(of: playback.phase) { _, phase in
-                // Removed on another device while it was at full screen.
-                if phase == .preview { playback.channelsChanged(to: LiveStore.shared.channels.map(\.id)) }
+            .onChange(of: playback.hasLostItsChannel) { _, lost in
+                if lost { playback.stop() }
             }
             .onDisappear {
                 playback.stop()

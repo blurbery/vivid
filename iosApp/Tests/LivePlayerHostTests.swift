@@ -42,6 +42,7 @@ final class LivePlayerHostTests: XCTestCase {
         init(file: URL, titles: Int) {
             self.titles = titles
             let timetable = LivePlayback.Timetable(
+                channels: { ["clips"] },
                 current: { [unowned self] _ in self.programme(Int(Date.now.timeIntervalSince(self.first) / clipLength)) },
                 after: { [unowned self] in self.programme(Int(($0.start.timeIntervalSince(self.first) / clipLength).rounded()) + 1) },
                 couldNotPlay: { XCTFail("\($0.contentID) should have played") }
@@ -229,7 +230,9 @@ final class LivePlayerHostTests: XCTestCase {
         print("[LIVE] titles=\(seen) loads=\(channel.opened.count) worst drift=\(worst) s grown=\(grown) MB")
         XCTAssertLessThan(grown, 60)
 
-        weak var player = channel.playback.player
+        // Declared, then set: `weak let` needs Swift 6.3 and CI builds with 6.2.
+        weak var player: PlayerViewModel?
+        player = channel.playback.player
         channel.playback.stop()
         try await wait("the player goes when Live stops") { player == nil }
         XCTAssertTrue(surfaces(in: window).isEmpty)
