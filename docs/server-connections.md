@@ -1304,11 +1304,13 @@ Saved-account storage alone does not establish provider compatibility.
 
 Live turns a collection or playlist, a whole series, a studio or network, or a person into a channel that runs by the clock.
 The tab is off by default, and nothing below happens until its page is opened or Add to Live is used.
+Turning the tab off again stops all of it: Live asks the server for nothing, whatever is watched or synced meanwhile, and catches up when its page is next opened.
 
 #### What syncs
 
 Each server and profile has one list of channels, saved in the device's defaults as `vivid.liveChannels.v1.<server>.<profile>` and carried by the same vault.
-For each channel it holds what it plays, its name and options, a seed for its shuffle, and where it stood when its titles last changed.
+For each channel it holds what it plays, its name and options, a seed for its shuffle, and where it stood when its titles or order last changed.
+That includes the ID and times of the title that was on then, so it plays to its end on every device and after a restart.
 It never holds a timetable or any title details.
 
 Two copies merge channel by channel in [LiveChannelsDocument](../iosApp/iosApp/Live/LiveChannelsDocument.swift).
@@ -1317,6 +1319,8 @@ A channel's place merges by its own date, so working it out again after new titl
 Removals are remembered for a year.
 Live shows ten channels at most; a merge can leave more, which are kept and move up as others are removed.
 Deleting a saved profile removes its channels and its cached line-ups.
+The list left behind holds only the time that happened, and it stays with any channels added after signing in again, so a device that was away can't bring the old ones back.
+A channel removed on another device takes its cached line-up with it here.
 A list missing from this device is installed from the vault, never read as cleared.
 
 #### What's on
@@ -1331,9 +1335,10 @@ Devices that see the same library and the same synced channel show the same titl
   A channel made from one series plays all of its episodes each round, in order or in a new shuffle.
 - When titles come or go, what's on plays to its end and the round carries on from the same point, with each series at its next episode.
   A new title comes round in its turn, so later titles can move by its length.
-- A source with more than 24 series is split into sets of about 12, which take turns of at least two days.
+- A source with more than 24 series is split into sets of about 10 and never more than 12, which take turns of at least two days.
   Each set keeps its own time and carries on where its last turn ended, so every series airs and at most two sets are read at once.
-  Turns hand over where the end of one title and the start of another are closest, so the first title of a turn can lose a few minutes of its slot, and a few titles from the end of a set's last turn can air again at the start of its next.
+  Where Unwatched Only leaves sets with nothing to play, no more than 24 series are read in one go, and the search goes on half a minute later.
+  Turns hand over where the end of one title and the start of another are closest, or after six hours or so when titles are too long for that, so the first title of a turn can lose a few minutes of its slot, and a few titles from the end of a set's last turn can air again at the start of its next.
 - A title that won't play is left out for a day on that device only, and another from the same round, close to its length, takes its place.
 
 A title's length comes from the list it was read from.
@@ -1349,11 +1354,12 @@ Requests are pinned to the server, sign-in and profile they began under, and Liv
 |---|---|---|
 | Titles of a collection, playlist or person | The catalogue, 200 a page, until the server says there are no more | The same |
 | Titles of a studio or network | Home's studio index on the device | The same |
-| Episodes of a series | One request a season, and only seasons whose counts have changed on later reads | One request for the whole series |
+| Episodes of a series | One request a season. Later reads skip a season that's all watched or all unwatched with the same counts, for up to seven days | One request for the whole series |
 | Logos the list leaves out | The title's own page, once a week, for titles the guide shows | Studios only |
 
 A line-up is read again once a day, or every two hours with Unwatched Only on, sooner when Silo's signed artwork links are about to expire, and when another device has moved the channel for titles this one hasn't seen.
 A failed read keeps the saved line-up and tries again after five minutes.
+While Live's page is up every channel is checked once a minute, on the device, for whether it's time to read it again.
 Line-ups are kept compressed in the device's caches, apart for each server and profile, and are read again if the system clears them.
 A collection's tile in the picker reads its first six titles once, as it comes into view, for its stacked posters.
 On Apple TV the same read says what's in it above the tiles, with the first title's background behind the words; a series, a studio and the people offered first bring theirs with the list, so no tile asks for anything more.
@@ -1378,6 +1384,7 @@ A list that fails, or takes longer than four seconds, is left out.
 No provider says how many people voted for a rating, or with a cast how many of the library's titles each person is in, so neither is used.
 
 Unwatched Only leaves out what the server says is watched, and follows marks made in Vivid straight away once Live's page has been opened.
+A mark counts only for the server and profile it was made under.
 
 This has been checked with automated tests against stand-in servers only, not against a live Silo, Emby or Jellyfin server.
 

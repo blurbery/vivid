@@ -18,8 +18,9 @@ struct TVLiveAccessibleList: View {
     private static let laterTitles = 3
 
     var body: some View {
-        // Read so the list follows the clock.
-        let _ = model.minute
+        // Read so the list follows the clock, and changes as a title ends
+        // rather than at the next minute.
+        let _ = (model.minute, model.handovers)
         let now = Date()
         let rows = LiveGuideRow.all(from: store, at: now)
         ScrollView(.vertical) {

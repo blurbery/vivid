@@ -4,11 +4,10 @@ import SwiftUI
 /// Live on iPhone and the closed iPhone Duo: the preview, what's playing, and
 /// a guide whose clock turns for every channel at once.
 struct LivePhonePage: View {
+    let desk: LiveDesk
     @State private var store = LiveStore.shared
     @State private var playback = LivePlayback.shared
     @State private var guide = LivePhoneGuideModel()
-    @State private var flight = LiveLineUpFlight()
-    @State private var sheet: LiveSheet?
     /// The later title whose sheet was opened last. Playing it from there
     /// brings the clock back to now.
     @State private var openedProgramme: LiveProgramme.ID?
@@ -35,11 +34,10 @@ struct LivePhonePage: View {
         }
         .background(Color.black.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .liveSheets($sheet, flight: flight) { guide.arrive($0) }
         .onAppear {
             let guide = guide
-            flight.target = { [weak guide] in guide?.titleRect($0) }
-            store.pageAppeared()
+            desk.flight.target = { [weak guide] in guide?.titleRect($0) }
+            desk.reveal = { [weak guide] in guide?.arrive($0) }
         }
         .onChange(of: playback.programme?.id) { _, id in
             if let id, id == openedProgramme { guide.goHome() }
@@ -126,11 +124,11 @@ struct LivePhonePage: View {
             playback.press(channel: channel.id)
         case .programme(let programme):
             openedProgramme = programme.id
-            sheet = .programme(programme)
+            desk.sheet = .programme(programme)
         case .edit(let channel):
-            sheet = .edit(channel)
+            desk.sheet = .edit(channel)
         case .add:
-            sheet = .add
+            desk.sheet = .add
         case .retry(let channel):
             store.retry(channel.id)
         }

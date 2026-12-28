@@ -34,6 +34,7 @@ struct LiveLineup: Codable, Equatable, Sendable {
             titles[index].isWatched = watched
             changed = true
         }
+        defer { if changed { followEpisodes() } }
         for (series, list) in episodes {
             guard series == contentID || list.contains(where: { $0.id == contentID }) else { continue }
             for index in list.indices where series == contentID || list[index].id == contentID {
@@ -45,6 +46,14 @@ struct LiveLineup: Codable, Equatable, Sendable {
         return changed
     }
 
+    /// A series is watched when all of its episodes are.
+    private mutating func followEpisodes() {
+        for index in titles.indices where titles[index].kind == .series {
+            guard let list = episodes[titles[index].id], !list.isEmpty else { continue }
+            titles[index].isWatched = list.allSatisfy(\.isWatched)
+        }
+    }
+
     /// Marks one season. False when nothing changed.
     mutating func setWatched(series: String, season: Int, _ watched: Bool) -> Bool {
         guard let list = episodes[series] else { return false }
@@ -53,7 +62,19 @@ struct LiveLineup: Codable, Equatable, Sendable {
             episodes[series]?[index].isWatched = watched
             changed = true
         }
+        if changed { followEpisodes() }
         return changed
+    }
+
+    /// What a handover names, from everything last read, whether or not it
+    /// still plays.
+    func programmes(in handover: LiveHandover?, channelID: String) -> [LiveProgramme] {
+        (handover?.slots ?? []).compactMap { slot in
+            let episode = episodes.values.lazy.compactMap { $0.first { $0.id == slot.contentID } }.first
+            let id = episode?.seriesID ?? slot.contentID
+            guard let title = titles.first(where: { $0.id == id }), episode != nil || title.kind == .movie else { return nil }
+            return LiveProgramme(channelID: channelID, slot, title: title, episode: episode)
+        }
     }
 
     func contains(_ contentID: String) -> Bool {
@@ -75,6 +96,19 @@ struct LiveSeasonMark: Codable, Equatable, Sendable {
     let episodeCount: Int
     let played: Bool
     let watchedCount: Int?
+    var readAt: Date
+
+    /// Its names, lengths and pictures can change without its counts.
+    static let lifetime: TimeInterval = 7 * 24 * 3600
+
+    /// Whether these counts say everything about which episodes have been
+    /// watched. Part-way through a season they don't: one marked unwatched
+    /// and another watched add up to the same.
+    func stillDescribes(_ season: LiveSeasonMark) -> Bool {
+        number == season.number && episodeCount == season.episodeCount && played == season.played
+            && watchedCount == season.watchedCount && (played || watchedCount == 0)
+            && season.readAt.timeIntervalSince(readAt) < Self.lifetime
+    }
 }
 
 /// What a title's own page has that its list left out.
@@ -197,7 +231,7 @@ struct LivePool: Sendable {
     }
 
     let variant: LiveVariant
-    private(set) var titles: [LiveTitle]
+    let titles: [LiveTitle]
     let episodes: [LiveEpisode]
     private(set) var seed: UInt64
     private(set) var singles: [Single]
@@ -218,27 +252,32 @@ struct LivePool: Sendable {
         var singles: [Single] = []
         var strands: [Strand] = []
         var episodes: [LiveEpisode] = []
+        let sets = rotation?.sets(for: lineup.titles, seed: seed)
         for (index, title) in lineup.titles.enumerated() {
-            if let rotation, rotation.set(of: title.id, seed: seed) != set { continue }
+            if let sets, sets[title.id] != set { continue }
             switch title.kind {
             case .movie:
                 guard variant.mode == .mixed, let seconds = title.seconds, !(variant.unwatchedOnly && title.isWatched) else { continue }
                 let item = Item(contentID: title.id, seconds: Int(seconds.rounded()), title: index, episode: nil)
                 singles.append(Single(id: title.id, key: LiveHash.of(title.id), item: item))
             case .series:
+                // Its episodes needn't have been read to know this.
+                if variant.unwatchedOnly, title.isWatched { continue }
                 let all = (lineup.episodes[title.id] ?? []).sorted { LivePlace($0) < LivePlace($1) }
                 let lengths = EpisodeLengths(all)
-                let playing = all.filter { !(variant.unwatchedOnly && $0.isWatched) }
+                let playing = all.enumerated().filter { !(variant.unwatchedOnly && $0.element.isWatched) }
                 guard !playing.isEmpty else { continue }
-                let items = playing.enumerated().map { offset, episode in
+                let items = playing.map { offset, episode in
                     Item(contentID: episode.id, seconds: lengths.seconds(episode), title: index, episode: episodes.count + offset)
                 }
-                episodes += playing
+                // All of them, as one that has just been watched may still be
+                // on (`LiveHandover`).
+                episodes += all
                 if variant.mode == .shuffled {
                     singles += items.map { Single(id: $0.contentID, key: LiveHash.of($0.contentID), item: $0) }
                 } else {
                     let sums = items.reduce(into: [0]) { $0.append($0[$0.count - 1] + $1.seconds) }
-                    strands.append(Strand(id: title.id, key: LiveHash.of(title.id), items: items, places: playing.map(LivePlace.init), sums: sums))
+                    strands.append(Strand(id: title.id, key: LiveHash.of(title.id), items: items, places: playing.map { LivePlace($0.element) }, sums: sums))
                 }
             }
         }
@@ -267,13 +306,6 @@ struct LivePool: Sendable {
         pool.seed = seed
         pool.deal()
         return pool
-    }
-
-    /// Fills in logos read after the pool was made.
-    mutating func apply(_ details: [String: LiveTitleDetail]) {
-        for index in titles.indices {
-            if let detail = details[titles[index].id] { detail.fill(&titles[index]) }
-        }
     }
 
     /// What the seed decides once, ahead of any round.
@@ -306,7 +338,11 @@ struct LivePool: Sendable {
 struct LiveRotation: Codable, Hashable, Sendable {
     /// The most series a channel plays without taking turns.
     static let seriesLimit = 24
+    /// So the set on now and the next are never more than that together.
     static let seriesPerSet = 12
+    /// How many a set is meant to have. The room left over lets a series
+    /// join or leave without the others changing sets.
+    private static let usualPerSet = 10
     /// A turn is long enough that the guide never reaches past the next one.
     static let shortestTurn = 48 * 3600
     let sets: Int
@@ -324,7 +360,7 @@ struct LiveRotation: Codable, Hashable, Sendable {
     init?(_ titles: [LiveTitle]) {
         let series = titles.lazy.filter { $0.kind == .series }.count
         guard series > Self.seriesLimit else { return nil }
-        sets = (series + Self.seriesPerSet - 1) / Self.seriesPerSet
+        sets = (series + Self.usualPerSet - 1) / Self.usualPerSet
         let films = Int(titles.reduce(0) { $0 + ($1.seconds ?? 0) }) / sets
         // About one round: every film in the set and half an hour a series.
         turn = max(Self.shortestTurn, films + series / sets * 1800)
@@ -336,11 +372,28 @@ struct LiveRotation: Codable, Hashable, Sendable {
     /// series that comes or goes, as that starts the turns again.
     func suits(_ titles: [LiveTitle]) -> Bool {
         let series = titles.lazy.filter { $0.kind == .series }.count
-        return series >= sets * Self.seriesPerSet / 2 && series <= sets * Self.seriesPerSet * 3 / 2
+        return series >= sets * Self.usualPerSet / 2 && series <= sets * Self.seriesPerSet
     }
 
-    func set(of id: String, seed: UInt64) -> Int {
-        Int(LiveHash.mix(LiveHash.of(id) ^ LiveHash.mix(seed ^ 0x5E75)) % UInt64(sets))
+    /// Which set each title is in. Each has one of its own by its ID and the
+    /// seed. A series whose set is full takes the next with room, so no set
+    /// ever holds more than `seriesPerSet`, and one that comes or goes moves
+    /// few others. Films cost no reads, so theirs aren't counted.
+    func sets(for titles: [LiveTitle], seed: UInt64) -> [String: Int] {
+        let salt = LiveHash.mix(seed ^ 0x5E75)
+        let ranked = titles.map { (title: $0, rank: LiveHash.mix(LiveHash.of($0.id) ^ salt)) }
+            .sorted { $0.rank != $1.rank ? $0.rank < $1.rank : $0.title.id < $1.title.id }
+        var held = [Int](repeating: 0, count: sets)
+        var result: [String: Int] = [:]
+        for (title, rank) in ranked where result[title.id] == nil {
+            var set = Int(rank % UInt64(sets))
+            if title.kind == .series {
+                set = (0..<sets).lazy.map { (set + $0) % sets }.first { held[$0] < Self.seriesPerSet } ?? set
+                held[set] += 1
+            }
+            result[title.id] = set
+        }
+        return result
     }
 }
 

@@ -11,7 +11,7 @@ struct LivePhoneGuideMetrics: Equatable {
     static let furthestTurn: TimeInterval = 25 * 3600
     /// How far ahead a row asks for titles. It asks again when it has less
     /// than an hour to spare past the end of the line at the furthest turn.
-    static let loadsAhead: TimeInterval = 31 * 3600
+    static let loadsAhead: TimeInterval = Double(LiveStore.hoursAsked) * 3600
     static let textInset: CGFloat = 16
     static let lineGap: CGFloat = 8
     static let lineWidth: CGFloat = 2

@@ -1,15 +1,61 @@
 #if os(iOS)
 import SwiftUI
 
-/// What the picker is showing.
+/// What the picker is showing, and the pick whose titles are loading.
 @MainActor
 @Observable
 final class LiveAddSearch {
-    var kind: LiveSource.Kind = .collection
-    var query = ""
+    var kind: LiveSource.Kind = .collection {
+        didSet { if kind != oldValue { dropPick() } }
+    }
+    var query = "" {
+        didSet { if query.trimmingCharacters(in: .whitespacesAndNewlines) != oldValue.trimmingCharacters(in: .whitespacesAndNewlines) { dropPick() } }
+    }
     let catalogue = LiveCatalogue()
 
+    /// The channel being set up, which the set-up page shows.
+    private(set) var draft: LiveDraft?
+    var showsSetup = false
+    /// The candidate whose titles are loading for its set-up.
+    private(set) var loading: String?
+    private(set) var failed: String?
+    @ObservationIgnored private var load: Task<Void, Never>?
+
     var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Loads the titles a set-up needs, then pushes it. Something already in
+    /// Live opens as an edit.
+    func pick(_ candidate: LiveCandidate, in store: LiveStore) {
+        let editing = store.channel(candidate.id)
+        guard editing != nil || !store.isFull else { return }
+        load?.cancel()
+        loading = candidate.id
+        failed = nil
+        load = Task {
+            let loaded: LiveDraft?
+            if let editing {
+                loaded = try? await store.draft(editing: editing)
+            } else {
+                loaded = try? await store.draft(for: candidate)
+            }
+            guard !Task.isCancelled else { return }
+            loading = nil
+            if let loaded {
+                draft = loaded
+                showsSetup = true
+            } else {
+                failed = candidate.id
+            }
+        }
+    }
+
+    /// Forgets a pick that's still loading, so its set-up never opens over
+    /// something else the viewer has gone on to.
+    func dropPick() {
+        load?.cancel()
+        load = nil
+        loading = nil
+    }
 }
 
 /// Add Channel: choosing what to make a channel from, then its set-up pushed
@@ -18,18 +64,11 @@ final class LiveAddSearch {
 struct LiveAddSheet: View {
     let isWide: Bool
     let flight: LiveLineUpFlight
-    let onLanded: (LiveChannel?) -> Void
+    let onLanded: (LiveChannel) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var store = LiveStore.shared
     @State private var search = LiveAddSearch()
-    /// The channel being set up, which the set-up page shows.
-    @State private var draft: LiveDraft?
-    @State private var showsSetup = false
-    /// The candidate whose titles are loading for its set-up.
-    @State private var loading: String?
-    @State private var failed: String?
-    @State private var load: Task<Void, Never>?
     @FocusState private var searchHasFocus: Bool
 
     var body: some View {
@@ -54,8 +93,8 @@ struct LiveAddSheet: View {
                 VividSheetCloseItem { dismiss() }
                 ToolbarItem(placement: .principal) { title }
             }
-            .navigationDestination(isPresented: $showsSetup) {
-                if let draft {
+            .navigationDestination(isPresented: $search.showsSetup) {
+                if let draft = search.draft {
                     LiveSetupPage(draft: draft, isWide: isWide, flight: flight, onLanded: onLanded)
                 }
             }
@@ -72,7 +111,10 @@ struct LiveAddSheet: View {
             guard !Task.isCancelled else { return }
             search.catalogue.show(search.kind, query: search.trimmed)
         }
-        .onDisappear { load?.cancel() }
+        .onChange(of: search.showsSetup) { _, shows in
+            if shows { searchHasFocus = false }
+        }
+        .onDisappear { search.dropPick() }
     }
 
     /// The title with how many of the ten places are taken under it.
@@ -200,9 +242,9 @@ struct LiveAddSheet: View {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                     ForEach(catalogue.candidates) { candidate in
                         LiveAddCard(candidate: candidate, isInLive: store.contains(candidate.source),
-                                    isLoading: loading == candidate.id, hasFailed: failed == candidate.id,
+                                    isLoading: search.loading == candidate.id, hasFailed: search.failed == candidate.id,
                                     isOffered: !store.isFull || store.contains(candidate.source)) {
-                            pick(candidate)
+                            search.pick(candidate, in: store)
                         }
                         .onAppear { catalogue.reached(candidate) }
                         .task { await catalogue.loadPosters(for: candidate) }
@@ -218,33 +260,6 @@ struct LiveAddSheet: View {
         let studios = search.trimmed.isEmpty && search.kind == .studio
         let count = isWide ? (studios ? 3 : 5) : (studios ? 2 : 3)
         return Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: count)
-    }
-
-    /// Loads the titles a set-up needs, then pushes it. Something already in
-    /// Live opens as an edit.
-    private func pick(_ candidate: LiveCandidate) {
-        let editing = store.channel(candidate.id)
-        guard editing != nil || !store.isFull else { return }
-        load?.cancel()
-        loading = candidate.id
-        failed = nil
-        load = Task {
-            let loaded: LiveDraft?
-            if let editing {
-                loaded = try? await store.draft(editing: editing)
-            } else {
-                loaded = try? await store.draft(for: candidate)
-            }
-            guard !Task.isCancelled else { return }
-            loading = nil
-            if let loaded {
-                searchHasFocus = false
-                draft = loaded
-                showsSetup = true
-            } else {
-                failed = candidate.id
-            }
-        }
     }
 }
 

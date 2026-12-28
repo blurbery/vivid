@@ -184,15 +184,15 @@ struct LiveLine: Sendable {
     /// title after it. `onAir` is on now when that isn't one of these titles
     /// at all, because an earlier change hasn't finished playing out.
     static func position(continuing old: LiveLine, with pool: LivePool, at time: Int, onAir: LiveProgramme? = nil) -> (position: LivePosition, kept: [Slot]) {
-        var kept = [old.slot(at: time)]
-        // Part-way through two that changed places, the shuffle alone
-        // couldn't say which had played.
-        if kept[0].index == 0, old.order(of: kept[0].round).isSwapped { kept.append(old.slot(at: kept[0].end)) }
-        let last = kept[kept.count - 1]
-        var position = LivePosition(time: last.end, lineup: pool.fingerprint)
         let fresh = LiveLine(pool, LivePosition(time: 0))
         let keepsShuffle = pool.seed == old.pool.seed && pool.variant.mode == old.pool.variant.mode
             && pool.singlesEvery == old.pool.singlesEvery && !old.hasOneOrder && fresh?.hasOneOrder == false
+        var kept = [old.slot(at: time)]
+        // Part-way through two that changed places, the shuffle alone
+        // couldn't say which had played. Another order has no such trouble.
+        if keepsShuffle, kept[0].index == 0, old.order(of: kept[0].round).isSwapped { kept.append(old.slot(at: kept[0].end)) }
+        let last = kept[kept.count - 1]
+        var position = LivePosition(time: last.end, lineup: pool.fingerprint)
         if keepsShuffle {
             position.round = last.round
             position.after = old.entries(in: last.round).sorted(by: isBefore)[last.index].rank
@@ -228,9 +228,14 @@ struct LiveLine: Sendable {
         for strand in pool.strands {
             guard let index = known[strand.id] else { continue }
             let was = old.pool.strands[index]
-            let next = floorDivide(old.firsts[index] + last.round + (played.contains(strand.id) ? 1 : 0), by: was.items.count).remainder
-            // The episode it was about to give, or the one after it.
-            let episode = strand.places.firstIndex { $0 >= was.places[next] } ?? 0
+            let round = last.round + (played.contains(strand.id) ? 1 : 0)
+            let next = floorDivide(old.firsts[index] + round, by: was.items.count).remainder
+            // What follows the last episode it gave, by the new list, so one
+            // added after the old last episode comes before the first again.
+            // A series that hasn't been on yet still begins where it was to.
+            let hasBeenOn = round > 0 || old.position.skips[strand.id] != nil
+            let latest = was.places[(next + was.items.count - 1) % was.items.count]
+            let episode = strand.places.firstIndex { hasBeenOn ? $0 > latest : $0 >= was.places[next] } ?? 0
             let waits = position.after.map { fresh.rank(strand.key, in: position.round) <= $0 } ?? false
             let skip = floorDivide(episode - strand.first - position.round - (waits ? 1 : 0), by: strand.items.count).remainder
             if skip != 0 { skips[strand.id] = skip }
@@ -246,20 +251,30 @@ struct LiveTimeline: Sendable {
     let channel: LiveChannel
     /// The titles by set. One set, 0, unless the channel's series take turns.
     let pools: [Int: LivePool]
-    /// What was on when the channel last changed here. It stays to its end
-    /// even if the new titles don't include it.
-    var kept: [LiveProgramme] = []
+    /// What was on when the channel last changed (`LiveChannel.handover`). It
+    /// stays to its end even if the new titles don't include it.
+    private(set) var kept: [LiveProgramme] = []
     /// What won't play on this device for now.
-    var blocked: Set<String> = []
+    private(set) var blocked: Set<String> = []
+    /// Logos read since the pools were made.
+    private var details: [String: LiveTitleDetail] = [:]
 
     private let lines: [Int: LiveLine]
 
-    init(_ channel: LiveChannel, pools: [Int: LivePool]) {
+    /// `remembering` is where to find what the handover names when it isn't
+    /// among the channel's titles any more.
+    init(_ channel: LiveChannel, pools: [Int: LivePool], remembering: [LiveProgramme] = []) {
         self.channel = channel
         self.pools = pools
         var lines: [Int: LiveLine] = [:]
         for (set, pool) in pools { lines[set] = LiveLine(pool, channel.position(ofSet: set)) }
         self.lines = lines
+        kept = (channel.handover?.slots ?? []).compactMap { slot in
+            for pool in pools.values {
+                if let found = pool.programme(slot, channelID: channel.id) { return found }
+            }
+            return remembering.first { $0.contentID == slot.contentID && Int($0.start.timeIntervalSince1970) == slot.start }
+        }
     }
 
     var isEmpty: Bool { lines.isEmpty }
@@ -321,17 +336,34 @@ struct LiveTimeline: Sendable {
     /// Where turn `number` takes over: the moment, and the incoming title,
     /// which would have started at `joining`. Of all the pairs in the
     /// hand-over the closest is taken, so the title loses a minute or two of
-    /// its slot and none of its picture.
+    /// its slot and none of its picture. Titles too long for any pair to fit
+    /// hand over all the same, as one ends or at the latest moment, with the
+    /// incoming title already under way. The turns on either side both ask
+    /// here, so they always agree.
+    ///
+    /// Titles that change during a hand-over could move it past what's on, in
+    /// either direction. What the channel remembers being on holds it: that
+    /// turn has begun by then, and lasts until it ends.
     private func handover(to number: Int, _ rotation: LiveRotation) -> (time: Int, joining: Int)? {
         guard number > 0, let incoming = turn(number, rotation), let outgoing = turn(number - 1, rotation) else { return nil }
-        let start = incoming.start, end = start + rotation.handover
-        let starts = incoming.slots(from: start, to: end).map(\.start).filter { $0 >= start }
+        var start = incoming.start, end = start + rotation.handover
+        if let saved = channel.handover, let onAir = saved.turn, let begins = saved.slots.first?.start, let ends = saved.slots.last?.end {
+            if number == onAir { end = min(end, max(start, begins)) }
+            if number == onAir + 1 {
+                // Without what was on there'd be nothing to show that long.
+                start = max(start, kept.isEmpty ? min(end, ends) : ends)
+                end = max(start, end)
+            }
+        }
+        let starts = incoming.slots(from: incoming.start, to: end).map(\.start).filter { $0 >= incoming.start }
         var best: (time: Int, joining: Int)?
         for slot in outgoing.slots(from: start - 1, to: end) where slot.end >= start && slot.end <= end {
             guard let joining = starts.last(where: { $0 <= slot.end }) else { continue }
             if best.map({ slot.end - joining < $0.time - $0.joining }) ?? true { best = (slot.end, joining) }
         }
-        return best
+        if let best { return best }
+        let time = outgoing.slots(from: start - 1, to: end).first { $0.end >= start && $0.end <= end }?.end ?? end
+        return incoming.slots(from: time, to: time + 1).first.map { (time, $0.start) }
     }
 
     private func slots(from start: Int, to end: Int) -> [LiveLine.Slot] {
@@ -347,6 +379,7 @@ struct LiveTimeline: Sendable {
                     guard slot.start >= opening.joining else { continue }
                     slot.start = max(slot.start, opening.time)
                 }
+                if let closing { slot.end = min(slot.end, closing.time) }
                 slots.append(slot)
             }
         }
@@ -359,14 +392,26 @@ struct LiveTimeline: Sendable {
     func programmes(from start: Date, to end: Date, calendar: Calendar = .current) -> [LiveProgramme] {
         let first = Int(start.timeIntervalSince1970.rounded(.down)), last = Int(end.timeIntervalSince1970.rounded(.up))
         guard first < last else { return [] }
-        let slots = slots(from: first, to: last)
-        let films = channel.options.tonightsFilm ? tonightsFilms(among: slots, calendar: calendar) : []
-        let programmes = slots.compactMap { programme($0, isTonightsFilm: films.contains($0.start)) }
-        if let begins = kept.first?.start, let ends = kept.last?.end, begins < end, ends > start {
-            return programmes.filter { $0.end <= begins } + kept.filter { $0.end > start && $0.start < end }
-                + programmes.filter { $0.start >= ends }
+        let programmes = unmarked(from: first, to: last)
+        guard channel.options.tonightsFilm else { return programmes }
+        let films = tonightsFilms(among: programmes, calendar: calendar)
+        return programmes.map { programme in
+            guard films.contains(programme.start) else { return programme }
+            var programme = programme
+            programme.isTonightsFilm = true
+            return programme
         }
-        return programmes
+    }
+
+    private func unmarked(from first: Int, to last: Int) -> [LiveProgramme] {
+        let slots = slots(from: first, to: last)
+        let programmes = slots.compactMap(programme)
+        guard let begins = kept.first?.start, let ends = kept.last?.end else { return programmes }
+        let start = Date(timeIntervalSince1970: TimeInterval(first)), end = Date(timeIntervalSince1970: TimeInterval(last))
+        // Whatever is under way on either side gives way to it.
+        let before = programmes.filter { $0.start < begins }.map { $0.trimmed(to: begins) }
+        let after = programmes.filter { $0.end > ends }.map { $0.trimmed(from: ends) }
+        return (before + kept + after).filter { $0.end > start && $0.start < end }
     }
 
     func programme(at date: Date) -> LiveProgramme? {
@@ -381,7 +426,7 @@ struct LiveTimeline: Sendable {
         return nil
     }
 
-    private func programme(_ slot: LiveLine.Slot, isTonightsFilm: Bool) -> LiveProgramme? {
+    private func programme(_ slot: LiveLine.Slot) -> LiveProgramme? {
         guard let line = pool(of: slot) else { return nil }
         var item = slot.item
         if blocked.contains(item.contentID) {
@@ -390,21 +435,22 @@ struct LiveTimeline: Sendable {
             let beside = slots(from: slot.start - 1, to: slot.end + 1).filter { $0.start != slot.start }.map(\.item.title)
             item = line.standIn(for: slot, blocked: blocked, beside: beside) ?? item
         }
+        var title = line.pool.titles[item.title]
+        details[title.id]?.fill(&title)
         return LiveProgramme(
             channelID: channel.id,
             start: Date(timeIntervalSince1970: TimeInterval(slot.start)), end: Date(timeIntervalSince1970: TimeInterval(slot.end)),
-            title: line.pool.titles[item.title], episode: item.episode.map { line.pool.episodes[$0] },
-            isTonightsFilm: isTonightsFilm && item.episode == nil
+            title: title, episode: item.episode.map { line.pool.episodes[$0] }
         )
     }
 
     /// The first film to start from 8:30 pm on each day, by the device's own
     /// clock. An evening whose first film starts after midnight has none.
-    private func tonightsFilms(among slots: [LiveLine.Slot], calendar: Calendar) -> Set<Int> {
-        var films: Set<Int> = []
+    private func tonightsFilms(among programmes: [LiveProgramme], calendar: Calendar) -> Set<Date> {
+        var films: Set<Date> = []
         var day: DateInterval?
-        for slot in slots where slot.item.episode == nil {
-            let start = Date(timeIntervalSince1970: TimeInterval(slot.start))
+        for programme in programmes where programme.episode == nil {
+            let start = programme.start
             if let day, start >= day.start, start < day.end { continue }
             guard let today = calendar.dateInterval(of: .day, for: start) else { continue }
             day = today
@@ -412,7 +458,7 @@ struct LiveTimeline: Sendable {
             // where the guide's window happens to begin.
             guard let evening = calendar.date(bySettingHour: 20, minute: 30, second: 0, of: start) else { continue }
             let from = Int(evening.timeIntervalSince1970), to = Int(today.end.timeIntervalSince1970)
-            let film = self.slots(from: from, to: to).first { $0.item.episode == nil && $0.start >= from }
+            let film = unmarked(from: from, to: to).first { $0.episode == nil && $0.start >= evening }
             if let film { films.insert(film.start) }
         }
         return films
@@ -423,9 +469,9 @@ struct LiveTimeline: Sendable {
     /// The same timetable for a channel whose name, film marker, options or
     /// synced place has changed.
     func renamed(_ channel: LiveChannel) -> LiveTimeline {
-        var timeline = LiveTimeline(channel, pools: pools)
-        timeline.kept = kept
+        var timeline = LiveTimeline(channel, pools: pools, remembering: kept)
         timeline.blocked = blocked
+        timeline.details = details
         return timeline
     }
 
@@ -450,13 +496,11 @@ struct LiveTimeline: Sendable {
         kept.removeAll { blocked.contains($0.contentID) }
     }
 
-    mutating func apply(_ details: [String: LiveTitleDetail]) {
-        var pools = pools
-        for set in pools.keys { pools[set]?.apply(details) }
-        var timeline = LiveTimeline(channel, pools: pools)
-        timeline.kept = kept
-        timeline.blocked = blocked
-        self = timeline
+    /// Fills in logos read after the pools were made, without going through
+    /// the whole library for them.
+    mutating func apply(_ found: [String: LiveTitleDetail]) {
+        details.merge(found) { _, new in new }
+        for index in kept.indices { kept[index] = kept[index].filled(from: found) }
     }
 
     /// The sets on at any time between two moments.
@@ -474,6 +518,9 @@ struct LiveTimeline: Sendable {
         var kept: [LiveProgramme] = self.kept.filter { $0.end.timeIntervalSince1970 > Double(now) }
         let now = carryingOn(from: now)
         let onAir = channel.rotation.map { Self.turns(channel, $0, from: now, to: now + 1) }
+        let current = channel.rotation.flatMap { rotation in
+            onAir?.last { number in handover(to: number, rotation).map { $0.time <= now } ?? true }
+        }
         for (set, pool) in pools {
             guard let line = lines[set], line.pool.fingerprint != pool.fingerprint,
                   channel.positions[set]?.lineup != pool.fingerprint, !pool.isEmpty else { continue }
@@ -488,13 +535,22 @@ struct LiveTimeline: Sendable {
             }
             let next = LiveLine.position(continuing: line, with: pool, at: own, onAir: isOn ? kept.last : nil)
             channel.positions[set] = next.position
-            if isOn, kept.isEmpty {
-                let until = channel.rotation == nil ? next.position.time : now + 1
-                kept = programmes(from: Date(timeIntervalSince1970: TimeInterval(now)), to: Date(timeIntervalSince1970: TimeInterval(until)))
+            if channel.rotation == nil, kept.isEmpty {
+                kept = programmes(from: Date(timeIntervalSince1970: TimeInterval(now)), to: Date(timeIntervalSince1970: TimeInterval(next.position.time)))
             }
         }
-        var changed = LiveTimeline(channel, pools: pools)
-        changed.kept = channel == self.channel ? self.kept : kept
+        if channel.rotation != nil, kept.isEmpty {
+            // Any set's change can move the hand-over, and one left with
+            // nothing to play gives up its turn, even part-way through.
+            let moment = Date(timeIntervalSince1970: TimeInterval(now)), onNow = programme(at: moment)
+            let next = LiveTimeline(channel, pools: pools).programme(at: moment)
+            if channel != self.channel || next?.contentID != onNow?.contentID || next?.start != onNow?.start || next?.end != onNow?.end {
+                kept = onNow.map { [$0] } ?? []
+                channel.handover = LiveHandover(kept, turn: current)
+            }
+        }
+        if channel != self.channel { channel.handover = kept.isEmpty ? nil : LiveHandover(kept, turn: current) }
+        var changed = LiveTimeline(channel, pools: pools, remembering: kept.isEmpty ? self.kept : kept)
         changed.blocked = blocked
         return changed
     }
@@ -513,10 +569,42 @@ struct LiveTimeline: Sendable {
         } else {
             channel.anchor = channel.anchor(startingAt: kept.last?.end ?? moment)
         }
-        var changed = LiveTimeline(channel, pools: pools)
-        changed.kept = kept
+        channel.handover = kept.isEmpty ? nil : LiveHandover(kept)
+        var changed = LiveTimeline(channel, pools: pools, remembering: kept)
         changed.blocked = blocked
         return changed
+    }
+}
+
+extension LiveProgramme {
+    init(channelID: String, _ slot: LiveHandover.Slot, title: LiveTitle, episode: LiveEpisode?) {
+        self.init(channelID: channelID, start: Date(timeIntervalSince1970: TimeInterval(slot.start)),
+                  end: Date(timeIntervalSince1970: TimeInterval(slot.end)), title: title, episode: episode)
+    }
+
+    fileprivate func trimmed(from earliest: Date = .distantPast, to latest: Date = .distantFuture) -> LiveProgramme {
+        guard start < earliest || end > latest else { return self }
+        return LiveProgramme(channelID: channelID, start: max(start, earliest), end: min(end, latest), title: title, episode: episode)
+    }
+
+    /// With its title's logo, when that has been found.
+    func filled(from details: [String: LiveTitleDetail]) -> LiveProgramme {
+        guard let detail = details[title.id], detail.logoURL != nil, title.logoURL == nil else { return self }
+        var title = title
+        detail.fill(&title)
+        return LiveProgramme(channelID: channelID, start: start, end: end, title: title, episode: episode, isTonightsFilm: isTonightsFilm)
+    }
+}
+
+extension LivePool {
+    /// What a handover names, if it's among these titles, playing or not.
+    func programme(_ slot: LiveHandover.Slot, channelID: String) -> LiveProgramme? {
+        if let episode = episodes.first(where: { $0.id == slot.contentID }) {
+            guard let title = titles.first(where: { $0.id == episode.seriesID }) else { return nil }
+            return LiveProgramme(channelID: channelID, slot, title: title, episode: episode)
+        }
+        guard let film = titles.first(where: { $0.id == slot.contentID && $0.kind == .movie }) else { return nil }
+        return LiveProgramme(channelID: channelID, slot, title: film, episode: nil)
     }
 }
 
