@@ -25,6 +25,7 @@ struct LiveWideArtwork: View {
 
     private struct Picture: Equatable {
         let key: String
+        let titleID: String?
         let image: UIImage
         /// The subject's middle as a fraction of the image, from its top
         /// left.
@@ -38,6 +39,8 @@ struct LiveWideArtwork: View {
 
     private static let arrival = Animation.timingCurve(0.22, 0.8, 0.24, 1, duration: 0.6)
     private static let departure = Animation.timingCurve(0.22, 0.8, 0.24, 1, duration: 0.4)
+    /// How long the last title's picture may stay while the next one loads.
+    private static let patience = Duration.milliseconds(350)
     /// Where the subject goes in the box, from its leading edge and its top.
     private static let target = CGPoint(x: 0.72, y: 0.42)
 
@@ -86,6 +89,12 @@ struct LiveWideArtwork: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .task(id: key) { await load(key: key) }
+        // Another title's picture never waits behind these words for a slow
+        // one to arrive.
+        .task(id: title?.id) {
+            try? await Task.sleep(for: Self.patience)
+            if !Task.isCancelled, let picture, picture.titleID != title?.id { show(nil) }
+        }
     }
 
     private func load(key: String) async {
@@ -109,7 +118,7 @@ struct LiveWideArtwork: View {
         // With nothing standing out, most backdrops keep their subject a
         // third of the way down the middle.
         let subject = region.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: 0.5, y: 0.33)
-        show(Picture(key: key, image: image, subject: subject))
+        show(Picture(key: key, titleID: title?.id, image: image, subject: subject))
     }
 
     private func show(_ next: Picture?) {

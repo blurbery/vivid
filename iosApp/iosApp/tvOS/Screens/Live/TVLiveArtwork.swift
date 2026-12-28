@@ -65,7 +65,16 @@ struct TVLiveArtwork: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .task(id: key) { await load() }
+        // Another title's picture never waits behind these words for a slow
+        // one to arrive.
+        .task(id: title?.id) {
+            try? await Task.sleep(for: Self.patience)
+            if !Task.isCancelled, let shown, shown.id != title?.id { show(nil) }
+        }
     }
+
+    /// How long the last title's picture may stay while the next one loads.
+    private static let patience = Duration.milliseconds(350)
 
     private static let arrive = Animation.timingCurve(0.22, 0.8, 0.24, 1, duration: 0.6)
     private static let leave = Animation.timingCurve(0.22, 0.8, 0.24, 1, duration: 0.4)
