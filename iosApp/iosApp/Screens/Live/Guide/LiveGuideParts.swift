@@ -302,7 +302,8 @@ final class LiveGuideBlock: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(_ programme: LiveProgramme, start: CGFloat, length: CGFloat, metrics: LiveGuideMetrics, fonts: LiveGuideFonts) {
+    func configure(_ programme: LiveProgramme, title: String, start: CGFloat, length: CGFloat,
+                   metrics: LiveGuideMetrics, fonts: LiveGuideFonts) {
         programmeID = programme.id
         self.start = start
         self.length = length
@@ -336,7 +337,7 @@ final class LiveGuideBlock: UIView {
         metaParts = (LiveGuideText.time(programme.start), extra, programme.isTonightsFilm)
         metaLabel.attributedText = metaText(focused: false)
         titleLabel.font = fonts.title
-        titleLabel.text = LiveGuideText.title(programme)
+        titleLabel.text = title
         titleLabel.layer.opacity = Float(LiveGuideTone.body)
 
         let pad = metrics.titleSize * 0.5

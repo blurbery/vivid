@@ -61,6 +61,10 @@ final class LiveGuideCanvas: UIView {
     }
     /// What's on changed on this channel, because its title ended.
     var onHandover: ((String) -> Void)?
+    /// What a title is called in the guide. A page that hides episode
+    /// spoilers gives its own, and calls `redrawWords()` when the setting
+    /// changes.
+    var titleFor: (LiveProgramme) -> String = LiveGuideText.title
 
     // MARK: Parts
 
@@ -118,12 +122,15 @@ final class LiveGuideCanvas: UIView {
     private var rowsByID: [String: Row] = [:]
     private var blockPool: [LiveGuideBlock] = []
     private var fonts: LiveGuideFonts
+    /// Drawn right to left: the whole guide is flipped, and each label
+    /// flipped back.
     let isMirrored: Bool
     /// The moment the evening is measured from. Fixed, so a title's place
     /// along its line never has to be worked out twice.
     private var origin: Date?
     private var isScrolled = false
     private var shownMinute = -1
+    private var firstMark: TimeInterval = 0
     private var placedDrift: CGFloat = -1
     private var laidOutSize: CGSize = .zero
 
@@ -132,15 +139,21 @@ final class LiveGuideCanvas: UIView {
     private var boxFocus: Focus?
     private(set) var ringColour = UIColor.white
 
+    var waitingArrival: Arrival?
+    /// A glide drew only what it showed, so the titles beyond are still to
+    /// be drawn once it ends.
+    var fillAtRest = false
+
     // Glides, in LiveGuideCanvas+Motion.
     var glideEnd: CFTimeInterval = 0
     var glideDrift: CGFloat = 0
     var glidingBlocks: [LiveGuideBlock] = []
 
-    init(metrics: LiveGuideMetrics) {
+    /// `mirrored` is the app's own direction unless a caller knows better.
+    init(metrics: LiveGuideMetrics, mirrored: Bool? = nil) {
         self.metrics = metrics
         fonts = LiveGuideFonts(metrics)
-        let mirrored = UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft
+        let mirrored = mirrored ?? (UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft)
         isMirrored = mirrored
         clockLabel = LiveGuideLabel(mirrored: mirrored)
         super.init(frame: .zero)
@@ -300,7 +313,7 @@ final class LiveGuideCanvas: UIView {
         updateMarks()
         updateClock()
         let moved = updateRowsInTime(crossing: gap < Self.longGap)
-        if moved || drift != placedDrift { layoutScroll() }
+        if moved || drift != placedDrift || (fillAtRest && CACurrentMediaTime() >= glideEnd) { layoutScroll() }
         CATransaction.commit()
     }
 
@@ -342,7 +355,7 @@ final class LiveGuideCanvas: UIView {
         let current = row.current
         row.currentStart = current?.start.timeIntervalSinceReferenceDate
         row.cell.configure(name: row.data.name,
-                           title: current.map(LiveGuideText.title),
+                           title: current.map(titleFor),
                            message: current == nil ? LiveGuideText.message(for: row.data.status) ?? "" : nil,
                            metrics: metrics, fonts: fonts)
     }
@@ -441,7 +454,9 @@ final class LiveGuideCanvas: UIView {
         let hour: TimeInterval = 3600
         let first = (now.timeIntervalSinceReferenceDate / hour).rounded(.up) * hour
         let end = now.timeIntervalSinceReferenceDate + TimeInterval(LiveGuideMetrics.hours) * hour
-        if marks[first] != nil, marks.count == Int(((end - first) / hour).rounded(.up)) { return }
+        // The marks only change when an hour passes.
+        guard first != firstMark || marks.isEmpty else { return }
+        firstMark = first
         var wanted: Set<TimeInterval> = []
         var time = first
         while time < end {
@@ -475,13 +490,28 @@ final class LiveGuideCanvas: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.size != laidOutSize else { return }
-        laidOutSize = bounds.size
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layoutFrame()
-        layoutScroll()
-        CATransaction.commit()
+        if bounds.size != laidOutSize {
+            laidOutSize = bounds.size
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layoutFrame()
+            layoutScroll()
+            CATransaction.commit()
+        }
+        playWaitingArrival()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { setNeedsLayout() }
+    }
+
+    /// An arrival asked for before the guide was on screen plays once it
+    /// is, when there are titles drawn to animate.
+    private func playWaitingArrival() {
+        guard let arrival = waitingArrival, window != nil, !bounds.isEmpty else { return }
+        waitingArrival = nil
+        play(arrival)
     }
 
     private func layoutFrame() {
@@ -501,10 +531,16 @@ final class LiveGuideCanvas: UIView {
     /// Everything that follows the offset and the time: where the three
     /// moving parts sit, which titles are drawn and where their words are.
     /// A glide passes `reachingFrom`, so what it crosses on the way is
-    /// drawn too.
+    /// drawn too; what lies beyond it waits until the guide is at rest.
     func layoutScroll(reachingFrom start: CGPoint? = nil) {
         placeContainers(at: offset)
-        reconcile(from: start ?? offset, to: offset)
+        if let start {
+            reconcile(from: start, to: offset, atRest: false)
+            fillAtRest = true
+        } else {
+            reconcile(from: offset, to: offset, atRest: true)
+            fillAtRest = false
+        }
         let edge = stickyEdge(at: offset.x)
         for row in rowViews {
             for block in row.blocks.values where !block.words.isHidden {
@@ -539,10 +575,14 @@ final class LiveGuideCanvas: UIView {
     // MARK: Titles on and near the screen
 
     /// Draws the later titles within reach of the screen anywhere between
-    /// two offsets, and gives back the labels of those that have left.
-    func reconcile(from: CGPoint, to: CGPoint) {
+    /// two offsets. At rest that reach is a whole screen either side, and
+    /// the labels of titles beyond it are given back, so most single steps
+    /// find their titles already drawn. On the way somewhere only what the
+    /// glide shows is added and nothing is given back: the rest is caught
+    /// up on once the guide is still.
+    func reconcile(from: CGPoint, to: CGPoint, atRest: Bool) {
         guard bounds.width > 0, origin != nil else { return }
-        let reach = eveningWidth / 2
+        let reach = atRest ? eveningWidth : 0
         let nowPlace = drift
         let low = min(from.x, to.x) + nowPlace - reach
         let high = max(from.x, to.x) + nowPlace + eveningWidth + reach
@@ -554,7 +594,7 @@ final class LiveGuideCanvas: UIView {
         for row in rowViews {
             let rowTop = CGFloat(row.index) * rowHeight
             guard rowTop + rowHeight > top, rowTop < bottom else {
-                if !row.blocks.isEmpty { release(blocksOf: row, keepingFocused: true) }
+                if atRest, !row.blocks.isEmpty { release(blocksOf: row, keepingFocused: true) }
                 continue
             }
             let programmes = row.data.programmes
@@ -571,6 +611,7 @@ final class LiveGuideCanvas: UIView {
                 }
                 index += 1
             }
+            guard atRest else { continue }
             for (key, block) in row.blocks where !wanted.contains(key) {
                 if row.id == focusedStart?.channel, key == focusedStart?.start { continue }
                 row.blocks[key] = nil
@@ -594,7 +635,7 @@ final class LiveGuideCanvas: UIView {
     private func makeBlock(_ programme: LiveProgramme, start: CGFloat, in row: Row) -> LiveGuideBlock {
         let block = blockPool.popLast() ?? LiveGuideBlock(mirrored: isMirrored)
         let length = max(0, place(of: programme.end) - start - metrics.gap)
-        block.configure(programme, start: start, length: length, metrics: metrics, fonts: fonts)
+        block.configure(programme, title: titleFor(programme), start: start, length: length, metrics: metrics, fonts: fonts)
         row.strip.addSubview(block)
         return block
     }
@@ -846,6 +887,22 @@ final class LiveGuideCanvas: UIView {
 
     // MARK: Starting again
 
+    /// Draws every title's words again, for when what they may say has
+    /// changed. Nothing moves and the box stays where it is.
+    func redrawWords() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for row in rowViews {
+            release(blocksOf: row, keepingFocused: false)
+            showCurrent(row)
+        }
+        updateRowsInTime(crossing: false)
+        layoutScroll()
+        CATransaction.commit()
+        applyTuned(animated: false)
+        refreshFocus()
+    }
+
     /// New sizes: everything is drawn again.
     private func rebuild() {
         fonts = LiveGuideFonts(metrics)
@@ -862,6 +919,7 @@ final class LiveGuideCanvas: UIView {
         blockPool = []
         for label in marks.values { label.removeFromSuperview() }
         marks = [:]
+        firstMark = 0
         shownMinute = -1
         origin = now
         applyBoxStyle()

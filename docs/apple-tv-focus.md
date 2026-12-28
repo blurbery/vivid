@@ -463,6 +463,65 @@ Its tabs, season button, rows and panel overlap in every direction, so the neare
 - Back goes from the panel's buttons to the row or season they are about, from a section to its tab, then to the opening screen's button last used, then leaves the page.
 - The season button and the rows share one focus section as tall as the page, so Left from the season's panel reaches the button above it.
 
+### Live's guide
+
+The [Live](apple-tv-browsing.md#live) tab's guide is one composite focus target, `TVLiveGuide`, the second model above.
+Up and Down have to keep the moment in time, and what's on now stays pinned left of the now line while the evening scrolls under it.
+Rows of native buttons can do neither: the focus engine picks the nearest frame, and titles scrolled under the pinned names could still take focus.
+
+- The focus engine sees one SwiftUI button with no focus effect.
+  Under it is a passive UIKit drawing, `LiveGuideCanvas`, which takes no focus and is hidden from VoiceOver.
+- Where the one box sits is plain state in `TVLiveModel`.
+  A press changes that state and moves the drawing directly, with no SwiftUI pass in between; the words above the guide follow by observing the model.
+- The rules are values in and out in `TVLiveGuideNavigation`, with their tests in `iosApp/Tests/TVLiveGuideNavigationTests.swift`.
+  A channel and what's on it are one stop, left of the line, and every later title is a stop of its own.
+  Right goes to the next title and Left comes back, ending on the channel.
+  Up and Down land on whatever the next channel shows at the moment Right or Left last chose, so going down and back up returns to the same title; a title that is what's on now gives the channel's stop.
+  Add Channel is the last row, and Up from it returns to the last channel.
+- Up from the first row hands off to the top menu, the only boundary hand-up, as on Calendar.
+  The box goes while the menu has focus, the words stay as they were, and Down lands on the first channel.
+  Opening the tab lands on the channel that's playing, or the first.
+- Select plays the focused title in the preview, and a second Select on it opens full screen.
+  Holding Select for 0.45 seconds opens the channel's menu instead, from the channel's stop or any of its later titles.
+  The hold is a high-priority long press on the button, as on library cards, so it wins while the button is still down and its release never also opens.
+- Menu reopens full screen while something plays, and goes to the top menu when nothing does.
+  Play/Pause pauses and resumes what's playing.
+- An arrow press steps as its button goes down and repeats while it is held.
+  `TVLiveArrowPresses` watches the arrows' press and release from the window with a recogniser that never recognises, so it takes nothing from the focused button; it steps at once, then after 0.45 seconds steps every 0.13 seconds until the arrow comes up.
+  SwiftUI also sends one move command for each arrow press, and in the tvOS 27.2 simulator it arrives as the button comes up, once, however long the arrow was held.
+  That command is the press's echo, so `TVLiveArrowFilter` drops it: it is owed one for each press, up to 0.6 seconds after the release.
+  A move command with no arrow press behind it is a swipe's, and steps.
+  As in the player, whichever of the two reports is heard first, a click counts once.
+- Each step is one 0.34-second glide, eased out.
+  Its whole path, the words held beside the now line included, is handed to the render server as keyframes, so nothing runs per frame and a step that arrives mid-glide takes over from where the guide is on screen.
+  With Reduce Motion the guide moves at once.
+
+The channel's menu, the picker and a channel's set-up are native focus zones of ordinary buttons, and the guide is disabled while any of them is open, so there is only ever one owner.
+Back works layer by layer: the set-up returns to the picker it came from, the picker to the guide, and the menu closes on Back or Left.
+When a zone opens or closes, the page sets focus once, on the next turn of the run loop, to what that zone owns: the menu's first row, the picker's first tile that isn't a channel yet (or the tile the set-up came from), Add to Live, or the guide.
+That is a programmatic move this guide allows, because the item that had focus has gone or been disabled.
+The picker's search and a channel's name are ordinary buttons, and a press brings up the system keyboard through a text field that is never a focus target (`TVLiveTextEntry`), so tvOS's white field platter never shows and focus is back on the button when the keyboard goes.
+Up from the tiles lands on the kind that's showing, the row's default focus, not on whichever control is nearest.
+
+The box never ends up on nothing.
+After the menu closes it is on the menu's channel; after a channel is removed, on the row that took its place, or the one before it, or Add Channel when none are left; after a move, on the moved channel.
+When a title ends, its row moves on without the box moving; when the focused later title starts, it becomes what's on now and the box goes with it to its channel.
+The same check runs before each step and whenever the rows are read again, including after hours in the background.
+Coming back from full screen, the page claims focus for the guide again.
+
+With VoiceOver running the drawn guide gives way to `TVLiveAccessibleList`: one ordinary button for each channel, which says what's on and how long is left and carries the menu's rows as named actions, followed by the channel's next three titles and Add Channel.
+A guide with two axes doesn't fit one adjustable element, which is why this path is a separate list.
+
+These were checked in the tvOS 27.2 simulator on 28 December 2026 with real remote button presses, sent by a UI test to the app running on a stand-in library with no player behind the preview.
+Single presses of each arrow stepped once; arrows held for 1.2 to 2.5 seconds stepped at the press and then every 0.13 seconds, and stopped at the release with no step after it; Up held from a lower row stopped in the top menu.
+A short Select played the channel and a one-second Select opened the menu with no press following it, from a channel and from a later title.
+Down moved through the menu, and Menu and Left each closed it with the box back on its channel.
+Menu on the guide went to the top menu with nothing playing and asked for full screen with something playing, and Down from the top menu landed on the first channel.
+Add Channel opened the picker on the first tile that wasn't a channel, Right moved along the tiles, Up landed on the showing kind, the search control and Name each brought up the system keyboard and took focus back after Menu, and Add to Live returned focus to the guide on the new row.
+Menu left the set-up for the picker and the picker for the guide.
+The same pages were also driven through `TVLiveModel` with the focus engine's focused item read after each change: titles ending under an open page, the focused later title starting, coming back hours later, and moving, shuffling and removing channels all left the guide focused.
+Swipes on the clickpad, a physical Siri Remote and Apple TV, VoiceOver itself, and closing full screen (the player isn't part of this page) have not been tried.
+
 ## References
 
 - Human Interface Guidelines, Focus and selection (system focus effects, do not move focus without user interaction, every tvOS element must be reachable):
