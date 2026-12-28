@@ -17,6 +17,8 @@ struct LivePage: View {
                 }
             }
         }
+        // Saved timetables show straight away, and the rest loads.
+        .onAppear { LiveStore.shared.pageAppeared() }
     }
 }
 #endif
