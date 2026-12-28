@@ -556,7 +556,7 @@ The page's own width decides, so folding the Duo, Split View and resizing a Stag
   The guide's place is kept as a distance ahead of now, so time passing never moves it, interrupts its momentum or takes it from under a finger.
   Coming back from the background reads every channel again for the present moment.
 - **Larger text:** the words at the top grow with the text size and give up the overview, then the channel's name, before anything is cut off.
-  The guide's rows and words grow by the same amount, up to the size the rest of Vivid's text stops at; its widths and scale stay, so it still lines up with the preview.
+  The guide's rows and words grow by half as much, because the names, what's on and the time left share one column of fixed width and growing them all the way leaves no room for the title; its widths and scale stay, so it still lines up with the preview.
 - **VoiceOver:** each channel is one element that reads its name, what's on and the time left, and is marked selected while it plays.
   Its actions are the channel menu's: Start Over, Back to Live, Edit Channel, Shuffle Again, Move Up, Move Down and Remove.
   Scrolling with three fingers moves a screen at a time and reads the time now under the now line, and while the guide is scrolled on, a Now button returns it.
