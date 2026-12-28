@@ -65,7 +65,7 @@ struct TVLiveChannelMenu: View {
                 .fill(.ultraThinMaterial)
                 .shadow(color: .black.opacity(0.6), radius: 40, y: 30)
             RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .fill(Color(red: 38 / 255, green: 38 / 255, blue: 41 / 255).opacity(0.94))
+                .fill(Color(red: 24 / 255, green: 24 / 255, blue: 26 / 255).opacity(0.94))
         }
         .overlay {
             RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1)

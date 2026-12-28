@@ -83,7 +83,7 @@ private struct LiveToastPill: View {
         label(symbol: 30, words: 28, gap: 16)
             .padding(.horizontal, 34)
             .frame(height: 72)
-            .background(Color(.sRGB, red: 38 / 255, green: 38 / 255, blue: 41 / 255, opacity: 0.96), in: Capsule())
+            .background(Color(.sRGB, red: 24 / 255, green: 24 / 255, blue: 26 / 255, opacity: 0.96), in: Capsule())
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
         #else
         label(symbol: 17, words: 15, gap: 9)
