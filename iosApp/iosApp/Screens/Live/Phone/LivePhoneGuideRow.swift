@@ -263,7 +263,8 @@ final class LivePhoneGuideRow: UIView {
         meta.frame = metrics.place(CGRect(
             x: metrics.columnEnd - metaWidth, y: metrics.nameTop, width: metaWidth, height: metrics.nameHeight
         ), in: width)
-        return nameWidth >= min(designWidth, ceil(name.intrinsicContentSize.width))
+        // A letter or two less is the design's own truncation.
+        return nameWidth >= min(designWidth, ceil(name.intrinsicContentSize.width)) - 14
     }
 
     private func titleFrame(isTurned: Bool) -> CGRect {

@@ -24,7 +24,7 @@ struct LivePhoneInfo: View {
     /// Beside the preview: a title on two lines, then the buttons.
     nonisolated static func shortHeight(_ typeSize: DynamicTypeSize) -> CGFloat {
         let words = line(who, 18, typeSize) + 2 * line(titleShort, 22, typeSize)
-        return words + line(detailShort, 19, typeSize) + line(detailShort, 18, typeSize) + 2 + button
+        return words + line(detailShort, 19, typeSize) + line(detailShort, 18, typeSize) + 2 + 8 + button
     }
 
     /// The design's own line height, or what larger text needs.
