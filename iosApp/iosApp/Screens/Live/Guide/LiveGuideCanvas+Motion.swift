@@ -105,6 +105,19 @@ extension LiveGuideCanvas {
         }
         glideDrift = nowPlace
         glideEnd = CACurrentMediaTime() + LiveGuideMotion.glide
+        // Once it has come to rest, the titles a screen either side are
+        // drawn, ready for the next step. A step before then starts this
+        // wait again, so a held direction never pays for them.
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(fillWhenAtRest), object: nil)
+        perform(#selector(fillWhenAtRest), with: nil, afterDelay: LiveGuideMotion.glide + 0.06, inModes: [.common])
+    }
+
+    @objc func fillWhenAtRest() {
+        guard fillAtRest, CACurrentMediaTime() >= glideEnd else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layoutScroll()
+        CATransaction.commit()
     }
 
     private func add(_ values: [Any], _ keyPath: String, to layer: CALayer) {
@@ -144,7 +157,12 @@ extension LiveGuideCanvas {
     // MARK: Arrivals
 
     func play(_ arrival: Arrival) {
-        guard window != nil, !LiveGuideMotion.isReduced else { return }
+        guard !LiveGuideMotion.isReduced else { return }
+        guard window != nil, !bounds.isEmpty else {
+            // Not on screen yet: it plays as soon as the guide is.
+            waitingArrival = arrival
+            return
+        }
         switch arrival {
         case .opening:
             for row in rowViews {

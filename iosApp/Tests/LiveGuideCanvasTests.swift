@@ -158,13 +158,29 @@ final class LiveGuideCanvasTests: XCTestCase {
 
     func testANewTimetableIsDrawnAgain() {
         let canvas = canvas(twoRows)
-        let drawn = canvas.row("one")?.blocks ?? [:]
+        let spot = CGPoint(x: metrics.pinnedWidth + 50 * metrics.pointsPerMinute + 20, y: 67 + 40)
+        guard case .programme(let before)? = canvas.hit(at: spot) else { return XCTFail("Nothing under the point") }
+        XCTAssertEqual(before.title.id, "beta")
+        // Shuffled again: another title starts at the same time.
         var next = twoRows
         next[0] = row("one", ["alpha", "delta", "beta", "gamma"], minutes: [60, 90, 120, 100], revision: 1)
         canvas.apply(rows: next, showsAdd: true, now: start)
-        let after = canvas.row("one")?.blocks ?? [:]
-        XCTAssertFalse(after.isEmpty)
-        for (key, block) in drawn { XCTAssertFalse(after[key] === block) }
+        guard case .programme(let after)? = canvas.hit(at: spot) else { return XCTFail("Nothing under the point") }
+        XCTAssertEqual(after.title.id, "delta")
+        XCTAssertEqual(canvas.row("one")?.blocks.count, 3)
+    }
+
+    func testTheGuideCanBeDrawnRightToLeft() {
+        let canvas = LiveGuideCanvas(metrics: metrics, mirrored: true)
+        canvas.frame = CGRect(x: 0, y: 0, width: 1860, height: 582)
+        canvas.apply(rows: twoRows, showsAdd: true, now: start)
+        canvas.layoutIfNeeded()
+        // The names are on the right, and the evening runs to the left.
+        XCTAssertEqual(canvas.hit(at: CGPoint(x: 1860 - 300, y: 67 + 40)), .channel("one"))
+        let beta = twoRows[0].programmes[1]
+        let x = 1860 - (metrics.pinnedWidth + 50 * metrics.pointsPerMinute + 20)
+        XCTAssertEqual(canvas.hit(at: CGPoint(x: x, y: 67 + 40)), .programme(beta))
+        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 1860 - 776, y: 67 + 84 + 16, width: 776, height: 64))
     }
 
     func testTimetablesAreComparedWhereTheyOverlap() {
@@ -181,11 +197,14 @@ final class LiveGuideCanvasTests: XCTestCase {
         let canvas = canvas([row("one", names, minutes: Array(repeating: 30, count: 60))])
         let near = canvas.row("one")?.blocks.count ?? 0
         // The screen shows about three and a quarter hours of half-hour
-        // titles, with half a screen kept ready either side.
+        // titles, with a screen kept ready either side: a little over six
+        // hours of them from now, and under ten further along.
         XCTAssertGreaterThan(near, 5)
         XCTAssertLessThan(near, 16)
         canvas.setOffset(CGPoint(x: 4000, y: 0), animated: false)
-        XCTAssertLessThan(canvas.row("one")?.blocks.count ?? 0, 16)
+        let further = canvas.row("one")?.blocks.count ?? 0
+        XCTAssertGreaterThan(further, 12)
+        XCTAssertLessThan(further, 24)
     }
 
     func testAChannelWithNothingToShowSaysWhy() {
