@@ -34,20 +34,63 @@ struct LiveDraft: Identifiable, Sendable {
     let anchor: Date
     /// Set when editing a channel that's already in Live.
     var editing: LiveChannel?
+    /// When the set-up opened. A series put in order starts from here.
+    var openedAt = Date()
+    /// Set when it has more series than it can play at once.
+    var rotation: LiveRotation?
+    /// What the channel plays, ready for each choice of options.
+    var lineup: LiveLineup?
+    var pools: [LiveVariant: [Int: LivePool]] = [:]
 
     var id: String { candidate.id }
     var hasFilms: Bool { titles.contains { $0.kind == .movie } }
+
+    func pools(for options: LiveOptions) -> [Int: LivePool] {
+        pools[LiveVariant(isSeries: candidate.source.kind == .series, options: options)] ?? [:]
+    }
+}
+
+/// Where Live gets everything outside itself.
+struct LiveEnvironment: Sendable {
+    var scope: @MainActor @Sendable () -> LiveScope?
+    var server: LiveServer
+    var disk: LiveDiskCache
+    /// The synced channel list.
+    var load: @MainActor @Sendable (LiveScope) -> Data?
+    var save: @MainActor @Sendable (Data, LiveScope) -> Void
+
+    static let live = LiveEnvironment(
+        scope: { LiveScope.current }, server: .live, disk: .shared,
+        load: { SharedDefaults.shared.data(forKey: LiveChannelsSync.key(server: $0.server, profile: $0.profile)) },
+        save: { SharedDefaults.shared.set($0, forKey: LiveChannelsSync.key(server: $1.server, profile: $1.profile)) }
+    )
 }
 
 /// The viewer's Live channels and their timetables, for the signed-in server
 /// and profile.
+///
+/// The channel list is a small synced document. What's on is worked out from
+/// it, the clock and each channel's line-up (`LiveTimeline`), so a channel
+/// runs whether or not anyone is watching and no timetable is ever saved.
+/// Line-ups are read from the server once a day and kept in Caches. Nothing
+/// is read until the page opens or a menu asks about a channel, and nothing
+/// runs on a timer: a stretch of timetable that's running short or a line-up
+/// that has gone old is noticed as the guide reads it.
 @MainActor
 @Observable
 final class LiveStore {
-    static let shared = LiveStore()
+    static let shared: LiveStore = {
+        isInUse = true
+        #if DEBUG
+        if let fixture = LiveFixture.shared { return LiveStore(environment: fixture.environment) }
+        #endif
+        return LiveStore()
+    }()
+    @ObservationIgnored private static var isInUse = false
+
     static let maxChannels = 10
     /// How far ahead the guide goes.
-    static let hoursAhead = 28
+    nonisolated static let hoursAhead = 28
 
     enum Status: Equatable {
         case loading
@@ -62,134 +105,597 @@ final class LiveStore {
         case empty
     }
 
-    private(set) var channels: [LiveChannel] = []
+    /// One channel's row. Observed by itself, so a change to one channel
+    /// doesn't redraw the others.
+    @MainActor
+    @Observable
+    fileprivate final class Row {
+        var status: Status = .loading
+        var programmes: [LiveProgramme] = []
+        var revision = 0
+
+        @ObservationIgnored var timeline: LiveTimeline?
+        /// The stretch `programmes` covers.
+        @ObservationIgnored var start = Date.distantPast
+        @ObservationIgnored var end = Date.distantPast
+        @ObservationIgnored var checkAt = Date.distantPast
+        @ObservationIgnored var task: Task<Void, Never>?
+        /// Moves on with every change, so work begun before it is dropped.
+        @ObservationIgnored var token = 0
+        /// The viewer's change, while what it needs is still being read.
+        @ObservationIgnored var pending: LiveChannel?
+        /// Whether something asked for a refresh meanwhile, and a forced one.
+        @ObservationIgnored var refreshNext: Bool?
+    }
+
+    /// The list as it's shown: the first ten.
+    private var shown: [LiveChannel] = []
+    @ObservationIgnored private let environment: LiveEnvironment
+    @ObservationIgnored private var scope: LiveScope?
+    @ObservationIgnored private var document = LiveChannelsDocument()
+    @ObservationIgnored private var worker: LiveWorker?
+    @ObservationIgnored private var rows: [String: Row] = [:]
+    /// The set-up on screen, and what each choice of options would play, so
+    /// saving it gives exactly what its line-up showed.
+    @ObservationIgnored private var draft: LiveDraft?
+    @ObservationIgnored private var proposals: [LiveVariant: LiveTimeline] = [:]
+    @ObservationIgnored private var isOpen = false
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    init(environment: LiveEnvironment = .live) {
+        self.environment = environment
+    }
+
+    var channels: [LiveChannel] {
+        followScope()
+        return shown
+    }
     var isFull: Bool { channels.count >= Self.maxChannels }
 
     func channel(_ id: String) -> LiveChannel? { channels.first { $0.id == id } }
-    func contains(_ source: LiveSource) -> Bool { channel(source.channelID) != nil }
-    func status(_ id: String) -> Status {
-        #if DEBUG
-        if LiveFixture.shared != nil { return .ready }
-        #endif
-        return .loading
+
+    func contains(_ source: LiveSource) -> Bool {
+        channel(source.channelID) != nil || channel(resolved(source).channelID) != nil
     }
+
+    func status(_ id: String) -> Status { row(id).status }
 
     // MARK: Timetable
 
     /// Goes up when a channel's timetable changes for a reason other than
-    /// time passing, so the guide knows to lay that row out again.
-    func revision(_ id: String) -> Int { revisions[id] ?? 0 }
-    private var revisions: [String: Int] = [:]
+    /// time passing, so the guide knows to lay that row out again. Titles
+    /// that come into reach as others end don't move it.
+    func revision(_ id: String) -> Int { row(id).revision }
+
+    /// What's on between any two moments, past or future. What the guide
+    /// shows is worked out ahead, and anything further is worked out here.
     func programmes(_ id: String, from start: Date, to end: Date) -> [LiveProgramme] {
-        #if DEBUG
-        if let fixture = LiveFixture.shared, let channel = channel(id) {
-            return fixture.plan(channel).filter { $0.end > start && $0.start < end }
-        }
-        #endif
-        return []
+        let row = tended(id)
+        let list = row.programmes
+        if start < row.start || end > row.end, let timeline = row.timeline { return timeline.programmes(from: start, to: end) }
+        let first = list.partition { $0.end > start }
+        let last = list.partition { $0.start >= end }
+        return first < last ? Array(list[first..<last]) : []
     }
+
     func programme(_ id: String, at date: Date = .now) -> LiveProgramme? {
         programmes(id, from: date, to: date.addingTimeInterval(1)).first { $0.isOn(at: date) }
     }
+
+    /// What follows on the same channel, however long ago `programme` was on.
+    /// If the channel has changed since, that's whatever is on as it ends,
+    /// and never the same title over again while there's another.
     func programme(after programme: LiveProgramme) -> LiveProgramme? {
-        self.programme(programme.channelID, at: programme.end)
+        let id = programme.channelID
+        var next = self.programme(id, at: programme.end)
+        for _ in 0..<3 {
+            guard let same = next, same.contentID == programme.contentID else { break }
+            guard let other = self.programme(id, at: same.end) else { break }
+            next = other
+        }
+        // A studio's turn from days ago isn't kept, so it rejoins the clock.
+        return next ?? self.programme(id)
     }
 
-    /// Loads what the guide needs. Saved timetables show straight away.
-    func pageAppeared() {
-        #if DEBUG
-        if channels.isEmpty, let fixture = LiveFixture.shared { channels = fixture.startingChannels }
-        #endif
+    /// The channel's row, noticing when it needs looking at.
+    private func tended(_ id: String, now: Date = .now) -> Row {
+        let row = row(id)
+        let isOutside = row.timeline != nil && (now < row.start || now > row.end)
+        if isOpen, row.task == nil, now >= row.checkAt || (isOutside && row.checkAt.timeIntervalSince(now) > 60) {
+            row.checkAt = now.addingTimeInterval(60)
+            Task { refresh(id) }
+        }
+        return row
     }
-    func retry(_ id: String) {}
+
+    /// Loads what the guide needs. Saved line-ups show straight away.
+    func pageAppeared() {
+        isOpen = true
+        observe()
+        followScope()
+        for channel in shown where row(channel.id).task == nil && row(channel.id).checkAt <= .now { refresh(channel.id) }
+    }
+
+    func retry(_ id: String) {
+        let row = row(id)
+        if row.programmes.isEmpty, row.status != .loading { row.status = .loading }
+        refresh(id, force: true)
+    }
+
     /// The title couldn't play, so it's left out on this device for a day.
-    func couldNotPlay(_ programme: LiveProgramme) {}
+    /// Something else of about its length takes its place, which keeps the
+    /// rest of the channel where it is on every other device.
+    func couldNotPlay(_ programme: LiveProgramme) {
+        for channel in shown {
+            guard let row = rows[channel.id], var timeline = row.timeline,
+                  timeline.pools.values.contains(where: { $0.contentIDs.contains(programme.contentID) }) else { continue }
+            timeline.block(timeline.blocked.union([programme.contentID]))
+            show(timeline, in: row)
+        }
+        if let worker { Task { await worker.block(programme.contentID) } }
+    }
 
     // MARK: Changing channels
 
     @discardableResult
     func add(_ draft: LiveDraft, options: LiveOptions) -> LiveChannel? {
-        guard !isFull, !contains(draft.candidate.source) else { return nil }
-        let channel = LiveChannel(source: draft.candidate.source, sourceName: draft.candidate.name, options: options,
-                                  seed: draft.seed, anchor: draft.anchor)
-        channels.append(channel)
+        followScope()
+        guard let worker, document.ordered.count < Self.maxChannels, !contains(draft.candidate.source) else { return nil }
+        var timeline = proposal(draft, options)
+        // A set-up left open for a while still starts a series in order from
+        // its first episode.
+        if LiveVariant(timeline.channel).mode == .inOrder, Date.now.timeIntervalSince(draft.openedAt) > 5 * 60 {
+            var channel = timeline.channel
+            channel.anchor = Self.wholeSecond()
+            timeline = timeline.renamed(channel)
+        }
+        let channel = timeline.channel, row = row(channel.id)
+        cancel(row)
+        show(timeline, in: row, emptyStatus: draft.lineup?.isPlayable == true ? .allWatched : .empty)
+        document.set(channel)
+        publishChannels()
+        saveDocument()
+        let line = draft.lineup
+        endDraft()
+        Task {
+            if let line { await worker.keep(line, for: channel.id) }
+            if self.worker === worker { refresh(channel.id) }
+        }
         return channel
     }
+
     /// Add to Live from a menu, without the set-up step.
     func quickAdd(_ candidate: LiveCandidate) async -> LiveChannel? {
-        guard let draft = try? await draft(for: candidate) else { return nil }
+        guard !isFull, !contains(candidate.source), let draft = try? await draft(for: candidate), draft.lineup?.isPlayable == true else {
+            return nil
+        }
         return add(draft, options: LiveOptions())
     }
+
     func update(_ id: String, options: LiveOptions) {
-        change(id) { $0.options = options }
-    }
-    func remove(_ id: String) { channels.removeAll { $0.id == id } }
-    func move(_ id: String, by offset: Int) {
-        guard let index = channels.firstIndex(where: { $0.id == id }), channels.indices.contains(index + offset) else { return }
-        channels.insert(channels.remove(at: index), at: index + offset)
-    }
-    func shuffleAgain(_ id: String) {
-        change(id) { $0.seed = .random(in: .min ... .max) }
+        guard let old = channel(id) else { return }
+        let row = row(id)
+        var channel = row.pending ?? old
+        guard channel.options != options else { return }
+        channel.options = options
+        if row.pending != nil { return change(old, to: channel) }
+        guard LiveVariant(channel) != LiveVariant(old) else {
+            document.set(channel)
+            publishChannels()
+            saveDocument()
+            if let timeline = row.timeline?.renamed(channel) { show(timeline, in: row) }
+            // A read under way is for the channel as it was, and would move
+            // it to a place that's never saved.
+            if row.task != nil { refresh(id) }
+            return
+        }
+        if let draft, draft.editing?.id == id, let line = draft.lineup {
+            let timeline = proposal(draft, options), isPlayable = line.isPlayable
+            cancel(row)
+            show(timeline, in: row, emptyStatus: isPlayable ? .allWatched : .empty)
+            document.set(timeline.channel)
+            publishChannels()
+            saveDocument()
+            endDraft()
+            guard let worker else { return }
+            Task {
+                await worker.keep(line, for: id)
+                if self.worker === worker { refresh(id) }
+            }
+        } else {
+            change(old, to: channel)
+        }
     }
 
-    private func change(_ id: String, _ edit: (inout LiveChannel) -> Void) {
-        guard let index = channels.firstIndex(where: { $0.id == id }) else { return }
-        edit(&channels[index])
-        revisions[id, default: 0] += 1
+    func remove(_ id: String) {
+        guard channel(id) != nil else { return }
+        document.remove(id)
+        if let row = rows.removeValue(forKey: id) { cancel(row) }
+        if let worker { Task { await worker.forget(id) } }
+        publishChannels()
+        saveDocument()
+    }
+
+    func move(_ id: String, by offset: Int) {
+        var order = document.ordered.map(\.id)
+        guard let index = shown.firstIndex(where: { $0.id == id }), shown.indices.contains(index + offset) else { return }
+        order.insert(order.remove(at: index), at: index + offset)
+        document.setOrder(order)
+        publishChannels()
+        saveDocument()
+    }
+
+    /// A new order once what's on has finished. A series in order has only
+    /// the one, so it keeps it.
+    func shuffleAgain(_ id: String) {
+        guard let old = channel(id) else { return }
+        let row = row(id)
+        var channel = row.pending ?? old
+        guard LiveVariant(channel).mode != .inOrder else { return }
+        channel.seed = .random(in: .min ... .max)
+        // Another seed deals a studio's series into other sets, which have to
+        // be read first.
+        guard row.pending == nil, channel.rotation == nil, let timeline = row.timeline else {
+            channel.anchor = Self.wholeSecond()
+            change(old, to: channel)
+            return
+        }
+        let shuffled = timeline.following(channel, pools: timeline.pools.mapValues { $0.shuffled(channel.seed) }, now: Self.seconds())
+        cancel(row)
+        document.set(shuffled.channel)
+        publishChannels()
+        saveDocument()
+        show(shuffled, in: row)
+        refresh(id)
+    }
+
+    /// Works out a change that needs reading first. The old timetable stays
+    /// up until the new one is ready, and stays for good if it can't be read.
+    private func change(_ old: LiveChannel, to channel: LiveChannel) {
+        guard let worker else { return }
+        let row = row(old.id)
+        cancel(row)
+        row.pending = channel
+        let token = row.token
+        row.task = Task {
+            let reading: LiveReading?
+            do {
+                reading = try await worker.changed(old, to: channel, showing: row.timeline)
+            } catch {
+                guard row.token == token else { return }
+                let force = row.refreshNext ?? false
+                cancel(row)
+                return refresh(old.id, force: force)
+            }
+            guard row.token == token else { return }
+            let force = row.refreshNext
+            cancel(row)
+            document.set(reading?.timeline?.channel ?? channel)
+            publishChannels()
+            saveDocument()
+            if let reading { show(reading, in: row) }
+            if reading == nil || force != nil { refresh(old.id, force: force ?? false) }
+        }
     }
 
     // MARK: Setting up
 
     func draft(for candidate: LiveCandidate) async throws -> LiveDraft {
-        #if DEBUG
-        if let fixture = LiveFixture.shared { return fixture.draft(candidate, editing: nil) }
-        #endif
-        throw CancellationError()
+        let source = resolved(candidate.source)
+        let candidate = source == candidate.source ? candidate
+            : LiveCandidate(source: source, name: candidate.name, posters: candidate.posters, photo: candidate.photo, count: candidate.count)
+        let channel = LiveChannel(source: source, sourceName: candidate.name, seed: .random(in: .min ... .max), anchor: Self.wholeSecond())
+        return try await draft(candidate, channel, isNew: true)
     }
+
     func draft(editing channel: LiveChannel) async throws -> LiveDraft {
-        #if DEBUG
-        if let fixture = LiveFixture.shared, let candidate = fixture.candidates.first(where: { $0.id == channel.id }) {
-            return fixture.draft(candidate, editing: channel)
-        }
-        #endif
-        throw CancellationError()
+        try await draft(LiveCandidate(source: channel.source, name: channel.sourceName), channel, isNew: false)
     }
+
+    private func draft(_ candidate: LiveCandidate, _ channel: LiveChannel, isNew: Bool) async throws -> LiveDraft {
+        followScope()
+        guard let worker else { throw HTTPError.requestIdentityChanged }
+        let draft = try await worker.draft(candidate, channel: channel, isNew: isNew, now: Self.wholeSecond())
+        try Task.checkCancellation()
+        guard self.worker === worker else { throw HTTPError.requestIdentityChanged }
+        endDraft()
+        self.draft = draft
+        return draft
+    }
+
+    private func endDraft() {
+        draft = nil
+        proposals = [:]
+    }
+
     /// What a draft would play from now with these options, for the line-up.
+    /// Saving it gives the same titles the same times. Empty when Unwatched
+    /// Only leaves nothing.
     func preview(_ draft: LiveDraft, options: LiveOptions, limit: Int = 60) -> [LiveProgramme] {
-        #if DEBUG
-        if let fixture = LiveFixture.shared {
-            let channel = LiveChannel(source: draft.candidate.source, sourceName: draft.candidate.name, options: options,
-                                      seed: draft.seed, anchor: draft.anchor)
-            return Array(fixture.plan(channel).filter { $0.end > .now }.prefix(limit))
+        let timeline = proposal(draft, options), now = Date.now
+        guard !timeline.isEmpty else { return [] }
+        // Two days, then twice as far until there's enough.
+        var hours = 48.0
+        while true {
+            let programmes = timeline.programmes(from: now, to: now.addingTimeInterval(hours * 3600))
+            if programmes.count >= limit || hours >= 64 * 48 || timeline.channel.rotation != nil { return Array(programmes.prefix(limit)) }
+            hours *= 2
         }
-        #endif
-        return []
     }
+
+    /// The channel these options would make. Kept while the set-up is open,
+    /// so what follows what's on now doesn't change under the line-up.
+    private func proposal(_ draft: LiveDraft, _ options: LiveOptions) -> LiveTimeline {
+        guard let editing = draft.editing else {
+            let channel = LiveChannel(source: draft.candidate.source, sourceName: draft.candidate.name, options: options,
+                                      seed: draft.seed, anchor: draft.anchor, rotation: draft.rotation)
+            return LiveTimeline(channel, pools: draft.pools(for: options))
+        }
+        var channel = editing
+        channel.options = options
+        let variant = LiveVariant(channel)
+        if let known = proposals[variant], known.kept.last.map({ $0.end > .now }) ?? true { return renamed(known, options) }
+        let showing = rows[editing.id]?.timeline ?? LiveTimeline(editing, pools: draft.pools(for: editing.options))
+        let made = variant == LiveVariant(editing) ? showing : showing.following(channel, pools: draft.pools(for: options), now: Self.seconds())
+        if self.draft?.id == draft.id { proposals[variant] = made }
+        return renamed(made, options)
+    }
+
+    private func renamed(_ timeline: LiveTimeline, _ options: LiveOptions) -> LiveTimeline {
+        guard timeline.channel.options != options else { return timeline }
+        var channel = timeline.channel
+        channel.options = options
+        return timeline.renamed(channel)
+    }
+
+    // MARK: Following the account
+
+    /// Picks up a server or profile switch. Another profile's channels are
+    /// never shown.
+    private func followScope() {
+        let current = environment.scope()
+        guard current != scope else { return }
+        for row in rows.values { cancel(row) }
+        rows = [:]
+        endDraft()
+        scope = current
+        worker = current.map { LiveWorker(scope: $0, server: environment.server, disk: environment.disk) }
+        readDocument()
+        if isOpen { for channel in shown { refresh(channel.id) } }
+    }
+
+    private func readDocument() {
+        document = scope.flatMap(environment.load).flatMap(LiveChannelsDocument.decoded) ?? LiveChannelsDocument()
+        publishChannels()
+    }
+
+    private func publishChannels() {
+        let list = Array(document.ordered.prefix(Self.maxChannels))
+        if list != shown { shown = list }
+    }
+
+    private func saveDocument() {
+        guard let scope else { return }
+        document = document.withoutOldRemovals(now: .now)
+        if let data = document.encoded, data != environment.load(scope) { environment.save(data, scope) }
+    }
+
+    /// Called after a sync wrote new preferences and after a profile was
+    /// removed. Does nothing until Live has been used.
+    static func channelsChangedElsewhere() {
+        if isInUse { shared.reloadChannels() }
+    }
+
+    func reloadChannels() {
+        followScope()
+        let before = Dictionary(uniqueKeysWithValues: shown.map { ($0.id, $0) })
+        readDocument()
+        let kept = Set(document.ordered.map(\.id))
+        for (id, row) in rows where !kept.contains(id) {
+            cancel(row)
+            rows[id] = nil
+        }
+        for channel in shown {
+            guard let old = before[channel.id] else {
+                if isOpen { refresh(channel.id) }
+                continue
+            }
+            guard old != channel, let row = rows[channel.id] else { continue }
+            if old.seed == channel.seed, LiveVariant(old) == LiveVariant(channel), old.rotation == channel.rotation,
+               let timeline = row.timeline?.renamed(channel) {
+                // Another device's place takes over at once, so both show the
+                // same.
+                show(timeline, in: row)
+            } else {
+                row.timeline = nil
+            }
+            cancel(row)
+            row.checkAt = .distantPast
+            if isOpen { refresh(channel.id) }
+        }
+    }
+
+    /// Jellyfin's numeric person ID only works on the device that made it, so
+    /// a channel takes the ID it stands for.
+    private func resolved(_ source: LiveSource) -> LiveSource {
+        guard case .person(let id, nil) = source, let scope else { return source }
+        return LiveLibraryReader.person(id: id, server: scope.server, profile: scope.profile)
+    }
+
+    // MARK: Rows
+
+    private func row(_ id: String) -> Row {
+        followScope()
+        if let row = rows[id] { return row }
+        let row = Row()
+        rows[id] = row
+        return row
+    }
+
+    /// Drops whatever the row is waiting for.
+    private func cancel(_ row: Row) {
+        row.token += 1
+        row.task?.cancel()
+        row.task = nil
+        row.pending = nil
+        row.refreshNext = nil
+    }
+
+    private func refresh(_ id: String, force: Bool = false) {
+        guard let channel = channel(id), let worker else { return }
+        let row = row(id)
+        // The viewer's own change comes first, or this would undo it.
+        if row.pending != nil {
+            row.refreshNext = force || row.refreshNext == true
+            return
+        }
+        cancel(row)
+        let token = row.token
+        let movedAt = Date(timeIntervalSince1970: Double(document.channels[id]?.movedAt ?? 0) / 1000)
+        row.task = Task {
+            if row.timeline == nil, let saved = await worker.saved(channel) {
+                guard row.token == token else { return }
+                show(saved, in: row)
+            }
+            let reading = await worker.refresh(channel, showing: row.timeline, movedAt: movedAt, force: force)
+            guard row.token == token else { return }
+            guard let reading else {
+                row.task = nil
+                return
+            }
+            // Its titles changed, so it carries on from a new place, which
+            // the viewer's other devices need as well.
+            if let moved = reading.timeline?.channel, moved != channel, self.channel(id) == channel {
+                document.move(moved)
+                publishChannels()
+                saveDocument()
+            }
+            show(reading, in: row)
+            await showLogos(for: channel, in: row, token: token, worker: worker)
+            if row.token == token { row.task = nil }
+        }
+    }
+
+    private func show(_ reading: LiveReading, in row: Row) {
+        row.checkAt = reading.checkAt
+        if let timeline = reading.timeline, reading.status == .ready {
+            show(timeline, reading.window, in: row)
+            return
+        }
+        row.timeline = nil
+        if !row.programmes.isEmpty {
+            row.programmes = []
+            row.revision += 1
+        }
+        if row.status != reading.status { row.status = reading.status }
+    }
+
+    private func show(_ timeline: LiveTimeline, in row: Row, emptyStatus: Status = .empty) {
+        guard !timeline.isEmpty else {
+            row.checkAt = .distantPast
+            show(LiveReading(status: emptyStatus, checkAt: .distantPast), in: row)
+            return
+        }
+        show(timeline, LiveWindow(timeline, now: .now), in: row)
+    }
+
+    private func show(_ timeline: LiveTimeline, _ window: LiveWindow, in row: Row) {
+        row.timeline = timeline
+        // New links for the same titles, and titles coming into reach at the
+        // far end, aren't worth a new layout.
+        let isSame = row.programmes.agrees(with: window.programmes)
+        row.start = window.start
+        row.end = window.end
+        if row.programmes != window.programmes { row.programmes = window.programmes }
+        if !isSame { row.revision += 1 }
+        if row.status != .ready { row.status = .ready }
+    }
+
+    /// Fills in logos for channels whose lists have none: what's on and next
+    /// first, then the rest of what the guide shows.
+    private func showLogos(for channel: LiveChannel, in row: Row, token: Int, worker: LiveWorker) async {
+        var waiting = await worker.titlesNeedingLogos(channel, row.programmes)[...]
+        var size = 2
+        while !waiting.isEmpty, row.token == token {
+            let found = await worker.readLogos(Array(waiting.prefix(size)), for: channel.id)
+            waiting = waiting.dropFirst(size)
+            size = 8
+            guard row.token == token, var timeline = row.timeline, !found.isEmpty else { return }
+            timeline.apply(found)
+            show(timeline, in: row)
+        }
+    }
+
+    // MARK: Changes from outside
+
+    /// Only once the page has been opened.
+    private func observe() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        func observe(_ name: Notification.Name, _ change: @escaping @MainActor @Sendable (LiveStore, Notification) -> Void) {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                nonisolated(unsafe) let notification = notification
+                MainActor.assumeIsolated { if let self { change(self, notification) } }
+            })
+        }
+        observe(.watchedMarkDidChange) { store, notification in
+            if let mark = notification.object as? WatchedMarkChange { store.setWatched([mark.contentId], mark.played) }
+        }
+        observe(.playbackProgressDidCommit) { store, notification in
+            if let event = notification.object as? PlaybackProgressCommittedEvent { store.setWatched(Array(event.completions.keys), true) }
+        }
+        // Tonight's Film goes by the device's own evening, and a new time puts
+        // the channel somewhere else.
+        for name in [Notification.Name.NSSystemTimeZoneDidChange, .NSSystemClockDidChange] {
+            observe(name) { store, _ in store.clockChanged() }
+        }
+    }
+
+    private func setWatched(_ contentIDs: [String], _ watched: Bool) {
+        guard !contentIDs.isEmpty, let worker else { return }
+        let channels = shown
+        Task {
+            var changed = Set<String>()
+            for id in contentIDs { changed.formUnion(await worker.setWatched(id, watched, in: channels)) }
+            guard self.worker === worker else { return }
+            for id in changed where channel(id)?.options.unwatchedOnly == true { refresh(id) }
+        }
+    }
+
+    private func clockChanged() {
+        followScope()
+        for channel in shown {
+            let row = row(channel.id)
+            if let timeline = row.timeline { show(timeline, in: row) }
+            refresh(channel.id)
+        }
+    }
+
+    // MARK: Time
+
+    private static func seconds() -> Int { Int(Date.now.timeIntervalSince1970) }
+
+    private static func wholeSecond() -> Date { Date(timeIntervalSince1970: TimeInterval(seconds())) }
 }
 
-/// The picker's lists: collections, series, studios and networks, people.
-@MainActor
-@Observable
-final class LiveCatalogue {
-    enum Status: Equatable { case loading, ready, failed }
-
-    private(set) var candidates: [LiveCandidate] = []
-    private(set) var status: Status = .loading
-
-    /// Shows one kind, or every kind that matches when `query` isn't empty.
-    func show(_ kind: LiveSource.Kind, query: String = "") {
-        #if DEBUG
-        if let fixture = LiveFixture.shared {
-            candidates = fixture.candidates.filter {
-                query.isEmpty ? $0.source.kind == kind : $0.name.localizedCaseInsensitiveContains(query)
-            }
-            status = .ready
+private extension Array where Element == LiveProgramme {
+    /// Whether two stretches show the same where they overlap.
+    func agrees(with other: [LiveProgramme]) -> Bool {
+        guard let first = first, let last = last, let start = other.first, let end = other.last else { return isEmpty && other.isEmpty }
+        let mine = filter { $0.start >= start.start && $0.start <= end.start }, theirs = other.filter { $0.start >= first.start && $0.start <= last.start }
+        return !mine.isEmpty && mine.count == theirs.count && zip(mine, theirs).allSatisfy { lhs, rhs in
+            lhs.start == rhs.start && lhs.end == rhs.end && lhs.contentID == rhs.contentID && lhs.isTonightsFilm == rhs.isTonightsFilm
+                && lhs.title.title == rhs.title.title && lhs.episode?.title == rhs.episode?.title
         }
-        #endif
     }
-    /// Called as tiles near the end appear, for lists that load in pages.
-    func reached(_ candidate: LiveCandidate) {}
-    /// A collection's stacked posters load as its tile appears.
-    func loadPosters(for candidate: LiveCandidate) async {}
-    func retry() {}
+
+    /// The first index `isPast` holds from, in a list in time order.
+    func partition(_ isPast: (Element) -> Bool) -> Int {
+        var low = 0, high = count
+        while low < high {
+            let middle = (low + high) / 2
+            if isPast(self[middle]) { high = middle } else { low = middle + 1 }
+        }
+        return low
+    }
 }

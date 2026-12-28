@@ -98,6 +98,7 @@ The core follows the [official Jellyfin API specification](https://api.jellyfin.
 | Item details | `GET /Items/{id}` |
 | Home rows | `GET /UserItems/Resume`, `/Shows/NextUp`, `/Items/Latest` |
 | Seasons / episodes | `GET /Shows/{id}/Seasons`, `/Shows/{id}/Episodes` |
+| A whole series for a [Live channel](../server-connections.md#live-channels) | `GET /Shows/{id}/Episodes` without a season, with `IsMissing=false` and `Fields=Overview,MediaSources` |
 | Filters / similar titles | `GET /Items/Filters`, `/Items/{id}/Similar` |
 | Artwork | `GET /Items/{id}/Images/{type}` |
 | Playback negotiation | `POST /Items/{id}/PlaybackInfo` |

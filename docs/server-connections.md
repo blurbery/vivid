@@ -1135,7 +1135,7 @@ Sending only a newer PIN or name to iCloud leaves the rest of the profile no new
 Vivid keeps these dates in the app's defaults on each device and beside the profile in iCloud.
 
 When a sync leaves the saved profiles, their order, modification dates and active profile unchanged, Vivid skips rewriting them and notifying Top Shelf or widgets.
-The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
+The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists), [Live's channels](#live-channels) and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
 Silo keeps its own tracker connections on the server, outside Vivid's vault.
 Shared preferences and connections belong to the matching server account and viewing profile, not to every account using the same Apple iCloud login.
 Download preferences are not synced.
@@ -1151,7 +1151,7 @@ It captures the preferences again after each fetch, keeping the original counts 
 After applying account changes, Vivid reads each remaining filter again before merging.
 Every other synced default is read again at the same point, so one changed or reset while the sync waited is dated then and isn't replaced by another device's value.
 A change that ends on the value the sync first read can't be told from no change, except for the Trending filter, which counts its edits.
-The Tab Bar switches (Downloads, Calendar and swapping Search with Profile) are saved in the standard defaults only, so sync reads that copy first and brings the App Group copy back in step.
+The Tab Bar switches (Downloads, Calendar, Live and swapping Search with Profile) are saved in the standard defaults only, so sync reads that copy first and brings the App Group copy back in step.
 The top menu and card presentation are kept per kind of device: iPhone, iPad and Apple TV each have their own vault entry, named with the device family.
 The entry older builds shared between every kind of device is read once, to seed a family that has no entry yet and no different menu of its own, and is never written again.
 A difference from an older build's last observation doesn't count as a new edit, as that build may have read a device override.
@@ -1299,6 +1299,67 @@ Servers remains a separate Settings category for registered connections.
 Mobile Sign Out is in the account editor, not Servers.
 Saved Emby sessions additionally preserve the native user ID; the Emby adapter implements its API translation.
 Saved-account storage alone does not establish provider compatibility.
+
+### Live channels
+
+Live turns a collection or playlist, a whole series, a studio or network, or a person into a channel that runs by the clock.
+The tab is off by default, and nothing below happens until its page is opened or Add to Live is used.
+
+#### What syncs
+
+Each server and profile has one list of channels, saved in the device's defaults as `vivid.liveChannels.v1.<server>.<profile>` and carried by the same vault.
+For each channel it holds what it plays, its name and options, a seed for its shuffle, and where it stood when its titles last changed.
+It never holds a timetable or any title details.
+
+Two copies merge channel by channel in [LiveChannelsDocument](../iosApp/iosApp/Live/LiveChannelsDocument.swift).
+The later edit to a channel wins, a removal wins a tie, and the order of the whole list follows its later change.
+A channel's place merges by its own date, so working it out again after new titles arrive never undoes a name given on another device.
+Removals are remembered for a year.
+Live shows ten channels at most; a merge can leave more, which are kept and move up as others are removed.
+Deleting a saved profile removes its channels and its cached line-ups.
+A list missing from this device is installed from the vault, never read as cleared.
+
+#### What's on
+
+No timetable is saved anywhere.
+[LiveTimeline](../iosApp/iosApp/Live/LiveTimeline.swift) works out what's on at any moment from the clock, the channel's seed and place, and its titles' lengths, so a channel keeps running whether or not Vivid is open.
+Devices that see the same library and the same synced channel show the same titles at the same times.
+
+- A channel plays in rounds.
+  Each round has every film once and the next episode of each series, in an order made from the seed and the round's number, and nothing plays twice running while there's something else.
+- A series goes through every episode of every season before it begins again.
+  A channel made from one series plays all of its episodes each round, in order or in a new shuffle.
+- When titles come or go, what's on plays to its end and the round carries on from the same point, with each series at its next episode.
+  A new title comes round in its turn, so later titles can move by its length.
+- A source with more than 24 series is split into sets of about 12, which take turns of at least two days.
+  Each set keeps its own time and carries on where its last turn ended, so every series airs and at most two sets are read at once.
+  Turns hand over where the end of one title and the start of another are closest, so the first title of a turn can lose a few minutes of its slot, and a few titles from the end of a set's last turn can air again at the start of its next.
+- A title that won't play is left out for a day on that device only, and another from the same round, close to its length, takes its place.
+
+A title's length comes from the list it was read from.
+Emby and Jellyfin give the file's own length to the second.
+Silo gives whole minutes from the title's metadata, so a file can run longer or shorter than its slot.
+A title that plays to its end isn't cut or padded for that; the next one follows it from the beginning.
+
+#### What it reads
+
+Requests are pinned to the server, sign-in and profile they began under, and Live has at most four in flight.
+
+| What | Silo | Emby and Jellyfin |
+|---|---|---|
+| Titles of a collection, playlist or person | The catalogue, 200 a page, until the server says there are no more | The same |
+| Titles of a studio or network | Home's studio index on the device | The same |
+| Episodes of a series | One request a season, and only seasons whose counts have changed on later reads | One request for the whole series |
+| Logos the list leaves out | The title's own page, once a week, for titles the guide shows | Studios only |
+
+A line-up is read again once a day, or every two hours with Unwatched Only on, sooner when Silo's signed artwork links are about to expire, and when another device has moved the channel for titles this one hasn't seen.
+A failed read keeps the saved line-up and tries again after five minutes.
+Line-ups are kept compressed in the device's caches, apart for each server and profile, and are read again if the system clears them.
+The picker's people, before anything is typed, are the leads of the library's 24 best rated films, as no server lists people by how much of the library they're in.
+
+Unwatched Only leaves out what the server says is watched, and follows marks made in Vivid straight away once Live's page has been opened.
+
+This has been checked with automated tests against stand-in servers only, not against a live Silo, Emby or Jellyfin server.
 
 ### Private playback handoff
 

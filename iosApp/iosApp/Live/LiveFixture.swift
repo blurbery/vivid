@@ -31,7 +31,6 @@ final class LiveFixture {
     let candidates: [LiveCandidate]
     private let titleIDs: [String: [String]]
     private(set) var startingChannels: [LiveChannel] = []
-    private var plans: [String: [LiveProgramme]] = [:]
 
     private init(_ library: Library) {
         let titles = Dictionary(uniqueKeysWithValues: library.titles.map { ($0.id, $0) })
@@ -63,63 +62,48 @@ final class LiveFixture {
         }
     }
 
-    func draft(_ candidate: LiveCandidate, editing: LiveChannel?) -> LiveDraft {
-        let own = (titleIDs[candidate.id] ?? []).compactMap { titles[$0] }
-        let isSeries = candidate.source.kind == .series
-        let list = isSeries ? own.first.flatMap { episodes[$0.id] } ?? [] : []
-        let seconds = own.reduce(0) { sum, title in
-            sum + (title.seconds ?? (episodes[title.id] ?? []).reduce(0) { $0 + ($1.seconds ?? 0) })
-        }
-        return LiveDraft(candidate: candidate, titles: own, episodes: list, count: isSeries ? list.count : own.count,
-                         totalSeconds: seconds, seed: editing?.seed ?? 11,
-                         anchor: editing?.anchor ?? Calendar.current.startOfDay(for: .now), editing: editing)
+    /// Runs the real store on this library. Nothing is read from or saved to
+    /// the device or iCloud.
+    var environment: LiveEnvironment {
+        let titles = titles, episodes = episodes, titleIDs = titleIDs, candidates = candidates
+        let saved = Saved(startingChannels)
+        let server = LiveServer(
+            signIn: { nil },
+            listing: { source, _ in .init(titles: (titleIDs[source.channelID] ?? []).compactMap { titles[$0] }) },
+            episodes: { series, _, _ in .init(episodes: episodes[series] ?? []) },
+            title: { id, _ in
+                guard let title = titles[id] else { throw HTTPError.http(statusCode: 404, body: nil) }
+                return title
+            },
+            season: { _, _ in nil },
+            posters: { source, _ in candidates.first { $0.source == source }?.posters ?? [] },
+            series: { query, _, _, _ in
+                .init(candidates: candidates.filter { $0.source.kind == .series && Self.matches($0, query) }, nextOffset: 0, hasMore: false)
+            },
+            people: { query, _ in candidates.filter { $0.source.kind == .person && Self.matches($0, query) } },
+            notablePeople: { _ in candidates.filter { $0.source.kind == .person } },
+            playlists: { _ in [] }
+        )
+        return LiveEnvironment(
+            scope: { LiveScope(server: "fixture", profile: "fixture") }, server: server, disk: LiveDiskCache(folder: nil),
+            load: { _ in saved.data }, save: { data, _ in saved.data = data }
+        )
     }
 
-    func plan(_ channel: LiveChannel) -> [LiveProgramme] {
-        let key = "\(channel.id)|\(channel.seed)|\(channel.anchor)|\(channel.options.hashValue)"
-        if let plan = plans[key] { return plan }
-        var pool = (titleIDs[channel.id] ?? []).compactMap { titles[$0] }
-        if channel.options.unwatchedOnly {
-            let fresh = pool.filter { !$0.isWatched }
-            if !fresh.isEmpty { pool = fresh }
+    private nonisolated static func matches(_ candidate: LiveCandidate, _ query: String) -> Bool {
+        query.isEmpty || candidate.name.localizedStandardContains(query)
+    }
+
+    /// The channel list, for as long as the app runs.
+    @MainActor
+    private final class Saved {
+        var data: Data?
+
+        init(_ channels: [LiveChannel]) {
+            var document = LiveChannelsDocument()
+            for channel in channels { document.set(channel) }
+            data = document.encoded
         }
-        var state = channel.seed &+ 0x9E37_79B9
-        func roll(_ limit: Int) -> Int {
-            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-            return Int((state >> 33) % UInt64(limit))
-        }
-        var plan: [LiveProgramme] = []
-        var time = channel.anchor
-        var next: [String: Int] = [:]
-        let end = Date.now.addingTimeInterval(48 * 3600)
-        while time < end, !pool.isEmpty {
-            var round: [(LiveTitle, LiveEpisode?)] = []
-            if channel.source.kind == .series, let series = pool.first {
-                round = (episodes[series.id] ?? []).map { (series, $0) }
-            } else {
-                round = pool.map { title in
-                    guard let list = episodes[title.id], !list.isEmpty else { return (title, nil) }
-                    let index = next[title.id, default: roll(list.count)]
-                    next[title.id] = index + 1
-                    return (title, list[index % list.count])
-                }
-            }
-            if !channel.options.playsInOrder {
-                for index in stride(from: round.count - 1, to: 0, by: -1) { round.swapAt(index, roll(index + 1)) }
-            }
-            for (title, episode) in round {
-                let seconds = episode?.seconds ?? title.seconds ?? 3600
-                let finish = time.addingTimeInterval(seconds)
-                plan.append(LiveProgramme(channelID: channel.id, start: time, end: finish, title: title, episode: episode))
-                time = finish
-            }
-        }
-        if channel.options.tonightsFilm, let evening = Calendar.current.date(bySettingHour: 20, minute: 30, second: 0, of: .now),
-           let index = plan.firstIndex(where: { $0.episode == nil && $0.start >= evening }) {
-            plan[index].isTonightsFilm = true
-        }
-        plans[key] = plan
-        return plan
     }
 }
 #endif

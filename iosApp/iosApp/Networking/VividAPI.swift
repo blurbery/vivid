@@ -219,6 +219,12 @@ actor VividAPI {
                                   expectedAuth: expectedAuth)
     }
 
+    /// Every episode of a series in one request, which only Emby and Jellyfin
+    /// answer. Silo lists them a season at a time.
+    func wholeSeriesEpisodes(seriesId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> EpisodesResponse {
+        try await http.get("/api/v1/catalog/series/\(seriesId)/episodes", expectedAuth: expectedAuth)
+    }
+
     /// Every original file of one episode. Emby lists one source per
     /// episode, so download menus ask for the rest; Silo and Jellyfin
     /// already list them all, so this is empty for them.
@@ -438,6 +444,7 @@ actor VividAPI {
             path: "/api/v1/watched/\(contentId)",
             requestIdentity: identity
         )
+        NotificationCenter.default.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: contentId, played: played))
         if played { await sendWatchToTrackers(contentId: contentId, watchedAt: watchedAt, auth: auth) }
         #endif
         #if os(iOS)
@@ -600,6 +607,18 @@ actor VividAPI {
         }
         return typed
     }
+}
+
+/// A watched mark the server has accepted. Playback that reaches the end on
+/// its own posts `playbackProgressDidCommit` instead.
+struct WatchedMarkChange: Sendable {
+    /// A film, series, season or episode.
+    let contentId: String
+    let played: Bool
+}
+
+extension Notification.Name {
+    static let watchedMarkDidChange = Notification.Name("vivid.watchedMarkDidChange")
 }
 
 /// A request path split at `/` (empty pieces dropped), for matching patterns
