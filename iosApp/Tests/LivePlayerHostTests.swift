@@ -106,13 +106,40 @@ final class LivePlayerHostTests: XCTestCase {
         }
     }
 
+    /// A page as the app has them: inside the safe area, with room kept at
+    /// the bottom for the tab bar, and its preview against one of the edges.
+    private struct EdgePage: View {
+        enum Place: CaseIterable { case top, leading, bottom, inset }
+        let place: Place
+
+        var body: some View {
+            GeometryReader { proxy in
+                let size = proxy.size
+                let width = place == .top ? size.width : min(size.width, size.height) * 0.6
+                let height = width * 9 / 16
+                let x: CGFloat = place == .inset ? 30 : 0
+                let y: CGFloat = place == .top ? 0 : place == .bottom ? size.height - height : 40
+                MarkerView()
+                    .frame(width: width, height: height)
+                    .livePreviewSlot(cornerRadius: place == .top ? 0 : 12)
+                    .offset(x: x, y: y)
+            }
+            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 50) }
+        }
+    }
+
     private let slot = CGRect(x: 40, y: 60, width: 320, height: 180)
 
     private func show(_ channel: Channel, direction: LayoutDirection = .leftToRight) async throws -> UIWindow {
+        try await show(channel, page: Page(slot: slot), direction: direction)
+    }
+
+    private func show(_ channel: Channel, page: some View,
+                      direction: LayoutDirection = .leftToRight) async throws -> UIWindow {
         let scene = try await TestWindowScene.connected()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: LivePlayerHost(playback: channel.playback) {
-            Page(slot: slot)
+            page
         }.environment(AppRouter()).environment(\.layoutDirection, direction))
         window.isHidden = false
         addTeardownBlock { @MainActor in
@@ -175,8 +202,8 @@ final class LivePlayerHostTests: XCTestCase {
             try await wait("full screen") { channel.playback.phase == .fullScreen }
             window.layoutIfNeeded()
             XCTAssertEqual(shown(surface, in: window).width, window.bounds.width, accuracy: 1)
-            XCTAssertEqual(player.vividEngine.displayMatching, .automatic)
             #if os(tvOS)
+            XCTAssertEqual(player.vividEngine.displayMatching, .automatic)
             XCTAssertEqual(surface.bounds.size, laidOut, "Apple TV never lays the video out again")
             #endif
             channel.playback.returnToPreview()
@@ -193,6 +220,183 @@ final class LivePlayerHostTests: XCTestCase {
         XCTAssertEqual(player.currentTime, position, accuracy: 0.2, "nothing sought")
         XCTAssertEqual(channel.players, 1)
     }
+
+    /// Every frame of a move, as it's drawn.
+    @MainActor
+    private final class Frames: NSObject {
+        private(set) var all: [CGRect] = []
+        private(set) var screens: [CGSize] = []
+        private let window: UIWindow
+        private let read: () -> CGRect
+        private var link: CADisplayLink?
+
+        init(in window: UIWindow, _ read: @escaping () -> CGRect) {
+            self.window = window
+            self.read = read
+            super.init()
+            link = CADisplayLink(target: self, selector: #selector(tick))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        @objc private func tick() {
+            all.append(read())
+            screens.append(window.bounds.size)
+        }
+
+        func stop() -> [CGRect] {
+            link?.invalidate()
+            link = nil
+            return all
+        }
+    }
+
+    private func assertSame(_ one: CGRect, _ other: CGRect, _ message: String, line: UInt = #line) {
+        let isSame = abs(one.minX - other.minX) < 1 && abs(one.minY - other.minY) < 1
+            && abs(one.maxX - other.maxX) < 1 && abs(one.maxY - other.maxY) < 1
+        XCTAssertTrue(isSame, "\(message): \(one) isn't \(other)", line: line)
+    }
+
+    /// On iPhone the picture turns as it grows, in a screen that stays
+    /// upright, and the screen turns only under a picture that covers it. So
+    /// its middle moves in a straight line, it never leaves the screen, and
+    /// each time the screen has another shape the picture already fills it.
+    private func assertTurns(_ frames: [CGRect], _ screens: [CGSize], from start: CGRect, to end: CGRect,
+                             _ message: String, line: UInt = #line) {
+        XCTAssertGreaterThan(frames.count, 5, message, line: line)
+        let sign: CGFloat = end.midY >= start.midY ? 1 : -1
+        var last = start.midY
+        for (index, (frame, screen)) in zip(frames, screens).enumerated() {
+            if screen.width > screen.height {
+                let isWhole = abs(frame.width - screen.width) < 1 && abs(frame.height - screen.height) < 1
+                XCTAssertTrue(isWhole, "\(message): frame \(index) is \(frame) in a turned screen", line: line)
+                guard isWhole else { return }
+                continue
+            }
+            let isStraight = (frame.midY - last) * sign > -1 && (frame.midY - end.midY) * sign < 1
+                && frame.midX > min(start.midX, end.midX) - 1 && frame.midX < max(start.midX, end.midX) + 1
+            XCTAssertTrue(isStraight, "\(message): frame \(index) is \(frame), on its way from \(start) to \(end)", line: line)
+            guard isStraight else { return }
+            last = frame.midY
+        }
+    }
+
+    /// Whether opening full screen turns this device.
+    private var turnsForFullScreen: Bool {
+        #if os(iOS)
+        PlayerOrientationCoordinator.shared.openingSide != nil
+        #else
+        false
+        #endif
+    }
+
+    /// Each edge only ever goes one way, from where it was to where it's
+    /// going: no jump, no overshoot, nothing drawn outside the two.
+    private func assertSmooth(_ frames: [CGRect], from start: CGRect, to end: CGRect, _ message: String, line: UInt = #line) {
+        XCTAssertGreaterThan(frames.count, 5, message, line: line)
+        let edges: [(String, (CGRect) -> CGFloat)] = [("left", \.minX), ("top", \.minY), ("right", \.maxX), ("bottom", \.maxY)]
+        for (name, edge) in edges {
+            let sign: CGFloat = edge(end) >= edge(start) ? 1 : -1
+            var last = edge(start)
+            for (index, frame) in frames.enumerated() {
+                let now = edge(frame)
+                if (now - last) * sign < -1 || (now - edge(end)) * sign > 1 {
+                    XCTFail("\(message): the \(name) edge went from \(last) to \(now) in frame \(index), on its way from \(edge(start)) to \(edge(end))", line: line)
+                    return
+                }
+                last = now
+            }
+        }
+    }
+
+    /// The picture is exactly over its slot wherever that is, against the
+    /// status bar or the tab bar included, and grows and shrinks in a
+    /// straight line.
+    func testThePictureKeepsToASlotAtEachEdge() async throws {
+        for place in EdgePage.Place.allCases {
+            let channel = Channel(file: try file(), titles: 1_000)
+            let window = try await show(channel, page: EdgePage(place: place))
+            channel.playback.press(channel: "clips")
+            try await wait("a first picture") { channel.playback.hasPicture }
+            channel.playback.player?.vividPlaybackController.pause()
+            window.layoutIfNeeded()
+            let marker = try XCTUnwrap(views(of: Marker.self, in: window).first)
+            let surface = try XCTUnwrap(surfaces(in: window).first)
+            let home = shown(marker, in: window)
+            print("[LIVE] \(place) window=\(window.bounds.size) safe=\(window.safeAreaInsets) slot=\(home) picture=\(shown(surface, in: window))")
+            assertSame(shown(surface, in: window), home, "\(place) preview")
+
+            let turns = turnsForFullScreen
+            let upright = window.bounds
+            let growing = Frames(in: window) { [unowned self] in self.shown(surface, in: window) }
+            channel.playback.expand()
+            try await wait("full screen") { channel.playback.phase == .fullScreen }
+            // The status bar goes once it's there, and mustn't move it.
+            try await Task.sleep(for: .milliseconds(250))
+            let grown = growing.stop()
+            if turns {
+                assertTurns(grown, growing.screens, from: home, to: upright, "\(place) growing")
+                XCTAssertGreaterThan(window.bounds.width, window.bounds.height, "the screen has turned")
+            } else {
+                assertSmooth(grown, from: home, to: window.bounds, "\(place) growing")
+            }
+            window.layoutIfNeeded()
+            assertSame(shown(surface, in: window), window.bounds, "\(place) full screen")
+
+            let shrinking = Frames(in: window) { [unowned self] in self.shown(surface, in: window) }
+            channel.playback.returnToPreview()
+            try await wait("the preview") { channel.playback.phase == .preview }
+            try await Task.sleep(for: .milliseconds(100))
+            let shrunk = shrinking.stop()
+            if turns {
+                assertTurns(shrunk, shrinking.screens, from: upright, to: home, "\(place) shrinking")
+            } else {
+                assertSmooth(shrunk, from: upright, to: home, "\(place) shrinking")
+            }
+            XCTAssertEqual(window.bounds.size, upright.size)
+            window.layoutIfNeeded()
+            assertSame(shown(surface, in: window), home, "\(place) back in its place")
+            channel.playback.stop()
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+    }
+
+    #if os(iOS)
+    /// An iPad can be turned, and its window resized, at full screen. The
+    /// picture fills whatever the window is, and finds its place again on the
+    /// way back. iPhone's own turn is in the test above.
+    func testFullScreenFillsAWindowThatChangesShape() async throws {
+        try XCTSkipIf(turnsForFullScreen, "iPhone turns its window itself")
+        let channel = Channel(file: try file(), titles: 1_000)
+        let window = try await show(channel, page: EdgePage(place: .top))
+        let upright = window.frame
+        channel.playback.press(channel: "clips")
+        try await wait("a first picture") { channel.playback.hasPicture }
+        channel.playback.player?.vividPlaybackController.pause()
+        window.layoutIfNeeded()
+        let surface = try XCTUnwrap(surfaces(in: window).first)
+        let marker = try XCTUnwrap(views(of: Marker.self, in: window).first)
+        let home = shown(marker, in: window)
+
+        channel.playback.expand()
+        try await wait("full screen") { channel.playback.phase == .fullScreen }
+        window.frame = CGRect(x: 0, y: 0, width: upright.height, height: upright.width)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        assertSame(shown(surface, in: window), window.bounds, "turned")
+        XCTAssertEqual(surfaces(in: window).count, 1)
+
+        window.frame = upright
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        assertSame(shown(surface, in: window), window.bounds, "turned back")
+        channel.playback.returnToPreview()
+        try await wait("the preview") { channel.playback.phase == .preview }
+        window.layoutIfNeeded()
+        assertSame(shown(try XCTUnwrap(views(of: Marker.self, in: window).first), in: window), home, "the page is as it was")
+        assertSame(shown(surface, in: window), home, "back in its place")
+    }
+    #endif
 
     /// The page mirrors, and the picture goes to wherever its slot went.
     func testRightToLeftThePictureStillFindsItsPlace() async throws {

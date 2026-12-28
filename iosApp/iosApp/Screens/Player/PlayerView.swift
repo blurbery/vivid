@@ -225,18 +225,27 @@ struct PlayerView: View {
     /// Black behind the video, and the Next Up screen once it has settled.
     var backdropLayer: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            // Live's is already as big as its picture (`+Live`).
+            Color.black.ignoresSafeArea(edges: live == nil ? .all : [])
                 #if os(iOS)
                 .onTapGesture(perform: revealControlsBeforeLoad)
                 #endif
             if showsNextUpScreen {
-                #if os(iOS)
-                PlayerNextUpScreen(viewModel: player, onClose: closePlayer, tabletop: duoTabletop)
-                #else
-                PlayerNextUpScreen(viewModel: player, onClose: closePlayer)
-                #endif
+                if let live {
+                    nextUpScreen.safeAreaPadding(live.insets)
+                } else {
+                    nextUpScreen
+                }
             }
         }
+    }
+
+    private var nextUpScreen: PlayerNextUpScreen {
+        #if os(iOS)
+        PlayerNextUpScreen(viewModel: player, onClose: closePlayer, tabletop: duoTabletop)
+        #else
+        PlayerNextUpScreen(viewModel: player, onClose: closePlayer)
+        #endif
     }
 
     private var showsNextUpScreen: Bool {

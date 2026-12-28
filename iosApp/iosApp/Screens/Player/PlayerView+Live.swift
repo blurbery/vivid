@@ -96,7 +96,10 @@ extension PlayerView {
     private func liveScreen(_ stage: LiveStage) -> some View {
         let playback = stage.playback
         return liveOrientation(playback, liveLayers(stage))
-            .statusBarHidden(playback.fillsScreen)
+            // Only while the page can't be seen. Hiding it moves the page's
+            // safe area on iPad, which would make the page jump under the
+            // growing picture and the picture jump as it shrinks.
+            .statusBarHidden(playback.phase == .fullScreen)
             .onChange(of: player.pictureInPictureMinimiseToken) { _, token in
                 if token != nil { minimiseLiveForPictureInPicture(playback) }
             }
@@ -149,6 +152,11 @@ extension PlayerView {
     /// Apple TV lays it out once, at the size of the screen, and scales it:
     /// both places are 16:9, so growing costs the engine and SwiftUI nothing.
     /// iPhone and iPad change its frame, as their screens have other shapes.
+    ///
+    /// The frames are the whole of it. Nothing in the picture may ignore the
+    /// safe area: SwiftUI stretches a view that does as soon as one of its
+    /// edges touches the safe area's, which a preview under the status bar
+    /// does, and so does the picture on its way to full screen.
     private func livePicture(_ stage: LiveStage) -> some View {
         let fills = stage.playback.fillsScreen
         let screen = stage.screen
@@ -158,7 +166,6 @@ extension PlayerView {
         let shape = RoundedRectangle(cornerRadius: fills ? 0 : stage.cornerRadius / scale, style: .continuous)
         let edge: Double = fills ? 0 : LivePreviewEdge.opacity
         return livePictureLayers(stage)
-            .safeAreaPadding(stage.insets)
             .environment(\.layoutDirection, stage.direction)
             .frame(width: screen.width, height: screen.height)
             .overlay { liveArtwork(stage) }
@@ -169,26 +176,41 @@ extension PlayerView {
             .scaleEffect(scale, anchor: .topLeading)
             .offset(x: fills ? 0 : slot.minX, y: fills ? 0 : slot.minY)
         #else
-        let frame = fills ? CGRect(origin: .zero, size: screen) : slot
+        // On its side in an upright screen, the picture is as wide as the
+        // screen is tall. Once the screen has turned too it's the same picture
+        // in the same place, so that change can't be seen.
+        let turn = fills ? quarterTurn(stage) : 0
+        let whole = turn == 0 ? screen : CGSize(width: screen.height, height: screen.width)
+        let size = fills ? whole : slot.size
+        let centre = fills ? CGPoint(x: screen.width / 2, y: screen.height / 2) : CGPoint(x: slot.midX, y: slot.midY)
         let shape = RoundedRectangle(cornerRadius: fills ? 0 : stage.cornerRadius, style: .continuous)
         let edge: Double = fills || stage.cornerRadius == 0 ? 0 : LivePreviewEdge.opacity
         return livePictureLayers(stage)
-            .safeAreaPadding(fills ? stage.insets : EdgeInsets())
             .environment(\.layoutDirection, stage.direction)
-            .frame(width: max(0, frame.width), height: max(0, frame.height))
+            .frame(width: max(0, size.width), height: max(0, size.height))
             .overlay { liveArtwork(stage) }
             .clipShape(shape)
             .overlay {
                 shape.strokeBorder(Color.white.opacity(edge), lineWidth: LivePreviewEdge.width)
             }
-            .position(x: frame.midX, y: frame.midY)
+            .rotationEffect(.degrees(turn))
+            .position(centre)
         #endif
     }
+
+    #if os(iOS)
+    /// How far the picture turns for a screen that hasn't turned with it.
+    private func quarterTurn(_ stage: LiveStage) -> Double {
+        guard let side = stage.playback.turnsTo, stage.screen.height > stage.screen.width else { return 0 }
+        return side == .landscapeLeft ? -90 : 90
+    }
+    #endif
 
     private func livePictureLayers(_ stage: LiveStage) -> some View {
         PlayerSurfaceLayout(isPreview: player.showNextUpScreen,
                             isTransitioning: player.isNextUpTransitioning,
-                            topRegionHeight: stage.playback.fillsScreen ? tabletopVideoHeight : nil) {
+                            topRegionHeight: stage.playback.fillsScreen ? tabletopVideoHeight : nil,
+                            fillsSafeArea: false) {
             videoLayer
         } content: {
             backdropLayer
@@ -226,7 +248,6 @@ extension PlayerView {
         isOnScreen = true
         updateIdleTimer(for: scenePhase)
         #else
-        orientation.activatePlayer()
         orientation.setDuoTabletop(duoTabletop != nil)
         // Who's watching waits for a full-screen player, not for a page.
         OpenPlayer.shared.arrived(player)

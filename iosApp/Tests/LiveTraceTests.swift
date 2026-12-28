@@ -159,12 +159,13 @@ final class LiveTraceTests: XCTestCase {
 
     // MARK: Silo
 
-    /// Silo saves where a session was asked to start if it hears nothing, so
-    /// it's told zero as soon as the session is ours.
+    /// An older Silo server saves where a session was asked to start if it
+    /// hears nothing, so it's told zero as soon as the session is ours.
     func testSiloKeepsTheSavedPlaceEvenIfVividIsGoneStraightAway() async throws {
         for isLive in [true, false] {
             let hour = FakeSilo.Saved(file: 2, position: 3_600)
             var server = FakeSilo(saved: hour)
+            server.isV2 = false
             server.start("session", file: 1, at: 1_200)
             FakeSiloTransport.server = server
             let (model, epoch) = try player(at: 1_200, on: isLive ? LiveProgrammeStub(isPreview: true) : nil)

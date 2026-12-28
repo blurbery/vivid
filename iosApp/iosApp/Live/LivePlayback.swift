@@ -48,6 +48,15 @@ final class LivePlayback {
     /// Where the picture is, or is on its way to: the whole screen, or its
     /// place on the page. Changes with the animation that moves it.
     private(set) var fillsScreen = false
+    #if os(iOS)
+    /// The side of an iPhone the picture turns to on its own way to full
+    /// screen, while the screen and the page stay upright. The screen itself
+    /// turns, unseen, once the picture covers it, and stands up again before
+    /// the picture goes back. Nil when nothing turns.
+    private(set) var turnsTo: UIInterfaceOrientationMask?
+    /// The screen as the picture was last laid out in it.
+    @ObservationIgnored var screen = CGSize.zero
+    #endif
     /// The title's artwork stands in for its picture. Set by a press or by
     /// the title before ending in the preview; Next Up at full screen has a
     /// look of its own.
@@ -109,6 +118,8 @@ final class LivePlayback {
     @ObservationIgnored private var waitingToStart: (@MainActor () -> Void)?
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var leftOnScreen: LeftOnScreen?
+    /// Tests replace it.
+    @ObservationIgnored var asksWhoIsWatching: @MainActor () -> Bool = { TVSavedAccountStore.shared.showsSelector }
 
     init(timetable: Timetable? = nil, makePlayer: (@MainActor () -> PlayerViewModel)? = nil) {
         self.timetable = timetable ?? .store
@@ -171,6 +182,9 @@ final class LivePlayback {
         failure = message
         phase = .idle
         fillsScreen = false
+        #if os(iOS)
+        turnsTo = nil
+        #endif
         programme = nil
         hasPicture = false
         artworkStandsIn = false
@@ -263,24 +277,53 @@ final class LivePlayback {
 
     /// Opens what's playing full screen.
     func expand() {
-        guard programme != nil, let player, phase == .preview || phase == .returning else { return }
+        guard programme != nil, player != nil, phase == .preview || phase == .returning else { return }
         // Nobody opens a title to watch it wait.
         waitingToStart?()
         phase = .expanding
-        move(toFillScreen: true) { [weak self, weak player] in
-            guard let self, let player, self.player === player else { return }
-            self.phase = .fullScreen
-            player.programmeOpenedFullScreen()
-            #if os(tvOS)
-            // Once, now the picture has stopped growing.
-            player.matchDisplayAtFullScreen()
-            #endif
-            // The controls say what's on, and go again by themselves. A turn
-            // later, so they're there to be shown.
-            Task { @MainActor [weak self] in
-                guard let self, self.phase == .fullScreen, self.hasPicture else { return }
-                player.revealControls()
-            }
+        #if os(iOS)
+        turnsTo = PlayerOrientationCoordinator.shared.openingSide
+        #endif
+        move(toFillScreen: true) { [weak self] in self?.pictureFilledTheScreen() }
+    }
+
+    /// The picture has stopped growing. On iPhone the screen turns under it
+    /// before the player opens.
+    private func pictureFilledTheScreen() {
+        #if os(iOS)
+        let orientation = PlayerOrientationCoordinator.shared
+        guard let side = turnsTo else {
+            orientation.activatePlayer()
+            return openPlayer()
+        }
+        moves += 1
+        let move = moves
+        UIView.performWithoutAnimation { orientation.activatePlayer(turningTo: side) }
+        Task { @MainActor [weak self] in
+            let turned = await self?.waitForTheScreen { $0.width > $0.height }
+            guard let self, self.moves == move, self.phase == .expanding else { return }
+            // A screen that wouldn't turn gets its picture upright.
+            withAnimation(turned == true ? nil : Self.motion()) { self.turnsTo = nil }
+            self.openPlayer()
+        }
+        #else
+        openPlayer()
+        #endif
+    }
+
+    private func openPlayer() {
+        guard let player else { return }
+        phase = .fullScreen
+        player.programmeOpenedFullScreen()
+        #if os(tvOS)
+        // Once, now the picture has stopped growing.
+        player.matchDisplayAtFullScreen()
+        #endif
+        // The controls say what's on, and go again by themselves. A turn
+        // later, so they're there to be shown.
+        Task { @MainActor [weak self, weak player] in
+            guard let self, self.phase == .fullScreen, self.hasPicture else { return }
+            player?.revealControls()
         }
     }
 
@@ -291,15 +334,25 @@ final class LivePlayback {
         moves += 1
         let move = moves
         let state = player.programmeLeftFullScreen()
+        #if os(iOS)
+        let orientation = PlayerOrientationCoordinator.shared
+        if let side = orientation.sideToStandUpFrom { turnsTo = side }
+        orientation.deactivatePlayer()
+        #endif
         Task { @MainActor [weak self] in
             #if os(tvOS)
             let isSeen = await player.restDisplay()
             #else
-            await Self.waitForUprightPhone()
+            await self?.waitForThePage()
             let isSeen = true
             #endif
             guard let self, self.moves == move, self.phase == .returning else { return }
-            self.move(toFillScreen: false, animated: isSeen) { [weak self] in self?.phase = .preview }
+            self.move(toFillScreen: false, animated: isSeen) { [weak self] in
+                self?.phase = .preview
+                #if os(iOS)
+                self?.turnsTo = nil
+                #endif
+            }
         }
         switch state {
         case .playing: break
@@ -346,16 +399,23 @@ final class LivePlayback {
     }
 
     #if os(iOS)
-    /// iPhone turns back to portrait before the picture shrinks into a
-    /// portrait page. iPad and iPhone Duo stay as they are.
-    private static func waitForUprightPhone() async {
-        guard UIDevice.current.userInterfaceIdiom == .phone, !PhoneDuo.isDuo else { return }
+    /// The page has to stand still before the picture shrinks into it. A
+    /// screen that lies on its side stands up first, with the picture still
+    /// covering it. The status bar comes back as well, which can move a page.
+    private func waitForThePage() async {
+        if turnsTo != nil { _ = await waitForTheScreen { $0.height > $0.width } }
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+
+    /// Waits until the picture has been laid out in a screen of that shape.
+    /// False when the screen doesn't take it.
+    private func waitForTheScreen(_ isReady: (CGSize) -> Bool) async -> Bool {
         let deadline = ContinuousClock.now.advanced(by: .milliseconds(700))
-        while ContinuousClock.now < deadline {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            if scenes.first(where: { $0.activationState == .foregroundActive })?.interfaceOrientation.isPortrait != false { return }
-            try? await Task.sleep(for: .milliseconds(16))
+        while !isReady(screen) {
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .milliseconds(8))
         }
+        return true
     }
     #endif
 
@@ -442,7 +502,7 @@ final class LivePlayback {
             return
         }
         // Who's watching is asked first, and may change whose Live this is.
-        guard phase == .idle, !TVSavedAccountStore.shared.showsSelector else { return }
+        guard phase == .idle, !asksWhoIsWatching() else { return }
         if left.wasWithTimetable, let current {
             begin(current, at: .timetable, startOrigin: .automatic)
         } else {

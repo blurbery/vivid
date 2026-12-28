@@ -30,6 +30,9 @@ Live has one player for its preview and for full screen: one `PlayerView`, one `
 `LivePlayerHost` puts it over the Live page, `LivePlayback` decides what it plays, and going between the two only moves the picture, with no load and no seek.
 Apple TV lays the video out once at the size of the screen and scales it, because both places are 16:9.
 iPhone and iPad animate its frame, since their screens have other shapes.
+Its frames are exact, and nothing in the picture may ignore the safe area: SwiftUI stretches a view that does as soon as it touches the safe area's edge, which a preview under the status bar does.
+On iPhone the picture turns as it grows while the screen and the page stay upright, and the screen turns only once the picture covers it, without animation; going back it stands up first.
+The page keeps its size and layout meanwhile, and the status bar changes only while the page is out of sight, because it moves the safe area on iPad.
 At full screen it's the normal player with the normal controls.
 In the preview it has no controls, focus, gestures or keyboard shortcuts, and leaves the status bar, orientation, idle timer, theme music and Picture in Picture alone.
 

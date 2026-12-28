@@ -21,6 +21,10 @@ struct LivePlayerHost<Page: View>: View {
     /// The page's size while the screen is turned on its side for full
     /// screen, so it doesn't lay itself out for a shape it's never seen in.
     @State private var heldSize: CGSize?
+    #if os(iOS)
+    /// The screen that was measured in.
+    @State private var heldScreen = CGSize.zero
+    #endif
     @State private var pageSize = CGSize.zero
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
@@ -34,10 +38,17 @@ struct LivePlayerHost<Page: View>: View {
 
     var body: some View {
         page
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                if heldSize == nil { pageSize = size }
+            }
             .frame(width: heldSize?.width, height: heldSize?.height)
             .opacity(playback.phase == .fullScreen ? 0 : 1)
-            .disabled(playback.fillsScreen)
+            .allowsHitTesting(!playback.fillsScreen)
+            .disabled(isPageOutOfReach)
             .accessibilityHidden(playback.fillsScreen)
+            // Only the page is held. This is always the size of the window,
+            // turned or not, and so is the player over it.
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .overlayPreferenceValue(LivePreviewSlotKey.self) { slot in
                 GeometryReader { proxy in
                     LivePictureLayer(
@@ -54,9 +65,6 @@ struct LivePlayerHost<Page: View>: View {
                 .environment(\.layoutDirection, .leftToRight)
             }
             .background { WindowInsetsReader(insets: $insets).accessibilityHidden(true) }
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                if heldSize == nil { pageSize = size }
-            }
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             .onChange(of: playback.phase) { _, phase in holdPage(during: phase) }
@@ -83,6 +91,16 @@ struct LivePlayerHost<Page: View>: View {
             }
     }
 
+    /// Apple TV's focus has to leave the page as the picture grows. A touch
+    /// page is only blocked then, as disabling it dims its buttons in sight.
+    private var isPageOutOfReach: Bool {
+        #if os(tvOS)
+        playback.fillsScreen
+        #else
+        playback.phase == .fullScreen
+        #endif
+    }
+
     /// Something else has the viewer's attention, and may have sound.
     private var isCovered: Bool {
         if !router.path.isEmpty || router.presentedPlayer != nil { return true }
@@ -95,11 +113,19 @@ struct LivePlayerHost<Page: View>: View {
 
     #if os(iOS)
     private func holdPage(during phase: LivePlayback.Phase) {
-        guard UIDevice.current.userInterfaceIdiom == .phone, !PhoneDuo.isDuo else { return }
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         switch phase {
-        case .expanding: heldSize = pageSize
+        case .expanding:
+            heldSize = pageSize
+            heldScreen = playback.screen
+        case .returning:
+            // iPhone Duo was folded or unfolded meanwhile: this is another
+            // screen, and the page needs its own layout for it.
+            let now = playback.screen
+            let isSameScreen = now == heldScreen || now == CGSize(width: heldScreen.height, height: heldScreen.width)
+            if !isSameScreen { heldSize = nil }
         case .idle, .preview: heldSize = nil
-        case .fullScreen, .returning: break
+        case .fullScreen: break
         }
     }
     #endif
@@ -132,6 +158,9 @@ private struct LivePictureLayer: View {
                 // The page's own buttons, over the picture. They leave as it
                 // grows and come back once it's in its place.
                 controls
+                    // Kept apart from each other and from the preview's own
+                    // frame, or a lone button would answer for all of it.
+                    .accessibilityElement(children: .contain)
                     .environment(\.layoutDirection, direction)
                     .frame(width: slot.width, height: slot.height)
                     .offset(x: slot.minX, y: slot.minY)
@@ -144,6 +173,9 @@ private struct LivePictureLayer: View {
         .onChange(of: slot, initial: true) { _, slot in
             if let slot { lastSlot = slot }
         }
+        #if os(iOS)
+        .onChange(of: screen, initial: true) { _, screen in playback.screen = screen }
+        #endif
     }
 }
 

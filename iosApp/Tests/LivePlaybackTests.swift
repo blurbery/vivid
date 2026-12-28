@@ -67,6 +67,7 @@ final class LivePlaybackTests: XCTestCase {
                 self.players.append(model)
                 return model
             }
+            playback.asksWhoIsWatching = { false }
             test.addTeardownBlock { @MainActor in self.playback.stop() }
         }
 
@@ -387,6 +388,18 @@ final class LivePlaybackTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(room.last?.position), 1_200, accuracy: 2)
         XCTAssertEqual(room.last?.isAutomatic, true, "nobody pressed Play")
         XCTAssertTrue(room.playback.isWithTimetable)
+    }
+
+    /// Another profile may be chosen, and this channel may not be theirs.
+    func testComingBackWaitsForWhoIsWatching() throws {
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        room.playback.leftApp()
+        room.playback.asksWhoIsWatching = { true }
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.playback.phase, .idle)
+        XCTAssertEqual(room.starts.count, 1)
     }
 
     func testComingBackFindsAnEarlierPlaceWhereItWas() throws {

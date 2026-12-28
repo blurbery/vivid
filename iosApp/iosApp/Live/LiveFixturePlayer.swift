@@ -10,10 +10,15 @@ import Foundation
 @MainActor
 enum LiveFixturePlayer {
     private static let file: URL? = {
-        guard ProcessInfo.processInfo.environment["VIVID_LIVE_FIXTURE"] != nil,
-              let path = ProcessInfo.processInfo.environment["VIVID_LIVE_FIXTURE_VIDEO"] else { return nil }
+        guard LiveFixture.shared != nil, let path = setting("VIVID_LIVE_FIXTURE_VIDEO") else { return nil }
         return URL(fileURLWithPath: path)
     }()
+
+    /// From the environment, or a launch argument of the same name for tools
+    /// that can only pass those.
+    static func setting(_ name: String) -> String? {
+        ProcessInfo.processInfo.environment[name] ?? UserDefaults.standard.string(forKey: name)
+    }
 
     static func make() -> PlayerViewModel {
         let model = PlayerViewModel()
