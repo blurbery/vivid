@@ -13,6 +13,8 @@ final class LiveStoreTests: XCTestCase {
     private var scope: LiveScope? = LiveScope(server: "server-a", profile: "one")
     private var folder: URL!
     private var isOn = true
+    /// Fixed, so a test that fails fails every time.
+    private var seeds = LiveSeeds()
 
     override func setUp() async throws {
         server = StandInServer(LiveSample(films: 12, series: 3).lineup)
@@ -25,7 +27,8 @@ final class LiveStoreTests: XCTestCase {
 
     private func makeStore() -> LiveStore {
         LiveStore(environment: LiveEnvironment(
-            scope: { [weak self] in self?.scope }, isOn: { [weak self] in self?.isOn ?? false }, server: server.server, disk: LiveDiskCache(folder: folder),
+            scope: { [weak self] in self?.scope }, isOn: { [weak self] in self?.isOn ?? false },
+            seed: { [weak self] in self?.seeds.next() ?? 0 }, server: server.server, disk: LiveDiskCache(folder: folder),
             load: { [weak self] scope in self?.saved[scope] },
             save: { [weak self] data, scope in self?.saved[scope] = data }
         ))
@@ -329,17 +332,77 @@ final class LiveStoreTests: XCTestCase {
         XCTAssertEqual(makeStore().channels.first?.positions, place)
     }
 
+    /// With seeds 40, 99 and 171 it's the very next title, and the first two
+    /// have changed places.
     func testAWatchedTitleLeavesAnUnwatchedChannel() async throws {
-        let store = makeStore()
-        let channel = try await add(Self.candidate(), to: store, options: LiveOptions(unwatchedOnly: true))
-        store.pageAppeared()
-        let list = store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600))
-        let film = try XCTUnwrap(list.dropFirst().first { $0.episode == nil })
-        mark(film.contentID, true)
-        try await wait("it to go") {
-            !store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600)).contains { $0.contentID == film.contentID }
+        for seed in [1, 2, 3, 40, 99, 171] {
+            seeds = LiveSeeds(from: UInt64(seed))
+            saved = [:]
+            let store = makeStore()
+            let channel = try await add(Self.candidate(), to: store, options: LiveOptions(unwatchedOnly: true))
+            store.pageAppeared()
+            let list = store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600))
+            let film = try XCTUnwrap(list.dropFirst().first { $0.episode == nil })
+            if seed >= 40 { XCTAssertEqual(film.id, list[1].id, "Seed \(seed)") }
+            mark(film.contentID, true)
+            try await wait("it to go, seed \(seed)") {
+                !store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600)).contains { $0.contentID == film.contentID }
+            }
+            XCTAssertEqual(store.programme(channel.id)?.id, list[0].id)
         }
-        XCTAssertEqual(store.programme(channel.id)?.id, list[0].id)
+    }
+
+    /// The server can have answered just before the mark was made.
+    func testAMarkMadeDuringAReadIsKept() async throws {
+        let worker = LiveWorker(scope: scope!, server: server.server, disk: LiveDiskCache(folder: nil))
+        let channel = LiveChannel(source: Self.candidate().source, sourceName: "c1", options: LiveOptions(unwatchedOnly: true), seed: 1, anchor: .now)
+        server.delay = .milliseconds(100)
+        let reading = Task { await worker.refresh(channel, showing: nil) }
+        try await Task.sleep(for: .milliseconds(30))
+        _ = await worker.setWatched("f3", true, in: [channel])
+        let first = await reading.value
+        XCTAssertEqual(first?.status, .ready)
+        XCTAssertFalse(try XCTUnwrap(first?.timeline?.pools[0]).plays("f3"))
+        let second = await worker.refresh(channel, showing: nil)
+        XCTAssertFalse(try XCTUnwrap(second?.timeline?.pools[0]).plays("f3"))
+    }
+
+    func testAMarkMadeDuringTheSetUpIsKept() async throws {
+        let store = makeStore()
+        _ = try await add(Self.candidate("first"), to: store)
+        store.pageAppeared()
+        let draft = try await store.draft(for: Self.candidate())
+        let list = store.preview(draft, options: LiveOptions(unwatchedOnly: true))
+        // Not the one that's on, which plays to its end.
+        let film = try XCTUnwrap(list.last { $0.episode == nil && $0.contentID != list[0].contentID })
+        mark(film.contentID, true)
+        try await Task.sleep(for: .milliseconds(50))
+        let channel = try XCTUnwrap(store.add(draft, options: LiveOptions(unwatchedOnly: true)))
+        try await wait("it to go") {
+            !store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(28 * 3600)).contains { $0.contentID == film.contentID }
+        }
+    }
+
+    /// A series' own mark can disagree with its episodes'. The set-up counts
+    /// what will play.
+    func testTheSetUpCountsWhatPlays() async throws {
+        for index in server.lineup.titles.indices where server.lineup.titles[index].id == "s0" { server.lineup.titles[index].isWatched = true }
+        for index in server.lineup.episodes["s1"]!.indices { server.lineup.episodes["s1"]![index].isWatched = true }
+        for index in server.lineup.titles.indices where ["s1", "f2"].contains(server.lineup.titles[index].id) {
+            server.lineup.titles[index].isWatched = server.lineup.titles[index].id == "f2"
+        }
+        let store = makeStore(), options = LiveOptions(unwatchedOnly: true)
+        let draft = try await store.draft(for: Self.candidate())
+        let playing = Set(store.preview(draft, options: options).map(\.title.id))
+        XCTAssertEqual(Set(draft.titles.filter { !$0.isWatched }.map(\.id)), playing)
+        XCTAssertTrue(playing.contains("s0"))
+        XCTAssertFalse(playing.contains("s1"))
+        // And it still does once it's been added and read again.
+        let channel = try XCTUnwrap(store.add(draft, options: options))
+        store.pageAppeared()
+        store.retry(channel.id)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(Set(store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(5 * 24 * 3600)).map(\.title.id)), playing)
     }
 
     func testATitleThatCouldntPlayIsLeftOut() async throws {

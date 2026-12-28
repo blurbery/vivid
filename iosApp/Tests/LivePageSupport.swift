@@ -50,8 +50,9 @@ final class LivePageStandIn {
             series: { _, _, _, _ in .init(candidates: [], nextOffset: 0, hasMore: false) },
             people: { _, _ in [] }, own: { _ in .init() }, bestRated: { _ in [] }, leads: { _, _, _ in [] }, playlists: { _ in [] }
         )
+        let seeds = LiveSeeds()
         store = LiveStore(environment: LiveEnvironment(
-            scope: { LiveScope(server: "server", profile: "one") }, server: server, disk: LiveDiskCache(folder: folder),
+            scope: { LiveScope(server: "server", profile: "one") }, seed: { seeds.next() }, server: server, disk: LiveDiskCache(folder: folder),
             load: { [weak self] _ in self?.saved }, save: { [weak self] data, _ in self?.saved = data }
         ))
     }
