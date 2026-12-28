@@ -26,12 +26,20 @@ enum LiveFixturePlayer {
         let recorder = PlayerTestRecorder()
         recorder.prepareFreshPlayback = { [weak model] position in
             let length = try await AVURLAsset(url: file).load(.duration).seconds
-            let id = model?.programmeEntry?.contentId ?? "fixture"
-            let title = model?.programmeEntry?.episode.title ?? ""
             let start = (position ?? 0).truncatingRemainder(dividingBy: max(1, length))
-            let detail = try JSONDecoder().decode(WatchDetail.self, from: JSONSerialization.data(withJSONObject: [
-                "contentId": id, "type": "movie", "title": title, "versions": [["fileId": 1]],
-            ]))
+            let entry = model?.programmeEntry
+            // What a server says of a title, so the controls have its series
+            // and episode as well.
+            var fields: [String: Any] = ["contentId": entry?.contentId ?? "fixture", "type": "movie",
+                                         "title": entry?.episode.title ?? "", "versions": [["fileId": 1]]]
+            if let entry, !entry.isMovie {
+                fields["type"] = "episode"
+                fields["seriesId"] = entry.episode.seriesId
+                fields["seriesTitle"] = entry.episode.seriesTitle
+                fields["seasonNumber"] = entry.episode.seasonNumber
+                fields["episodeNumber"] = entry.episode.episodeNumber
+            }
+            let detail = try JSONDecoder().decode(WatchDetail.self, from: JSONSerialization.data(withJSONObject: fields))
             let version = FileVersion(
                 fileId: 1, fileName: file.lastPathComponent, resolution: "1920x1080", codecVideo: "h264", codecAudio: "aac",
                 hdr: false, container: file.pathExtension, fileSize: 1, duration: length, bitrate: 8_000_000,
