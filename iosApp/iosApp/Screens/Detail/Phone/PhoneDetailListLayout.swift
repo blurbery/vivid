@@ -22,8 +22,6 @@ struct MobileDetailListMetrics: Equatable {
     var stripWidth: CGFloat = 0
     /// Widgets push the content under the Duo's portrait status icons down.
     var statusGrowth: CGFloat = 0
-    /// On an iPad of any window width, which can have a keyboard.
-    var isPad = false
     /// iPhone movie and series pages have a glass title bar, which the tabs
     /// join. Everywhere else they stand on a soft edge of their own.
     var joinsTitleBar = false
@@ -114,7 +112,6 @@ struct MobileDetailListMetrics: Equatable {
         size = CGSize(width: proxy.size.width + insets.leading + insets.trailing,
                       height: proxy.size.height + insets.top + insets.bottom)
         safeTop = insets.top
-        isPad = UIDevice.current.userInterfaceIdiom == .pad
         self.joinsTitleBar = joinsTitleBar
         if PhoneDuo.isDuo {
             let strip = PhoneDuo.sideStrip(proxy)
@@ -122,7 +119,7 @@ struct MobileDetailListMetrics: Equatable {
             stripEdge = strip?.edge
             stripWidth = strip?.width ?? 0
             statusGrowth = DuoStatusArea.shared.growth
-        } else if isPad, sizeClass == .regular {
+        } else if UIDevice.current.userInterfaceIdiom == .pad, sizeClass == .regular {
             screen = .pad
         }
     }

@@ -1119,7 +1119,6 @@ Names that still don't fit scroll inside the bar.
   At accessibility text sizes the rows open in place there too.
 - On the Duo's cover, the tabs, the list and every other section keep one width beside the status strip all the way down the page, so nothing moves as it scrolls past the buttons.
 - The list never widens the page, which would move the opening screen and the Duo's controls.
-- On iPad, once the tabs have pinned, Up and Down on a keyboard choose an episode, Return plays it, and Left and Right change tab, at any window width.
 - Hide Episode Spoilers, upcoming episodes and a season that couldn't be read follow the same rules as the shelves.
 
 ### Widgets, Siri and Spotlight

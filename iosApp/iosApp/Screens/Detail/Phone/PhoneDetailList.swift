@@ -115,7 +115,6 @@ struct MobileDetailList<Episodes: View>: View {
                 chosen = old.first
             }
         }
-        .background { shortcuts(tabs, selected: selected) }
         .environment(scroller)
         .loadsTrailers(trailers, contentId: contentId, isEnabled: loadsTrailers)
     }
@@ -156,22 +155,6 @@ struct MobileDetailList<Episodes: View>: View {
         }
         scroller.startAtTop(pin: metrics.pin)
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0)) { chosen = tab }
-    }
-
-    /// Left and Right on an iPad's keyboard, once the page has reached the tabs.
-    @ViewBuilder
-    private func shortcuts(_ tabs: [MobileDetailListTab], selected: MobileDetailListTab) -> some View {
-        if metrics.isPad, let index = tabs.firstIndex(of: selected) {
-            ForEach([-1, 1], id: \.self) { step in
-                Button("") {
-                    if tabs.indices.contains(index + step) { select(tabs[index + step], current: selected) }
-                }
-                .keyboardShortcut(step < 0 ? .leftArrow : .rightArrow, modifiers: [])
-            }
-            .disabled(!isPinned)
-            .opacity(0)
-            .accessibilityHidden(true)
-        }
     }
 }
 
