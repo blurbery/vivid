@@ -69,15 +69,12 @@ struct AddToLiveMenuButton: View {
     let candidate: LiveCandidate
 
     var body: some View {
-        let isChannel = LiveStore.shared.contains(candidate.source)
-        Button {
-            AddToLive.toggle(candidate)
-        } label: {
-            if isChannel {
-                Label("Remove from Live", vividSymbol: VividSymbol.live)
-            } else {
-                Label("Add to Live", vividSymbol: VividSymbol.live)
-            }
+        // The row does what it says, even if another device has changed the
+        // channels while the menu was open.
+        if let channel = LiveStore.shared.channel(for: candidate.source) {
+            Button { AddToLive.remove(channel) } label: { Label("Remove from Live", vividSymbol: VividSymbol.live) }
+        } else {
+            Button { AddToLive.add(candidate) } label: { Label("Add to Live", vividSymbol: VividSymbol.live) }
         }
     }
 }
@@ -86,13 +83,18 @@ struct AddToLiveMenuButton: View {
 /// happened in a message over the page.
 @MainActor
 enum AddToLive {
-    static func toggle(_ candidate: LiveCandidate) {
-        let store = LiveStore.shared
-        if let channel = channel(for: candidate, in: store) {
-            if LivePlayback.shared.channelID == channel.id { LivePlayback.shared.stop() }
-            store.remove(channel.id)
-            LiveToast.show(String(localized: "\(channel.name) removed from Live",
-                                  comment: "Message after removing a channel from the Live tab. The placeholder is the channel's name"))
+    static func remove(_ channel: LiveChannel) {
+        if LivePlayback.shared.channelID == channel.id { LivePlayback.shared.stop() }
+        LiveStore.shared.remove(channel.id)
+        LiveToast.show(String(localized: "\(channel.name) removed from Live",
+                              comment: "Message after removing a channel from the Live tab. The placeholder is the channel's name"))
+    }
+
+    static func add(_ candidate: LiveCandidate) {
+        let store = LiveStore.shared, owner = store.owner
+        if store.contains(candidate.source) {
+            // Another device added it while the menu was open.
+            added(candidate.name)
         } else if store.isFull {
             #if os(tvOS)
             LiveToast.show(String(localized: "Live is full. Remove a channel first",
@@ -103,9 +105,11 @@ enum AddToLive {
             #endif
         } else {
             Task {
-                if let channel = await store.quickAdd(candidate) {
-                    LiveToast.show(String(localized: "\(channel.name) added to Live",
-                                          comment: "Message after adding a channel to the Live tab. The placeholder is the channel's name"))
+                let channel = await store.quickAdd(candidate)
+                // Another profile has no business with this title.
+                guard store.owner == owner else { return }
+                if let channel {
+                    added(channel.name)
                 } else {
                     LiveToast.show(String(localized: "\(candidate.name) couldn’t be added to Live",
                                           comment: "Message when adding a channel to the Live tab failed. The placeholder is its name"))
@@ -114,16 +118,9 @@ enum AddToLive {
         }
     }
 
-    /// The channel a card's source already is. A person's channel may carry
-    /// the server's own ID for them, which a cast card doesn't have, so
-    /// people are matched by number.
-    private static func channel(for candidate: LiveCandidate, in store: LiveStore) -> LiveChannel? {
-        if let channel = store.channel(candidate.id) { return channel }
-        guard case .person(let wanted, _) = candidate.source else { return nil }
-        return store.channels.first { channel in
-            if case .person(let id, _) = channel.source { return id == wanted }
-            return false
-        }
+    private static func added(_ name: String) {
+        LiveToast.show(String(localized: "\(name) added to Live",
+                              comment: "Message after adding a channel to the Live tab. The placeholder is the channel's name"))
     }
 }
 

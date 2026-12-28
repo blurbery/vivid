@@ -1382,6 +1382,7 @@ A list that fails, or takes longer than four seconds, is left out.
 No provider says how many people voted for a rating, or with a cast how many of the library's titles each person is in, so neither is used.
 
 Unwatched Only leaves out what the server says is watched, and follows marks made in Vivid straight away once Live's page has been opened.
+A mark counts only for the server and profile it was made under.
 
 This has been checked with automated tests against stand-in servers only, not against a live Silo, Emby or Jellyfin server.
 

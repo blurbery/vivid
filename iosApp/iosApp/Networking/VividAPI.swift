@@ -454,7 +454,7 @@ actor VividAPI {
             path: "/api/v1/watched/\(contentId)",
             requestIdentity: identity
         )
-        NotificationCenter.default.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: contentId, played: played))
+        WatchedMarkChange.post(contentId: contentId, played: played, auth: auth)
         if played { await sendWatchToTrackers(contentId: contentId, watchedAt: watchedAt, auth: auth) }
         #endif
         #if os(iOS)
@@ -619,12 +619,20 @@ actor VividAPI {
     }
 }
 
-/// A watched mark the server has accepted. Playback that reaches the end on
-/// its own posts `playbackProgressDidCommit` instead.
+/// A watched mark the server has accepted, and whose it is. By the time it's
+/// heard another profile may be in use.
 struct WatchedMarkChange: Sendable {
     /// A film, series, season or episode.
     let contentId: String
     let played: Bool
+    let serverId: String
+    let profileId: String
+
+    static func post(contentId: String, played: Bool, auth: CapturedOrdinaryRequestAuth) {
+        guard let profile = auth.profileId else { return }
+        NotificationCenter.default.post(name: .watchedMarkDidChange, object: WatchedMarkChange(
+            contentId: contentId, played: played, serverId: auth.account.serverId, profileId: profile))
+    }
 }
 
 extension Notification.Name {

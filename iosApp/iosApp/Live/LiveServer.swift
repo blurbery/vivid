@@ -75,6 +75,29 @@ struct LiveServer: Sendable {
     static let live = LiveLibraryReader().server
 }
 
+extension LiveServer {
+    /// The sign-in, only while it's still this scope's. What's read is kept
+    /// under the scope, so another profile's answer must never reach it.
+    func signIn(for scope: LiveScope?) async throws -> Auth? {
+        let auth = try await signIn()
+        if let auth, let scope, auth.account.serverId != scope.server || auth.profileId != scope.profile {
+            throw HTTPError.requestIdentityChanged
+        }
+        return auth
+    }
+}
+
+extension LiveServer {
+    func isStill(_ scope: LiveScope?) async -> Bool {
+        do {
+            _ = try await signIn(for: scope)
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
 /// A page of titles in Live's own shape. It keeps the logo, exact length and
 /// series that `BrowseItem` drops.
 struct LiveTitlePage: Decodable, Sendable {

@@ -91,6 +91,8 @@ struct LiveDraft: Identifiable, Sendable {
     var editing: LiveChannel?
     /// When the set-up opened. A series put in order starts from here.
     var openedAt = Date()
+    /// Whose set-up this is. It can only be saved for them.
+    var scope: LiveScope?
     /// Set when it has more series than it can play at once.
     var rotation: LiveRotation?
     /// What the channel plays, ready for each choice of options.
@@ -212,8 +214,24 @@ final class LiveStore {
 
     func channel(_ id: String) -> LiveChannel? { channels.first { $0.id == id } }
 
-    func contains(_ source: LiveSource) -> Bool {
-        channel(source.channelID) != nil || channel(resolved(source).channelID) != nil
+    func contains(_ source: LiveSource) -> Bool { channel(for: source) != nil }
+
+    /// The channel something already is. A person's channel may carry the
+    /// server's own ID for them, which a cast card doesn't have and this
+    /// device may have forgotten, so people are matched by number as well.
+    func channel(for source: LiveSource) -> LiveChannel? {
+        if let channel = channel(source.channelID) ?? channel(resolved(source).channelID) { return channel }
+        guard case .person(let wanted, _) = source else { return nil }
+        return channels.first { channel in
+            if case .person(let id, _) = channel.source { id == wanted } else { false }
+        }
+    }
+
+    /// Whose channels these are, for work that has to be sure they still are
+    /// once it's done.
+    var owner: LiveScope? {
+        followScope()
+        return scope
     }
 
     func status(_ id: String) -> Status { row(id).status }
@@ -284,6 +302,7 @@ final class LiveStore {
     /// Something else of about its length takes its place, which keeps the
     /// rest of the channel where it is on every other device.
     func couldNotPlay(_ programme: LiveProgramme) {
+        followScope()
         for channel in shown {
             guard let row = rows[channel.id], var timeline = row.timeline,
                   timeline.pools.values.contains(where: { $0.contentIDs.contains(programme.contentID) }) else { continue }
@@ -298,7 +317,8 @@ final class LiveStore {
     @discardableResult
     func add(_ draft: LiveDraft, options: LiveOptions) -> LiveChannel? {
         followScope()
-        guard let worker, document.ordered.count < Self.maxChannels, !contains(draft.candidate.source) else { return nil }
+        guard let worker, draft.scope == scope, document.ordered.count < Self.maxChannels,
+              !contains(draft.candidate.source) else { return nil }
         var timeline = proposal(draft, options)
         // A set-up left open for a while still starts a series in order from
         // its first episode.
@@ -317,6 +337,7 @@ final class LiveStore {
         endDraft()
         Task {
             if let line { await worker.keep(line, for: channel.id) }
+            followScope()
             if self.worker === worker { refresh(channel.id) }
         }
         return channel
@@ -358,6 +379,7 @@ final class LiveStore {
             guard let worker else { return }
             Task {
                 await worker.keep(line, for: id)
+                followScope()
                 if self.worker === worker { refresh(id) }
             }
         } else {
@@ -375,6 +397,7 @@ final class LiveStore {
     }
 
     func move(_ id: String, by offset: Int) {
+        followScope()
         var order = document.ordered.map(\.id)
         guard let index = shown.firstIndex(where: { $0.id == id }), shown.indices.contains(index + offset) else { return }
         order.insert(order.remove(at: index), at: index + offset)
@@ -420,12 +443,12 @@ final class LiveStore {
             do {
                 reading = try await worker.changed(old, to: channel, showing: row.timeline)
             } catch {
-                guard row.token == token else { return }
+                guard isCurrent(row, token) else { return }
                 let force = row.refreshNext ?? false
                 cancel(row)
                 return refresh(old.id, force: force)
             }
-            guard row.token == token else { return }
+            guard isCurrent(row, token) else { return }
             let force = row.refreshNext
             cancel(row)
             document.set(reading?.timeline?.channel ?? channel)
@@ -454,9 +477,11 @@ final class LiveStore {
     private func draft(_ candidate: LiveCandidate, _ channel: LiveChannel, isNew: Bool) async throws -> LiveDraft {
         followScope()
         guard let worker else { throw HTTPError.requestIdentityChanged }
-        let draft = try await worker.draft(candidate, channel: channel, isNew: isNew, now: Self.wholeSecond())
+        var draft = try await worker.draft(candidate, channel: channel, isNew: isNew, now: Self.wholeSecond())
         try Task.checkCancellation()
+        followScope()
         guard self.worker === worker else { throw HTTPError.requestIdentityChanged }
+        draft.scope = worker.scope
         endDraft()
         self.draft = draft
         return draft
@@ -600,6 +625,13 @@ final class LiveStore {
         row.refreshNext = nil
     }
 
+    /// Whether work that has just come back is still wanted. A profile switch
+    /// is only noticed when someone looks, so this looks.
+    private func isCurrent(_ row: Row, _ token: Int) -> Bool {
+        followScope()
+        return row.token == token
+    }
+
     private func refresh(_ id: String, force: Bool = false) {
         guard let channel = channel(id), let worker else { return }
         let row = row(id)
@@ -613,11 +645,11 @@ final class LiveStore {
         let movedAt = Date(timeIntervalSince1970: Double(document.channels[id]?.movedAt ?? 0) / 1000)
         row.task = Task {
             if row.timeline == nil, let saved = await worker.saved(channel) {
-                guard row.token == token else { return }
+                guard isCurrent(row, token) else { return }
                 show(saved, in: row)
             }
             let reading = await worker.refresh(channel, showing: row.timeline, movedAt: movedAt, force: force)
-            guard row.token == token else { return }
+            guard isCurrent(row, token) else { return }
             guard let reading else {
                 row.task = nil
                 return
@@ -631,7 +663,7 @@ final class LiveStore {
             }
             show(reading, in: row)
             await showLogos(for: channel, in: row, token: token, worker: worker)
-            if row.token == token { row.task = nil }
+            if isCurrent(row, token) { row.task = nil }
         }
     }
 
@@ -675,7 +707,7 @@ final class LiveStore {
     private func showLogos(for channel: LiveChannel, in row: Row, token: Int, worker: LiveWorker) async {
         var waiting = await worker.titlesNeedingLogos(channel, row.programmes)[...]
         var size = 2
-        while !waiting.isEmpty, row.token == token {
+        while !waiting.isEmpty, isCurrent(row, token) {
             let found = await worker.readLogos(Array(waiting.prefix(size)), for: channel.id)
             waiting = waiting.dropFirst(size)
             size = 8
@@ -698,10 +730,8 @@ final class LiveStore {
             })
         }
         observe(.watchedMarkDidChange) { store, notification in
-            if let mark = notification.object as? WatchedMarkChange { store.setWatched([mark.contentId], mark.played) }
-        }
-        observe(.playbackProgressDidCommit) { store, notification in
-            if let event = notification.object as? PlaybackProgressCommittedEvent { store.setWatched(Array(event.completions.keys), true) }
+            guard let mark = notification.object as? WatchedMarkChange else { return }
+            store.setWatched(mark.contentId, mark.played, by: LiveScope(server: mark.serverId, profile: mark.profileId))
         }
         // Tonight's Film goes by the device's own evening, and a new time puts
         // the channel somewhere else.
@@ -710,12 +740,14 @@ final class LiveStore {
         }
     }
 
-    private func setWatched(_ contentIDs: [String], _ watched: Bool) {
-        guard !contentIDs.isEmpty, let worker else { return }
+    private func setWatched(_ contentID: String, _ watched: Bool, by owner: LiveScope) {
+        followScope()
+        // Someone else's title, though this profile may have it too.
+        guard owner == scope, isAtWork, let worker else { return }
         let channels = shown
         Task {
-            var changed = Set<String>()
-            for id in contentIDs { changed.formUnion(await worker.setWatched(id, watched, in: channels)) }
+            let changed = await worker.setWatched(contentID, watched, in: channels)
+            followScope()
             guard self.worker === worker else { return }
             for id in changed where channel(id)?.options.unwatchedOnly == true { refresh(id) }
         }

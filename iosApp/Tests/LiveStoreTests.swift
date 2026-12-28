@@ -44,6 +44,23 @@ final class LiveStoreTests: XCTestCase {
         XCTFail("Still waiting for \(what)", file: file, line: line)
     }
 
+    private func mark(_ id: String, _ played: Bool, profile: String = "one") {
+        NotificationCenter.default.post(name: .watchedMarkDidChange, object: WatchedMarkChange(
+            contentId: id, played: played, serverId: "server-a", profileId: profile))
+    }
+
+    private func savedLineups() -> [String] {
+        ((try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? []).filter { $0.contains("lineup") }
+    }
+
+    /// The channel list as another device left it.
+    private func sync(_ store: LiveStore, _ change: (inout LiveChannelsDocument) -> Void) {
+        var document = saved[scope!].flatMap(LiveChannelsDocument.decoded) ?? LiveChannelsDocument()
+        change(&document)
+        saved[scope!] = document.encoded
+        store.reloadChannels()
+    }
+
     private func add(_ candidate: LiveCandidate, to store: LiveStore, options: LiveOptions = .init()) async throws -> LiveChannel {
         let draft = try await store.draft(for: candidate)
         return try XCTUnwrap(store.add(draft, options: options))
@@ -154,7 +171,7 @@ final class LiveStoreTests: XCTestCase {
         let first = makeStore()
         let channel = try await add(Self.candidate(), to: first)
         first.pageAppeared()
-        try await wait("saving") { ((try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? []).contains { $0.contains("lineup") } }
+        try await wait("saving") { !savedLineups().isEmpty }
         let expected = first.programmes(channel.id, from: .now, to: .now.addingTimeInterval(20 * 3600))
         server.failure = URLError(.notConnectedToInternet)
         let reads = server.listings
@@ -198,9 +215,75 @@ final class LiveStoreTests: XCTestCase {
         let read = Task { try await store.draft(for: Self.candidate()) }
         try await Task.sleep(for: .milliseconds(50))
         scope = LiveScope(server: "server-b", profile: "one")
-        _ = store.channels
+        // Nothing has looked at Live since.
         let result = await read.result
         XCTAssertThrowsError(try result.get())
+    }
+
+    /// Add to Live, then another profile before it's done.
+    func testAChannelIsNeverAddedToTheNextProfile() async throws {
+        let store = makeStore(), two = LiveScope(server: "server-a", profile: "two")
+        server.delay = .milliseconds(150)
+        let adding = Task { await store.quickAdd(Self.candidate()) }
+        try await Task.sleep(for: .milliseconds(50))
+        scope = two
+        let channel = await adding.value
+        XCTAssertNil(channel)
+        XCTAssertNil(saved[two])
+        XCTAssertEqual(store.channels, [])
+        // The same for a set-up that's still open.
+        server.delay = .zero
+        let draft = try await store.draft(for: Self.candidate())
+        scope = LiveScope(server: "server-a", profile: "three")
+        XCTAssertNil(store.add(draft, options: .init()))
+        XCTAssertTrue(saved.isEmpty)
+    }
+
+    /// What's read is kept under the profile it was asked for, so another
+    /// profile's sign-in must never answer.
+    func testAnotherProfilesSignInIsRefused() async throws {
+        let worker = LiveWorker(scope: scope!, server: server.server, disk: LiveDiskCache(folder: folder))
+        let channel = LiveChannel(source: Self.candidate().source, sourceName: "c1", seed: 1, anchor: .now)
+        server.auth = Self.auth("two")
+        let refused = await worker.refresh(channel, showing: nil)
+        XCTAssertEqual(refused?.status, .failed)
+        XCTAssertEqual(server.listings, 0)
+        server.auth = Self.auth("one")
+        let read = await worker.refresh(channel, showing: nil)
+        XCTAssertEqual(read?.status, .ready)
+    }
+
+    private static func auth(_ profile: String) -> LiveServer.Auth {
+        LiveServer.Auth(
+            account: RefreshAccountIdentity(serverId: "server-a", serverURL: "https://media.example.test", credentialGenerationID: UUID()),
+            credentialOwner: .persistentServer(serverId: "server-a"), accessToken: nil, profileId: profile, profileToken: nil)
+    }
+
+    /// Another profile watching the same film leaves this one's channel, and
+    /// what's saved for it, alone.
+    func testAnotherProfilesWatchedMarkIsIgnored() async throws {
+        let store = makeStore()
+        let channel = try await add(Self.candidate(), to: store, options: LiveOptions(unwatchedOnly: true))
+        store.pageAppeared()
+        try await wait("saving") { !savedLineups().isEmpty }
+        let list = store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600))
+        for programme in list { mark(programme.contentID, true, profile: "two") }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600)), list)
+        let second = makeStore()
+        second.pageAppeared()
+        try await wait("the saved line-up") { second.status(channel.id) == .ready }
+        XCTAssertEqual(second.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600)).map(\.id), list.map(\.id))
+    }
+
+    /// A cast card has only the number, and this device may have forgotten
+    /// the ID that goes with it.
+    func testAPersonIsTheSameChannelWithoutTheirNativeID() async throws {
+        let store = makeStore()
+        let known = LiveSource.person(id: 918_273, nativeID: "native-918273")
+        let channel = try await add(LiveCandidate(source: known, name: "Someone"), to: store)
+        XCTAssertEqual(store.channel(for: .person(id: 918_273, nativeID: nil))?.id, channel.id)
+        XCTAssertNil(store.channel(for: .person(id: 918_274, nativeID: nil)))
     }
 
     // MARK: Changes
@@ -231,7 +314,7 @@ final class LiveStoreTests: XCTestCase {
         store.pageAppeared()
         let list = store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600))
         let film = try XCTUnwrap(list.dropFirst().first { $0.episode == nil })
-        NotificationCenter.default.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: film.contentID, played: true))
+        mark(film.contentID, true)
         try await wait("it to go") {
             !store.programmes(channel.id, from: .now, to: .now.addingTimeInterval(24 * 3600)).contains { $0.contentID == film.contentID }
         }
@@ -282,6 +365,9 @@ private final class StandInServer: @unchecked Sendable {
     private var _failure: Error?
     private var _delay: Duration = .zero
     private var _listings = 0
+    private var _episodeReads = 0
+    private var _others = 0
+    private var _auth: LiveServer.Auth?
 
     init(_ lineup: LiveLineup) { _lineup = lineup }
 
@@ -297,7 +383,13 @@ private final class StandInServer: @unchecked Sendable {
         get { lock.withLock { _delay } }
         set { lock.withLock { _delay = newValue } }
     }
+    var auth: LiveServer.Auth? {
+        get { lock.withLock { _auth } }
+        set { lock.withLock { _auth = newValue } }
+    }
     var listings: Int { lock.withLock { _listings } }
+    var episodeReads: Int { lock.withLock { _episodeReads } }
+    var requests: Int { lock.withLock { _listings + _episodeReads + _others } }
 
     var titleIDs: [String] { lineup.titles.map(\.id) }
     func setWatched(_ id: String) { lock.withLock { _ = _lineup.setWatched(id, true) } }
@@ -310,19 +402,26 @@ private final class StandInServer: @unchecked Sendable {
 
     var server: LiveServer {
         LiveServer(
-            signIn: { nil },
+            signIn: { self.auth },
             listing: { source, _ in
                 self.lock.withLock { self._listings += 1 }
                 let titles = try await self.answer().titles
                 if case .series(let id) = source { return .init(titles: titles.filter { $0.id == id }) }
                 return .init(titles: titles)
             },
-            episodes: { id, _, _ in .init(episodes: try await self.answer().episodes[id] ?? []) },
+            episodes: { id, _, _ in
+                self.lock.withLock { self._episodeReads += 1 }
+                return .init(episodes: try await self.answer().episodes[id] ?? [])
+            },
             title: { id, _ in
+                self.lock.withLock { self._others += 1 }
                 guard let title = try await self.answer().titles.first(where: { $0.id == id }) else { throw HTTPError.http(statusCode: 404, body: nil) }
                 return title
             },
-            season: { _, _ in nil }, look: { _, _ in .init() },
+            season: { _, _ in
+                self.lock.withLock { self._others += 1 }
+                return nil
+            }, look: { _, _ in .init() },
             series: { _, _, _, _ in .init(candidates: [], nextOffset: 0, hasMore: false) },
             people: { _, _ in [] }, own: { _ in .init() }, bestRated: { _ in [] }, leads: { _, _, _ in [] }, playlists: { _ in [] }
         )

@@ -227,8 +227,11 @@ actor LiveWorker {
     }
 
     private func readTitles(_ source: LiveSource, previous: LiveLineup?, now: Date) async throws -> LiveLineup {
-        let auth = try await server.signIn()
+        let auth = try await server.signIn(for: scope)
         let listing = try await server.listing(source, auth)
+        // A studio's titles come from Home's index, which follows the profile
+        // in use rather than the one this began under.
+        _ = try await server.signIn(for: scope)
         var line = LiveLineup(titlesReadAt: now)
         line.titles = listing.titles
         line.listedSeries = Set(listing.episodes.keys)
@@ -325,7 +328,7 @@ actor LiveWorker {
     /// loses part of its library.
     private func readEpisodes(_ line: inout LiveLineup, of due: [String], force: Bool, now: Date) async throws {
         guard !due.isEmpty else { return }
-        let server = server, auth = try await server.signIn()
+        let server = server, auth = try await server.signIn(for: scope)
         try await withThrowingTaskGroup(of: (String, LiveServer.SeriesEpisodes).self) { group in
             for id in due {
                 let known = line.episodes[id].map { LiveServer.SeriesEpisodes(episodes: $0, seasons: line.seasons[id] ?? []) }
@@ -369,7 +372,7 @@ actor LiveWorker {
     }
 
     func readLogos(_ ids: [String], for channelID: String, now: Date = Date()) async -> [String: LiveTitleDetail] {
-        guard let auth = try? await server.signIn() else { return [:] }
+        guard let auth = try? await server.signIn(for: scope) else { return [:] }
         let found = await details(of: ids, auth: auth, now: now)
         guard !found.isEmpty, var line = await lineup(channelID) else { return found }
         line.details.merge(found) { _, new in new }
