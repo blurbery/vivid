@@ -615,6 +615,7 @@ The page reads left to right, as time does.
 The preview sits top left, 720 by 405 points, black and empty until something is chosen.
 Beside it are the words for whatever has focus: the channel's name, the title's logo, its episode or its year and genres, its times and time left, and two lines of overview.
 A series channel that still has the series' own name leaves the name out, since the logo already says it.
+An unwatched episode's name and description are covered here, in the guide's rows and in the VoiceOver list wherever Hide Episode Spoilers covers them, and the page follows the setting when it changes.
 Behind the words is the title's main backdrop, never an episode's still, placed around its subject with the same face, person and saliency search the Spotlight uses, and fading out towards the words and the guide.
 The guide fills the lower half.
 
@@ -637,6 +638,7 @@ Coming back after the app was in the background, or after any gap of more than f
 One press on a channel plays it in the preview, part-way in where the timetable is, and a second opens it full screen.
 A later title plays from its beginning.
 Holding Select on a channel or one of its later titles opens its menu: Start Over, Back to Live once what's playing is behind the timetable, Edit Channel, Shuffle Again (not for a series in order), Move Up, Move Down and Remove.
+The rows, their words and their symbols are the ones iPhone, iPad and iPhone Duo show (`LiveChannelMenu`); only the menu's dark panel is Apple TV's own.
 Rows that change place glide there.
 The remote's rules are in [Apple TV Focus](apple-tv-focus.md#lives-guide).
 
