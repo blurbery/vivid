@@ -91,8 +91,10 @@ struct LiveWideGuide: UIViewRepresentable {
         view.stopClock()
     }
 
-    /// The design's sizes for this width, grown with the viewer's text size
-    /// as far as the rest of the app's text grows.
+    /// The design's sizes for this width. Larger text grows the guide by
+    /// half as much as it grows the words above it: the names, what's on and
+    /// the time left share one fixed column, and growing them all the way
+    /// leaves no room for the title.
     private var metrics: LiveGuideMetrics {
         var metrics = pageWidth < LiveWideLayout.compactWidth
             ? LiveGuideMetrics.duo(width: pageWidth)
@@ -100,7 +102,7 @@ struct LiveWideGuide: UIViewRepresentable {
         metrics.rowsBottomInset = bottomClearance
         let body = VividTextStyle(size: 17)
         let growth = body.scaledSize(for: dynamicTypeSize) / body.size
-        if growth > 1 { metrics.grow(by: growth) }
+        if growth > 1 { metrics.grow(by: 1 + (growth - 1) / 2) }
         return metrics
     }
 }
@@ -531,11 +533,31 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     /// the same rounded box that marks what's playing, for the menu to lift.
     private func liftedRow(_ channelID: String) -> UITargetedPreview? {
         guard let box = canvas.frame(of: .channel(channelID)), let centre = boxCentre(channelID),
-              let picture = canvas.resizableSnapshotView(from: box, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
+              box.width > 0, box.height > 0 else { return nil }
+        let frame = CGRect(origin: .zero, size: box.size)
+        let renderer = UIGraphicsImageRenderer(size: box.size)
+        let words = renderer.image { _ in
+            canvas.drawHierarchy(in: CGRect(x: -box.minX, y: -box.minY, width: canvas.bounds.width, height: canvas.bounds.height),
+                                 afterScreenUpdates: false)
+        }
+        var picture = words
+        if channelID != content.tunedChannelID {
+            // The drawing is words on black. Screened over the box's own
+            // colour the black drops out, so the row lifts as the same dark
+            // box that marks what's playing, not as a black hole in the
+            // dimmed page. The channel that's playing is already in its box.
+            picture = renderer.image { context in
+                LiveGuideTone.box.setFill()
+                context.fill(frame)
+                words.draw(in: frame, blendMode: .screen, alpha: 1)
+            }
+        }
+        let lifted = UIImageView(image: picture)
+        lifted.frame = frame
         let parameters = UIPreviewParameters()
-        parameters.backgroundColor = .black
-        parameters.visiblePath = UIBezierPath(roundedRect: picture.bounds, cornerRadius: canvas.metrics.focusRadius)
-        return UITargetedPreview(view: picture, parameters: parameters, target: UIPreviewTarget(container: self, center: centre))
+        parameters.backgroundColor = LiveGuideTone.box
+        parameters.visiblePath = UIBezierPath(roundedRect: frame, cornerRadius: canvas.metrics.focusRadius)
+        return UITargetedPreview(view: lifted, parameters: parameters, target: UIPreviewTarget(container: self, center: centre))
     }
 
     /// The middle of a channel's box, in this view.
