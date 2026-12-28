@@ -49,7 +49,10 @@ struct LiveWideHeadline: View {
         // Read here, so a move to another of the server's addresses loads
         // the logo again.
         let key = "\(wanted?.programme.id ?? "")|\(wanted?.channelName ?? "")|\(wanted?.programme.title.logoURL ?? "")|\(ServerRegistry.shared.activeServerRoute)"
-        Group {
+        // Always something to hang the loading on, even before the first
+        // words are ready.
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
             if !hasChannels {
                 emptyWords
             } else if let resolved {
