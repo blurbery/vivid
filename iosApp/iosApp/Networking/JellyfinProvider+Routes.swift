@@ -101,6 +101,10 @@ extension JellyfinAdapter {
                 id: JellyfinConnection.id(id), offset: query["offset"] ?? "0", limit: query["limit"] ?? "200"
             ))
         }
+        // What the user has watched, for the titles Live's picker opens on.
+        if path == "/api/v1/history", method == "GET" {
+            return try await items(query: Self.historyQuery(limit: query["limit"] ?? "100"))
+        }
         // Library's Playlists, in `JellyfinProvider+Playlists.swift`.
         if path == "/api/v1/playlists", method == "GET" {
             return try await playlists()

@@ -14,6 +14,22 @@ struct LiveCandidate: Identifiable, Hashable, Sendable {
     /// What's in it, once that's known.
     var contents: Contents?
 
+    /// A series with what's known of it.
+    init(series title: LiveTitle) {
+        self.init(source: .series(id: title.id), name: title.title,
+                  posters: title.posterURL.map { [Artwork(url: $0, thumbhash: title.posterThumbhash)] } ?? [],
+                  contents: Contents(series: title))
+    }
+
+    init(source: LiveSource, name: String, posters: [Artwork] = [], photo: Artwork? = nil, count: Int? = nil, contents: Contents? = nil) {
+        self.source = source
+        self.name = name
+        self.posters = posters
+        self.photo = photo
+        self.count = count
+        self.contents = contents
+    }
+
     struct Artwork: Hashable, Sendable {
         let url: String
         var thumbhash: String?

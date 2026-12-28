@@ -26,6 +26,9 @@ final class LiveCatalogue {
     /// Where the series on screen carry on from. Nil when there are no more.
     @ObservationIgnored private var next: (offset: Int, snapshot: String?)?
     @ObservationIgnored private var isLoadingMore = false
+    /// The series put first and the people offered, kept while the picker is
+    /// open so neither changes order under the viewer.
+    @ObservationIgnored private var opening: (scope: LiveScope?, series: [LiveCandidate]?, people: [LiveCandidate]?, madeAt: Date)?
     @ObservationIgnored private var looks: [String: LiveCandidate.Look] = [:]
     @ObservationIgnored private var lookUpdate: Task<Void, Never>?
 
@@ -35,6 +38,13 @@ final class LiveCatalogue {
         var studios: @MainActor @Sendable () -> (list: [LiveCandidate], status: Status)
         /// A studio's first few titles, from the same index.
         var studio: @MainActor @Sendable (_ brandID: String) async -> LiveCandidate.Contents?
+        /// What the viewer is watching and what's well known, as far as the
+        /// device already knows.
+        var taste: @MainActor @Sendable () -> (watching: [LiveTitle], known: [LiveTitle])
+        /// These titles from the library on the device.
+        var titles: @MainActor @Sendable ([String]) async -> [LiveTitle]
+        /// The casts of titles whose page has been opened.
+        var casts: @MainActor @Sendable ([String]) -> [String: [CastMember]]
         var load: @MainActor @Sendable (LiveSource.Kind, _ force: Bool) async -> Void
         var scope: @MainActor @Sendable () -> LiveScope?
     }
@@ -67,7 +77,18 @@ final class LiveCatalogue {
         if !changesSearchOnly { start(keepsList: keepsList) }
     }
 
-    func retry() { start(keepsList: false, force: true) }
+    func retry() {
+        opening = nil
+        start(keepsList: false, force: true)
+    }
+
+    /// The picker opened again. One kept by its page for more than an hour
+    /// works out afresh what to put first.
+    func opened() {
+        guard let opening, Date.now.timeIntervalSince(opening.madeAt) > Kept.tasteAge else { return }
+        self.opening = nil
+        hasShown = false
+    }
 
     private func start(keepsList: Bool, force: Bool = false) {
         task?.cancel()
@@ -89,22 +110,53 @@ final class LiveCatalogue {
         case .collection, .studio:
             await loadShelf(kind, token, force: force)
         case .series:
-            await loadSeries("", from: (0, nil), after: [], token)
+            await loadOpeningSeries(token)
         case .person:
-            await answer(token) { [server, scope = shelf.scope()] in try await Self.kept.people(scope: scope, server: server) }
+            await loadPeople(token)
         }
     }
 
-    /// One answer for the whole list.
-    private func answer(_ token: Int, _ read: @escaping @Sendable () async throws -> [LiveCandidate]) async {
+    // MARK: What comes first
+
+    private func keepOpening(_ scope: LiveScope?, _ change: (inout (scope: LiveScope?, series: [LiveCandidate]?, people: [LiveCandidate]?, madeAt: Date)) -> Void) {
+        var next = opening?.scope == scope ? opening ?? (scope, nil, nil, .now) : (scope, nil, nil, .now)
+        change(&next)
+        opening = next
+    }
+
+    private func loadPeople(_ token: Int) async {
+        let scope = shelf.scope()
         do {
-            let list = try await read()
+            let people: [LiveCandidate]
+            if let opening, opening.scope == scope, let known = opening.people {
+                people = known
+            } else {
+                people = try await Self.kept.people(scope: scope, server: server, shelf: shelf)
+            }
             guard token == self.token else { return }
-            set(list)
+            keepOpening(scope) { $0.people = people }
+            set(people)
             set(.ready)
         } catch {
             if token == self.token, !Task.isCancelled { set(candidates.isEmpty ? .failed : .ready) }
         }
+    }
+
+    /// The viewer's own series, then well-known ones, then the rest A to Z.
+    /// They go up together, so nothing on screen is pushed along by what was
+    /// slower to arrive.
+    private func loadOpeningSeries(_ token: Int) async {
+        let scope = shelf.scope(), server = server, shelf = shelf
+        let known = opening?.scope == scope ? opening?.series : nil
+        async let page = try? server.series("", 0, nil, server.signIn())
+        async let first = known == nil ? Self.kept.taste(scope: scope, server: server, shelf: shelf).series.map(LiveCandidate.init(series:)) : known ?? []
+        let (ahead, rest) = await (first, page)
+        guard token == self.token, !Task.isCancelled else { return }
+        keepOpening(scope) { $0.series = ahead }
+        // Without the first page the list still scrolls on to it.
+        next = rest.map { $0.hasMore ? ($0.nextOffset, $0.snapshot) : nil } ?? (0, nil)
+        set(Self.unique(ahead + (rest?.candidates ?? [])))
+        set(candidates.isEmpty && rest == nil ? .failed : .ready)
     }
 
     /// Home's own store fills in as it loads: a saved list first, then the
@@ -157,10 +209,20 @@ final class LiveCatalogue {
 
     private func loadSeries(_ query: String, from place: (offset: Int, snapshot: String?), after list: [LiveCandidate], _ token: Int) async {
         do {
-            let page = try await server.series(query, place.offset, place.snapshot, server.signIn())
-            guard token == self.token else { return }
-            next = page.hasMore ? (page.nextOffset, page.snapshot) : nil
-            set(Self.unique(list + page.candidates))
+            var place = place
+            // A page can hold only series that were put first. Nothing new
+            // would appear to scroll to, so the next one follows at once.
+            for _ in 0..<5 {
+                let page = try await server.series(query, place.offset, place.snapshot, server.signIn())
+                guard token == self.token else { return }
+                next = page.hasMore ? (page.nextOffset, page.snapshot) : nil
+                let all = Self.unique(list + page.candidates)
+                if all.count > list.count || !page.hasMore {
+                    set(all)
+                    break
+                }
+                place = (page.nextOffset, page.snapshot)
+            }
             set(.ready)
         } catch {
             if token == self.token, !Task.isCancelled, candidates.isEmpty { set(.failed) }
@@ -263,10 +325,36 @@ final class LiveCatalogue {
             return look
         }
 
-        /// Working out who to offer takes a read for each of a couple of
-        /// dozen films, so it's done once a day.
-        func people(scope: LiveScope?, server: LiveServer) async throws -> [LiveCandidate] {
-            try await list("people", for: 24 * 3600, scope) { try await server.notablePeople(server.signIn()) }
+        static let tasteAge: TimeInterval = 3600
+        private var tastes: [Key: (value: LiveTaste, readAt: Date)] = [:]
+
+        /// What to open on. Never fails: with nothing known the lists are
+        /// simply A to Z.
+        func taste(scope: LiveScope?, server: LiveServer, shelf: Shelf) async -> LiveTaste {
+            let key = Key(scope: scope, list: "taste")
+            if let kept = tastes[key], Self.isGood(kept.readAt, for: Self.tasteAge, kept.value.series.flatMap { [$0.posterURL, $0.backdropURL].compactMap { $0 } }) {
+                return kept.value
+            }
+            let device = await shelf.taste()
+            var own = (try? await server.own(server.signIn())) ?? .init()
+            own.watching = device.watching
+            var taste = LiveTaste(own: own, known: device.known)
+            let library = await shelf.titles(Array(Set(taste.titles.map(\.id))))
+            taste.fill(from: Dictionary(library.map { ($0.id, $0) }) { first, _ in first })
+            if !taste.isEmpty, !Task.isCancelled { tastes[key] = (taste, .now) }
+            return taste
+        }
+
+        /// Working out who to offer can take a read for each of a couple of
+        /// dozen titles, so it's done once a day.
+        func people(scope: LiveScope?, server: LiveServer, shelf: Shelf) async throws -> [LiveCandidate] {
+            try await list("people", for: 24 * 3600, scope) {
+                var taste = await taste(scope: scope, server: server, shelf: shelf)
+                // Home's studio index may not have been made yet.
+                if taste.known.isEmpty { taste = LiveTaste(own: taste.own, known: (try? await server.bestRated(server.signIn())) ?? []) }
+                let picks = taste.picks()
+                return try await server.leads(picks, shelf.casts(picks.map(\.title.id)), server.signIn())
+            }
         }
 
         func playlists(scope: LiveScope?, server: LiveServer) async throws -> [LiveCandidate] {
@@ -345,6 +433,24 @@ extension LiveCatalogue.Shelf {
             let first = await store.libraryItems(Array(ids.prefix(6))).compactMap(LiveTitle.init)
             return first.isEmpty ? nil : .init(first, count: ids.count, isWhole: ids.count == first.count)
         },
+        taste: {
+            let rows = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self)?.sections ?? []
+            func titles(_ types: Set<String>) -> [LiveTitle] {
+                rows.filter { types.contains($0.sectionType.lowercased()) }.flatMap(\.items).compactMap(LiveTitle.init(watching:))
+            }
+            let store = StudiosNetworksStore.shared
+            store.refresh()
+            let brands = StudiosNetworksStore.catalogue.compactMap { store.results[$0.id] }
+            // A Silo server's own trending row says what's popular there.
+            return (titles(["continue_watching", "next_up"]),
+                    titles(["trending_on_server", "most_watched"]) + LiveTaste.wellKnown(brands))
+        },
+        titles: { await StudiosNetworksStore.shared.libraryItems($0).compactMap(LiveTitle.init) },
+        casts: { ids in
+            var casts: [String: [CastMember]] = [:]
+            for id in ids { casts[id] = ResponseCache.shared.get(CacheKey.itemDetail(id), as: ItemDetail.self)?.cast }
+            return casts
+        },
         load: { kind, force in
             switch kind {
             case .collection: await HomeCollectionsStore.shared.loadIfNeeded(force: force)
@@ -364,6 +470,7 @@ extension LiveFixture {
             collections: { (candidates.filter { $0.source.kind == .collection }, .ready) },
             studios: { (candidates.filter { $0.source.kind == .studio }, .ready) },
             studio: { self.look(at: .studio(brandID: $0)).contents },
+            taste: { ([], []) }, titles: { _ in [] }, casts: { _ in [:] },
             load: { _, _ in }, scope: { LiveScope(server: "fixture", profile: "fixture") }
         )
     }

@@ -481,6 +481,7 @@ final class TVLiveModel {
         zone = .picker
         canvas.setFocus(nil)
         focus = nil
+        if candidateID == nil { catalogue.opened() }
         catalogue.show(kind, query: query)
         // Back from the set-up the box returns to the same tile, so what's
         // above it stays.

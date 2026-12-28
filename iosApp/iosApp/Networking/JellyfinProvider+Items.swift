@@ -561,6 +561,14 @@ struct JellyfinAdapter {
         ]
     }
 
+    /// Films and episodes the user has watched, the last one first.
+    static func historyQuery(limit: String) -> [String: String] {
+        [
+            "IncludeItemTypes": "Movie,Episode", "Filters": "IsPlayed", "SortBy": "DatePlayed", "SortOrder": "Descending",
+            "Limit": limit, "Fields": "Overview,Genres", "EnableTotalRecordCount": "false",
+        ]
+    }
+
     /// Every episode of a series that has a file, for Live. The files are
     /// asked for because an episode without any reads as missing.
     var wholeSeriesQuery: [String: String] {

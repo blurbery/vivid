@@ -182,9 +182,80 @@ final class LiveLibraryReaderTests: XCTestCase {
             CastMember(name: "P\(id)", character: nil, order: nil, personId: String(id), tmdbId: nil, tvdbId: nil, imdbId: nil,
                        photoUrl: photo ? "p\(id)" : nil, photoThumbhash: nil)
         }
-        let leads = LiveLibraryReader.leads(of: [[member(1), member(2)], [member(3), member(2)], [member(4)]], limit: 3)
-        XCTAssertEqual(leads.map(\.1), [2, 1, 3])
-        XCTAssertEqual(leads.map(\.2), [[0, 1], [0], [1]], "And which films they're in")
+        func pick(_ id: String, isOwn: Bool = false) -> LiveTaste.Pick {
+            .init(title: LiveTitle(id: id, kind: .movie, title: id), isOwn: isOwn)
+        }
+        let films = [(pick("a"), [member(1), member(2)]), (pick("b"), [member(3), member(2)]), (pick("c"), [member(4)])]
+        let leads = LiveTaste.leads(of: films, limit: 3)
+        XCTAssertEqual(leads.map(\.id), [2, 1, 3])
+        XCTAssertEqual(leads.map { $0.titles.map(\.id) }, [["a", "b"], ["a"], ["b"]], "And which films they're in")
+        // The viewer's own title comes before any well-known one, and nobody
+        // without a photo is offered.
+        let mine = films + [(pick("d", isOwn: true), [member(5, photo: false), member(6), member(7)])]
+        XCTAssertEqual(LiveTaste.leads(of: mine).map(\.id), [6, 7, 2, 1, 3, 4])
+    }
+
+    // MARK: The viewer's own titles
+
+    /// One request for each of three lists. An episode or a season stands for
+    /// its series, and a play that was taken back counts for nothing.
+    func testSilosHistoryAndListsNameTheViewersTitles() async throws {
+        let (reader, auth) = try await silo { url in
+            // The lists are read through the catalogue, as the app's own are.
+            switch Self.query(url)["source"] ?? url.path {
+            case "/api/v2/history":
+                #"{"items":[{"content_id":"s1","type":"series","title":"Severance","poster_url":"/p/s1.jpg","user_state":{"played":false,"watched_count":3},"watch":{"watched_at":"2026-12-01T00:00:00Z"}},{"content_id":"m1","type":"movie","title":"Dune","user_state":{"played":true}},{"content_id":"s1","type":"series","title":"Severance"},{"content_id":"s2","type":"series","title":"Taken Back","user_state":{"played":false,"watched_count":0}}],"page":{"has_more":false}}"#
+            case "favorites":
+                #"{"items":[{"content_id":"m2","type":"movie","title":"Sinners"},{"content_id":"e1","type":"episode","title":"Pilot","series_id":"s3","series_title":"The Penguin"}],"page":{"has_more":false}}"#
+            default: nil
+            }
+        }
+        let own = try await reader.own(auth: auth)
+        XCTAssertEqual(own.watched.map(\.id), ["s1", "m1"])
+        XCTAssertEqual(own.watched[0].posterURL, "http://live-reader-test.invalid/p/s1.jpg")
+        XCTAssertEqual(own.favourites.map(\.title), ["Sinners", "The Penguin"])
+        XCTAssertEqual(own.watchlist, [], "A list that fails is only missing")
+        XCTAssertEqual(LiveReaderStub.urls("/history").count, 1)
+        XCTAssertEqual(Set(LiveReaderStub.urls("/api/v2/catalog").compactMap { Self.query($0)["source"] }), ["favorites", "watchlist"])
+        XCTAssertEqual(LiveReaderStub.urls("/api/v2/catalog").count, 2)
+        XCTAssertEqual(LiveReaderStub.urls("/history").first.map(Self.query)?["limit"], "100")
+    }
+
+    func testEmbyAndJellyfinHistoryNamesTheSeries() async throws {
+        for provider in [MediaServerProvider.emby, .jellyfin] {
+            let client = try await adapter(provider)
+            LiveReaderStub.serve { _ in Self.listReply }
+            let json = try await client.value.route(method: "GET", path: "/api/v1/history", query: ["limit": "100", "offset": "0"], body: nil)
+            let page = try HTTPClient.makeJSONDecoder().decode(LiveTitlePage.self, from: JSONSerialization.data(withJSONObject: json))
+            let titles = page.items.compactMap { $0.ownTitle(isNative: true) }
+            XCTAssertEqual(titles.map(\.id), ["M1", "S9"])
+            XCTAssertEqual(titles[1].title, "Show")
+            XCTAssertTrue(titles[1].posterURL?.contains("/Items/S9/Images/Primary") == true, "\(provider): the series' poster, not the episode's still")
+            let asked = try XCTUnwrap(LiveReaderStub.urls("/Items").first.map(Self.query))
+            XCTAssertEqual([asked["Filters"], asked["SortBy"], asked["SortOrder"], asked["Limit"]], ["IsPlayed", "DatePlayed", "Descending", "100"])
+            XCTAssertEqual(asked["IncludeItemTypes"], "Movie,Episode")
+        }
+    }
+
+    /// Casts already on the device aren't asked for, and one title that fails
+    /// isn't missed.
+    func testOnlyMissingCastsAreRead() async throws {
+        let (reader, auth) = try await silo { url in
+            url.path == "/api/v2/catalog/items/b"
+                ? #"{"content_id":"b","type":"movie","title":"b","cast":[{"name":"Read","person_id":"2","photo_url":"/x.jpg"}]}"# : nil
+        }
+        let picks = ["a", "b", "c"].map { LiveTaste.Pick(title: LiveTitle(id: $0, kind: .movie, title: $0), isOwn: false) }
+        let known = CastMember(name: "Known", character: nil, order: nil, personId: "1", tmdbId: nil, tvdbId: nil, imdbId: nil,
+                               photoUrl: "p", photoThumbhash: nil)
+        let people = try await reader.leads(of: picks, casts: ["a": [known]], auth: auth)
+        XCTAssertEqual(people.map(\.name), ["Known", "Read"])
+        XCTAssertEqual(people[0].contents?.lead?.id, "a")
+        XCTAssertNil(people[0].contents?.count, "More may be in the library")
+        XCTAssertEqual(LiveReaderStub.urls("/items/a").count, 0)
+        do {
+            _ = try await reader.leads(of: [picks[2]], casts: [:], auth: auth)
+            XCTFail("Nothing could be read")
+        } catch {}
     }
 
     // MARK: Stand-ins

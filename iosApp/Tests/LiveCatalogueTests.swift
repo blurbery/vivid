@@ -27,6 +27,13 @@ final class LiveCatalogueTests: XCTestCase {
         var series: [String] = []
         var people: [String] = []
         var notable = 0
+        var picked: [String] = []
+        var own = 0
+        var rated = 0
+        var watched: [LiveTitle] = []
+        var watching: [LiveTitle] = []
+        var known: [LiveTitle] = []
+        var pageSize = 60
         var playlists = 0
         var looks = 0
         var studios = 0
@@ -55,15 +62,26 @@ final class LiveCatalogueTests: XCTestCase {
             series: { query, offset, _, _ in
                 try asked.answer { $0.series.append("\(query)@\(offset)") }
                 let all = (0..<(query.isEmpty ? 150 : 2)).map { LiveCandidate(source: .series(id: "\(query)\($0)"), name: "\(query) Series \($0)") }
-                let end = min(offset + 60, all.count)
+                let end = min(offset + asked.withLock { $0.pageSize }, all.count)
                 return .init(candidates: Array(all[offset..<end]), nextOffset: end, hasMore: end < all.count)
             },
             people: { query, _ in
                 try asked.answer { $0.people.append(query) }
                 return [LiveCandidate(source: .person(id: 7, nativeID: nil), name: "\(query) Person")]
             },
-            notablePeople: { _ in
-                try asked.answer { $0.notable += 1 }
+            own: { _ in
+                try asked.answer { $0.own += 1 }
+                return asked.withLock { .init(watched: $0.watched) }
+            },
+            bestRated: { _ in
+                try asked.answer { $0.rated += 1 }
+                return []
+            },
+            leads: { picks, _, _ in
+                try asked.answer {
+                    $0.notable += 1
+                    $0.picked = picks.map(\.title.id)
+                }
                 return [LiveCandidate(source: .person(id: 1, nativeID: nil), name: "Lead")]
             },
             playlists: { _ in
@@ -79,6 +97,7 @@ final class LiveCatalogueTests: XCTestCase {
                 asked.withLock { $0.studios += 1 }
                 return .init([LiveTitle(id: "c", kind: .series, title: "Chernobyl")], count: 40, isWhole: false)
             },
+            taste: { asked.withLock { ($0.watching, $0.known) } }, titles: { _ in [] }, casts: { _ in [:] },
             load: { _, _ in }, scope: { scope }
         ))
     }
@@ -112,6 +131,59 @@ final class LiveCatalogueTests: XCTestCase {
         catalogue.reached(catalogue.candidates[149])
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(counts.withLock { $0.series }, ["@0", "@60", "@120"])
+    }
+
+    private static func series(_ id: String) -> LiveTitle { LiveTitle(id: id, kind: .series, title: "S\(id)", posterURL: "p\(id)") }
+
+    /// The viewer's own, then well-known ones, then the rest, each once and
+    /// still a page at a time.
+    func testTheViewersSeriesComeFirst() async throws {
+        counts.withLock {
+            $0.watching = [Self.series("140")]
+            $0.watched = [Self.series("7"), Self.series("140")]
+            $0.known = [Self.series("7"), Self.series("99")]
+        }
+        let catalogue = makeCatalogue()
+        catalogue.show(.series)
+        try await wait("the opening") { catalogue.candidates.count == 62 }
+        XCTAssertEqual(catalogue.candidates.prefix(5).map(\.source.channelID), ["140", "7", "99", "0", "1"].map { "series.\($0)" })
+        XCTAssertEqual(catalogue.candidates[0].contents?.lead?.id, "140")
+        // Something watched meanwhile doesn't move anything.
+        counts.withLock { $0.watching = [Self.series("55")] }
+        catalogue.show(.studio)
+        catalogue.show(.series)
+        try await wait("the same opening") { catalogue.candidates.count == 62 }
+        XCTAssertEqual(catalogue.candidates[0].id, "series.140")
+        for count in [121, 150] {
+            catalogue.reached(try XCTUnwrap(catalogue.candidates.last))
+            try await wait("\(count) series") { catalogue.candidates.count == count }
+        }
+        XCTAssertEqual(Set(catalogue.candidates.map(\.id)).count, 150)
+        XCTAssertEqual(counts.withLock { [$0.own, $0.rated] }, [1, 0], "One look at the viewer's lists, and no last resort")
+    }
+
+    func testAPageOfRepeatsLeadsOnToTheNext() async throws {
+        counts.withLock {
+            $0.pageSize = 4
+            $0.known = (0..<12).map { Self.series(String($0)) }
+        }
+        let catalogue = makeCatalogue()
+        catalogue.show(.series)
+        try await wait("the opening") { catalogue.candidates.count == 12 }
+        catalogue.reached(try XCTUnwrap(catalogue.candidates.last))
+        try await wait("something new") { catalogue.candidates.count == 16 }
+    }
+
+    func testPeopleComeFromTheViewersTitlesFirst() async throws {
+        counts.withLock {
+            $0.watching = [Self.series("w")]
+            $0.known = [Self.series("k")]
+        }
+        let catalogue = makeCatalogue()
+        catalogue.show(.person)
+        try await wait("people") { catalogue.status == .ready }
+        XCTAssertEqual(counts.withLock { $0.picked }, ["w", "k"])
+        XCTAssertEqual(counts.withLock { $0.rated }, 0, "Best rated is only for when nothing is known to be popular")
     }
 
     /// One search for what was typed, and what's already up doesn't move.

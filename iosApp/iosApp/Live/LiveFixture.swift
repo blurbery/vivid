@@ -96,7 +96,9 @@ final class LiveFixture {
                 .init(candidates: candidates.filter { $0.source.kind == .series && Self.matches($0, query) }, nextOffset: 0, hasMore: false)
             },
             people: { query, _ in candidates.filter { $0.source.kind == .person && Self.matches($0, query) } },
-            notablePeople: { _ in candidates.filter { $0.source.kind == .person } },
+            own: { _ in .init(watched: titles.values.filter(\.isWatched).sorted { $0.id < $1.id }) },
+            bestRated: { _ in [] },
+            leads: { _, _, _ in candidates.filter { $0.source.kind == .person } },
             playlists: { _ in [] }
         )
         return LiveEnvironment(

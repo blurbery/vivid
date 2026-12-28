@@ -324,7 +324,7 @@ private final class StandInServer: @unchecked Sendable {
             },
             season: { _, _ in nil }, look: { _, _ in .init() },
             series: { _, _, _, _ in .init(candidates: [], nextOffset: 0, hasMore: false) },
-            people: { _, _ in [] }, notablePeople: { _ in [] }, playlists: { _ in [] }
+            people: { _, _ in [] }, own: { _ in .init() }, bestRated: { _ in [] }, leads: { _, _, _ in [] }, playlists: { _ in [] }
         )
     }
 }
