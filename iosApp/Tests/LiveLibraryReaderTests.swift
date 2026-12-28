@@ -274,7 +274,7 @@ private final class LiveReaderStub: URLProtocol {
             state.log.append(url)
             return state.answer
         }
-        let body = url.path == "/api/v2/system/info" ? "{}" : answer?(url)
+        let body = url.path == "/api/v2/system/info" ? #"{"api_major":2}"# : answer?(url)
         let status = body == nil ? 404 : body == "500" ? 500 : 200
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

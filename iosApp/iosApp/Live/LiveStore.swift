@@ -122,6 +122,10 @@ final class LiveStore {
         @ObservationIgnored var task: Task<Void, Never>?
         /// Moves on with every change, so work begun before it is dropped.
         @ObservationIgnored var token = 0
+        /// The viewer's change, while what it needs is still being read.
+        @ObservationIgnored var pending: LiveChannel?
+        /// Whether something asked for a refresh meanwhile, and a forced one.
+        @ObservationIgnored var refreshNext: Bool?
     }
 
     /// The list as it's shown: the first ten.
@@ -269,10 +273,12 @@ final class LiveStore {
     }
 
     func update(_ id: String, options: LiveOptions) {
-        guard let old = channel(id), old.options != options else { return }
-        var channel = old
-        channel.options = options
+        guard let old = channel(id) else { return }
         let row = row(id)
+        var channel = row.pending ?? old
+        guard channel.options != options else { return }
+        channel.options = options
+        if row.pending != nil { return change(old, to: channel) }
         guard LiveVariant(channel) != LiveVariant(old) else {
             document.set(channel)
             publishChannels()
@@ -322,13 +328,14 @@ final class LiveStore {
     /// A new order once what's on has finished. A series in order has only
     /// the one, so it keeps it.
     func shuffleAgain(_ id: String) {
-        guard let old = channel(id), LiveVariant(old).mode != .inOrder else { return }
-        var channel = old
-        channel.seed = .random(in: .min ... .max)
+        guard let old = channel(id) else { return }
         let row = row(id)
+        var channel = row.pending ?? old
+        guard LiveVariant(channel).mode != .inOrder else { return }
+        channel.seed = .random(in: .min ... .max)
         // Another seed deals a studio's series into other sets, which have to
         // be read first.
-        guard channel.rotation == nil, let timeline = row.timeline else {
+        guard row.pending == nil, channel.rotation == nil, let timeline = row.timeline else {
             channel.anchor = Self.wholeSecond()
             change(old, to: channel)
             return
@@ -348,16 +355,26 @@ final class LiveStore {
         guard let worker else { return }
         let row = row(old.id)
         cancel(row)
+        row.pending = channel
         let token = row.token
         row.task = Task {
-            let reading = try? await worker.changed(old, to: channel, showing: row.timeline)
+            let reading: LiveReading?
+            do {
+                reading = try await worker.changed(old, to: channel, showing: row.timeline)
+            } catch {
+                guard row.token == token else { return }
+                let force = row.refreshNext ?? false
+                cancel(row)
+                return refresh(old.id, force: force)
+            }
             guard row.token == token else { return }
-            row.task = nil
-            guard let reading, self.channel(old.id) != nil else { return refresh(old.id) }
-            document.set(reading.timeline?.channel ?? channel)
+            let force = row.refreshNext
+            cancel(row)
+            document.set(reading?.timeline?.channel ?? channel)
             publishChannels()
             saveDocument()
-            show(reading, in: row)
+            if let reading { show(reading, in: row) }
+            if reading == nil || force != nil { refresh(old.id, force: force ?? false) }
         }
     }
 
@@ -520,11 +537,18 @@ final class LiveStore {
         row.token += 1
         row.task?.cancel()
         row.task = nil
+        row.pending = nil
+        row.refreshNext = nil
     }
 
     private func refresh(_ id: String, force: Bool = false) {
         guard let channel = channel(id), let worker else { return }
         let row = row(id)
+        // The viewer's own change comes first, or this would undo it.
+        if row.pending != nil {
+            row.refreshNext = force || row.refreshNext == true
+            return
+        }
         cancel(row)
         let token = row.token
         let movedAt = Date(timeIntervalSince1970: Double(document.channels[id]?.movedAt ?? 0) / 1000)

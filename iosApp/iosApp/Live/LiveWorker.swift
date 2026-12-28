@@ -177,9 +177,10 @@ actor LiveWorker {
     // MARK: Changing
 
     /// The channel with other options or another seed, with what's on now
-    /// playing out first.
-    func changed(_ old: LiveChannel, to channel: LiveChannel, showing: LiveTimeline?, now: Date = Date()) async throws -> LiveReading {
-        guard var line = await lineup(old.id) else { throw LiveServer.StudioNotReady() }
+    /// playing out first. Nil when its titles aren't known, so there's nothing
+    /// on to follow.
+    func changed(_ old: LiveChannel, to channel: LiveChannel, showing: LiveTimeline?, now: Date = Date()) async throws -> LiveReading? {
+        guard var line = await lineup(old.id) else { return nil }
         let seconds = Int(now.timeIntervalSince1970)
         let before = showing ?? LiveTimeline(old, pools: pools(line, old, now: now))
         let pools = try await loadedPools(&line, channel, force: false, now: now)
