@@ -229,8 +229,8 @@ extension PlayerView {
             // A channel changed by the viewer cuts to black first. One title
             // following another fades in over its last frame.
             if isShown, !playback.followsOn { Color.black }
-            if isShown, let title, let url = title.backdropURL {
-                LiveArtworkImage(url: url, thumbhash: title.backdropThumbhash, fade: playback.followsOn ? LivePlayback.followingFade : 0.26)
+            if isShown, let title, title.backdropURL != nil {
+                LiveArtworkImage(title: title, fade: playback.followsOn ? LivePlayback.followingFade : 0.26)
                     .id(playback.programme?.id)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.linear(duration: 0.26))))
             }
@@ -305,15 +305,15 @@ enum LivePreviewEdge {
 
 /// Fades in as it appears, whenever its image arrives.
 private struct LiveArtworkImage: View {
-    let url: String
-    let thumbhash: String?
+    let title: LiveTitle
     let fade: Double
+    @State private var url: String?
     @State private var isShown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
-            AsyncImageView(url: url, thumbhash: thumbhash, targetSize: proxy.size, placeholderStyle: .clear)
+            AsyncImageView(url: url ?? "", thumbhash: title.backdropThumbhash, targetSize: proxy.size, placeholderStyle: .clear)
                 .scaledToFill()
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .clipped()
@@ -322,5 +322,6 @@ private struct LiveArtworkImage: View {
         .onAppear {
             withAnimation(reduceMotion ? nil : .linear(duration: fade)) { isShown = true }
         }
+        .task(id: title.id) { url = await LiveStore.shared.backdrop(of: title) }
     }
 }

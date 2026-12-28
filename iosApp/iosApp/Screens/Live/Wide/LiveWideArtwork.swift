@@ -36,10 +36,10 @@ struct LiveWideArtwork: View {
     }
 
     @State private var picture: Picture?
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private static let fullSize = CGSize(width: 1920, height: 1080)
     private static let arrival = Animation.timingCurve(0.22, 0.8, 0.24, 1, duration: 0.6)
     private static let departure = Animation.timingCurve(0.22, 0.8, 0.24, 1, duration: 0.4)
     /// How long the last title's picture may stay while the next one loads.
@@ -105,14 +105,13 @@ struct LiveWideArtwork: View {
     private var boxShare: CGFloat { size.width > 0 ? size.width / (size.width + bleed) : 1 }
 
     private func load(key: String) async {
-        guard let raw = title?.backdropURL, !raw.isEmpty, size.width > 0 else {
-            show(nil)
+        guard let title, size.width > 0, let raw = await LiveStore.shared.backdrop(of: title) else {
+            if !Task.isCancelled { show(nil) }
             return
         }
-        // The picture is drawn wider than its box at most, never smaller
-        // than three quarters of it.
-        let pixels = CGSize(width: size.width * displayScale, height: size.width * 9 / 16 * displayScale)
-        guard let image = await LiveWideImage.load(raw, pixelSize: pixels), !Task.isCancelled else {
+        // Placing the subject can draw the picture much wider than its box,
+        // so it's decoded at the most a server sends.
+        guard !Task.isCancelled, let image = await LiveWideImage.load(raw, pixelSize: Self.fullSize), !Task.isCancelled else {
             if !Task.isCancelled { show(nil) }
             return
         }
@@ -125,7 +124,7 @@ struct LiveWideArtwork: View {
         // With nothing standing out, most backdrops keep their subject a
         // third of the way down the middle.
         let subject = region.map { CGPoint(x: $0.midX, y: $0.midY) } ?? CGPoint(x: 0.5, y: 0.33)
-        show(Picture(key: key, titleID: title?.id, image: image, subject: subject))
+        show(Picture(key: key, titleID: title.id, image: image, subject: subject))
     }
 
     private func show(_ next: Picture?) {

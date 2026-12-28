@@ -532,6 +532,7 @@ The page's own width decides, so folding the Duo, Split View and resizing a Stag
   Beside it are the channel's name, the title's logo, its episode or year line, its times with how long is left, and its overview.
   A series channel that still has its series' name leaves the channel's name out, because the logo already says it.
   Behind the words is the title's main backdrop, never an episode's still, placed around its subject with the same face, person and saliency detection as Home's Spotlight and faded towards the words and the guide.
+  It's the full-size one from the title's own page: Silo's lists carry one 300 pixels wide unless asked for large artwork, which only Apple TV does.
   While nothing plays, the top describes what's on the first channel.
   With no channels it says "Nothing on yet" and what Live is for.
 - **The preview's buttons:** Start Over and AirPlay stand in one bottom corner and Full Screen in the other, only while something plays.

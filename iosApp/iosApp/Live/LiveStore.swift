@@ -240,6 +240,8 @@ final class LiveStore {
     @ObservationIgnored private var missedChanges = false
     @ObservationIgnored private var minder: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    /// Full-size backgrounds, by title and server address.
+    @ObservationIgnored private var backdrops: [String: String] = [:]
 
     init(environment: LiveEnvironment = .live) {
         self.environment = environment
@@ -642,6 +644,7 @@ final class LiveStore {
         guard current != scope else { return }
         for row in rows.values { cancel(row) }
         rows = [:]
+        backdrops = [:]
         endDraft()
         scope = current
         worker = current.map { LiveWorker(scope: $0, server: environment.server, disk: environment.disk) }
@@ -837,6 +840,28 @@ final class LiveStore {
             row.programmes = row.programmes.map { $0.filled(from: logos) }
         }
         await worker.saveLineup(channel.id)
+    }
+
+    // MARK: Backgrounds
+
+    /// The title's background at full size, read once. The one it was listed
+    /// with stands in when that can't be read, and is tried again next time.
+    func backdrop(of title: LiveTitle) async -> String? {
+        guard let listed = title.backdropURL, !listed.isEmpty else { return nil }
+        followScope()
+        let key = title.id + "|" + ServerRegistry.shared.activeServerRoute
+        if let known = backdrops[key], SiloAPICompatibility.artworkExpiry(known).map({ $0 > .now.addingTimeInterval(60) }) ?? true {
+            return known
+        }
+        let scope = scope, server = environment.server
+        do {
+            let link = try await server.backdrop(title, server.signIn(for: scope))
+            guard scope == self.scope, let link, !link.isEmpty else { return listed }
+            backdrops[key] = link
+            return link
+        } catch {
+            return listed
+        }
     }
 
     // MARK: Changes from outside

@@ -74,6 +74,8 @@ struct LiveServer: Sendable {
     /// they aren't asked for again.
     var leads: @Sendable ([LiveTaste.Pick], [String: [CastMember]], Auth?) async throws -> [LiveCandidate]
     var playlists: @Sendable (Auth?) async throws -> [LiveCandidate]
+    /// A title's background, big enough to fill a page.
+    var backdrop: @Sendable (LiveTitle, Auth?) async throws -> String? = { title, _ in title.backdropURL }
 
     static let live = LiveLibraryReader().server
 }
@@ -173,7 +175,8 @@ struct LiveLibraryReader: Sendable {
             own: { try await own(auth: $0) },
             bestRated: { try await bestRated(auth: $0) },
             leads: { try await leads(of: $0, casts: $1, auth: $2) },
-            playlists: { try await playlists(auth: $0) }
+            playlists: { try await playlists(auth: $0) },
+            backdrop: { try await backdrop(of: $0, auth: $1) }
         )
     }
 
@@ -265,6 +268,15 @@ struct LiveLibraryReader: Sendable {
     func title(_ contentID: String, auth: LiveServer.Auth?) async throws -> LiveTitle {
         let detail = try await gate.run { [api] in try await api.itemDetail(contentId: contentID, expectedAuth: auth) }
         return LiveTitle(detail)
+    }
+
+    /// Silo's lists carry a card's background, 300 pixels wide, unless they're
+    /// asked for large artwork as they are on Apple TV. The title's own page
+    /// has the full one. It doesn't wait behind line-ups being read, because
+    /// it's for the one title on screen.
+    func backdrop(of title: LiveTitle, auth: LiveServer.Auth?) async throws -> String? {
+        guard !Self.provider(auth).usesNativeUser, !ImageSizeCapability.platformPrefersLargeImages else { return title.backdropURL }
+        return try await api.itemDetail(contentId: title.id, expectedAuth: auth).backdropUrl ?? title.backdropURL
     }
 
     // MARK: Episodes

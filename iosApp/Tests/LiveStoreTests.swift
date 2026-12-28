@@ -701,6 +701,29 @@ final class LiveStoreTests: XCTestCase {
 
     /// Whatever a guide asks for has been worked out already, right up to the
     /// next time it's done.
+    /// The page's background is read once at full size, and the listed one
+    /// stands in for as long as it can't be.
+    func testABackgroundIsReadOnceAtFullSize() async throws {
+        let store = makeStore()
+        var title = LiveTitle(id: "f0", kind: .movie, title: "Film")
+        let without = await store.backdrop(of: title)
+        XCTAssertNil(without)
+        title.backdropURL = "card"
+        server.failure = HTTPError.http(statusCode: 500, body: nil)
+        let standIn = await store.backdrop(of: title)
+        XCTAssertEqual(standIn, "card")
+        server.failure = nil
+        let before = server.requests
+        for _ in 0..<3 {
+            let full = await store.backdrop(of: title)
+            XCTAssertEqual(full, "full-f0")
+        }
+        XCTAssertEqual(server.requests, before + 1)
+        scope = LiveScope(server: "server-b", profile: "one")
+        _ = await store.backdrop(of: title)
+        XCTAssertEqual(server.requests, before + 2, "Another server's background isn't this one's")
+    }
+
     func testEveryGuideReadsWhatsPreparedForIt() {
         XCTAssertGreaterThanOrEqual(LiveWindow.ahead, Double(LiveStore.hoursAsked) * 3600 + LiveWindow.renewal)
         #if os(iOS)
@@ -792,7 +815,12 @@ private final class StandInServer: @unchecked Sendable {
                 return self.season
             }, look: { _, _ in .init() },
             series: { _, _, _, _ in .init(candidates: [], nextOffset: 0, hasMore: false) },
-            people: { _, _ in [] }, own: { _ in .init() }, bestRated: { _ in [] }, leads: { _, _, _ in [] }, playlists: { _ in [] }
+            people: { _, _ in [] }, own: { _ in .init() }, bestRated: { _ in [] }, leads: { _, _, _ in [] }, playlists: { _ in [] },
+            backdrop: { title, _ in
+                self.lock.withLock { self._others += 1 }
+                _ = try await self.answer()
+                return "full-" + title.id
+            }
         )
     }
 }

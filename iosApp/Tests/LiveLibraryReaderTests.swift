@@ -34,6 +34,22 @@ final class LiveLibraryReaderTests: XCTestCase {
         XCTAssertEqual(LiveReaderStub.urls("/api/v2/catalog").last.map(Self.query)?["source"], "user_collection")
     }
 
+    /// A list has a card's background, so iPhone and iPad read the title's
+    /// own page for the full one. Apple TV's lists have it already.
+    func testSilosFullBackgroundComesFromTheTitlesPage() async throws {
+        let (reader, auth) = try await silo { url in
+            guard url.path == "/api/v2/catalog/items/m1" else { return nil }
+            return #"{"content_id":"m1","type":"movie","title":"Film","backdrop_url":"/b/w1920.jpg"}"#
+        }
+        let title = LiveTitle(id: "m1", kind: .movie, title: "Film", backdropURL: "http://live-reader-test.invalid/b/w300.jpg")
+        let backdrop = try await reader.backdrop(of: title, auth: auth)
+        #if os(tvOS)
+        XCTAssertEqual(backdrop, title.backdropURL)
+        #else
+        XCTAssertEqual(backdrop, "http://live-reader-test.invalid/b/w1920.jpg")
+        #endif
+    }
+
     /// The picker's look at a collection is one small page.
     func testALookAtACollectionIsOneRequest() async throws {
         let (reader, auth) = try await silo { url in
