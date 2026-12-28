@@ -106,7 +106,7 @@ private struct RequestDetailContent: View {
                 TVDetailSection(title: "Cast & Crew") {
                     // Request sources don't say who a person is in the
                     // library, so a card opens nothing.
-                    TVCastAndCrewRail(cast: cast, crew: railCrew, onSelectPerson: { _ in })
+                    TVCastAndCrewRail(cast: cast, crew: railCrew, onSelectPerson: { _ in }, opensPeople: false)
                 }
             }
         }

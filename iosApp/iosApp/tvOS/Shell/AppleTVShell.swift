@@ -162,6 +162,7 @@ struct TVMainTabView: View {
         ))
         .fullScreenCover(item: $router.presentedPlayer) { playerCover($0) }
         .environment(router)
+        .environment(\.liveIsOn, showsLive)
         .modifier(FocusWatchdog(
             isActive: scenePhase == .active && router.presentedPlayer == nil,
             onRepair: repairFocus
