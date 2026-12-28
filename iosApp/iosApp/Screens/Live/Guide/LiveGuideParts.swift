@@ -344,11 +344,15 @@ final class LiveGuideBlock: UIView {
         let natural = max(metaLabel.naturalWidth, titleLabel.naturalWidth + pad) + metrics.endInset
         wordsWidth = min(natural, length)
         let room = max(0, wordsWidth - metrics.endInset)
-        let titleTop = metrics.lineY - metrics.titleLine / 2
+        let titleTop = metrics.lineY + metrics.titleDrop - metrics.titleLine / 2
         let titleWidth = min(titleLabel.naturalWidth, max(0, room - pad))
-        metaLabel.place(x: 0, y: titleTop - metrics.smallLine, width: min(metaLabel.naturalWidth, room), height: metrics.smallLine)
+        let metaWidth = min(metaLabel.naturalWidth, room)
+        metaLabel.place(x: 0, y: titleTop - metrics.smallLine, width: metaWidth, height: metrics.smallLine)
         titleLabel.place(x: 0, y: titleTop, width: titleWidth, height: metrics.titleLine)
-        cover.frame = CGRect(x: 0, y: titleTop, width: titleWidth + pad, height: metrics.titleLine)
+        // The line stops for whatever words it would run through.
+        cover.frame = metrics.titleDrop > 0
+            ? CGRect(x: 0, y: titleTop - metrics.smallLine, width: max(titleWidth, metaWidth) + pad, height: metrics.smallLine + metrics.titleLine)
+            : CGRect(x: 0, y: titleTop, width: titleWidth + pad, height: metrics.titleLine)
         cover.isHidden = false
         words.bounds = CGRect(x: 0, y: 0, width: wordsWidth, height: metrics.rowHeight)
         words.layer.position = .zero

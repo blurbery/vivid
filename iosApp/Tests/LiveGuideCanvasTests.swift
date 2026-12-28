@@ -49,10 +49,10 @@ final class LiveGuideCanvasTests: XCTestCase {
     func testAppleTVSizesAreTheMockUps() {
         XCTAssertEqual(metrics.rowTop(0), 67)
         XCTAssertEqual(metrics.rowTop(2), 67 + 168)
-        XCTAssertEqual(metrics.lineY, 48)
-        XCTAssertEqual(metrics.channelFocusFrame, CGRect(x: 0, y: 5, width: 776, height: 86))
+        XCTAssertEqual(metrics.lineY, 42)
+        XCTAssertEqual(metrics.channelFocusFrame, CGRect(x: 0, y: -1, width: 776, height: 86))
         XCTAssertEqual(metrics.addFocusFrame, CGRect(x: 0, y: -1, width: 776, height: 86))
-        XCTAssertEqual(metrics.blockFocusFrame(x: 100, width: 300), CGRect(x: 70, y: -8, width: 330, height: 86))
+        XCTAssertEqual(metrics.blockFocusFrame(x: 100, width: 300), CGRect(x: 70, y: -1, width: 330, height: 86))
         XCTAssertEqual(metrics.timelineWidth, 28 * 60 * 5.5)
         XCTAssertEqual(LiveGuideMetrics.hours, LiveStore.hoursAhead)
         XCTAssertEqual(metrics.contentSize(rows: 6).height, 58 + 9 + 6 * 84 + 28)
@@ -93,13 +93,16 @@ final class LiveGuideCanvasTests: XCTestCase {
 
     func testTheFocusBoxSitsOnItsTarget() {
         let canvas = canvas(twoRows)
-        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 0, y: 67 + 84 + 5, width: 776, height: 86))
+        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 0, y: 67 + 84 - 1, width: 776, height: 86))
         XCTAssertEqual(canvas.frame(of: .add), CGRect(x: 0, y: 67 + 168 - 1, width: 776, height: 86))
         let beta = twoRows[0].programmes[1]
         let frame = canvas.frame(of: .programme(beta.id))
         XCTAssertEqual(frame?.minX ?? 0, metrics.pinnedWidth + 50 * 5.5 - 30, accuracy: 0.6)
-        XCTAssertEqual(frame?.minY, 67 - 8)
-        XCTAssertEqual(frame?.height, 86)
+        // Level with the box on what's on now in the same row.
+        let onNow = canvas.frame(of: .channel("one"))
+        XCTAssertNotNil(onNow)
+        XCTAssertEqual(frame?.minY, onNow?.minY)
+        XCTAssertEqual(frame?.height, onNow?.height)
         XCTAssertNil(canvas.frame(of: .programme("one@1")))
     }
 
@@ -256,7 +259,7 @@ final class LiveGuideCanvasTests: XCTestCase {
         let beta = twoRows[0].programmes[1]
         let x = 1860 - (metrics.pinnedWidth + 50 * metrics.pointsPerMinute + 20)
         XCTAssertEqual(canvas.hit(at: CGPoint(x: x, y: 67 + 40)), .programme(beta))
-        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 1860 - 776, y: 67 + 84 + 5, width: 776, height: 86))
+        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 1860 - 776, y: 67 + 84 - 1, width: 776, height: 86))
     }
 
     func testTimetablesAreComparedWhereTheyOverlap() {

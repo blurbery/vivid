@@ -20,9 +20,13 @@ struct LiveGuideMetrics: Equatable, Sendable {
     /// The gap a focus box keeps from the now line and from the next title
     /// (`--end`).
     var endInset: CGFloat
-    /// From the bottom of a row up to the middle of its title, which is
+    /// From the bottom of a row up to the middle of what's on now, which is
     /// where the channel's line runs (`--ly`).
     var lineFromBottom: CGFloat
+    /// How far a later title sits below its channel's line. At zero the line
+    /// runs through the title; on Apple TV it meets the middle of the time
+    /// and the title together.
+    var titleDrop: CGFloat
     /// The focus box around what's on now (`--fh`).
     var focusHeight: CGFloat
     /// The bright line up to the next title (`--th`).
@@ -62,8 +66,8 @@ struct LiveGuideMetrics: Equatable, Sendable {
     var rowsTopInset: CGFloat
     var rowsBottomInset: CGFloat
     /// A later title's focus box, from the row's top and bottom edges. It
-    /// holds the time as well as the title, so on Apple TV it is taller
-    /// than the row.
+    /// holds the time as well as the title, so on Apple TV it is a little
+    /// taller than the row.
     var blockFocusTop: CGFloat
     var blockFocusBottom: CGFloat
     /// The guide fades to black over this much at its bottom edge.
@@ -73,24 +77,25 @@ struct LiveGuideMetrics: Equatable, Sendable {
     /// so sizes can be worked out off the main actor.
     static let hours = 28
 
-    /// Apple TV, 1920 by 1080. Every focus box is as tall as a later title's.
+    /// Apple TV, 1920 by 1080. Everything in a row shares one centre line, so
+    /// every focus box sits at the same height and is as tall as the next.
     static let television = LiveGuideMetrics(
         headerHeight: 58, rowHeight: 84, nameWidth: 232, pinnedWidth: 790, ringDiameter: 27,
-        inset: 30, endInset: 14, lineFromBottom: 36, focusHeight: 86,
+        inset: 30, endInset: 14, lineFromBottom: 42, titleDrop: 13, focusHeight: 86,
         waitThickness: 4, lineThickness: 2, spineWidth: 2,
         nameSize: 27, titleSize: 28, titleLine: 36, smallSize: 23, smallLine: 27, markSize: 23, clockSize: 34,
         focusInsetY: -1, focusRadius: 30, rimWidth: 4,
         crossDistance: 120, fadeWidth: 56, waitHeight: 380,
         pointsPerMinute: 5.5, gap: 12, tinyWidth: 110,
         rowsTopInset: 9, rowsBottomInset: 28,
-        blockFocusTop: -8, blockFocusBottom: 6, bottomFade: 28
+        blockFocusTop: -1, blockFocusBottom: -1, bottomFade: 28
     )
 
     /// iPad, for a page this wide.
     static func pad(width: CGFloat) -> LiveGuideMetrics {
         LiveGuideMetrics(
             headerHeight: 40, rowHeight: 68, nameWidth: 168, pinnedWidth: (width * 0.36 + 44).rounded(), ringDiameter: 18,
-            inset: 24, endInset: 12, lineFromBottom: 28, focusHeight: 52,
+            inset: 24, endInset: 12, lineFromBottom: 28, titleDrop: 0, focusHeight: 52,
             waitThickness: 3, lineThickness: 1.5, spineWidth: 1.5,
             nameSize: 17, titleSize: 18, titleLine: 24, smallSize: 14, smallLine: 18, markSize: 14, clockSize: 20,
             focusInsetY: 3, focusRadius: 22, rimWidth: 2,
