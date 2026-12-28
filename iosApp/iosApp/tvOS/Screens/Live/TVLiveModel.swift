@@ -1,0 +1,610 @@
+#if os(tvOS)
+import Observation
+import SwiftUI
+
+/// The Live page's state on Apple TV, and the one place that tells its guide
+/// what to draw.
+///
+/// The guide is a single focus target, so where its box sits is plain state
+/// kept here, not the focus engine's. A press of the remote changes that
+/// state and moves the drawn guide directly, with no SwiftUI pass in
+/// between; the words above the guide then follow by observing `subject`.
+@MainActor
+@Observable
+final class TVLiveModel {
+    typealias Focus = LiveGuideCanvas.Focus
+    typealias Navigation = TVLiveGuideNavigation
+
+    /// Which part of the page has the remote.
+    enum Zone: Equatable {
+        case guide
+        /// A channel's press-and-hold menu, over the guide.
+        case menu
+        /// Choosing what to make a channel from, in the guide's place.
+        case picker
+        /// A channel's name and options beside its line-up.
+        case setup
+    }
+
+    /// What the words above the guide are about.
+    enum Subject: Equatable {
+        case none
+        case programme(LiveProgramme)
+        /// A channel with nothing to show: loading, failed and so on.
+        case channel(id: String, name: String, status: LiveStore.Status)
+        /// Add Channel, or the empty page.
+        case invite
+        case source(LiveCandidate)
+    }
+
+    struct Menu: Equatable {
+        let channel: LiveChannel
+        /// The row's top on screen, where the menu opens.
+        let rowTop: CGFloat
+        let canMoveUp: Bool
+        let canMoveDown: Bool
+        let canGoBackToLive: Bool
+    }
+
+    struct Setup {
+        var draft: LiveDraft
+        var options: LiveOptions
+        var isEditing: Bool { draft.editing != nil }
+    }
+
+    // MARK: Observed by the page
+
+    private(set) var zone: Zone = .guide
+    private(set) var subject: Subject = .none
+    /// The title whose artwork is behind the words: the one the box has
+    /// rested on for a moment, so passing over titles loads nothing.
+    private(set) var settledTitle: LiveTitle?
+    /// The focus ring's colour: white, or the settled title's own with
+    /// Theme Mode Adaptive.
+    private(set) var ring = Color.white
+    private(set) var menu: Menu?
+    private(set) var setup: Setup?
+    /// The tile whose channel is being read from the server.
+    private(set) var loadingCandidateID: String?
+    /// The tile that couldn't be read.
+    private(set) var failedCandidateID: String?
+    /// Goes up once a minute, for words that count minutes.
+    private(set) var minute = 0
+    /// Goes up when the page should hand focus to what the zone owns.
+    private(set) var focusClaim = 0
+    /// True while a new channel's titles fly onto the guide.
+    private(set) var isLanding = false
+    var kind: LiveSource.Kind = .collection
+    var query = ""
+    /// The picker tile to start on.
+    private(set) var pickerStart: String?
+
+    // MARK: Not observed
+
+    // Made on first use: SwiftUI builds a model each time the page's view
+    // value is made, and only keeps the first.
+    @ObservationIgnored private(set) lazy var canvas: LiveGuideCanvas = {
+        let canvas = LiveGuideCanvas(metrics: .television, mirrored: isRightToLeft)
+        canvas.onHandover = { [weak self] id in self?.rowMovedOn(id) }
+        return canvas
+    }()
+    @ObservationIgnored private(set) lazy var flight: LiveLineUpFlight = {
+        let flight = LiveLineUpFlight()
+        flight.target = { [weak self] id in self?.canvas.titleFrame(for: id) }
+        return flight
+    }()
+    @ObservationIgnored private(set) lazy var catalogue = LiveCatalogue()
+    @ObservationIgnored private(set) var focus: Focus?
+    @ObservationIgnored private var anchor: Date?
+    @ObservationIgnored private var guide = Navigation.Guide(rows: [], canAdd: true, now: .now)
+    @ObservationIgnored private var clock: Timer?
+    @ObservationIgnored private var rest: Task<Void, Never>?
+    @ObservationIgnored private var lastMinute = -1
+    @ObservationIgnored private var hasOpened = false
+    @ObservationIgnored private var isWatchingStore = false
+    /// What the words are about, kept while the top bar has the remote.
+    @ObservationIgnored private var subjectFocus: Focus?
+    @ObservationIgnored private var restKey = ""
+    /// The channel the menu, the picker or the set-up was opened from.
+    @ObservationIgnored private var returnChannel: String?
+    /// Left and Right swap, and the guide is drawn flipped.
+    @ObservationIgnored let isRightToLeft: Bool
+    /// Up from the first row.
+    @ObservationIgnored var onTopBar: () -> Void = {}
+    /// The time. A test can stand in its own.
+    @ObservationIgnored var clockNow: () -> Date = { Date() }
+
+    private let store = LiveStore.shared
+    private let playback = LivePlayback.shared
+
+    /// The app's own direction unless a test asks for one.
+    init(isRightToLeft: Bool? = nil) {
+        self.isRightToLeft = isRightToLeft ?? (UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft)
+    }
+
+    static let canvasFrame = CGRect(x: 60, y: 498, width: 1860, height: 582)
+
+    // MARK: Coming and going
+
+    func appeared() {
+        store.pageAppeared()
+        reload(animated: false)
+        startClock()
+        if !hasOpened {
+            hasOpened = true
+            canvas.play(.opening)
+        }
+    }
+
+    func disappeared() {
+        clock?.invalidate()
+        clock = nil
+        rest?.cancel()
+    }
+
+    /// The app came back to the front, perhaps hours later: the guide moves
+    /// straight to the present.
+    func becameActive() {
+        guard clock != nil else { return }
+        timePassed()
+    }
+
+    private func startClock() {
+        clock?.invalidate()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.timePassed() }
+        }
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        clock = timer
+    }
+
+    /// Once a second. The guide's own tick is a few comparisons; the rows
+    /// are asked for again once a minute, which is when later titles come
+    /// within reach at the far end.
+    func timePassed() {
+        let now = clockNow()
+        let minuteNow = Int((now.timeIntervalSinceReferenceDate / 60).rounded(.down))
+        if minuteNow != lastMinute {
+            reload(animated: false, at: now)
+            minute &+= 1
+        } else {
+            guide.now = now
+            canvas.tick(now)
+        }
+    }
+
+    // MARK: Rows
+
+    /// Reads the channels again and shows them. Rows whose timetable only
+    /// moved on with the clock keep everything they have drawn.
+    func reload(animated: Bool, at time: Date? = nil) {
+        let now = time ?? clockNow()
+        lastMinute = Int((now.timeIntervalSinceReferenceDate / 60).rounded(.down))
+        let rows: [LiveGuideRow]
+        if isWatchingStore {
+            rows = LiveGuideRow.all(from: store, at: now)
+        } else {
+            // One watch at a time: it is set again only after it has fired,
+            // so the minute's reloads don't pile watches up.
+            isWatchingStore = true
+            rows = withObservationTracking {
+                LiveGuideRow.all(from: store, at: now)
+            } onChange: { [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.isWatchingStore = false
+                    if self.clock != nil { self.reload(animated: false) }
+                }
+            }
+        }
+        guide = Navigation.Guide(rows: rows, canAdd: !store.isFull, now: now)
+        canvas.apply(rows: rows, showsAdd: guide.canAdd, now: now, animated: animated)
+        canvas.tunedChannelID = playback.channelID
+        settleFocus(animated: true)
+    }
+
+    /// A channel's title ended and the next one took its place.
+    private func rowMovedOn(_ channelID: String) {
+        guide.now = canvas.now
+        settleFocus(animated: true)
+    }
+
+    /// Keeps the box on something that exists. A title that has started is
+    /// what's on now, so the box goes with it to its channel.
+    private func settleFocus(animated: Bool) {
+        guard zone == .guide || zone == .menu else { return }
+        // No box: the top bar has the remote, and only the words follow.
+        guard let focus else {
+            refreshSubject()
+            return
+        }
+        let settled = Navigation.settle(focus, in: guide, preferred: returnChannel ?? playback.channelID)
+        if settled != focus || canvas.focus != settled {
+            show(settled, animated: animated)
+        } else {
+            refreshSubject()
+        }
+    }
+
+    // MARK: The box
+
+    private var viewport: CGSize { Self.canvasFrame.size }
+
+    /// Puts the box on `focus` and brings it into view.
+    private func show(_ focus: Focus, animated: Bool, jump: Bool = false) {
+        self.focus = focus
+        let target = Navigation.offset(for: focus, from: canvas.offset, in: guide, metrics: canvas.metrics, viewport: viewport)
+        canvas.setFocus(focus, animated: animated && !jump)
+        canvas.setOffset(target, animated: animated && !jump)
+        refreshSubject()
+    }
+
+    private func programme(for focus: Focus) -> LiveProgramme? {
+        switch focus {
+        case .add: return nil
+        case .channel(let id): return guide.index(of: id).flatMap { guide.rows[$0].current(at: guide.now) }
+        case .programme(let id): return guide.later(id).map { guide.rows[$0.row].programmes[$0.index] }
+        }
+    }
+
+    /// What the words above the guide say, and after a rest the picture
+    /// behind them and the ring's colour. While the top bar has the remote
+    /// they stay on what the box was last on.
+    private func refreshSubject() {
+        guard zone == .guide || zone == .menu else { return }
+        let basis = Navigation.settle(focus ?? subjectFocus, in: guide, preferred: playback.channelID)
+        subjectFocus = basis
+        var next = Subject.invite
+        var title: LiveTitle?
+        if let programme = programme(for: basis) {
+            next = .programme(programme)
+            title = programme.title
+        } else if case .channel(let id) = basis, let index = guide.index(of: id) {
+            next = .channel(id: id, name: guide.rows[index].name, status: guide.rows[index].status)
+        }
+        if next != subject { subject = next }
+        rest(on: title, ringArtwork: title?.posterURL ?? title?.backdropURL)
+    }
+
+    /// The box has to rest for a moment before its title's artwork is asked
+    /// for, as it does on Home.
+    private func rest(on title: LiveTitle?, ringArtwork: String?) {
+        let key = "\(title?.id ?? "")|\(ringArtwork ?? "")"
+        guard key != restKey else { return }
+        restKey = key
+        rest?.cancel()
+        rest = Task { [weak self] in
+            try? await Task.sleep(for: TVAdaptiveAmbience.settle)
+            guard !Task.isCancelled, let self else { return }
+            if self.settledTitle != title { self.settledTitle = title }
+            let colour = await TVAdaptiveAmbience.shared.ringColour(forCardArtwork: ringArtwork)
+            guard !Task.isCancelled else { return }
+            self.setRing(colour ?? .white)
+        }
+    }
+
+    private func setRing(_ colour: Color) {
+        if ring != colour { ring = colour }
+        canvas.setRingColour(UIColor(colour), animated: true)
+    }
+
+    // MARK: The remote, on the guide
+
+    /// The guide took or lost the remote.
+    func guideFocusChanged(_ focused: Bool) {
+        guard zone == .guide else { return }
+        if focused {
+            if focus == nil {
+                // Down from the top bar lands on the first channel; opening
+                // Live lands on the channel that's playing.
+                let landing = Navigation.settle(nil, in: guide, preferred: returnChannel ?? (hasLeftForTopBar ? nil : playback.channelID))
+                returnChannel = nil
+                show(landing, animated: hasLeftForTopBar, jump: !hasLeftForTopBar)
+            } else if canvas.focus != focus, let focus {
+                show(focus, animated: false)
+            }
+        }
+    }
+
+    @ObservationIgnored private var hasLeftForTopBar = false
+
+    /// The top bar took the remote: the guide's box goes.
+    func leftForTopBar() {
+        guard zone == .guide, focus != nil else { return }
+        hasLeftForTopBar = true
+        focus = nil
+        anchor = nil
+        canvas.setFocus(nil)
+    }
+
+    func move(_ direction: MoveCommandDirection) {
+        let heading: Navigation.Direction
+        switch direction {
+        case .up: heading = .up
+        case .down: heading = .down
+        case .left: heading = isRightToLeft ? .right : .left
+        case .right: heading = isRightToLeft ? .left : .right
+        @unknown default: return
+        }
+        move(heading)
+    }
+
+    func move(_ direction: Navigation.Direction) {
+        guard zone == .guide, !isLanding, var focus else { return }
+        // Never step from something the clock has since taken away.
+        let present = Navigation.settle(focus, in: guide)
+        if present != focus {
+            show(present, animated: false)
+            focus = present
+        }
+        let step = Navigation.move(direction, from: focus, anchor: anchor, in: guide)
+        anchor = step.anchor
+        switch step.result {
+        case .stay:
+            break
+        case .topBar:
+            onTopBar()
+        case .focus(let next):
+            show(next, animated: true)
+        }
+    }
+
+    /// A press: the first plays it in the preview, the second opens it
+    /// full screen.
+    func select() {
+        guard zone == .guide, !isLanding, let focus else { return }
+        switch focus {
+        case .add:
+            if !store.isFull { openPicker() }
+        case .channel(let id):
+            if let index = guide.index(of: id), guide.rows[index].status == .failed {
+                store.retry(id)
+            } else if programme(for: focus) != nil {
+                playback.press(channel: id)
+            }
+        case .programme:
+            if let programme = programme(for: focus) { playback.play(programme) }
+        }
+        canvas.tunedChannelID = playback.channelID
+    }
+
+    /// Back reopens full screen while something plays. With nothing playing
+    /// it goes to the top bar.
+    func back() {
+        guard zone == .guide, !isLanding else { return }
+        if playback.programme != nil {
+            playback.expand()
+        } else {
+            onTopBar()
+        }
+    }
+
+    func playPause() {
+        guard zone == .guide, playback.programme != nil else { return }
+        playback.togglePause()
+    }
+
+    /// What's playing changed, or closed.
+    func playbackChanged() {
+        canvas.tunedChannelID = playback.channelID
+    }
+
+    // MARK: A channel's menu
+
+    /// Press and hold on a channel or one of its later titles.
+    func hold() {
+        guard zone == .guide, !isLanding, let focus, focus != .add else { return }
+        let id: String
+        switch focus {
+        case .channel(let channel): id = channel
+        case .programme(let programme):
+            guard let found = guide.later(programme) else { return }
+            id = guide.rows[found.row].id
+        case .add: return
+        }
+        guard let channel = store.channel(id), let index = guide.index(of: id) else { return }
+        let top = (canvas.rowFrame(id)?.minY ?? 0) + Self.canvasFrame.minY
+        returnChannel = id
+        menu = Menu(channel: channel, rowTop: top, canMoveUp: index > 0, canMoveDown: index < guide.rows.count - 1,
+                    canGoBackToLive: playback.channelID == id && !playback.isWithTimetable)
+        zone = .menu
+        focusClaim &+= 1
+    }
+
+    func closeMenu() {
+        guard zone == .menu else { return }
+        menu = nil
+        zone = .guide
+        let wanted = returnChannel
+        returnChannel = nil
+        // The row that took a removed channel's place, as focus does
+        // elsewhere when what it was on goes.
+        let settled = Navigation.settle(wanted.map(Focus.channel), in: guide, fallbackRow: removedRow ?? 0)
+        removedRow = nil
+        show(settled, animated: true)
+        focusClaim &+= 1
+    }
+
+    @ObservationIgnored private var removedRow: Int?
+
+    enum MenuAction: Hashable {
+        case startOver, backToLive, edit, shuffleAgain, moveUp, moveDown, remove
+    }
+
+    /// One of a channel's menu rows. The VoiceOver list calls it too, with
+    /// no menu open.
+    func perform(_ action: MenuAction, on channel: LiveChannel) {
+        let id = channel.id
+        switch action {
+        case .startOver:
+            closeMenu()
+            playback.startOver(channel: id)
+        case .backToLive:
+            closeMenu()
+            playback.backToLive(channel: id)
+        case .edit:
+            closeMenu()
+            guard zone == .guide else { return }
+            edit(channel)
+        case .shuffleAgain:
+            store.shuffleAgain(id)
+            reload(animated: false)
+            if playback.channelID == id { playback.backToLive(channel: id) }
+            closeMenu()
+            canvas.play(.reshuffled(id))
+        case .moveUp, .moveDown:
+            store.move(id, by: action == .moveUp ? -1 : 1)
+            reload(animated: true)
+            closeMenu()
+        case .remove:
+            removedRow = guide.index(of: id)
+            if playback.channelID == id { playback.stop() }
+            store.remove(id)
+            reload(animated: true)
+            closeMenu()
+        }
+        canvas.tunedChannelID = playback.channelID
+    }
+
+    // MARK: Choosing a channel
+
+    func openPicker(startingAt candidateID: String? = nil) {
+        if zone == .guide, case .channel(let id)? = focus { returnChannel = id }
+        pickerStart = candidateID
+        setup = nil
+        zone = .picker
+        canvas.setFocus(nil)
+        focus = nil
+        catalogue.show(kind, query: query)
+        subject = .invite
+        rest(on: nil, ringArtwork: nil)
+        focusClaim &+= 1
+    }
+
+    func choose(kind: LiveSource.Kind) {
+        self.kind = kind
+        catalogue.show(kind, query: query)
+    }
+
+    func search(_ text: String) {
+        query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        catalogue.show(kind, query: query)
+        focusClaim &+= 1
+    }
+
+    /// A tile took focus in the picker.
+    func focused(_ candidate: LiveCandidate) {
+        guard zone == .picker else { return }
+        if subject != .source(candidate) { subject = .source(candidate) }
+        if failedCandidateID != nil, failedCandidateID != candidate.id { failedCandidateID = nil }
+        rest(on: nil, ringArtwork: candidate.posters.first?.url ?? candidate.photo?.url)
+    }
+
+    /// A tile was pressed: its channel is read, then set up.
+    func pick(_ candidate: LiveCandidate) {
+        guard zone == .picker, loadingCandidateID == nil else { return }
+        loadingCandidateID = candidate.id
+        failedCandidateID = nil
+        Task {
+            do {
+                let draft: LiveDraft
+                if let channel = store.channel(candidate.id) {
+                    draft = try await store.draft(editing: channel)
+                } else {
+                    draft = try await store.draft(for: candidate)
+                }
+                guard zone == .picker, loadingCandidateID == candidate.id else { return }
+                loadingCandidateID = nil
+                open(draft)
+            } catch {
+                guard loadingCandidateID == candidate.id else { return }
+                loadingCandidateID = nil
+                failedCandidateID = candidate.id
+            }
+        }
+    }
+
+    private func edit(_ channel: LiveChannel) {
+        returnChannel = channel.id
+        Task {
+            guard let draft = try? await store.draft(editing: channel), zone == .guide else { return }
+            canvas.setFocus(nil)
+            focus = nil
+            open(draft)
+        }
+    }
+
+    private func open(_ draft: LiveDraft) {
+        var options = draft.editing?.options ?? LiveOptions()
+        if draft.editing == nil { options.name = nil }
+        setup = Setup(draft: draft, options: options)
+        zone = .setup
+        subject = .source(draft.candidate)
+        let lead = draft.titles.first
+        rest(on: lead, ringArtwork: lead?.posterURL ?? draft.candidate.posters.first?.url)
+        focusClaim &+= 1
+    }
+
+    func set(_ change: (inout LiveOptions) -> Void) {
+        guard var setup else { return }
+        change(&setup.options)
+        self.setup = setup
+    }
+
+    /// Add to Live, or Done: the line-up's cards lift, the guide comes back
+    /// with the channel's row, and each card drops onto its own title.
+    func commitSetup() {
+        guard zone == .setup, let setup, !isLanding else { return }
+        let draft = setup.draft
+        let options = setup.options
+        let id = draft.id
+        if draft.editing == nil, store.isFull || store.contains(draft.candidate.source) { return }
+        isLanding = true
+        Task {
+            await flight.drop { [self] in
+                if draft.editing != nil {
+                    store.update(id, options: options)
+                } else {
+                    store.add(draft, options: options)
+                }
+                self.setup = nil
+                zone = .guide
+                returnChannel = nil
+                reload(animated: false)
+                if guide.index(of: id) != nil {
+                    show(.channel(id), animated: false, jump: true)
+                    canvas.play(.added(id))
+                }
+                focusClaim &+= 1
+            }
+            isLanding = false
+            // An edited channel that's playing may have a new title on now.
+            if draft.editing != nil, playback.channelID == id,
+               let current = store.programme(id), current.id != playback.programme?.id {
+                playback.backToLive(channel: id)
+            }
+        }
+    }
+
+    /// Back, layer by layer: the set-up returns to the picker it came from,
+    /// the picker to the guide.
+    func leaveDesk() {
+        guard !isLanding else { return }
+        if zone == .setup, let setup, !setup.isEditing {
+            openPicker(startingAt: setup.draft.id)
+            return
+        }
+        guard zone == .setup || zone == .picker else { return }
+        setup = nil
+        loadingCandidateID = nil
+        failedCandidateID = nil
+        zone = .guide
+        let wanted = returnChannel
+        returnChannel = nil
+        let start: Focus? = wanted.map(Focus.channel) ?? (guide.canAdd ? .add : nil)
+        show(Navigation.settle(start, in: guide), animated: false, jump: true)
+        focusClaim &+= 1
+    }
+}
+#endif

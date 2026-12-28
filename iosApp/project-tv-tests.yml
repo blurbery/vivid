@@ -12,6 +12,9 @@ targets:
       - path: Tests/ImageDataCoalescingTests.swift
       # Live's drawn guide, shared with iPad and the open iPhone Duo.
       - path: Tests/LiveGuideCanvasTests.swift
+      # How the remote moves through Live's guide, and its page's sums.
+      - path: Tests/TVLiveGuideNavigationTests.swift
+      - path: Tests/TVLiveLayoutTests.swift
       # A phone starting a title on this Apple TV through Silo.
       - path: Tests/PlayOnReceiverTests.swift
       # The frozen Settings contract: Apple TV's keys, defaults and screens.

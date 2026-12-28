@@ -603,6 +603,62 @@ Decoding older saved menus drops the retired Calendar entry while preserving sup
 The Calendar tab described above isn't part of the saved menu: its own setting shows or hides it.
 This does not modify any media-server backend.
 
+## Live
+
+Live is an optional tab, off until it is switched on in Settings > General > Tab Bar, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
+This section covers its Apple TV page; the channels, their timetables and the player are described with the code that owns them.
+
+The page reads left to right, as time does.
+The preview sits top left, 720 by 405 points, black and empty until something is chosen.
+Beside it are the words for whatever has focus: the channel's name, the title's logo, its episode or its year and genres, its times and time left, and two lines of overview.
+A series channel that still has the series' own name leaves the name out, since the logo already says it.
+Behind the words is the title's main backdrop, never an episode's still, placed around its subject with the same face, person and saliency search the Spotlight uses, and fading out towards the words and the guide.
+The guide fills the lower half.
+
+The guide is divided by the now line.
+Left of it, pinned, each channel has its name, what's on now at full size and the time left with a ring.
+Right of it is the rest of the evening to scale, 5.5 points a minute: each later title set on its channel's line at its start time, with its time above its name, and the bright part of the line is the wait until the next title starts.
+A title whose start has scrolled under the line keeps its words beside the line until its end carries them out.
+The clock stands over what's on now, and the hours run along the top; the first hour of another day carries the day's name.
+Times and time left use the viewer's own locale and clock.
+The channel that's playing has a bright name and a play mark.
+Add Channel is the last row while there is room for another channel, up to ten.
+
+The guide behaves like a broadcast guide.
+The now line, the ring, the time left and the clock follow the real clock.
+When a title ends its row moves on by itself: the next title crosses the line and the new wait grows out of it.
+The rows are read again once a minute, always from now to 28 hours ahead, so later titles keep arriving at the far end for as long as the page is open.
+A row whose timetable is the one it had, moved on by the clock, keeps everything already drawn.
+Coming back after the app was in the background, or after any gap of more than five seconds, the rows change straight to what's on without the hand-over animation.
+
+One press on a channel plays it in the preview, part-way in where the timetable is, and a second opens it full screen.
+A later title plays from its beginning.
+Holding Select on a channel or one of its later titles opens its menu: Start Over, Back to Live once what's playing is behind the timetable, Edit Channel, Shuffle Again (not for a series in order), Move Up, Move Down and Remove.
+Rows that change place glide there.
+The remote's rules are in [Apple TV Focus](apple-tv-focus.md#lives-guide).
+
+Choosing a channel happens where the guide was, with the preview still above: a round search control, the four kinds (Collections, TV Series, Studios & Networks, People) and a row of tiles.
+Something that is already a channel is dimmed and marked In Live, and pressing it edits that channel.
+A press reads the channel from the server and opens its set-up in the same place: Add to Live (Done when editing), Name, Episodes for a series (Shuffle or In Order), Unwatched Only and, when it holds films, Tonight's Film, beside the channel's line-up.
+Add to Live brings the guide back with the new row focused, its line drawn out of the now line as the line-up's cards land on it.
+Back returns from the set-up to the picker and from the picker to the guide.
+
+A channel with nothing to show still has its row and can take focus, with a few words in place of a title: Loading…, Couldn’t Load, Unavailable, Everything Watched or Nothing to Play.
+The words above the guide then explain, and a press on a channel that couldn't load tries again.
+With no channels the page says Nothing on yet, the now line fades out below the header and Add Channel has focus.
+
+The page is always black, whatever Theme Mode shows behind the other tabs, and Live never changes that backdrop's colour.
+The one focus box is dark glass with a 4-point rim: white, or with Theme Mode Adaptive the focused title's own colour, looked up from its poster through `TVAdaptiveAmbience.ringColour` and faded in over 0.9 seconds.
+The picker's tiles and the set-up's rows use the same colour.
+The box has to rest for 200 milliseconds before its title's backdrop, logo and colour are asked for, as on Home, so passing over titles starts no request; a logo already in memory shows at once.
+
+Moving through the guide costs no layout.
+The guide is one UIKit view shared with iPad and the open iPhone Duo (`LiveGuideCanvas`) that draws only the titles on screen and half a screen either side, from a pool of labels that are drawn once and afterwards only moved.
+Every word is white and takes its shade from its layer's opacity, so a focus change fades shades on the render server and draws no text.
+A step is one glide handed to the render server whole.
+Once a second the guide compares a few numbers; its words change once a minute, the now line's place every few seconds, and a row is touched when its title ends.
+Nothing is created, observed or kept in memory until the tab is opened.
+
 ## Startup and Settings
 
 The removed marquee, legacy Browse/Recommended landings, music tab, pinned library shortcuts and tab dropdowns no longer run their former tvOS startup prefetch/cache paths.
@@ -1000,6 +1056,7 @@ Its posters and loading placeholders use Home’s Large poster size.
     <tr><td>Catalogue grids</td><td><a href="../iosApp/iosApp/tvOS/Screens/Catalogue/TVPosterGrid.swift">TVCatalogGrid</a>, <a href="../iosApp/iosApp/tvOS/Screens/Catalogue/TVPosterArtworkPrefetch.swift">artwork window</a>, <a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryPagingModel.swift">Library paging</a></td></tr>
     <tr><td>Library tab</td><td><a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryRootPage.swift">Library page</a>, <a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryCardRow.swift">library row</a>, <a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryPage.swift">pushed library page</a>, <a href="../iosApp/iosApp/Components/LibraryRowOrderStore.swift">row order</a></td></tr>
     <tr><td>Navigation and Settings</td><td><a href="../iosApp/iosApp/tvOS/Shell/AppleTVShell.swift">TVMainTabView</a>, <a href="../iosApp/iosApp/tvOS/Screens/Settings/TVGeneralPane.swift">General</a></td></tr>
+    <tr><td>Live</td><td><a href="../iosApp/iosApp/tvOS/Screens/Live/TVLivePage.swift">TVLivePage</a>, <a href="../iosApp/iosApp/tvOS/Screens/Live/TVLiveModel.swift">page state</a>, <a href="../iosApp/iosApp/tvOS/Screens/Live/TVLiveGuide.swift">the guide's focus target</a>, <a href="../iosApp/iosApp/tvOS/Screens/Live/TVLiveGuideNavigation.swift">remote rules</a>, <a href="../iosApp/iosApp/Screens/Live/Guide/LiveGuideCanvas.swift">the drawn guide</a>, <a href="../iosApp/iosApp/Screens/Live/Guide/LiveGuideMetrics.swift">its sizes</a></td></tr>
     <tr><td>Siri search</td><td><a href="../iosApp/iosApp/AppIntents/SearchVividIntent.swift">SearchVividIntent and search link</a>, <a href="../iosApp/iosApp/Screens/Search/SearchPage.swift">SearchView</a></td></tr>
     <tr><td>Startup</td><td><a href="../iosApp/iosApp/tvOS/Components/VividStartupView.swift">VividStartupView</a>, <a href="../iosApp/iosApp/Startup/StartupPrefetch.swift">StartupContentPrefetcher</a></td></tr>
   </tbody>
