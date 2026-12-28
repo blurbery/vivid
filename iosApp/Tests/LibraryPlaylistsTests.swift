@@ -173,20 +173,21 @@ final class LibraryPlaylistsTests: XCTestCase {
 
     // MARK: - No history list
 
-    /// Library's History is gone, and with it the routes that listed it.
-    func testTheAdaptersNoLongerAnswerAHistoryList() async {
+    /// Library's History is gone, and with it the page's own route. What
+    /// `/api/v1/history` answers now is for Live's picker, and
+    /// `LiveLibraryReaderTests` covers it.
+    func testTheAdaptersNoLongerAnswerTheHistoryPage() async {
         let emby = embyAdapter { _ in (200, ["Items": [], "TotalRecordCount": 0]) }
         let jellyfin = jellyfinAdapter { _ in (200, ["Items": [], "TotalRecordCount": 0]) }
-        for path in ["/api/v1/history", "/api/v1/watch-history"] {
-            do {
-                _ = try await emby.route(method: "GET", path: path, query: [:], body: nil)
-                XCTFail("Emby still answers \(path)")
-            } catch {}
-            do {
-                _ = try await jellyfin.route(method: "GET", path: path, query: [:], body: nil)
-                XCTFail("Jellyfin still answers \(path)")
-            } catch {}
-        }
+        let path = "/api/v1/watch-history"
+        do {
+            _ = try await emby.route(method: "GET", path: path, query: [:], body: nil)
+            XCTFail("Emby still answers \(path)")
+        } catch {}
+        do {
+            _ = try await jellyfin.route(method: "GET", path: path, query: [:], body: nil)
+            XCTFail("Jellyfin still answers \(path)")
+        } catch {}
     }
 
     func testAPlaylistHoldingATitleTwiceShowsItOnce() throws {
