@@ -234,6 +234,29 @@ final class LiveTraceTests: XCTestCase {
         // The same ten minutes, over and over.
         for _ in 0..<5 {
             model.currentTime = 0
+    /// Swiping Home at full screen leaves Live there, with the title playing
+    /// on in Picture in Picture or as sound alone.
+    func testPlayingOnInAWindowOrTheBackgroundIsNotWatching() throws {
+        for isWindow in [true, false] {
+            let (model, epoch) = try player(at: 0, on: LiveProgrammeStub(isPreview: false))
+            var isAway = false
+            model.isInBackground = { isAway }
+            play(model, epoch, to: 600)
+            if isWindow { model.vividEngine.pictureInPictureActive = true } else { isAway = true }
+            play(model, epoch, to: 3_000)
+            model.vividEngine.pictureInPictureActive = false
+            isAway = false
+            play(model, epoch, to: 3_590)
+            XCTAssertFalse(model.hasWatchedHalfAtFullScreen, "in a window: \(isWindow)")
+            XCTAssertNil(model.completedPlaybackContentId, "in a window: \(isWindow)")
+
+            // Back at full screen, watching goes on counting.
+            model.currentTime = 600
+            play(model, epoch, to: 1_900)
+            XCTAssertTrue(model.hasWatchedHalfAtFullScreen, "in a window: \(isWindow)")
+        }
+    }
+
             play(model, epoch, to: 600)
         }
         XCTAssertFalse(model.hasWatchedHalfAtFullScreen)

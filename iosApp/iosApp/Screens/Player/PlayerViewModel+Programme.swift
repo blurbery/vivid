@@ -23,8 +23,11 @@ extension PlayerViewModel {
     }
 
     /// Counts what plays at full screen, as `countCutPlay` does for a cut.
+    /// Picture in Picture and sound that plays on in the background leave
+    /// Live at full screen, but nobody is watching it there.
     func countProgrammePlay(until time: Double) {
-        guard let programme, !programme.isPreview, currentTime.isFinite, currentTime >= 0 else { return }
+        guard let programme, !programme.isPreview, currentTime.isFinite, currentTime >= 0,
+              !vividEngine.pictureInPictureActive, !isInBackground() else { return }
         let step = time - currentTime
         guard step > 0, step < 5 else { return }
         programmeWatched.insert(integersIn: Int(currentTime)..<max(Int(currentTime) + 1, Int(time)))
