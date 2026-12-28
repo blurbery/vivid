@@ -805,7 +805,7 @@ final class LiveGuideCanvas: UIView {
             return (addCell, metrics.addFocusFrame, nil)
         case .programme(let id):
             guard let found = block(for: id) else { return nil }
-            return (found.row.strip, metrics.blockFocusFrame(x: found.block.start, width: found.block.length), found.block)
+            return (found.row.strip, metrics.blockFocusFrame(x: found.block.start, width: found.block.focusLength), found.block)
         }
     }
 

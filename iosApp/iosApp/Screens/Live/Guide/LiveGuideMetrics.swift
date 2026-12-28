@@ -62,6 +62,10 @@ struct LiveGuideMetrics: Equatable, Sendable {
     var gap: CGFloat
     /// The narrowest later title that keeps its words.
     var tinyWidth: CGFloat
+    /// Apple TV's box can land on any title, so there a short one keeps its
+    /// words for as long as its time fits, and shows them in the box when it
+    /// doesn't.
+    var fitsShortTitles: Bool
     /// Above the first row and below the last.
     var rowsTopInset: CGFloat
     var rowsBottomInset: CGFloat
@@ -86,7 +90,7 @@ struct LiveGuideMetrics: Equatable, Sendable {
         nameSize: 27, titleSize: 28, titleLine: 36, smallSize: 23, smallLine: 27, markSize: 23, clockSize: 34,
         focusInsetY: -1, focusRadius: 30, rimWidth: 4,
         crossDistance: 120, fadeWidth: 56, waitHeight: 380,
-        pointsPerMinute: 5.5, gap: 12, tinyWidth: 110,
+        pointsPerMinute: 5.5, gap: 12, tinyWidth: 110, fitsShortTitles: true,
         rowsTopInset: 9, rowsBottomInset: 28,
         blockFocusTop: -1, blockFocusBottom: -1, bottomFade: 28
     )
@@ -100,7 +104,7 @@ struct LiveGuideMetrics: Equatable, Sendable {
             nameSize: 17, titleSize: 18, titleLine: 24, smallSize: 14, smallLine: 18, markSize: 14, clockSize: 20,
             focusInsetY: 3, focusRadius: 22, rimWidth: 2,
             crossDistance: 80, fadeWidth: 40, waitHeight: 360,
-            pointsPerMinute: width < 1000 ? 3.5 : 4.6, gap: 9, tinyWidth: 52,
+            pointsPerMinute: width < 1000 ? 3.5 : 4.6, gap: 9, tinyWidth: 52, fitsShortTitles: false,
             rowsTopInset: 0, rowsBottomInset: 110,
             blockFocusTop: 3, blockFocusBottom: 3, bottomFade: 0
         )

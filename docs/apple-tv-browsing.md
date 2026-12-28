@@ -622,6 +622,8 @@ The guide fills the lower half.
 The guide is divided by the now line.
 Left of it, pinned, each channel has its name, what's on now at full size and the time left with a ring.
 Right of it is the rest of the evening to scale, 5.5 points a minute: each later title set on its channel's line at its start time, with its time above its name, and the bright part of the line is the wait until the next title starts.
+Everything in a row shares one centre line, so the focus box is the same size and height on a channel as on a later title.
+An episode too short for its name goes by its number on its own series' channel, such as S1:E2, and any title too short for its time is only a line until the focus box is on it, which grows to hold its words.
 A title whose start has scrolled under the line keeps its words beside the line until its end carries them out.
 The clock stands over what's on now, and the hours run along the top; the first hour of another day carries the day's name.
 Times and time left use the viewer's own locale and clock.

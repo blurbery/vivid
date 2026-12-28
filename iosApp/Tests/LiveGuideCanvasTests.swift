@@ -106,6 +106,38 @@ final class LiveGuideCanvasTests: XCTestCase {
         XCTAssertNil(canvas.frame(of: .programme("one@1")))
     }
 
+    /// A 21-minute episode is narrower than the design's narrowest title, and
+    /// a series of them was a row of empty boxes.
+    func testShortEpisodesKeepTheirWords() throws {
+        let series = LiveTitle(id: "friends", kind: .series, title: "Friends")
+        let channel = LiveSource.series(id: "friends").channelID
+        func block(minutes: Int, on channel: String) throws -> LiveGuideBlock {
+            let episode = LiveEpisode(id: "e2", seriesID: "friends", season: 1, number: 2, title: "The One with the Sonogram at the End", seconds: Double(minutes) * 60)
+            let programme = LiveProgramme(channelID: channel, start: start, end: start.addingTimeInterval(Double(minutes) * 60),
+                                          title: series, episode: episode)
+            let block = LiveGuideBlock(mirrored: false)
+            block.configure(programme, title: LiveGuideText.title(programme), start: 0,
+                            length: CGFloat(minutes) * metrics.pointsPerMinute - metrics.gap, metrics: metrics, fonts: LiveGuideFonts(metrics))
+            return block
+        }
+        let sitcom = try block(minutes: 21, on: channel)
+        XCTAssertFalse(sitcom.words.isHidden)
+        XCTAssertEqual(sitcom.words.layer.opacity, 1)
+        XCTAssertLessThanOrEqual(sitcom.wordsWidth, sitcom.length)
+        XCTAssertTrue(sitcom.words.subviews.contains { ($0 as? LiveGuideLabel)?.text == "S1:E2" })
+        // Among other titles it goes by its series.
+        XCTAssertTrue(try block(minutes: 21, on: "studio").words.subviews.contains { ($0 as? LiveGuideLabel)?.text == "Friends" })
+        // Too short for its time: a line until the box is on it, which then
+        // holds its words.
+        let cartoon = try block(minutes: 7, on: channel)
+        XCTAssertEqual(cartoon.words.layer.opacity, 0)
+        XCTAssertGreaterThan(cartoon.focusLength, cartoon.wordsWidth)
+        cartoon.setFocused(true, animated: false)
+        XCTAssertEqual(cartoon.words.layer.opacity, 1)
+        cartoon.setFocused(false, animated: false)
+        XCTAssertEqual(cartoon.words.layer.opacity, 0)
+    }
+
     func testARowMovesOnWhenItsTitleEnds() {
         let canvas = canvas(twoRows)
         var handed: [String] = []

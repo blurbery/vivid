@@ -279,6 +279,11 @@ final class LiveGuideBlock: UIView {
     private(set) var length: CGFloat = 0
     /// The words' own width, so they can be held inside the title.
     private(set) var wordsWidth: CGFloat = 0
+    /// How long the focus box draws it: longer than it runs when it's too
+    /// short for its words.
+    private(set) var focusLength: CGFloat = 0
+    /// Too short for its time, so its words wait for the focus box.
+    private var isCramped = false
     private(set) var isLit = false
     private var metaParts: (time: String, extra: String?, strongExtra: Bool) = ("", nil, false)
     private var fonts: LiveGuideFonts?
@@ -322,14 +327,18 @@ final class LiveGuideBlock: UIView {
         line.cornerRadius = thickness / 2
         line.opacity = 1
 
-        let tiny = length < metrics.tinyWidth
+        focusLength = length
+        isCramped = false
+        words.layer.opacity = 1
+        let isShort = metrics.fitsShortTitles && length < metrics.tinyWidth * 2
+        let tiny = length < metrics.tinyWidth && !isShort
         words.isHidden = tiny
         guard !tiny else {
             wordsWidth = 0
             return
         }
         var extra: String?
-        if programme.isTonightsFilm {
+        if programme.isTonightsFilm, !isShort {
             extra = LiveGuideText.tonightsFilm
         } else if let episode = programme.episode, length > metrics.tinyWidth * 2 {
             extra = LiveGuideText.episodeLabel(episode)
@@ -337,13 +346,28 @@ final class LiveGuideBlock: UIView {
         metaParts = (LiveGuideText.time(programme.start), extra, programme.isTonightsFilm)
         metaLabel.attributedText = metaText(focused: false)
         titleLabel.font = fonts.title
-        titleLabel.text = title
+        // A series' own channel has no room for the names of short episodes,
+        // which often start alike, so they go by their numbers.
+        if isShort, let episode = programme.episode, LiveGuideText.isOwnSeries(programme) {
+            titleLabel.text = LiveGuideText.episodeLabel(episode)
+        } else {
+            titleLabel.text = title
+        }
         titleLabel.layer.opacity = Float(LiveGuideTone.body)
 
         let pad = metrics.titleSize * 0.5
-        let natural = max(metaLabel.naturalWidth, titleLabel.naturalWidth + pad) + metrics.endInset
-        wordsWidth = min(natural, length)
-        let room = max(0, wordsWidth - metrics.endInset)
+        let natural = max(metaLabel.naturalWidth, titleLabel.naturalWidth + pad)
+        let room: CGFloat
+        if isShort {
+            isCramped = metaLabel.naturalWidth > length
+            room = min(natural, isCramped ? metrics.tinyWidth * 2 : length)
+            wordsWidth = room
+            focusLength = max(length, room + metrics.endInset)
+            if isCramped { words.layer.opacity = 0 }
+        } else {
+            wordsWidth = min(natural + metrics.endInset, length)
+            room = max(0, wordsWidth - metrics.endInset)
+        }
         let titleTop = metrics.lineY + metrics.titleDrop - metrics.titleLine / 2
         let titleWidth = min(titleLabel.naturalWidth, max(0, room - pad))
         let metaWidth = min(metaLabel.naturalWidth, room)
@@ -353,6 +377,8 @@ final class LiveGuideBlock: UIView {
         cover.frame = metrics.titleDrop > 0
             ? CGRect(x: 0, y: titleTop - metrics.smallLine, width: max(titleWidth, metaWidth) + pad, height: metrics.smallLine + metrics.titleLine)
             : CGRect(x: 0, y: titleTop, width: titleWidth + pad, height: metrics.titleLine)
+        // What's left of a short one's line would only be a speck.
+        if isShort, length - cover.frame.width < metrics.gap * 1.5 { cover.frame.size.width = length }
         cover.isHidden = false
         words.bounds = CGRect(x: 0, y: 0, width: wordsWidth, height: metrics.rowHeight)
         words.layer.position = .zero
@@ -374,6 +400,7 @@ final class LiveGuideBlock: UIView {
         cover.isHidden = focused
         CATransaction.commit()
         if !words.isHidden { metaLabel.attributedText = metaText(focused: focused) }
+        if isCramped { LiveGuideMotion.fade(words.layer, to: focused ? 1 : 0, animated: animated) }
         LiveGuideMotion.fade(titleLabel.layer, to: focused ? LiveGuideTone.focused : LiveGuideTone.body, animated: animated)
         LiveGuideMotion.fade(line, to: focused ? 0 : 1, animated: animated)
     }
