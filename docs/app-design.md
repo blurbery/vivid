@@ -564,8 +564,8 @@ The page's own width decides, so folding the Duo, Split View and resizing a Stag
 - **The Duo's side strip:** in landscape the page keeps to the width beside the strip and takes its proportions from that width.
   Live never sends the Duo a rotation request.
 
-The iPad and open Duo page was checked in the iOS simulator only, on the demonstration library used to build it.
-It hasn't been checked on a physical iPad or iPhone Duo, with a real pointer or keyboard, or against a real server.
+The iPad and open Duo page was checked in the iOS simulator only, on the demonstration library used to build it: an iPad in portrait and the open Duo in landscape with its strip on the trailing side, including right-to-left, the largest standard text size, folding, and a page left open and sent to the background across several title changes.
+It hasn't been checked on a physical iPad or iPhone Duo, in iPad landscape, Split View or Stage Manager, with a pointer, a hardware keyboard or VoiceOver in use, with real video in the preview, or against a real server.
 
 ### Home spotlight
 
