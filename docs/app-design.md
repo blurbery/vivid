@@ -627,17 +627,19 @@ It's used in any window under 700 points wide: every iPhone, the iPhone Duo's co
   Letting go within eight minutes of now goes back to now by itself.
   The clock is a real horizontal scroll view, so the drag, its momentum and telling it apart from a scroll, a tap or a hold are the system's.
 - **Touches:** a tap plays the channel in the preview, a second opens it full screen, and a tap on a later title opens its sheet.
-  Pressing and holding opens the channel's menu, and never plays as well.
+  Pressing and holding lifts the row into the system's own menu, as posters and episodes do, and never plays as well.
+  Rows keep their places while a menu is open, so the lifted one always goes back to where it was before a move or a removal shows.
 - **Time passing:** the guide runs for as long as the page is open.
   It wakes for the next minute, the next title's end or the next pixel of movement, about every eight seconds, and draws nothing in between.
   A row takes more titles at its far end every few hours, without being laid out again.
   A turned clock stays at the time that was chosen until that time has passed.
-- **Nothing to show:** a channel that couldn't load says Couldn't Load with Try Again, and Unavailable, All Watched and Nothing to Play open the channel's menu.
+- **Nothing to show:** a channel that couldn't load says Couldn't Load with Try Again, and a tap on it, Unavailable or Nothing to Play tries again.
+  A tap on All Watched opens Edit Channel, where Unwatched Only is.
   With no channels, the page says Nothing on yet over Add Channel.
 - **Text size:** the rows, the clock and the words grow with the text up to xxxLarge, and the column for what's on now widens with them to at most 54% of the window.
   Where the name and time left don't both fit, the time drops its "left", because its ring says the same.
 - **VoiceOver:** each channel is one element with its title and time left.
-  Swiping up or down moves through its titles, and its actions are Start Over, Back to Live, Channel Options, Move Up and Move Down.
+  Swiping up or down moves through its titles, and its actions are the ones in its menu.
   The clock moves by half an hour, and a three-finger swipe sideways by an hour.
 - **Reduce Motion:** the lines and titles change place without sliding or drawing out.
 

@@ -657,48 +657,15 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
 
     // MARK: VoiceOver
 
+    /// The channel's menu, as VoiceOver actions.
     func accessibilityActions(for row: LivePhoneGuideRow) -> [UIAccessibilityCustomAction] {
-        let id = row.channelID
-        let playback = LivePlayback.shared
-        var actions = [UIAccessibilityCustomAction(name: String(localized: "Start Over")) { _ in
-            playback.startOver(channel: id)
-            return true
-        }]
-        if playback.channelID == id, !playback.isWithTimetable {
-            actions.append(UIAccessibilityCustomAction(name: String(localized: "Back to Live")) { _ in
-                playback.backToLive(channel: id)
-                return true
-            })
-        }
         let channel = row.state.channel
-        actions.append(UIAccessibilityCustomAction(name: String(localized: "Edit Channel")) { [weak self] _ in
-            self?.perform(.edit(channel))
-            return true
-        })
-        if !channel.options.playsInOrder {
-            actions.append(UIAccessibilityCustomAction(name: String(localized: "Shuffle Again")) { _ in
-                LiveStore.shared.shuffleAgain(id)
+        return LiveChannelMenu.sections(for: channel).joined().map { action in
+            UIAccessibilityCustomAction(name: action.title) { [weak self] _ in
+                LiveChannelMenu.perform(action, on: channel, onEdit: { self?.perform(.edit(channel)) })
                 return true
-            })
+            }
         }
-        let place = input?.rows.firstIndex { $0.id == id } ?? 0
-        if place > 0 {
-            actions.append(UIAccessibilityCustomAction(name: String(localized: "Move Up")) { _ in
-                LiveStore.shared.move(id, by: -1)
-                return true
-            })
-        }
-        if place < (input?.rows.count ?? 0) - 1 {
-            actions.append(UIAccessibilityCustomAction(name: String(localized: "Move Down")) { _ in
-                LiveStore.shared.move(id, by: 1)
-                return true
-            })
-        }
-        actions.append(UIAccessibilityCustomAction(name: String(localized: "Remove")) { _ in
-            LiveStore.shared.remove(id)
-            return true
-        })
-        return actions
     }
 
     /// A three-finger swipe sideways turns the clock an hour.
