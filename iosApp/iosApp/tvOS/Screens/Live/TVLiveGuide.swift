@@ -14,7 +14,7 @@ struct TVLiveGuide: View {
     /// The guide has the remote.
     let isFocused: Bool
 
-    @State private var holds = TVLiveHolds()
+    @State private var remote = TVLiveRemote()
 
     var body: some View {
         Button(action: model.select) {
@@ -22,9 +22,10 @@ struct TVLiveGuide: View {
         }
         .buttonStyle(Plain())
         .focusEffectDisabled()
+        // Only a swipe's move commands step. An arrow press has stepped
+        // already, as its button went down.
         .onMoveCommand { direction in
-            holds.sawMoveCommand(direction)
-            model.move(direction)
+            if remote.isSwipe(direction) { model.move(direction) }
         }
         .onExitCommand { model.back() }
         .onPlayPauseCommand { model.playPause() }
@@ -32,7 +33,7 @@ struct TVLiveGuide: View {
         // while the button is still down, so its release never also opens.
         .highPriorityGesture(LongPressGesture(minimumDuration: Self.holdDuration).onEnded { _ in model.hold() })
         .background {
-            TVLiveHoldRepeat(isActive: isFocused, holds: holds) { model.move($0) }
+            TVLiveArrowPresses(isActive: isFocused, remote: remote) { model.move($0) }
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
         }
@@ -73,72 +74,58 @@ private struct TVLiveCanvasHost: UIViewRepresentable {
     }
 }
 
-/// Which arrows are down, shared by the guide's move commands and its
-/// repeat timer so the two never step for the same thing twice.
+/// The arrows' side of the remote, shared by the guide's move commands and
+/// its press watcher.
 @MainActor
-final class TVLiveHolds {
-    /// When each arrow that's still down was pressed.
-    private var pressed: [MoveCommandDirection: TimeInterval] = [:]
-    /// The system turned out to repeat move commands itself while an arrow
-    /// is held, so the guide's own repeat stays off.
-    private(set) var systemRepeats = false
-    var onSystemRepeat: () -> Void = {}
+final class TVLiveRemote {
+    private var filter = TVLiveArrowFilter()
 
-    /// A move command that arrives well after its arrow went down, with the
-    /// arrow still down, can only be the system repeating.
-    private static let firstCommandWindow: TimeInterval = 0.3
-
-    func pressBegan(_ direction: MoveCommandDirection) {
-        pressed[direction] = ProcessInfo.processInfo.systemUptime
+    func arrowWentDown(_ direction: MoveCommandDirection, at time: TimeInterval) -> Bool {
+        filter.pressBegan(direction, at: time)
     }
 
-    func pressEnded(_ direction: MoveCommandDirection) {
-        pressed[direction] = nil
+    func arrowCameUp(_ direction: MoveCommandDirection) {
+        filter.pressEnded(direction, at: ProcessInfo.processInfo.systemUptime)
     }
 
-    func sawMoveCommand(_ direction: MoveCommandDirection) {
-        guard !systemRepeats, let began = pressed[direction],
-              ProcessInfo.processInfo.systemUptime - began > Self.firstCommandWindow else { return }
-        systemRepeats = true
-        onSystemRepeat()
+    func isSwipe(_ direction: MoveCommandDirection) -> Bool {
+        filter.counts(direction, at: ProcessInfo.processInfo.systemUptime)
     }
 }
 
-/// Keeps the box moving while a direction is held.
+/// Steps the guide as an arrow goes down and keeps it moving while the
+/// arrow is held.
 ///
-/// SwiftUI reports one move command for each press, however long the button
-/// stays down. This watches the arrows' press and release from the window,
-/// without recognising anything, so the first step is still the move
-/// command's, and adds the steps after it. Should a system start repeating
-/// move commands itself, `TVLiveHolds` notices the first one and this stops
-/// for good.
-private struct TVLiveHoldRepeat: UIViewRepresentable {
+/// SwiftUI's move command for an arrow press comes when the button comes
+/// up, once, however long it was held. So the press is watched from the
+/// window instead, with a recogniser that never recognises and so takes
+/// nothing from the focused button.
+private struct TVLiveArrowPresses: UIViewRepresentable {
     var isActive: Bool
-    let holds: TVLiveHolds
-    var onRepeat: (MoveCommandDirection) -> Void
+    let remote: TVLiveRemote
+    var onStep: (MoveCommandDirection) -> Void
 
-    func makeUIView(context: Context) -> TVLiveHoldRepeatView {
-        let view = TVLiveHoldRepeatView()
+    func makeUIView(context: Context) -> TVLiveArrowPressView {
+        let view = TVLiveArrowPressView()
         view.settings = self
-        holds.onSystemRepeat = { [weak view] in view?.stop() }
         return view
     }
 
-    func updateUIView(_ view: TVLiveHoldRepeatView, context: Context) {
+    func updateUIView(_ view: TVLiveArrowPressView, context: Context) {
         view.settings = self
         if !isActive { view.stop() }
     }
 }
 
-final class TVLiveHoldRepeatView: TVWindowRemoteObserverView {
-    fileprivate var settings = TVLiveHoldRepeat(isActive: false, holds: TVLiveHolds()) { _ in }
+final class TVLiveArrowPressView: TVWindowRemoteObserverView {
+    fileprivate var settings = TVLiveArrowPresses(isActive: false, remote: TVLiveRemote()) { _ in }
     override var isActive: Bool { settings.isActive }
 
-    /// How long a direction is held before it repeats, and how often then.
-    private static let firstDelay: TimeInterval = 0.5
+    /// How long an arrow is held before it repeats, and how often then.
+    private static let firstDelay: TimeInterval = 0.45
     private static let interval: TimeInterval = 0.13
 
-    private var held: TVPressCaptureView.ArrowDirection?
+    private var held: MoveCommandDirection?
     private var timer: Timer?
 
     override func buildRecognizers() -> [UIGestureRecognizer] {
@@ -150,8 +137,8 @@ final class TVLiveHoldRepeatView: TVWindowRemoteObserverView {
         presses.allowedTouchTypes = []
         presses.cancelsTouchesInView = false
         presses.delegate = self
-        presses.onBegan = { [weak self] arrow, _ in self?.began(arrow) }
-        presses.onEnded = { [weak self] arrow, _ in self?.ended(arrow) }
+        presses.onBegan = { [weak self] arrow, time in self?.began(Self.direction(arrow), at: time) }
+        presses.onEnded = { [weak self] arrow, _ in self?.ended(Self.direction(arrow)) }
         return [presses]
     }
 
@@ -159,7 +146,7 @@ final class TVLiveHoldRepeatView: TVWindowRemoteObserverView {
         stop()
     }
 
-    private func direction(_ arrow: TVPressCaptureView.ArrowDirection) -> MoveCommandDirection {
+    private static func direction(_ arrow: TVPressCaptureView.ArrowDirection) -> MoveCommandDirection {
         switch arrow {
         case .up: .up
         case .down: .down
@@ -168,11 +155,14 @@ final class TVLiveHoldRepeatView: TVWindowRemoteObserverView {
         }
     }
 
-    private func began(_ arrow: TVPressCaptureView.ArrowDirection) {
+    private func began(_ direction: MoveCommandDirection, at time: TimeInterval) {
         stop()
-        settings.holds.pressBegan(direction(arrow))
-        guard isActive, !settings.holds.systemRepeats else { return }
-        held = arrow
+        // Another control has the remote: the press is its own business.
+        guard isActive, settings.remote.arrowWentDown(direction, at: time) else { return }
+        settings.onStep(direction)
+        // The step may have handed the remote to the top bar.
+        guard isActive else { return }
+        held = direction
         let first = Timer(timeInterval: Self.firstDelay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.startRepeating() }
         }
@@ -195,12 +185,12 @@ final class TVLiveHoldRepeatView: TVWindowRemoteObserverView {
             stop()
             return
         }
-        settings.onRepeat(direction(held))
+        settings.onStep(held)
     }
 
-    private func ended(_ arrow: TVPressCaptureView.ArrowDirection) {
-        settings.holds.pressEnded(direction(arrow))
-        if held == arrow { stop() }
+    private func ended(_ direction: MoveCommandDirection) {
+        settings.remote.arrowCameUp(direction)
+        if held == direction { stop() }
     }
 
     func stop() {

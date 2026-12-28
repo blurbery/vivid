@@ -82,9 +82,12 @@ struct TVLiveChannelMenu: View {
         .padding(Self.padding)
         .frame(width: Self.width)
         .background {
+            // Frosted, so the guide's words don't show through the tint.
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .shadow(color: .black.opacity(0.6), radius: 40, y: 30)
             RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .fill(Color(red: 38 / 255, green: 38 / 255, blue: 41 / 255).opacity(0.94))
-                .shadow(color: .black.opacity(0.6), radius: 40, y: 30)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1)

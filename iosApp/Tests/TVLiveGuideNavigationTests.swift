@@ -1,4 +1,5 @@
 #if os(tvOS)
+import SwiftUI
 import XCTest
 @testable import VividTV
 
@@ -177,6 +178,64 @@ final class TVLiveGuideNavigationTests: XCTestCase {
         XCTAssertEqual(offset(.programme(later("a", 1).id), from: CGPoint(x: 686, y: 0)).x, 275 - 84)
         // A channel is back at now.
         XCTAssertEqual(offset(.channel("a"), from: CGPoint(x: 686, y: 0)), .zero)
+    }
+
+    // MARK: Arrow presses against swipes
+
+    func testAnArrowPressStepsOnceHoweverLongItIsHeld() {
+        var filter = TVLiveArrowFilter()
+        // A click: down, its move command as the button comes up, up.
+        XCTAssertTrue(filter.pressBegan(.right, at: 10))
+        XCTAssertFalse(filter.counts(.right, at: 10.01))
+        filter.pressEnded(.right, at: 10.01)
+        // Held for two seconds: the command comes at the end, and is still
+        // only the press's echo.
+        XCTAssertTrue(filter.pressBegan(.right, at: 11))
+        XCTAssertFalse(filter.counts(.right, at: 13))
+        filter.pressEnded(.right, at: 13)
+        // The command a moment after the release is the press's too.
+        XCTAssertTrue(filter.pressBegan(.down, at: 14))
+        filter.pressEnded(.down, at: 14.1)
+        XCTAssertFalse(filter.counts(.down, at: 14.3))
+    }
+
+    func testASwipeStepsForEveryMoveItSends() {
+        var filter = TVLiveArrowFilter()
+        XCTAssertTrue(filter.counts(.right, at: 1))
+        XCTAssertTrue(filter.counts(.right, at: 1.1))
+        XCTAssertTrue(filter.counts(.up, at: 1.2))
+        // A click, then a swipe the same way straight after it.
+        XCTAssertTrue(filter.pressBegan(.right, at: 2))
+        XCTAssertFalse(filter.counts(.right, at: 2.05))
+        filter.pressEnded(.right, at: 2.05)
+        XCTAssertTrue(filter.counts(.right, at: 2.2))
+        // Another arrow's press doesn't swallow this direction's swipe.
+        XCTAssertTrue(filter.pressBegan(.down, at: 3))
+        XCTAssertTrue(filter.counts(.left, at: 3.01))
+    }
+
+    func testAPressWhoseCommandNeverCameIsForgotten() {
+        var filter = TVLiveArrowFilter()
+        // Up from the first row hands the remote to the top bar, which
+        // hears the press's move command instead.
+        XCTAssertTrue(filter.pressBegan(.up, at: 5))
+        filter.pressEnded(.up, at: 5.1)
+        // Back in the guide later, a swipe up counts.
+        XCTAssertTrue(filter.counts(.up, at: 5.1 + TVLiveArrowFilter.grace + 0.01))
+        // While the arrow is still down, its command is waited for.
+        XCTAssertTrue(filter.pressBegan(.left, at: 20))
+        XCTAssertFalse(filter.counts(.left, at: 25))
+    }
+
+    func testAMoveCommandHeardBeforeItsPressCountsOnce() {
+        var filter = TVLiveArrowFilter()
+        // The command arrived first, for a button that went down at 30.
+        XCTAssertTrue(filter.counts(.right, at: 30.02))
+        XCTAssertFalse(filter.pressBegan(.right, at: 30))
+        filter.pressEnded(.right, at: 30.1)
+        // The next press is its own.
+        XCTAssertTrue(filter.pressBegan(.right, at: 31))
+        XCTAssertFalse(filter.counts(.right, at: 31.2))
     }
 
     func testRowsScrollAWholeRowAtATime() {

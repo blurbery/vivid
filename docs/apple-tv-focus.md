@@ -486,10 +486,12 @@ Rows of native buttons can do neither: the focus engine picks the nearest frame,
   The hold is a high-priority long press on the button, as on library cards, so it wins while the button is still down and its release never also opens.
 - Menu reopens full screen while something plays, and goes to the top menu when nothing does.
   Play/Pause pauses and resumes what's playing.
-- SwiftUI sends one move command for each press, however long an arrow is held, so `TVLiveHoldRepeat` adds the steps after the first.
-  It watches the arrows' press and release from the window with a recogniser that never recognises, starts repeating after half a second and then steps every 0.13 seconds until the arrow comes up.
-  The first step is always the move command's, so a swipe and a click still count once.
-  Should a system repeat move commands by itself, the first one that arrives with its arrow still down turns the guide's own repeat off for good, so the two never both step.
+- An arrow press steps as its button goes down and repeats while it is held.
+  `TVLiveArrowPresses` watches the arrows' press and release from the window with a recogniser that never recognises, so it takes nothing from the focused button; it steps at once, then after 0.45 seconds steps every 0.13 seconds until the arrow comes up.
+  SwiftUI also sends one move command for each arrow press, and in the tvOS 27.2 simulator it arrives as the button comes up, once, however long the arrow was held.
+  That command is the press's echo, so `TVLiveArrowFilter` drops it: it is owed one for each press, up to 0.6 seconds after the release.
+  A move command with no arrow press behind it is a swipe's, and steps.
+  As in the player, whichever of the two reports is heard first, a click counts once.
 - Each step is one 0.34-second glide, eased out.
   Its whole path, the words held beside the now line included, is handed to the render server as keyframes, so nothing runs per frame and a step that arrives mid-glide takes over from where the guide is on screen.
   With Reduce Motion the guide moves at once.
