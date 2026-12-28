@@ -184,6 +184,26 @@ final class LiveGuideCanvasTests: XCTestCase {
         XCTAssertEqual(canvas.currentProgramme("one")?.title.id, "alpha")
     }
 
+    func testAnotherTimeZoneRewritesEveryTimeWhereItIs() {
+        let old = NSTimeZone.default
+        defer { NSTimeZone.default = old }
+        NSTimeZone.default = TimeZone(identifier: "Australia/Sydney")!
+        let canvas = canvas(twoRows)
+        func words() -> [String] {
+            canvas.marksContainer.subviews.compactMap { $0 as? UILabel }.sorted { $0.layer.position.x < $1.layer.position.x }
+                .map { $0.attributedText?.string ?? "" }
+        }
+        func places() -> [CGFloat] { canvas.marksContainer.subviews.map(\.frame.minX).sorted() }
+        let before = words()
+        let were = places()
+        XCTAssertFalse(before.isEmpty)
+        // Whole hours apart, so the marks keep their places.
+        NSTimeZone.default = TimeZone(identifier: "Asia/Tokyo")!
+        canvas.redrawTimes()
+        XCTAssertNotEqual(words(), before)
+        XCTAssertEqual(places(), were)
+    }
+
     func testTheGuideCanBeDrawnRightToLeft() {
         let canvas = LiveGuideCanvas(metrics: metrics, mirrored: true)
         canvas.frame = CGRect(x: 0, y: 0, width: 1860, height: 582)
