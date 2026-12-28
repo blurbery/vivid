@@ -14,10 +14,11 @@ enum LiveWideText {
         return date.addingTimeInterval((step > 0 ? step : 60) + 0.05)
     }
 
-    /// The episode's overview, or the film's.
+    /// The episode's overview, or the film's, unless Hide Episode Spoilers
+    /// covers it.
+    @MainActor
     static func overview(_ programme: LiveProgramme) -> String? {
-        let text = programme.episode != nil ? programme.episode?.overview : programme.title.overview
-        guard let text, !text.isEmpty else { return nil }
+        guard let text = LiveSpoilers.overview(of: programme), !text.isEmpty else { return nil }
         return text
     }
 }

@@ -65,17 +65,20 @@ enum LiveGuideText {
     }
 
     /// What the guide calls a title: the film or series, or the episode on
-    /// a series' own channel.
+    /// a series' own channel, where Hide Episode Spoilers allows it.
+    @MainActor
     static func title(_ programme: LiveProgramme) -> String {
-        if isOwnSeries(programme), let episode = programme.episode { return episode.title }
-        return programme.title.title
+        isOwnSeries(programme) ? LiveSpoilers.title(of: programme) : programme.title.title
     }
 
     /// The line under a title's logo: "S1:E3 · Bliss", or "2025 · Horror,
     /// Mystery" for a film.
+    @MainActor
     static func detail(_ programme: LiveProgramme) -> String {
         if let episode = programme.episode {
-            return "\(episodeLabel(episode)) · \(episode.title)"
+            let hidesName = PlayerSettings.shared.hidesEpisodeTitles && LiveSpoilers.covers(episode)
+            let label = episodeLabel(episode)
+            return hidesName || episode.title.isEmpty ? label : "\(label) · \(episode.title)"
         }
         var parts: [String] = []
         if let year = programme.title.year { parts.append(String(year)) }
@@ -92,7 +95,7 @@ enum LiveGuideText {
         case .loading: String(localized: "Loading…")
         case .failed: String(localized: "Couldn’t Load", comment: "A Live channel whose titles couldn't be loaded")
         case .unavailable: String(localized: "Unavailable")
-        case .allWatched: String(localized: "Everything Watched",
+        case .allWatched: String(localized: "All Watched",
                                  comment: "A Live channel set to Unwatched Only whose titles have all been watched")
         case .empty: String(localized: "Nothing to Play", comment: "A Live channel with no titles that can play")
         }
