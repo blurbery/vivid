@@ -223,7 +223,8 @@ Its reports carry the real position, which Silo only shows in its list of what's
 Silo doesn't count a finished title either, so Vivid marks it watched through `/watched`, once for the title however many sessions it took, and again only if that request failed.
 No fallback is needed: Silo gained the field in the same change as the neutral Protocol V3 contract, and Vivid refuses to play from a server without that contract.
 An ordinary start leaves the field out, which is Silo's own policy.
-This was read from Silo's source and tested with a stand-in server, not against a live one.
+This was read from Silo's source and tested with a stand-in server.
+On 28 December 2026 a live Silo server kept its progress and history unchanged through the preview, full screen, the next title and Vivid being closed mid-title.
 
 ## Shared player boundary
 
