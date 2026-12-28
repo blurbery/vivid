@@ -1308,7 +1308,8 @@ The tab is off by default, and nothing below happens until its page is opened or
 #### What syncs
 
 Each server and profile has one list of channels, saved in the device's defaults as `vivid.liveChannels.v1.<server>.<profile>` and carried by the same vault.
-For each channel it holds what it plays, its name and options, a seed for its shuffle, and where it stood when its titles last changed.
+For each channel it holds what it plays, its name and options, a seed for its shuffle, and where it stood when its titles or order last changed.
+That includes the ID and times of the title that was on then, so it plays to its end on every device and after a restart.
 It never holds a timetable or any title details.
 
 Two copies merge channel by channel in [LiveChannelsDocument](../iosApp/iosApp/Live/LiveChannelsDocument.swift).
@@ -1333,9 +1334,10 @@ Devices that see the same library and the same synced channel show the same titl
   A channel made from one series plays all of its episodes each round, in order or in a new shuffle.
 - When titles come or go, what's on plays to its end and the round carries on from the same point, with each series at its next episode.
   A new title comes round in its turn, so later titles can move by its length.
-- A source with more than 24 series is split into sets of about 12, which take turns of at least two days.
+- A source with more than 24 series is split into sets of about 10 and never more than 12, which take turns of at least two days.
   Each set keeps its own time and carries on where its last turn ended, so every series airs and at most two sets are read at once.
-  Turns hand over where the end of one title and the start of another are closest, so the first title of a turn can lose a few minutes of its slot, and a few titles from the end of a set's last turn can air again at the start of its next.
+  Where Unwatched Only leaves sets with nothing to play, no more than 24 series are read in one go, and the search goes on half a minute later.
+  Turns hand over where the end of one title and the start of another are closest, or after six hours or so when titles are too long for that, so the first title of a turn can lose a few minutes of its slot, and a few titles from the end of a set's last turn can air again at the start of its next.
 - A title that won't play is left out for a day on that device only, and another from the same round, close to its length, takes its place.
 
 A title's length comes from the list it was read from.

@@ -122,6 +122,7 @@ struct LiveChannelsDocument: Codable, Equatable, Sendable {
         latest.channel?.anchor = theirs.anchor
         latest.channel?.rotation = theirs.rotation
         latest.channel?.positions = theirs.positions
+        latest.channel?.handover = theirs.handover
         latest.movedAt = other.movedAt
         return latest
     }
@@ -160,6 +161,7 @@ extension LiveChannel {
 
     fileprivate func isInSamePlace(as other: LiveChannel) -> Bool {
         hasSameOrder(as: other) && anchor == other.anchor && rotation == other.rotation && positions == other.positions
+            && handover == other.handover
     }
 }
 

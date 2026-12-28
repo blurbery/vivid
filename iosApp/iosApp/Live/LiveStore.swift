@@ -146,6 +146,9 @@ final class LiveStore {
     static let maxChannels = 10
     /// How far ahead the guide goes.
     nonisolated static let hoursAhead = 28
+    /// The furthest any guide asks for: the iPhone's keeps a few hours more
+    /// than it turns to.
+    nonisolated static let hoursAsked = 31
 
     enum Status: Equatable {
         case loading

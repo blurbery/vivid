@@ -63,9 +63,33 @@ struct LiveChannel: Codable, Identifiable, Hashable, Sendable {
     /// Where the channel stood when its titles last changed, by set. A
     /// channel without a rotation has one set, 0.
     var positions: [Int: LivePosition] = [:]
+    /// What was on when the channel last changed. It plays to its end even
+    /// when the new titles or order wouldn't have it there, on every device
+    /// and after a restart.
+    var handover: LiveHandover?
 
     var id: String { source.channelID }
     var name: String { options.name ?? sourceName }
+}
+
+struct LiveHandover: Codable, Hashable, Sendable {
+    struct Slot: Codable, Hashable, Sendable {
+        /// Seconds since 1970.
+        let start: Int
+        let end: Int
+        let contentID: String
+    }
+
+    var slots: [Slot]
+    /// Whose turn it was, for a channel that takes turns.
+    var turn: Int?
+
+    init(_ programmes: [LiveProgramme], turn: Int? = nil) {
+        self.turn = turn
+        slots = programmes.map {
+            Slot(start: Int($0.start.timeIntervalSince1970), end: Int($0.end.timeIntervalSince1970), contentID: $0.contentID)
+        }
+    }
 }
 
 /// A channel's place at one moment, from which every other moment follows.

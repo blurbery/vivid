@@ -11,8 +11,10 @@ struct LiveReading: Sendable {
 
 /// A stretch of a timetable worked out ahead, so reading it costs nothing.
 struct LiveWindow: Sendable {
-    /// Two hours past what the guide shows, so it's made again every two.
-    static let ahead: TimeInterval = Double(LiveStore.hoursAhead + 2) * 3600
+    /// Three hours past what any guide asks for, and made again two hours
+    /// later, so a guide never has to work one out itself.
+    static let ahead: TimeInterval = Double(LiveStore.hoursAsked + 3) * 3600
+    static let renewal: TimeInterval = 2 * 3600
     static let behind: TimeInterval = 2 * 3600
 
     var start = Date.distantPast
@@ -39,6 +41,8 @@ actor LiveWorker {
     /// After a failure, and before Silo's signed artwork links expire.
     static let retryDelay: TimeInterval = 5 * 60
     static let artworkLead: TimeInterval = 15 * 60
+    /// Between looks for a set with something left to play.
+    static let searchDelay: TimeInterval = 30
     /// A title that couldn't play is left out this long on this device.
     static let blockedFor: TimeInterval = 24 * 3600
     /// Films without a length that get their own read each time a line-up is
@@ -66,7 +70,7 @@ actor LiveWorker {
     /// to say what's on now.
     func saved(_ channel: LiveChannel, now: Date = Date()) async -> LiveReading? {
         guard let line = await lineup(channel.id) else { return nil }
-        var timeline = LiveTimeline(channel, pools: pools(line, channel, now: now))
+        var timeline = timeline(channel, line, now: now)
         guard !Self.isBehind(timeline, channel) else { return nil }
         timeline.block(await blockedNow(now))
         let reading = reading(timeline, line: line, now: now)
@@ -81,7 +85,7 @@ actor LiveWorker {
                  now: Date = Date()) async -> LiveReading? {
         let known = await lineup(channel.id)
         // What's on by the titles known so far, for any new ones to follow.
-        let before = showing?.renamed(channel) ?? known.map { LiveTimeline(channel, pools: pools($0, channel, now: now)) }
+        let before = showing?.renamed(channel) ?? known.map { timeline(channel, $0, now: now) }
         do {
             // Once is enough: two devices may never see quite the same titles.
             let isBehind = before.map { Self.isBehind($0, channel) } ?? false
@@ -101,17 +105,18 @@ actor LiveWorker {
                 channel.rotation = LiveRotation(line.titles)
                 channel.anchor = now
             }
-            let pools = try await loadedPools(&line, channel, force: force || catchesUp, now: now)
+            let (pools, isPartial) = try await loadedPools(&line, channel, force: force || catchesUp, now: now)
+            try Task.checkCancellation()
             if line != known { keep(line, for: channel.id) }
             let seconds = Int(now.timeIntervalSince1970)
             var timeline: LiveTimeline
             if let before, !before.isEmpty {
                 timeline = suits ? before.changing(to: pools, now: seconds) : before.handingOver(to: channel, pools: pools, now: seconds)
             } else {
-                timeline = LiveTimeline(channel, pools: pools)
+                timeline = LiveTimeline(channel, pools: pools, remembering: line.programmes(in: channel.handover, channelID: channel.id))
             }
             timeline.block(await blockedNow(now))
-            return Task.isCancelled ? nil : reading(timeline, line: line, now: now)
+            return Task.isCancelled ? nil : reading(timeline, line: line, isPartial: isPartial, now: now)
         } catch {
             if Task.isCancelled || error is CancellationError { return nil }
             return await failed(channel, error, known: known, before: before, now: now)
@@ -135,14 +140,24 @@ actor LiveWorker {
         return reading
     }
 
-    private func reading(_ timeline: LiveTimeline, line: LiveLineup, now: Date) -> LiveReading {
+    /// The channel as its saved line-up has it.
+    private func timeline(_ channel: LiveChannel, _ line: LiveLineup, now: Date) -> LiveTimeline {
+        LiveTimeline(channel, pools: pools(line, channel, now: now), remembering: line.programmes(in: channel.handover, channelID: channel.id))
+    }
+
+    /// `isPartial` when there are more sets to look through for something to
+    /// play. The rest wait for the next look, soon after.
+    private func reading(_ timeline: LiveTimeline, line: LiveLineup, isPartial: Bool = false, now: Date) -> LiveReading {
+        let soon = now.addingTimeInterval(Self.searchDelay)
+        if isPartial, timeline.isEmpty { return LiveReading(status: .loading, checkAt: soon) }
         let again = line.titlesReadAt.addingTimeInterval(Self.refreshInterval(timeline.channel))
         guard !timeline.isEmpty else {
             let isWatched = timeline.channel.options.unwatchedOnly && line.isPlayable
             return LiveReading(status: isWatched ? .allWatched : .empty, checkAt: again)
         }
         let window = LiveWindow(timeline, now: now)
-        let short = window.end.addingTimeInterval(-Double(LiveStore.hoursAhead) * 3600)
+        let short = now.addingTimeInterval(LiveWindow.renewal)
+        if isPartial { return LiveReading(status: .ready, timeline: timeline, window: window, checkAt: soon) }
         let next = min(short, again, Self.artworkEnds(window) ?? short)
         return LiveReading(status: .ready, timeline: timeline, window: window, checkAt: max(next, now.addingTimeInterval(Self.retryDelay)))
     }
@@ -182,12 +197,13 @@ actor LiveWorker {
     func changed(_ old: LiveChannel, to channel: LiveChannel, showing: LiveTimeline?, now: Date = Date()) async throws -> LiveReading? {
         guard var line = await lineup(old.id) else { return nil }
         let seconds = Int(now.timeIntervalSince1970)
-        let before = showing ?? LiveTimeline(old, pools: pools(line, old, now: now))
-        let pools = try await loadedPools(&line, channel, force: false, now: now)
+        let before = showing ?? timeline(old, line, now: now)
+        let (pools, isPartial) = try await loadedPools(&line, channel, force: false, now: now)
+        try Task.checkCancellation()
         keep(line, for: channel.id)
         var timeline = before.following(channel, pools: pools, now: seconds)
         timeline.block(await blockedNow(now))
-        return reading(timeline, line: line, now: now)
+        return reading(timeline, line: line, isPartial: isPartial, now: now)
     }
 
     // MARK: Line-ups
@@ -241,15 +257,21 @@ actor LiveWorker {
         var pools: [Int: LivePool] = [:]
         for set in sets ?? Self.sets(channel, now: now) {
             // Half a set would give other titles than the whole one.
-            guard Self.series(in: line, channel, sets: [set]).allSatisfy({ line.episodes[$0] != nil }) else { continue }
+            var playing = channel
+            playing.options.unwatchedOnly = (variant ?? LiveVariant(channel)).unwatchedOnly
+            guard Self.series(in: line, playing, sets: [set]).allSatisfy({ line.episodes[$0] != nil }) else { continue }
             pools[set] = LivePool(line, variant: variant ?? LiveVariant(channel), seed: channel.seed, rotation: channel.rotation, set: set)
         }
         return pools
     }
 
-    private static func series(in line: LiveLineup, _ channel: LiveChannel, sets: Set<Int>) -> [String] {
-        line.titles.filter { title in
-            title.kind == .series && (channel.rotation.map { sets.contains($0.set(of: title.id, seed: channel.seed)) } ?? true)
+    /// The series whose episodes these sets need. With Unwatched Only a
+    /// finished one plays nothing, so it isn't read.
+    private static func series(in line: LiveLineup, _ channel: LiveChannel, sets: Set<Int>, everything: Bool = false) -> [String] {
+        let own = channel.rotation?.sets(for: line.titles, seed: channel.seed)
+        return line.titles.filter { title in
+            guard title.kind == .series, everything || !(channel.options.unwatchedOnly && title.isWatched) else { return false }
+            return own.map { sets.contains($0[title.id] ?? 0) } ?? true
         }.map(\.id)
     }
 
@@ -258,13 +280,24 @@ actor LiveWorker {
     }
 
     /// The sets on now and next, with their series' episodes read. A set that
-    /// turns out to have nothing to play brings in the one that stands in.
-    private func loadedPools(_ line: inout LiveLineup, _ channel: LiveChannel, force: Bool, now: Date) async throws -> [Int: LivePool] {
+    /// turns out to have nothing to play brings in the one that stands in,
+    /// but never more than two sets' worth of reading in one go: a studio
+    /// watched nearly to the end is looked through a little at a time.
+    private func loadedPools(_ line: inout LiveLineup, _ channel: LiveChannel, everything: Bool = false, force: Bool,
+                             now: Date) async throws -> (pools: [Int: LivePool], isPartial: Bool) {
         var loaded: [Int: LivePool] = [:]
+        var read = 0, isPartial = false
         while true {
             let sets = Self.sets(channel, now: now) { loaded[$0]?.isEmpty == true }.subtracting(loaded.keys)
             guard !sets.isEmpty else { break }
-            try await readEpisodes(&line, of: Self.series(in: line, channel, sets: sets), after: Self.refreshInterval(channel), force: force, now: now)
+            let due = Self.due(line, Self.series(in: line, channel, sets: sets, everything: everything),
+                               after: Self.refreshInterval(channel), force: force, now: now)
+            read += due.count
+            if !loaded.isEmpty, read > LiveRotation.seriesLimit {
+                isPartial = true
+                break
+            }
+            try await readEpisodes(&line, of: due, force: force, now: now)
             let made = pools(line, channel, sets: sets, now: now)
             guard !made.isEmpty else { break }
             loaded.merge(made) { _, new in new }
@@ -277,17 +310,20 @@ actor LiveWorker {
                 line.episodesReadAt[series] = nil
             }
         }
-        return loaded
+        return (loaded, isPartial)
     }
 
-    /// Any series that fails fails the whole read, so a channel never quietly
-    /// loses part of its library.
-    private func readEpisodes(_ line: inout LiveLineup, of series: [String], after age: TimeInterval, force: Bool, now: Date) async throws {
-        let due = series.filter { id in
+    private static func due(_ line: LiveLineup, _ series: [String], after age: TimeInterval, force: Bool, now: Date) -> [String] {
+        series.filter { id in
             guard !line.listedSeries.contains(id) else { return false }
             guard !force, line.episodes[id] != nil, let readAt = line.episodesReadAt[id] else { return true }
             return now.timeIntervalSince(readAt) >= age || readAt > now
         }
+    }
+
+    /// Any series that fails fails the whole read, so a channel never quietly
+    /// loses part of its library.
+    private func readEpisodes(_ line: inout LiveLineup, of due: [String], force: Bool, now: Date) async throws {
         guard !due.isEmpty else { return }
         let server = server, auth = try await server.signIn()
         try await withThrowingTaskGroup(of: (String, LiveServer.SeriesEpisodes).self) { group in
@@ -405,7 +441,7 @@ actor LiveWorker {
             line = try await readTitles(candidate.source, previous: known, now: now)
         }
         if isNew, !isSeries { channel.rotation = LiveRotation(line.titles) }
-        _ = try await loadedPools(&line, channel, force: isSeries && isEnding, now: now)
+        _ = try await loadedPools(&line, channel, everything: true, force: isSeries && isEnding, now: now)
         // The edited channel keeps the titles it's showing until it's next
         // read, so opening the set-up never moves it.
         var pools: [LiveVariant: [Int: LivePool]] = [:]
