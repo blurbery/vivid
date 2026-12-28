@@ -15,6 +15,9 @@ targets:
       # How the remote moves through Live's guide, and its page's sums.
       - path: Tests/TVLiveGuideNavigationTests.swift
       - path: Tests/TVLiveLayoutTests.swift
+      # What the Apple TV page does while nobody presses anything.
+      - path: Tests/TVLiveModelTests.swift
+      - path: Tests/LivePageSupport.swift
       # A phone starting a title on this Apple TV through Silo.
       - path: Tests/PlayOnReceiverTests.swift
       # Live's player: what it plays, and that it leaves no trace.

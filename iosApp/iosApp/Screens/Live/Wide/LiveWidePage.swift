@@ -5,8 +5,7 @@ import SwiftUI
 /// top, the guide under them with the now line dividing what's on from the
 /// rest of the evening.
 struct LiveWidePage: View {
-    @State private var sheet: LiveSheet?
-    @State private var flight = LiveLineUpFlight()
+    let desk: LiveDesk
     @State private var guide = LiveWideGuideController()
     /// Moves on as the words about what's on need to change.
     @State private var now = Date.now
@@ -48,12 +47,10 @@ struct LiveWidePage: View {
         .ignoresSafeArea(.container, edges: .vertical)
         .background(Color.black.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .liveSheets($sheet, flight: flight) { channel in
-            guide.reveal(added: channel.id)
-        }
         .onAppear {
             // The line-up's cards land where the guide says their titles are.
-            flight.target = { [guide] id in guide.titleFrame(for: id) }
+            desk.flight.target = { [guide] id in guide.titleFrame(for: id) }
+            desk.reveal = { [guide] channel in guide.reveal(added: channel.id) }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = .now }
@@ -81,11 +78,11 @@ struct LiveWidePage: View {
             // full screen. A channel that couldn't load tries again.
             if store.status(id) == .failed { store.retry(id) } else { LivePlayback.shared.press(channel: id) }
         case .programme(let programme):
-            sheet = .programme(programme)
+            desk.sheet = .programme(programme)
         case .edit(let id):
-            if let channel = store.channel(id) { sheet = .edit(channel) }
+            if let channel = store.channel(id) { desk.sheet = .edit(channel) }
         case .add:
-            sheet = .add
+            desk.sheet = .add
         }
     }
 

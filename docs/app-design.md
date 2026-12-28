@@ -558,8 +558,12 @@ The page's own width decides, so folding the Duo, Split View and resizing a Stag
 - **Larger text:** the words at the top grow with the text size and give up the overview, then the channel's name, before anything is cut off.
   The guide's rows and words grow by half as much, because the names, what's on and the time left share one column of fixed width and growing them all the way leaves no room for the title; its widths and scale stay, so it still lines up with the preview.
 - **VoiceOver:** each channel is one element that reads its name, what's on and the time left, and is marked selected while it plays.
+  Swiping up or down moves through its titles, and the guide with them: every channel then reads its title and start at that moment, a double tap opens a later title's sheet, and the guide stays at that moment until it has passed.
   Its actions are the channel menu's: Start Over, Back to Live, Edit Channel, Shuffle Again, Move Up, Move Down and Remove.
-  Scrolling with three fingers moves a screen at a time and reads the time now under the now line, and while the guide is scrolled on, a Now button returns it.
+  Scrolling with three fingers moves a screen at a time and reads the time now beside the now line, which is the moment the channels then read, and while the guide is scrolled on, a Now button returns it.
+- **Folding and resizing:** the page's width picks this layout or the iPhone's, and the player and the open sheet belong to the page above both.
+  Folding the Duo or resizing a window changes the guide under a sheet and keeps a half-finished set-up, with its name and options, as it was.
+- **A set-up that can't be saved:** when another device has taken the last place meanwhile, the sheet stays open with everything that was chosen and says why under its main button.
 - **Hardware keyboard:** the channels and Add Channel take the keyboard's focus, and Return or Space presses the focused one.
 - **The Duo's side strip:** in landscape the page keeps to the width beside the strip and takes its proportions from that width.
   Live never sends the Duo a rotation request.

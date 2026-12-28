@@ -37,6 +37,13 @@ struct LiveWideHeadline: View {
         let logo: UIImage?
     }
 
+    /// What the words depend on: all of the title, not only its place in the
+    /// timetable, as another episode can take the same place.
+    struct Key: Equatable {
+        let subject: LiveWideSubject?
+        let route: String
+    }
+
     @State private var resolved: Resolved?
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -48,7 +55,7 @@ struct LiveWideHeadline: View {
         let wanted = hasChannels ? subject : nil
         // Read here, so a move to another of the server's addresses loads
         // the logo again.
-        let key = "\(wanted?.programme.id ?? "")|\(wanted?.channelName ?? "")|\(wanted?.programme.title.logoURL ?? "")|\(ServerRegistry.shared.activeServerRoute)"
+        let key = Key(subject: wanted, route: ServerRegistry.shared.activeServerRoute)
         // Always something to hang the loading on, even before the first
         // words are ready.
         ZStack(alignment: .bottomLeading) {
