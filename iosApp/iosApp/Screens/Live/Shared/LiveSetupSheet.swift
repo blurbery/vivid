@@ -90,6 +90,7 @@ struct LiveSetupPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .vividScrollContentBackgroundHidden()
         .background(Color.clear)
+        .containerBackground(.clear, for: .navigation)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             if showsClose { VividSheetCloseItem { dismiss() } }
@@ -217,7 +218,7 @@ struct LiveEditSheet: View {
                     .toolbar { VividSheetCloseItem { dismiss() } }
             }
         }
-        .vividGlassSheet(startsTall: true)
+        .liveGlassSheet(startsTall: true)
         .task(id: attempts) {
             failed = false
             do {
@@ -294,7 +295,7 @@ struct LiveProgrammeSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { VividSheetCloseItem { dismiss() } }
         }
-        .vividGlassSheet()
+        .liveGlassSheet()
     }
 
     /// An episode's number and name, or a film's year and genres.
