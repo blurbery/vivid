@@ -122,6 +122,9 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
     override func layoutSubviews() {
         super.layoutSubviews()
         guard clockScroller.frame.size != bounds.size else { return }
+        // The scroll view moves its own offset to fit a new size, which isn't
+        // a turn of the clock.
+        isMovingScroller = true
         clockScroller.frame = bounds
         layoutPane()
         moveScroller()
@@ -129,6 +132,8 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
 
     private func layoutPane() {
         guard let metrics = input?.metrics else { return }
+        isMovingScroller = true
+        defer { isMovingScroller = false }
         let size = bounds.size
         clockScroller.contentSize = CGSize(width: size.width + furthest, height: size.height)
         pane.bounds = CGRect(origin: .zero, size: size)

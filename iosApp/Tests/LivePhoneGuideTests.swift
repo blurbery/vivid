@@ -116,23 +116,27 @@ final class LivePhoneGuideTests: XCTestCase {
         private(set) var view: LivePhoneGuideView!
         let model = LivePhoneGuideModel()
 
-        init(at time: Date) {
+        init(at time: Date, isRightToLeft: Bool = false) {
             self.time = time
             view = LivePhoneGuideView(model: model, clock: { [unowned self] in self.time }, programmes: { [unowned self] in
                 self.asked += 1
                 return LivePhoneGuideTests.endless($0, $1, $2)
             })
-            view.frame = CGRect(x: 0, y: 0, width: 402, height: 500)
-            view.layoutIfNeeded()
             let rows = ["a", "b"].map { brand in
                 LivePhoneGuideRowState(
                     channel: LiveChannel(source: .studio(brandID: brand), sourceName: brand, seed: 1, anchor: time), status: .ready, revision: 0
                 )
             }
             let metrics = LivePhoneGuideMetrics(
-                width: 402, leading: 0, timeStart: 190, isShort: false, typeSize: .large, isRightToLeft: false
+                width: 402, leading: 0, timeStart: 190, isShort: false, typeSize: .large, isRightToLeft: isRightToLeft
             )
             view.apply(LivePhoneGuideInput(rows: rows, playing: nil, metrics: metrics, bottomRoom: 104, restingTop: 0, isActive: true))
+            resize(width: 402)
+        }
+
+        func resize(width: CGFloat) {
+            view.frame = CGRect(x: 0, y: 0, width: width, height: 500)
+            view.layoutIfNeeded()
         }
 
         var titles: [String] { view.rows.keys.sorted().map { view.rows[$0]?.currentProgramme?.title.title ?? "" } }
@@ -197,6 +201,20 @@ final class LivePhoneGuideTests: XCTestCase {
         XCTAssertEqual(guide.view.moment, guide.time)
         XCTAssertFalse(guide.model.isTurned)
         XCTAssertEqual(guide.titles, Self.expected(at: guide.time))
+    }
+
+    /// The scroll view fits its offset to a new size by itself, which once
+    /// opened the page hours ahead.
+    @MainActor
+    func testLayingOutNeverTurnsTheClock() {
+        for isRightToLeft in [false, true] {
+            let guide = Guide(at: now, isRightToLeft: isRightToLeft)
+            for width in [402.0, 690, 320, 402] {
+                guide.resize(width: width)
+                XCTAssertEqual(guide.view.moment, now, "\(width) \(isRightToLeft)")
+                XCTAssertFalse(guide.model.isTurned)
+            }
+        }
     }
 
     @MainActor
