@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A collection's stacked posters, a series' poster, a studio's name or a
+/// A collection's stacked posters, a series' poster, a studio's logo or a
 /// person's photo, as the pickers show it. It fills the width it's given and
 /// keeps its kind's shape. The name under it belongs to the caller.
 ///
@@ -92,20 +92,35 @@ struct LiveSourceTile: View {
 
     // MARK: Studio or network
 
+    /// The logo Home's tiles use, at their proportions. A studio Home doesn't
+    /// know, as in the demo library, shows its name.
     private var brand: some View {
         Self.plate
             .aspectRatio(16 / 9, contentMode: .fit)
             .overlay {
-                Text(candidate.name)
-                    .font(.system(size: Self.brandSize, weight: .bold))
-                    .foregroundStyle(Color.vividTextStrong)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
-                    .padding(.horizontal, Self.brandSize / 2)
+                if case .studio(let id) = candidate.source, let known = StudiosNetworksStore.shared.brand(id) {
+                    GeometryReader { proxy in
+                        StudioNetworkLogo(brand: known, url: StudiosNetworksStore.shared.results[id]?.logoURL)
+                            .frame(maxWidth: proxy.size.width * 0.62,
+                                   maxHeight: proxy.size.height * 0.42 * known.logoHeightScale)
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                    }
+                } else {
+                    brandName
+                }
             }
             .clipShape(shape)
             .overlay(shape.strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+    }
+
+    private var brandName: some View {
+        Text(candidate.name)
+            .font(.system(size: Self.brandSize, weight: .bold))
+            .foregroundStyle(Color.vividTextStrong)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, Self.brandSize / 2)
     }
 
     // MARK: Person
