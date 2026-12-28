@@ -71,11 +71,16 @@ struct LiveWideGuide: UIViewRepresentable {
     let onRequest: (LiveWideGuideRequest) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var settings = PlayerSettings.shared
+
+    /// Hide Episode Spoilers, as far as the guide's episode names go.
+    private var spoilers: String { "\(settings.episodeSpoilerScope) \(settings.hidesEpisodeTitles)" }
 
     func makeUIView(context: Context) -> LiveWideGuideView {
         let view = LiveWideGuideView(metrics: metrics)
         controller.view = view
         view.onRequest = onRequest
+        view.update(spoilers: spoilers)
         view.update(content: content)
         return view
     }
@@ -84,6 +89,7 @@ struct LiveWideGuide: UIViewRepresentable {
         controller.view = view
         view.onRequest = onRequest
         view.update(metrics: metrics)
+        view.update(spoilers: spoilers)
         view.update(content: content)
     }
 
@@ -224,6 +230,17 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         canvas.metrics = metrics
         position = CGPoint(x: minutes * metrics.pointsPerMinute, y: rows * metrics.rowHeight)
         syncScrollView()
+    }
+
+    private var spoilers: String?
+
+    /// Draws the words again when Hide Episode Spoilers changes what an
+    /// episode may be called.
+    func update(spoilers next: String) {
+        guard next != spoilers else { return }
+        let isFirst = spoilers == nil
+        spoilers = next
+        if !isFirst { canvas.redrawWords() }
     }
 
     func update(content next: LiveWideGuideContent) {
@@ -382,6 +399,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         // A new day, time zone or clock style changes every time shown.
         guard window != nil else { return }
         readRows()
+        canvas.redrawWords()
     }
 
     // MARK: Scrolling
