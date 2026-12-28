@@ -20,10 +20,25 @@ struct TVLiveAddTray: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onExitCommand { model.leaveDesk() }
-        .onChange(of: focus.wrappedValue) { _, target in
-            guard case .tile(let id)? = target, let candidate = catalogue.candidates.first(where: { $0.id == id }) else { return }
-            model.focused(candidate)
+        .onChange(of: described, initial: true) { _, candidate in
+            if let candidate { model.focused(candidate) }
         }
+    }
+
+    /// The tile the words above are about, as the catalogue has it now: the
+    /// one in focus, or the last one while search or a kind has the remote.
+    /// What's in a collection can arrive after its tile took focus, and is
+    /// only ever looked for on this one.
+    private var described: LiveCandidate? {
+        let id: String
+        if case .tile(let tile)? = focus.wrappedValue {
+            id = tile
+        } else if case .source(let candidate) = model.subject {
+            id = candidate.id
+        } else {
+            return nil
+        }
+        return catalogue.candidates.first { $0.id == id }
     }
 
     // MARK: Search and kinds
@@ -181,7 +196,7 @@ struct TVLiveAddTray: View {
                             tile(candidate)
                                 .id(candidate.id)
                                 .onAppear { catalogue.reached(candidate) }
-                                .task { await catalogue.loadPosters(for: candidate) }
+                                .task { await catalogue.loadContents(for: candidate) }
                         }
                     }
                     .padding(.trailing, 90)

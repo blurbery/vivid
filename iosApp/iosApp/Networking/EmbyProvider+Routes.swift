@@ -126,6 +126,10 @@ extension EmbyAdapter {
         if let id = route.capture("collections/*/items"), method == "GET" {
             return try await collectionItems(id, offset: query["offset"] ?? "0", limit: query["limit"] ?? "200")
         }
+        // What the user has watched, for the titles Live's picker opens on.
+        if path == "/api/v1/history", method == "GET" {
+            return try await items(query: Self.historyQuery(limit: query["limit"] ?? "100"), showsSeriesPosters: true)
+        }
         // Library's Playlists, in `EmbyProvider+Playlists.swift`.
         if path == "/api/v1/playlists", method == "GET" {
             return try await playlists()
@@ -305,6 +309,14 @@ extension EmbyAdapter {
         "Fields": "PremiereDate,Overview,MediaSources,UserData", "IsMissing": "false", "Recursive": "false",
         "IncludeItemTypes": "Episode", "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
     ]
+
+    /// Films and episodes the user has watched, the last one first.
+    static func historyQuery(limit: String) -> [String: String] {
+        [
+            "IncludeItemTypes": "Movie,Episode", "Filters": "IsPlayed", "SortBy": "DatePlayed", "SortOrder": "Descending",
+            "Limit": limit, "Fields": "ProductionYear,Overview,Genres", "EnableTotalRecordCount": "false",
+        ]
+    }
 
     /// An item's files for the download menus.
     static let fileFields = "MediaSources,MediaStreams"

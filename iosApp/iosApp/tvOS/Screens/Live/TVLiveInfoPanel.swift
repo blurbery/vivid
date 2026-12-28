@@ -37,7 +37,8 @@ struct TVLiveInfoPanel: View {
         case .programme(let programme): "p.\(programme.id)"
         case .channel(let id, _, let status): "c.\(id).\(status)"
         case .invite: "invite.\(store.channels.count)"
-        case .source(let candidate): "s.\(candidate.id)"
+        // What's in it can come a moment later, and comes up the same way.
+        case .source(let candidate): "s.\(candidate.id)\(candidate.contents == nil ? "" : "+")"
         }
     }
 
@@ -170,15 +171,21 @@ struct TVLiveInfoPanel: View {
     private func sourceWords(_ candidate: LiveCandidate) -> some View {
         let draft = model.setup?.draft.id == candidate.id ? model.setup?.draft : nil
         eyebrow(Self.kindName(candidate.source.kind))
-        big(model.setup?.options.name ?? candidate.name)
+        let series = candidate.source.kind == .series && model.setup == nil ? candidate.contents?.lead : nil
+        if let series {
+            logo(series)
+        } else {
+            big(model.setup?.options.name ?? candidate.name)
+        }
         if let size = Self.size(of: candidate, draft: draft) {
-            secondLine(size, topGap: 10)
+            // As far under a logo as an episode's line is on the guide.
+            secondLine(size, topGap: series?.logoURL == nil ? 10 : 22)
         }
         if model.failedCandidateID == candidate.id {
             paragraph(String(localized: "Couldn’t load this. Try again.",
                              comment: "Shown when a collection, series, studio or person couldn't be read to make a Live channel"),
                       topGap: 10)
-        } else if let draft, let holds = Self.contents(of: draft) {
+        } else if let holds = draft.map(Self.contents(of:)) ?? candidate.contents.flatMap(Self.words(for:)) {
             paragraph(holds, topGap: 10)
         }
     }
@@ -192,12 +199,13 @@ struct TVLiveInfoPanel: View {
         }
     }
 
-    /// "5 titles · 29 hours". The hours are known once the channel is read.
+    /// "5 titles · 29 hours". The hours show once every title's length is
+    /// known, which for some only comes with reading the whole channel.
     static func size(of candidate: LiveCandidate, draft: LiveDraft?) -> String? {
-        guard let count = draft?.count ?? candidate.count else { return nil }
+        guard let count = draft?.count ?? candidate.contents?.count ?? candidate.count else { return nil }
         let isSeries = candidate.source.kind == .series
         let counted = isSeries ? String(localized: "\(count) episodes") : String(localized: "\(count) titles")
-        guard let seconds = draft?.totalSeconds, seconds > 0 else { return counted }
+        guard let seconds = draft?.totalSeconds ?? candidate.contents?.seconds, seconds > 0 else { return counted }
         let minutes = seconds / 60
         let long = minutes > 4320
             ? String(localized: "\(Int((minutes / 1440).rounded())) days", comment: "How long a Live channel's titles run for in all")
@@ -208,14 +216,27 @@ struct TVLiveInfoPanel: View {
     /// A series' overview, or the first few titles by name.
     static func contents(of draft: LiveDraft) -> String? {
         if draft.candidate.source.kind == .series { return draft.titles.first?.overview }
-        let names = draft.titles.map(\.title)
+        return listing(draft.titles.prefix(4).map(\.title), of: draft.titles.count)
+    }
+
+    static func words(for contents: LiveCandidate.Contents) -> String? {
+        contents.names.isEmpty ? contents.lead?.overview : listing(contents.names, of: contents.count)
+    }
+
+    /// The first few of `total` titles. All of them when there are four or
+    /// fewer.
+    private static func listing(_ names: [String], of total: Int?) -> String? {
         guard !names.isEmpty else { return nil }
-        if names.count > 4 {
-            let first = names.prefix(3).joined(separator: ", ")
-            return String(localized: "\(first) and \(names.count - 3) more",
-                          comment: "The first few titles on a Live channel, then how many more there are")
+        if let total, total <= 4, names.count >= total { return names.formatted(.list(type: .and, width: .narrow)) }
+        // Plain commas: some languages end a list with their own "and".
+        let first = names.prefix(3)
+        let shown = first.joined(separator: ", ")
+        guard let total, total > first.count else {
+            return String(localized: "\(shown) and more",
+                          comment: "The first few titles in something a Live channel can be made from, when how many more there are isn't known")
         }
-        return names.formatted(.list(type: .and))
+        return String(localized: "\(shown) and \(total - first.count) more",
+                      comment: "The first few titles on a Live channel, then how many more there are")
     }
 
     static func explanation(for status: LiveStore.Status) -> String {

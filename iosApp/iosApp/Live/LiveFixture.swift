@@ -47,7 +47,15 @@ final class LiveFixture {
             }
             let posters = entry.titles.prefix(3).compactMap { titles[$0]?.posterURL }.map { LiveCandidate.Artwork(url: $0) }
             let count = entry.kind == .series ? episodes[entry.id]?.count : entry.titles.count
-            candidates.append(LiveCandidate(source: source, name: entry.name, posters: posters, count: count))
+            // Series and people come with what's in them, as they do from a
+            // server. Collections and studios are looked at as they appear.
+            let own = entry.titles.compactMap { titles[$0] }
+            let contents: LiveCandidate.Contents? = switch entry.kind {
+            case .series: own.first.map(LiveCandidate.Contents.init(series:))
+            case .person: .init(own, count: nil, isWhole: true)
+            case .collection, .studio: nil
+            }
+            candidates.append(LiveCandidate(source: source, name: entry.name, posters: posters, count: count, contents: contents))
             titleIDs[source.channelID] = entry.titles
         }
         self.candidates = candidates
@@ -59,6 +67,14 @@ final class LiveFixture {
             guard let candidate = candidates.first(where: { $0.source.channelID.hasSuffix(".\(id)") }) else { return nil }
             return LiveChannel(source: candidate.source, sourceName: candidate.name, seed: UInt64(index + 7), anchor: anchor)
         }
+    }
+
+    /// The first few titles, as a server's page of six would give them.
+    func look(at source: LiveSource) -> LiveCandidate.Look {
+        let ids = titleIDs[source.channelID] ?? []
+        let first = ids.prefix(6).compactMap { titles[$0] }
+        let posters = first.compactMap(\.posterURL).prefix(3).map { LiveCandidate.Artwork(url: $0) }
+        return .init(posters: posters, contents: .init(first, count: ids.count, isWhole: ids.count <= 6))
     }
 
     /// Runs the real store on this library. Nothing is read from or saved to
@@ -75,12 +91,14 @@ final class LiveFixture {
                 return title
             },
             season: { _, _ in nil },
-            posters: { source, _ in candidates.first { $0.source == source }?.posters ?? [] },
+            look: { source, _ in await self.look(at: source) },
             series: { query, _, _, _ in
                 .init(candidates: candidates.filter { $0.source.kind == .series && Self.matches($0, query) }, nextOffset: 0, hasMore: false)
             },
             people: { query, _ in candidates.filter { $0.source.kind == .person && Self.matches($0, query) } },
-            notablePeople: { _ in candidates.filter { $0.source.kind == .person } },
+            own: { _ in .init(watched: titles.values.filter(\.isWatched).sorted { $0.id < $1.id }) },
+            bestRated: { _ in [] },
+            leads: { _, _, _ in candidates.filter { $0.source.kind == .person } },
             playlists: { _ in [] }
         )
         return LiveEnvironment(

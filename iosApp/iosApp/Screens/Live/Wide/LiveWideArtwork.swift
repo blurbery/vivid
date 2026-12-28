@@ -22,6 +22,9 @@ enum LiveWideImage {
 struct LiveWideArtwork: View {
     let title: LiveTitle?
     let size: CGSize
+    /// How far the picture runs on past its box, under the open Duo's side
+    /// strip.
+    var bleed: CGFloat = 0
 
     private struct Picture: Equatable {
         let key: String
@@ -51,7 +54,7 @@ struct LiveWideArtwork: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             if let picture {
-                let frame = Self.placement(of: picture, in: size, mirrored: layoutDirection == .rightToLeft)
+                let frame = Self.placement(of: picture, in: size, bleed: bleed, mirrored: layoutDirection == .rightToLeft)
                 Image(uiImage: picture.image)
                     .resizable()
                     .interpolation(.high)
@@ -71,13 +74,13 @@ struct LiveWideArtwork: View {
                     ))
             }
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .frame(width: size.width + bleed, height: size.height, alignment: .topLeading)
         .clipped()
         .mask(LinearGradient(
             stops: [
-                .init(color: .clear, location: 0.05),
-                .init(color: .black.opacity(0.42), location: 0.42),
-                .init(color: .black, location: 0.68),
+                .init(color: .clear, location: 0.05 * boxShare),
+                .init(color: .black.opacity(0.42), location: 0.42 * boxShare),
+                .init(color: .black, location: 0.68 * boxShare),
             ],
             startPoint: .leading, endPoint: .trailing
         ))
@@ -96,6 +99,10 @@ struct LiveWideArtwork: View {
             if !Task.isCancelled, let picture, picture.titleID != title?.id { show(nil) }
         }
     }
+
+    /// The box's share of the width with its bleed, so the fade towards the
+    /// words stays where it is.
+    private var boxShare: CGFloat { size.width > 0 ? size.width / (size.width + bleed) : 1 }
 
     private func load(key: String) async {
         guard let raw = title?.backdropURL, !raw.isEmpty, size.width > 0 else {
@@ -129,14 +136,14 @@ struct LiveWideArtwork: View {
     /// The picture's frame in the box, measured from the box's leading edge.
     /// It's at least three quarters of the box wide, tall enough to cover it,
     /// and wide enough to reach the far edge with its subject on the target.
-    private static func placement(of picture: Picture, in box: CGSize, mirrored: Bool) -> CGRect {
+    private static func placement(of picture: Picture, in box: CGSize, bleed: CGFloat, mirrored: Bool) -> CGRect {
         let image = picture.image.size
         guard image.width > 0, image.height > 0, box.width > 0 else { return CGRect(origin: .zero, size: box) }
         let ratio = image.width / image.height
         // A mirrored page measures the subject from the picture's other
         // side. The picture itself is never flipped.
         let across = min(0.9, max(0.1, mirrored ? 1 - picture.subject.x : picture.subject.x))
-        let width = max(box.width * 0.76, box.height * ratio * 1.06, box.width * (1 - target.x) / (1 - across))
+        let width = max(box.width * 0.76, box.height * ratio * 1.06, (box.width * (1 - target.x) + bleed) / (1 - across))
         let height = width / ratio
         let x = box.width * target.x - across * width
         let y = min(0, max(box.height - height, box.height * target.y - picture.subject.y * height))

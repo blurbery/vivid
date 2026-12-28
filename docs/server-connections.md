@@ -1355,7 +1355,27 @@ Requests are pinned to the server, sign-in and profile they began under, and Liv
 A line-up is read again once a day, or every two hours with Unwatched Only on, sooner when Silo's signed artwork links are about to expire, and when another device has moved the channel for titles this one hasn't seen.
 A failed read keeps the saved line-up and tries again after five minutes.
 Line-ups are kept compressed in the device's caches, apart for each server and profile, and are read again if the system clears them.
-The picker's people, before anything is typed, are the leads of the library's 24 best rated films, as no server lists people by how much of the library they're in.
+A collection's tile in the picker reads its first six titles once, as it comes into view, for its stacked posters.
+On Apple TV the same read says what's in it above the tiles, with the first title's background behind the words; a series, a studio and the people offered first bring theirs with the list, so no tile asks for anything more.
+The running time shows only when every title's length came with that read.
+The picker's TV series open with the viewer's own: what they're watching, then what they've watched, their favourites and their watchlist.
+Well-known series follow, and then the whole library A to Z, a page at a time, without repeating any.
+Its people, before anything is typed, are the leads of up to 24 titles taken from the same lists in turn, with a few well-known titles after them.
+People without a photo are left out, and so are unscripted well-known titles, but never one the viewer watches.
+The order stays as it is while the picker is open and is worked out again after an hour, or a day for people.
+
+| What the picker opens on | Silo | Emby and Jellyfin |
+|---|---|---|
+| Watching | Home's Continue Watching and Next Up rows, if they're loaded; no request | The same |
+| Watched | `GET /api/v2/history`, the last 100; none on a server without v2's list | `Items` with `Filters=IsPlayed`, `SortBy=DatePlayed`, the last 100 films and episodes |
+| Favourites | The catalogue with `source=favorites`, 60 | `Items` with `Filters=IsFavorite`, 60 |
+| Watchlist | The catalogue with `source=watchlist`, 60 | The one Vivid keeps, and no request when it's empty |
+| Well known | The server's trending and most watched rows on Home, then TMDb's trending and popular titles in Home's studio index | Home's studio index |
+| Best rated films, for people only, when nothing above is well known | One request | One request |
+| Casts | The title's own page, unless it's been opened already | The same |
+
+A list that fails, or takes longer than four seconds, is left out.
+No provider says how many people voted for a rating, or with a cast how many of the library's titles each person is in, so neither is used.
 
 Unwatched Only leaves out what the server says is watched, and follows marks made in Vivid straight away once Live's page has been opened.
 

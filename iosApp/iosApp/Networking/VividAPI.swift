@@ -373,6 +373,16 @@ actor VividAPI {
         try await http.get("/api/v1/watchlist", query: await withImageSize(page(offset, limit)))
     }
 
+    /// Favourites or the watchlist, or on Emby and Jellyfin the watch
+    /// history, in the caller's own shape.
+    func personalList<Page: Decodable & Sendable>(
+        _ list: PersonalList, limit: Int, as _: Page.Type, expectedAuth: CapturedOrdinaryRequestAuth?
+    ) async throws -> Page {
+        try await http.get("/api/v1/\(list.rawValue)", query: await withImageSize(page(0, limit)), expectedAuth: expectedAuth)
+    }
+
+    enum PersonalList: String, Sendable { case favorites, watchlist, history }
+
     /// The server answers 204 for a favourite and 404 otherwise.
     func isFavorite(contentId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> Bool {
         try await http.exists("/api/v1/favorites/\(contentId)", expectedAuth: expectedAuth)

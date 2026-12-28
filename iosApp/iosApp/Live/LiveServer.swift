@@ -59,12 +59,17 @@ struct LiveServer: Sendable {
     var title: @Sendable (_ contentID: String, Auth?) async throws -> LiveTitle
     /// What a season's own ID stands for. Nil when it isn't a season's.
     var season: @Sendable (_ contentID: String, Auth?) async throws -> SeasonPlace?
-    /// The first few posters of a collection.
-    var posters: @Sendable (LiveSource, Auth?) async throws -> [LiveCandidate.Artwork]
+    /// The first few titles of a collection.
+    var look: @Sendable (LiveSource, Auth?) async throws -> LiveCandidate.Look
     var series: @Sendable (_ query: String, _ offset: Int, _ snapshot: String?, Auth?) async throws -> CandidatePage
     var people: @Sendable (_ query: String, Auth?) async throws -> [LiveCandidate]
-    /// People to offer before anything is typed.
-    var notablePeople: @Sendable (Auth?) async throws -> [LiveCandidate]
+    /// What the viewer has watched and put on their lists.
+    var own: @Sendable (Auth?) async throws -> LiveTaste.Own
+    /// The library's best rated films, for when nothing better is known.
+    var bestRated: @Sendable (Auth?) async throws -> [LiveTitle]
+    /// The leads of these titles. Casts already on the device come along, so
+    /// they aren't asked for again.
+    var leads: @Sendable ([LiveTaste.Pick], [String: [CastMember]], Auth?) async throws -> [LiveCandidate]
     var playlists: @Sendable (Auth?) async throws -> [LiveCandidate]
 
     static let live = LiveLibraryReader().server
@@ -74,7 +79,10 @@ struct LiveServer: Sendable {
 /// series that `BrowseItem` drops.
 struct LiveTitlePage: Decodable, Sendable {
     struct Row: Decodable, Sendable {
-        struct State: Decodable, Sendable { var played: Bool? }
+        struct State: Decodable, Sendable {
+            var played: Bool?
+            var watchedCount: Int?
+        }
 
         let contentId: String
         let type: String
@@ -113,9 +121,11 @@ struct LiveLibraryReader: Sendable {
     /// A million titles, so a server that never says it has no more can't
     /// keep a read going for ever.
     private static let maxPages = 5_000
-    /// Films whose leads the picker offers before anything is typed.
-    static let notableFilms = 24
-    static let notablePeople = 40
+    /// How much of the viewer's history and of each list is looked at.
+    static let historyRows = 100
+    static let listRows = 60
+    /// One slow list doesn't hold up the picker.
+    static let ownPatience = Duration.seconds(4)
 
     var api = VividAPI.shared
     var gate = LiveServer.gate
@@ -130,10 +140,12 @@ struct LiveLibraryReader: Sendable {
             episodes: { try await episodes(of: $0, previous: $1, auth: $2) },
             title: { try await title($0, auth: $1) },
             season: { try await season($0, auth: $1) },
-            posters: { try await posters($0, auth: $1) },
+            look: { try await look($0, auth: $1) },
             series: { try await seriesPage(query: $0, offset: $1, snapshot: $2, auth: $3) },
             people: { try await people(matching: $0, auth: $1) },
-            notablePeople: { try await notablePeople(auth: $0) },
+            own: { try await own(auth: $0) },
+            bestRated: { try await bestRated(auth: $0) },
+            leads: { try await leads(of: $0, casts: $1, auth: $2) },
             playlists: { try await playlists(auth: $0) }
         )
     }
@@ -357,67 +369,125 @@ struct LiveLibraryReader: Sendable {
         }
     }
 
-    /// No server lists people by how much of the library they're in, so the
-    /// first ones offered are the leads of its best rated films: those in
-    /// more than one of them first, then by billing.
-    func notablePeople(auth: LiveServer.Auth?) async throws -> [LiveCandidate] {
-        let films = try await gate.run { [api] in
+    /// The viewer's history and lists, one request each and side by side. One
+    /// that fails or takes too long is simply missing.
+    func own(auth: LiveServer.Auth?) async throws -> LiveTaste.Own {
+        async let watched = promptly { try await history(auth: auth) }
+        async let favourites = promptly { try await list(.favorites, limit: Self.listRows, auth: auth) }
+        async let watchlist = promptly { try await list(.watchlist, limit: Self.listRows, auth: auth) }
+        let own = await LiveTaste.Own(watched: watched ?? [], favourites: favourites ?? [], watchlist: watchlist ?? [])
+        try Task.checkCancellation()
+        return own
+    }
+
+    private func list(_ list: VividAPI.PersonalList, limit: Int, auth: LiveServer.Auth?) async throws -> [LiveTitle] {
+        let page = try await gate.run { [api] in
+            try await api.personalList(list, limit: limit, as: LiveTitlePage.self, expectedAuth: auth)
+        }
+        return Self.titles(page.items, isNative: Self.provider(auth).usesNativeUser)
+    }
+
+    /// Silo's history shows an episode as its series' card. A server without
+    /// v2's list has none to give.
+    private func history(auth: LiveServer.Auth?) async throws -> [LiveTitle] {
+        guard let auth, Self.provider(auth) == .silo else { return try await list(.history, limit: Self.historyRows, auth: auth) }
+        guard let profile = auth.profileId, let reply = try await gate.run({ [api] in
+            try await api.http.optionalSiloV2Exchange(
+                method: "GET", path: "/api/v2/history", query: ["limit": String(Self.historyRows)], expected: (auth.account, profile))
+        }), (200..<300).contains(reply.statusCode) else { return [] }
+        let page = try HTTPClient.makeJSONDecoder().decode(LiveTitlePage.self, from: reply.data)
+        let server = URL(string: auth.account.serverURL)
+        func link(_ raw: String?) -> String? { raw.flatMap { SiloAPICompatibility.artworkURL($0, relativeTo: server)?.absoluteString } }
+        return Self.titles(page.items, isNative: false).map { title in
+            var title = title
+            title.posterURL = link(title.posterURL)
+            title.backdropURL = link(title.backdropURL)
+            title.logoURL = link(title.logoURL)
+            return title
+        }
+    }
+
+    private static func titles(_ rows: [LiveTitlePage.Row], isNative: Bool) -> [LiveTitle] {
+        var seen = Set<String>()
+        return rows.compactMap { $0.ownTitle(isNative: isNative) }.filter { seen.insert($0.id).inserted }
+    }
+
+    /// Nil when it fails or isn't done in time.
+    private func promptly<Value: Sendable>(_ read: @escaping @Sendable () async throws -> Value) async -> Value? {
+        await withTaskGroup(of: Value?.self) { group in
+            group.addTask { try? await read() }
+            group.addTask {
+                try? await Task.sleep(for: Self.ownPatience)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// No provider sends how many people voted, so a big library's best rated
+    /// films can be ones hardly anyone has seen. This is the last resort.
+    func bestRated(auth: LiveServer.Auth?) async throws -> [LiveTitle] {
+        let isNative = Self.provider(auth).usesNativeUser
+        let page = try await gate.run { [api] in
             try await api.catalog(query: [
-                "source": "query", "type": "movie", "offset": "0", "limit": String(Self.notableFilms), "include_total": "false",
-                "sort": Self.provider(auth).usesNativeUser ? "rating" : "rating_tmdb", "order": "desc",
+                "source": "query", "type": "movie", "offset": "0", "limit": "60", "include_total": "false",
+                "sort": isNative ? "rating" : "rating_tmdb", "order": "desc",
             ], as: LiveTitlePage.self, expectedAuth: auth)
         }
-        let casts = await withTaskGroup(of: (Int, [CastMember]).self) { group in
-            for (index, film) in films.items.prefix(Self.notableFilms).enumerated() {
+        return page.items.compactMap { $0.liveTitle(isNative: isNative) }
+    }
+
+    /// No server lists people by how much of the library they're in, so the
+    /// first ones offered are the leads of titles that matter to the viewer.
+    func leads(of picks: [LiveTaste.Pick], casts known: [String: [CastMember]], auth: LiveServer.Auth?) async throws -> [LiveCandidate] {
+        var casts = picks.map { known[$0.title.id] }
+        var failure: Error?
+        await withTaskGroup(of: (Int, Result<[CastMember], Error>).self) { group in
+            for (index, pick) in picks.enumerated() where casts[index] == nil {
                 group.addTask { [api, gate] in
-                    let detail = try? await gate.run { try await api.itemDetail(contentId: film.contentId, expectedAuth: auth) }
-                    return (index, Array((detail?.cast ?? []).prefix(6)))
+                    do {
+                        let detail = try await gate.run { try await api.itemDetail(contentId: pick.title.id, expectedAuth: auth) }
+                        return (index, .success(detail.cast ?? []))
+                    } catch {
+                        return (index, .failure(error))
+                    }
                 }
             }
-            var casts = [[CastMember]](repeating: [], count: films.items.count)
-            for await (index, cast) in group { casts[index] = cast }
-            return casts
+            for await (index, result) in group {
+                switch result {
+                case .success(let cast): casts[index] = cast
+                case .failure(let error): failure = error
+                }
+            }
         }
         try Task.checkCancellation()
-        return Self.leads(of: casts).map { member, id in
+        // One title that can't be read isn't missed. All of them is a server
+        // that isn't answering.
+        if let failure, casts.allSatisfy({ $0 == nil }) { throw failure }
+        return LiveTaste.leads(of: zip(picks, casts).map { ($0, $1 ?? []) }).map { member, id, titles in
             LiveCandidate(source: Self.person(id: id, auth: auth), name: member.name,
-                          photo: member.photoUrl.map { .init(url: $0, thumbhash: member.photoThumbhash) })
+                          photo: member.photoUrl.map { .init(url: $0, thumbhash: member.photoThumbhash) },
+                          contents: .init(titles, count: nil, isWhole: false))
         }
     }
-
-    static func leads(of casts: [[CastMember]], limit: Int = notablePeople) -> [(CastMember, Int)] {
-        var people: [Int: (member: CastMember, films: Int, billing: Int, first: Int)] = [:]
-        for (film, cast) in casts.enumerated() {
-            var inFilm = Set<Int>()
-            for (billing, member) in cast.enumerated() {
-                guard let id = member.personId.flatMap(personID), inFilm.insert(id).inserted else { continue }
-                if let known = people[id] {
-                    people[id] = (known.member.photoUrl == nil ? member : known.member, known.films + 1,
-                                  min(known.billing, billing), known.first)
-                } else {
-                    people[id] = (member, 1, billing, film)
-                }
-            }
-        }
-        let ranked = people.sorted { lhs, rhs in
-            let left = lhs.value, right = rhs.value
-            if left.films != right.films { return left.films > right.films }
-            if left.billing != right.billing { return left.billing < right.billing }
-            return left.first != right.first ? left.first < right.first : lhs.key < rhs.key
-        }
-        return ranked.prefix(limit).map { ($0.value.member, $0.key) }
-    }
-
-    /// A cast member's ID as the number the person page opens with.
-    private static func personID(_ raw: String) -> Int? { Int(raw) }
 
     // MARK: Picker
 
-    func posters(_ source: LiveSource, auth: LiveServer.Auth?) async throws -> [LiveCandidate.Artwork] {
-        // Three are shown. A few more are asked for in case some have none.
+    /// A collection's first few titles. They're in the order its line-up
+    /// starts with, so what stands for it here still does once it's opened.
+    func look(_ source: LiveSource, auth: LiveServer.Auth?) async throws -> LiveCandidate.Look {
+        // Three posters are shown. A few more titles are asked for in case
+        // some have none, and to name what's in a small collection.
         let page = try await page(of: source, offset: 0, limit: 6, snapshot: nil, auth: auth)
-        return page.items.compactMap { row in row.posterUrl.map { LiveCandidate.Artwork(url: $0, thumbhash: row.posterThumbhash) } }
-            .prefix(3).map { $0 }
+        let posters = page.items.compactMap { row in row.posterUrl.map { LiveCandidate.Artwork(url: $0, thumbhash: row.posterThumbhash) } }
+        let listing = await listing(rows: page.items, auth: auth)
+        // Several episodes of one series are one title here, and then the
+        // server's count says nothing about how many titles there are.
+        let isOneEach = listing.titles.count == page.items.count
+        return .init(posters: Array(posters.prefix(3)), contents: .init(
+            listing.titles, episodes: listing.episodes, count: isOneEach ? page.total : nil, isWhole: page.hasMore != true))
     }
 
     func seriesPage(query text: String, offset: Int, snapshot: String?, auth: LiveServer.Auth?) async throws -> LiveServer.CandidatePage {
@@ -435,9 +505,11 @@ struct LiveLibraryReader: Sendable {
         let page = try await gate.run { [api, query] in
             try await api.catalog(query: query, as: LiveTitlePage.self, expectedAuth: auth)
         }
+        let isNative = Self.provider(auth).usesNativeUser
         let candidates = page.items.filter { $0.type == "series" }.map { row in
             LiveCandidate(source: .series(id: row.contentId), name: row.title ?? "",
-                          posters: row.posterUrl.map { [.init(url: $0, thumbhash: row.posterThumbhash)] } ?? [], count: row.episodeCount)
+                          posters: row.posterUrl.map { [.init(url: $0, thumbhash: row.posterThumbhash)] } ?? [], count: row.episodeCount,
+                          contents: row.liveTitle(isNative: isNative).map(LiveCandidate.Contents.init(series:)))
         }
         return .init(candidates: candidates, nextOffset: offset + page.items.count, snapshot: snapshot ?? page.snapshot,
                      hasMore: page.hasMore == true && !page.items.isEmpty)
