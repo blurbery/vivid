@@ -185,12 +185,13 @@ enum AppTab: String {
     case recommendations = "For You"
     case calendar = "Calendar"
     case downloads = "Downloads"
+    case live = "Live"
     case settings = "Settings"
     case switchProfile = "Profile"
     case switchServer = "Server"
 
-    /// iPhone and iPad's tab bar; Downloads and Calendar are added by the
-    /// shell when they're turned on.
+    /// iPhone and iPad's tab bar; Downloads, Calendar and Live are added by
+    /// the shell when they're turned on.
     static var visibleCases: [AppTab] { [.home, .libraries, .recommendations] }
 
     var title: String {
@@ -201,6 +202,8 @@ enum AppTab: String {
         case .recommendations: String(localized: "For You")
         case .calendar: String(localized: "Calendar")
         case .downloads: String(localized: "Downloads")
+        case .live: String(localized: "tab.live", defaultValue: "Live",
+                           comment: "Title of the Live tab: the viewer's own channels, like live TV. Not the verb")
         case .settings: String(localized: "Settings")
         case .switchProfile: String(localized: "Profile")
         case .switchServer: String(localized: "Server")
@@ -215,6 +218,7 @@ enum AppTab: String {
         case .recommendations: "sparkles"
         case .calendar: "calendar"
         case .downloads: "arrow.down.circle"
+        case .live: "play.tv"
         case .settings: "gearshape"
         case .switchProfile: "person.crop.circle"
         case .switchServer: "server.rack"
@@ -228,7 +232,7 @@ enum AppTab: String {
         case .downloads: "arrow.down.circle.fill"
         case .settings: "gearshape.fill"
         case .switchProfile: "person.crop.circle.fill"
-        case .search, .recommendations, .calendar, .switchServer: icon
+        case .search, .recommendations, .calendar, .live, .switchServer: icon
         }
     }
 }

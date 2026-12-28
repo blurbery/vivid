@@ -9,6 +9,7 @@ struct MainTabView: View {
 
     @AppStorage private var showsDownloadsTab: Bool
     @AppStorage private var showsCalendarTab: Bool
+    @AppStorage private var showsLiveTab: Bool
     @State private var showsSearchPage = false
     /// A search to run as the Search page opens, such as one asked for by a
     /// switch to another saved profile.
@@ -36,6 +37,7 @@ struct MainTabView: View {
         self.router = router
         _showsDownloadsTab = AppStorage(wrappedValue: true, MobileProfilePreferenceKeys.key("vivid.mobile.showDownloadsTab"))
         _showsCalendarTab = AppStorage(wrappedValue: true, MobileProfilePreferenceKeys.key("vivid.mobile.showCalendarTab"))
+        _showsLiveTab = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab"))
         _librarySnapshot = State(initialValue: MainTabLibrarySnapshot.cachedForCurrentAuthority())
     }
 
@@ -50,6 +52,7 @@ struct MainTabView: View {
 
     private var visibleDestinations: [MainTabDestination] {
         var destinations = libraryMainTabDestinations(menuItems: UICustomizationPreferences.shared.resolvedPrimaryMenuItems())
+        if showsLiveTab { destinations.append(.app(.live)) }
         if showsCalendarTab, !destinations.contains(where: { $0.id == .app(.calendar) }) {
             destinations.append(.app(.calendar))
         }
@@ -103,6 +106,9 @@ struct MainTabView: View {
                 keepSelectionVisible()
             }
             .onChange(of: showsCalendarTab) {
+                keepSelectionVisible()
+            }
+            .onChange(of: showsLiveTab) {
                 keepSelectionVisible()
             }
             .onChange(of: UICustomizationPreferences.shared.primaryMenu) {
@@ -299,6 +305,8 @@ struct MainTabView: View {
             CalendarView()
         case .app(.downloads):
             DownloadsView()
+        case .app(.live):
+            LivePage()
         case .app:
             unknownPage
         }

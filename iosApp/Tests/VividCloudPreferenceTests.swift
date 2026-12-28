@@ -397,7 +397,7 @@ extension VividCloudPreferenceTests {
     func testTabBarSwitchChangedAfterARemoteValueIsWhatUploads() throws {
         let (suite, standard) = try stores()
         let scope = Data("server|profile".utf8).base64EncodedString()
-        for base in ["vivid.mobile.showCalendarTab", "vivid.mobile.showDownloadsTab", "vivid.mobile.swapMenuUtilities"] {
+        for base in ["vivid.mobile.showCalendarTab", "vivid.mobile.showLiveTab", "vivid.mobile.showDownloadsTab", "vivid.mobile.swapMenuUtilities"] {
             let key = "\(base).profile.\(scope)"
             XCTAssertTrue(VividCloudPreferencePolicy.isAppStorageDefault(key))
             // A value from another device is written to both stores.

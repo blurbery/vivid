@@ -288,7 +288,7 @@ enum VividCloudPreferencePolicy {
     /// arrives from another device the App Group copy is the stale one.
     static func isAppStorageDefault(_ key: String) -> Bool {
         ["vivid.mobile.swapMenuUtilities.profile.", "vivid.mobile.showDownloadsTab.profile.",
-         "vivid.mobile.showCalendarTab.profile."].contains { key.hasPrefix($0) }
+         "vivid.mobile.showCalendarTab.profile.", "vivid.mobile.showLiveTab.profile."].contains { key.hasPrefix($0) }
     }
 
     /// The stored value of a synced default. The App Group copy is read first,
@@ -722,7 +722,7 @@ final class VividCloudPreferences {
             }
             keys.formUnion(candidateKeys.filter { $0.hasPrefix("vivid.browsePrefs." + suffix + ".") && ($0.hasSuffix(".state") || $0.hasSuffix(".preserve")) })
             let scope = Data("\(account.serverID)|\(profile)".utf8).base64EncodedString()
-            keys.formUnion(["vivid.mobile.swapMenuUtilities.profile.\(scope)", "vivid.mobile.showDownloadsTab.profile.\(scope)", "vivid.mobile.showCalendarTab.profile.\(scope)"])
+            keys.formUnion(["vivid.mobile.swapMenuUtilities.profile.\(scope)", "vivid.mobile.showDownloadsTab.profile.\(scope)", "vivid.mobile.showCalendarTab.profile.\(scope)", "vivid.mobile.showLiveTab.profile.\(scope)"])
         }
         return keys
     }

@@ -39,6 +39,7 @@ struct TVMainTabView: View {
         /// Every movie and series library, then Watchlist, Favourites and
         /// Collections.
         case library
+        case live
         case calendar
 
         var title: String {
@@ -46,6 +47,7 @@ struct TVMainTabView: View {
             case .home: String(localized: "Home")
             case .library: String(localized: "tab.library", defaultValue: "Library",
                                   comment: "Title of the Library tab, which holds the libraries, Watchlist, Favourites and Collections")
+            case .live: AppTab.live.title
             case .calendar: String(localized: "Calendar")
             }
         }
@@ -56,6 +58,7 @@ struct TVMainTabView: View {
             switch self {
             case .home: AppTab.home.icon
             case .library: AppTab.libraries.icon
+            case .live: AppTab.live.icon
             case .calendar: AppTab.calendar.icon
             }
         }
@@ -88,6 +91,7 @@ struct TVMainTabView: View {
     @State private var contentFocusRequest = 1
     @State private var detailReturnFocusRequest = 0
     @AppStorage private var showsCalendar: Bool
+    @AppStorage private var showsLive: Bool
     @AppStorage private var swapsUtilities: Bool
     @Namespace private var rootScope
     /// Shared by the Spotlight cards and the detail pages they zoom into.
@@ -107,6 +111,7 @@ struct TVMainTabView: View {
             profileId: ServerRegistry.shared.activeProfileId
         ))
         _showsCalendar = AppStorage(wrappedValue: true, MobileProfilePreferenceKeys.key("vivid.mobile.showCalendarTab"))
+        _showsLive = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab"))
         _swapsUtilities = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.swapMenuUtilities"))
     }
 
@@ -258,6 +263,12 @@ struct TVMainTabView: View {
                 isTopMenuFocused: barFocused,
                 onTopMenuFocusRequest: focusBar
             )
+        case .live:
+            TVLivePage(
+                focusRequest: contentFocusRequest,
+                isTopMenuFocused: barFocused,
+                onTopMenuFocusRequest: focusBar
+            )
         case .calendar:
             TVCalendarView(
                 page: $calendarPage,
@@ -396,14 +407,17 @@ struct TVMainTabView: View {
         )
     }
 
-    /// Home and Library, in the saved menu's order, then Calendar after
-    /// Library when it's on. Library is always offered: it is the only way
+    /// Home and Library, in the saved menu's order, then Live and
+    /// Calendar after Library when they're on. Library is always offered: it is the only way
     /// to the libraries and the personal lists.
     private var visibleRoots: [Root] {
         let items = UICustomizationPreferences.shared.resolvedPrimaryMenuItems(availableLibraries: libraries)
         var roots: [Root] = tvTabBarLibraryLeadsHome(in: items) ? [.library, .home] : [.home, .library]
         if showsCalendar, let library = roots.firstIndex(of: .library) {
             roots.insert(.calendar, at: library + 1)
+        }
+        if showsLive, let library = roots.firstIndex(of: .library) {
+            roots.insert(.live, at: library + 1)
         }
         return roots
     }

@@ -8,12 +8,14 @@ extension SettingsView {
         @AppStorage private var swapsUtilities: Bool
         @AppStorage private var showsDownloads: Bool
         @AppStorage private var showsCalendar: Bool
+        @AppStorage private var showsLive: Bool
         @Environment(\.scenePhase) private var scenePhase
 
         init() {
             _swapsUtilities = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.swapMenuUtilities"))
             _showsDownloads = AppStorage(wrappedValue: true, MobileProfilePreferenceKeys.key("vivid.mobile.showDownloadsTab"))
             _showsCalendar = AppStorage(wrappedValue: true, MobileProfilePreferenceKeys.key("vivid.mobile.showCalendarTab"))
+            _showsLive = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab"))
         }
 
         /// Home and the saved tab that places Library, in bar order. The
@@ -26,6 +28,7 @@ extension SettingsView {
 
         private var previewItems: [MainTabDestination] {
             var destinations = libraryMainTabDestinations(menuItems: preferences.resolvedPrimaryMenuItems())
+            if showsLive { destinations.append(.app(.live)) }
             if showsCalendar { destinations.append(.app(.calendar)) }
             if showsDownloads { destinations.append(.app(.downloads)) }
             return destinations
@@ -42,6 +45,12 @@ extension SettingsView {
                               label: showsDownloads ? Text("Hide Downloads tab") : Text("Show Downloads tab"))
                     tabSwitch(isOn: $showsCalendar, title: "Calendar", divided: true,
                               label: showsCalendar ? Text("Hide Calendar tab") : Text("Show Calendar tab"))
+                }
+                HomeSettingsGroup(footer: HomeSettingsCopy.footer(
+                    String(localized: "Live plays your collections, series, studios and people as channels that are always on. Turning it off keeps your channels."), HomeSettingsCopy.synced
+                )) {
+                    tabSwitch(isOn: $showsLive, title: "Live",
+                              label: showsLive ? Text("Hide Live tab") : Text("Show Live tab"))
                 }
                 if let message = preferences.capabilityMessage {
                     HomeSettingsGroup { notice(message) }
