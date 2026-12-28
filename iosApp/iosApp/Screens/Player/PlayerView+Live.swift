@@ -11,6 +11,9 @@ struct LiveStage {
     let screen: CGSize
     /// The window's own safe area. The page's has the tab bar in it.
     let insets: EdgeInsets
+    /// The app's own direction. Where the picture goes is measured from the
+    /// left whichever way that runs, so its place never mirrors.
+    let direction: LayoutDirection
 }
 
 /// The player as Live shows it: the same layers as everywhere else, whose
@@ -136,6 +139,7 @@ extension PlayerView {
             #endif
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .safeAreaPadding(stage.insets)
+            .environment(\.layoutDirection, stage.direction)
     }
 
     // MARK: The picture
@@ -155,6 +159,7 @@ extension PlayerView {
         let edge: Double = fills ? 0 : LivePreviewEdge.opacity
         return livePictureLayers(stage)
             .safeAreaPadding(stage.insets)
+            .environment(\.layoutDirection, stage.direction)
             .frame(width: screen.width, height: screen.height)
             .overlay { liveArtwork(stage) }
             .clipShape(shape)
@@ -169,6 +174,7 @@ extension PlayerView {
         let edge: Double = fills || stage.cornerRadius == 0 ? 0 : LivePreviewEdge.opacity
         return livePictureLayers(stage)
             .safeAreaPadding(fills ? stage.insets : EdgeInsets())
+            .environment(\.layoutDirection, stage.direction)
             .frame(width: max(0, frame.width), height: max(0, frame.height))
             .overlay { liveArtwork(stage) }
             .clipShape(shape)

@@ -24,6 +24,7 @@ struct LivePlayerHost<Page: View>: View {
     @State private var pageSize = CGSize.zero
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var direction
 
     /// Tests give it a player of their own.
     init(playback: LivePlayback? = nil, @ViewBuilder page: () -> Page) {
@@ -45,10 +46,12 @@ struct LivePlayerHost<Page: View>: View {
                         cornerRadius: slot?.cornerRadius ?? 0,
                         controls: slot?.controls,
                         screen: proxy.size,
-                        insets: insets
+                        insets: insets,
+                        direction: direction
                     )
                 }
                 .ignoresSafeArea()
+                .environment(\.layoutDirection, .leftToRight)
             }
             .background { WindowInsetsReader(insets: $insets).accessibilityHidden(true) }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
@@ -110,6 +113,7 @@ private struct LivePictureLayer: View {
     let controls: AnyView?
     let screen: CGSize
     let insets: EdgeInsets
+    let direction: LayoutDirection
     /// Where the preview last was. A page can take its slot away for a
     /// moment, and full screen still has to know where it came from.
     @State private var lastSlot: CGRect?
@@ -118,7 +122,8 @@ private struct LivePictureLayer: View {
         ZStack(alignment: .topLeading) {
             if let player = playback.player, let place = slot ?? lastSlot {
                 PlayerView(live: LiveStage(playback: playback, player: player, slot: place,
-                                           cornerRadius: cornerRadius, screen: screen, insets: insets))
+                                           cornerRadius: cornerRadius, screen: screen, insets: insets,
+                                           direction: direction))
                     .id(ObjectIdentifier(player))
                     .frame(width: screen.width, height: screen.height)
                     .opacity(slot == nil && !playback.fillsScreen ? 0 : 1)
@@ -127,6 +132,7 @@ private struct LivePictureLayer: View {
                 // The page's own buttons, over the picture. They leave as it
                 // grows and come back once it's in its place.
                 controls
+                    .environment(\.layoutDirection, direction)
                     .frame(width: slot.width, height: slot.height)
                     .offset(x: slot.minX, y: slot.minY)
                     .opacity(playback.isFullScreen ? 0 : 1)

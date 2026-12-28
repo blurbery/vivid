@@ -2320,6 +2320,12 @@ Apple TV, with Match Dynamic Range and Match Frame Rate on:
 - [ ] Embedded ASS and PGS subtitles over HDR10 and Dolby Vision, without dimming the video.
 - [ ] AirPlay audio to HomePod while video plays on the TV: picture and sound in sync after start, pause, resume and seeks.
 - [ ] A long session (two hours or more, 4K Dolby Vision): no drift, no growing stutter, steady memory.
+- [ ] Live's preview (section 8.17): choosing channels of different rates and ranges never changes the mode.
+  At full screen the mode changes once, after the picture has stopped growing, and playback carries on with no reload.
+  Back returns 60 Hz with the range kept, and the picture is in its place when the TV comes back.
+  Repeat on a TV with Quick Media Switching, where nothing should go black, and through a receiver, noting any gap in the sound.
+- [ ] A Dolby Vision profile 5 title in Live's preview while the TV is in SDR: note the colours, as nothing has checked that profile in another mode.
+- [ ] Live left at full screen overnight: steady memory, and each title starts within a few seconds of its time.
 
 iPhone and iPad:
 

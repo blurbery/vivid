@@ -84,12 +84,20 @@ final class LivePlayerHostTests: XCTestCase {
         }
     }
 
+    /// Says where the page really put its slot.
+    private final class Marker: UIView {}
+
+    private struct MarkerView: UIViewRepresentable {
+        func makeUIView(context: Context) -> Marker { Marker() }
+        func updateUIView(_ view: Marker, context: Context) {}
+    }
+
     private struct Page: View {
         let slot: CGRect
         var body: some View {
             Color.black
                 .overlay(alignment: .topLeading) {
-                    Color.clear
+                    MarkerView()
                         .frame(width: slot.width, height: slot.height)
                         .livePreviewSlot(cornerRadius: 12)
                         .offset(x: slot.minX, y: slot.minY)
@@ -100,12 +108,12 @@ final class LivePlayerHostTests: XCTestCase {
 
     private let slot = CGRect(x: 40, y: 60, width: 320, height: 180)
 
-    private func show(_ channel: Channel) async throws -> UIWindow {
+    private func show(_ channel: Channel, direction: LayoutDirection = .leftToRight) async throws -> UIWindow {
         let scene = try await TestWindowScene.connected()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: LivePlayerHost(playback: channel.playback) {
             Page(slot: slot)
-        }.environment(AppRouter()))
+        }.environment(AppRouter()).environment(\.layoutDirection, direction))
         window.isHidden = false
         addTeardownBlock { @MainActor in
             channel.playback.stop()
@@ -126,9 +134,11 @@ final class LivePlayerHostTests: XCTestCase {
         XCTAssertTrue(condition(), what)
     }
 
-    private func surfaces(in view: UIView) -> [VividMPVHostView] {
-        (view as? VividMPVHostView).map { [$0] } ?? view.subviews.flatMap(surfaces)
+    private func views<Kind: UIView>(of kind: Kind.Type, in view: UIView) -> [Kind] {
+        (view as? Kind).map { [$0] } ?? view.subviews.flatMap { views(of: kind, in: $0) }
     }
+
+    private func surfaces(in view: UIView) -> [VividMPVHostView] { views(of: VividMPVHostView.self, in: view) }
 
     /// Where a view is drawn, transforms included.
     private func shown(_ view: UIView, in window: UIWindow) -> CGRect { view.convert(view.bounds, to: window) }
@@ -182,6 +192,28 @@ final class LivePlayerHostTests: XCTestCase {
         XCTAssertEqual(channel.opened.count, loads, "nothing loaded")
         XCTAssertEqual(player.currentTime, position, accuracy: 0.2, "nothing sought")
         XCTAssertEqual(channel.players, 1)
+    }
+
+    /// The page mirrors, and the picture goes to wherever its slot went.
+    func testRightToLeftThePictureStillFindsItsPlace() async throws {
+        let channel = Channel(file: try file(), titles: 1_000)
+        let window = try await show(channel, direction: .rightToLeft)
+        channel.playback.press(channel: "clips")
+        try await wait("a first picture") { channel.playback.hasPicture }
+        channel.playback.player?.vividPlaybackController.pause()
+        window.layoutIfNeeded()
+        let marker = try XCTUnwrap(views(of: Marker.self, in: window).first)
+        let surface = try XCTUnwrap(surfaces(in: window).first)
+        let place = shown(marker, in: window)
+        XCTAssertGreaterThan(place.minX, slot.minX + 1, "the page has mirrored")
+        XCTAssertEqual(shown(surface, in: window).minX, place.minX, accuracy: 1)
+        XCTAssertEqual(shown(surface, in: window).minY, place.minY, accuracy: 1)
+        XCTAssertEqual(shown(surface, in: window).width, place.width, accuracy: 1)
+        channel.playback.expand()
+        try await wait("full screen") { channel.playback.phase == .fullScreen }
+        window.layoutIfNeeded()
+        XCTAssertEqual(shown(surface, in: window).minX, 0, accuracy: 1)
+        XCTAssertEqual(shown(surface, in: window).width, window.bounds.width, accuracy: 1)
     }
 
     /// Back pressed while the picture is still growing turns it round.
