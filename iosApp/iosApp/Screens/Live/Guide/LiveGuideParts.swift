@@ -373,9 +373,11 @@ final class LiveGuideBlock: UIView {
         let metaWidth = min(metaLabel.naturalWidth, room)
         metaLabel.place(x: 0, y: titleTop - metrics.smallLine, width: metaWidth, height: metrics.smallLine)
         titleLabel.place(x: 0, y: titleTop, width: titleWidth, height: metrics.titleLine)
-        // The line stops for whatever words it would run through.
+        // The line stops for whatever words it would run through. On Apple TV
+        // only the line itself is covered, so no dark patch shows where the
+        // artwork fades out behind the first row.
         cover.frame = metrics.titleDrop > 0
-            ? CGRect(x: 0, y: titleTop - metrics.smallLine, width: max(titleWidth, metaWidth) + pad, height: metrics.smallLine + metrics.titleLine)
+            ? CGRect(x: 0, y: metrics.lineY - thickness / 2 - 1, width: max(titleWidth, metaWidth) + pad, height: thickness + 2)
             : CGRect(x: 0, y: titleTop, width: titleWidth + pad, height: metrics.titleLine)
         // What's left of a short one's line would only be a speck.
         if isShort, length - cover.frame.width < metrics.gap * 1.5 { cover.frame.size.width = length }
