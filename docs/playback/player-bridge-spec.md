@@ -1094,9 +1094,11 @@ On iPhone and iPad the same caches and holds run, but nothing is written (sectio
 The early snapshot reads the decoded **output** parameters (`video-out-params`) while the restart snapshot reads `video-params`.
 Do not unify them.
 
+A player whose picture doesn't fill the screen can put every write off (section 8.17).
+
 ### 8.3 The hold, the epoch and the source-transition exclusion *Vivid (`f347bb7`)*
 
-State (under the cache guard): the hold flag (initially held); a source epoch (`UInt64`, wrapping); an "early snapshot wanted" flag; an "apply scheduled" flag; the cached inputs.
+State (under the cache guard): the hold flag (initially held); a deferred flag (initially false, section 8.17); a source epoch (`UInt64`, wrapping); an "early snapshot wanted" flag; an "apply scheduled" flag; the cached inputs.
 
 Transitions:
 
@@ -1137,11 +1139,11 @@ Purpose: start the HDMI switch from the first complete picture-format snapshot, 
 On each `MPV_EVENT_VIDEO_RECONFIG`, on the event queue:
 
 1. Under the cache guard, note the epoch and whether "early snapshot wanted" and the hold are both set.
-   If not both, stop.
+   If not both, or while writes are deferred, stop.
 2. Read synchronously, stopping silently at the first failure (leaving "early snapshot wanted" set, so a later reconfiguration can retry and the restart snapshot remains the fallback): `video-out-params` (map); `current-tracks/video` (map); `w` and `h` from the output parameters as `Int64`; those dimensions must pass the dimension check (section 6.16.3); `container-fps` present, finite and above 0; `estimated-vf-fps` present, finite and above 0; `deinterlace-active` present.
 3. Derive, from these fresh values (not the caches): field output and the requested rate (section 8.7); profile and level from the track (`Int64`, default 0); signal peak from the output parameters' `sig-peak` (`Double`, default 0); transfer, primaries and matrix from the output parameters; then the profile 7 mapping (section 8.8).
 4. Under the cache guard, clear "early snapshot wanted", so repeated reconfigurations within one file never dispatch a second early write.
-5. Enqueue on main, holding the core weakly: stop if the core is gone or terminal; take the exclusion; under the cache guard confirm that the epoch is unchanged and the hold is still set (otherwise a source transition or the restart snapshot happened meanwhile: release and stop); release the cache guard and run the platform write (section 8.9) with the derived values (width and height as `Int32`).
+5. Enqueue on main, holding the core weakly: stop if the core is gone or terminal; take the exclusion; under the cache guard confirm that the epoch is unchanged, the hold is still set and writes aren't deferred (otherwise a source transition or the restart snapshot happened meanwhile: release and stop); release the cache guard and run the platform write (section 8.9) with the derived values (width and height as `Int32`).
    If it reports applied (which includes "already applied"), call the delegate's `onEvent` directly with the name `display-criteria-prepared` and nil data, still inside the exclusion, bypassing ordered delivery.
    Release the exclusion.
 
@@ -1160,7 +1162,7 @@ The main block:
 
 1. Take the exclusion, then the cache guard.
    Clear the scheduled mark, so changes that arrive during the write schedule a fresh pass.
-2. If held, release both and return without calling the platform write.
+2. If held or deferred, release both and return without calling the platform write.
    There is no disposal check in this block; disposal sets the hold.
 3. Derive from the caches: field output and the requested rate (section 8.7); width and height as `Int32`, truncated from the `Double` caches (an out-of-range value traps, as today; real values are always small); profile, level, signal peak, transfer, primaries and matrix, with the profile 7 mapping applied (section 8.8).
 4. Release the cache guard and run the platform write with the exclusion held, ignoring its result.
@@ -1324,6 +1326,29 @@ Which parts tvOS honours (rate, range or both) is decided by the viewer's Match 
 **[debug-only]**, tvOS: the core observes `AVDisplayManagerModeSwitchStart` and `AVDisplayManagerModeSwitchEnd` (any object) and, synchronously in the handler, calls the delegate's `onEvent` with the name `display-switch-started` or `display-switch-ended` and nil data, with no hop and no disposal check.
 The observers are removed at `dispose`.
 The adapter records the events in its trial trace and latest-playback report; Release builds never receive them.
+
+### 8.17 A picture that doesn't fill the screen (Live)
+
+Live plays one title in a preview on its page and at full screen, and the TV must never change mode for the preview.
+`VividMPVPlayer.displayMatching` is `automatic` for every other player and changes nothing there.
+
+- **Deferred**: Live's adapter is `deferred` from its first load.
+  The adapter keeps the choice, because each load has a core of its own, and gives it to the core before `initialize`.
+  The hold, the epoch, the caches and the snapshots carry on as usual; only the writes stop, and "early snapshot wanted" isn't spent.
+- **Matching at full screen**: when the picture has filled the screen and stopped moving, `setDisplayMatching(.automatic)` clears the deferred flag and schedules one cached apply.
+  With the hold released, that writes the playing title's criteria from the current caches, with no load, seek or pause.
+  Before the first picture the early or restart snapshot writes as in any player.
+  A TV already in the mode gets "applied, no write" (section 8.9).
+  Titles that follow at full screen are matched as usual.
+- **Back to the preview**: `returnRefreshRate(to: 60)` defers again and then repeats the last written request with only its rate changed, so the range, size and hint stay and the TV has as little to change as possible.
+  Nothing is written when no criteria are recorded, when the recorded request named no rate, or when its rate is within 1 Hz of 60.
+  The picture shrinks once the switch is over, or unseen if the TV is still black after about a third of a second.
+- **Leaving Live** is a final stop and clears as in section 8.13.
+
+Both directions can be an HDMI change of mode in the middle of a title, which no other player asks for.
+The audio output can go and come back with it, and a changed output makes Silo plan again.
+So from just before Live asks until two seconds after `AVDisplayManagerModeSwitchEnd` (or 1.5 seconds with no start at all), Live's player puts off comparing the output route and then compares it once (`DisplayModeChange`).
+The simulator has no display manager to switch, so the length of the black screen, the audio across it, and whether a TV keeps the range at 60 Hz need checking on hardware.
 
 ## 9. External displays, Picture in Picture, background and AirPlay
 
@@ -2295,6 +2320,12 @@ Apple TV, with Match Dynamic Range and Match Frame Rate on:
 - [ ] Embedded ASS and PGS subtitles over HDR10 and Dolby Vision, without dimming the video.
 - [ ] AirPlay audio to HomePod while video plays on the TV: picture and sound in sync after start, pause, resume and seeks.
 - [ ] A long session (two hours or more, 4K Dolby Vision): no drift, no growing stutter, steady memory.
+- [ ] Live's preview (section 8.17): choosing channels of different rates and ranges never changes the mode.
+  At full screen the mode changes once, after the picture has stopped growing, and playback carries on with no reload.
+  Back returns 60 Hz with the range kept, and the picture is in its place when the TV comes back.
+  Repeat on a TV with Quick Media Switching, where nothing should go black, and through a receiver, noting any gap in the sound.
+- [ ] A Dolby Vision profile 5 title in Live's preview while the TV is in SDR: note the colours, as nothing has checked that profile in another mode.
+- [ ] Live left at full screen overnight: steady memory, and each title starts within a few seconds of its time.
 
 iPhone and iPad:
 

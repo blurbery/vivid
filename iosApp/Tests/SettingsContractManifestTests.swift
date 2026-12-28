@@ -56,10 +56,10 @@ final class SettingsContractManifestTests: XCTestCase {
 
     func testTheManifestListsEveryInventoryBehaviourOnce() {
         let ids = FrozenSettings.all.map(\.id)
-        XCTAssertEqual(ids.count, 139)
+        XCTAssertEqual(ids.count, 140)
         XCTAssertEqual(Set(ids).count, ids.count, "An inventory ID is listed twice")
         let groups = Dictionary(grouping: ids) { String($0.prefix { $0.isLetter }) }.mapValues(\.count)
-        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 11, "H": 10, "N": 5, "D": 7, "P": 23,
+        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 11, "H": 10, "N": 6, "D": 7, "P": 23,
                                 "S": 18, "V": 17, "I": 11, "M": 1, "X": 6, "B": 6])
         for setting in FrozenSettings.all where setting.home != .retired {
             XCTAssertEqual(setting.touch.isEmpty, setting.platforms == .appleTV, "\(setting.id): touch homes don't match its platforms")
@@ -820,6 +820,9 @@ enum FrozenSettings {
         .init("N4", "Home and Library order", .both, scope: "C", default: "default menu",
               keys: [("nav.primary_menu", "Networking/SettingKeys.generated.swift"), ("vivid.uiCustomization.", "Navigation/InterfacePreferencesStore.swift")],
               touch: ["PhoneInterfaceEditors.swift::setPrimaryMenuItems("], appleTV: ["TVInterfaceEditors.swift::setPrimaryMenuItems("], home: .settings),
+        .init("N6", "Live tab", .both, scope: "C", default: "hidden",
+              keys: [("vivid.mobile.showLiveTab", "App/MainTabShell.swift")],
+              touch: [#"PhoneInterfaceEditors.swift::MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab")"#], appleTV: [#"TVInterfaceEditors.swift::MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab")"#], home: .settings),
         .init("N5", "Use synced settings, clear the device override", .touch, scope: "C", default: "no override",
               keys: [],
               touch: ["preferences.useFamilySettings()"], appleTV: [], home: .settings),

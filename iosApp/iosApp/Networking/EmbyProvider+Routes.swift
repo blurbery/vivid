@@ -96,6 +96,10 @@ extension EmbyAdapter {
             let result = try await items("/Shows/\(EmbyConnection.id(route.parts[4]))/Episodes", query: Self.episodesQuery(season: route.parts[6]))
             return ["episodes": result["items"] ?? []]
         }
+        if let series = route.capture("catalog/series/*/episodes"), method == "GET" {
+            let result = try await items("/Shows/\(EmbyConnection.id(series))/Episodes", query: Self.wholeSeriesQuery)
+            return ["episodes": result["items"] ?? []]
+        }
         if route.parts.count == 4, ["favorites", "watched"].contains(route.parts[2]) {
             return try await userDataRoute(route.parts[2], id: route.parts[3], method: method)
         }
@@ -121,6 +125,10 @@ extension EmbyAdapter {
         }
         if let id = route.capture("collections/*/items"), method == "GET" {
             return try await collectionItems(id, offset: query["offset"] ?? "0", limit: query["limit"] ?? "200")
+        }
+        // What the user has watched, for the titles Live's picker opens on.
+        if path == "/api/v1/history", method == "GET" {
+            return try await items(query: Self.historyQuery(limit: query["limit"] ?? "100"), showsSeriesPosters: true)
         }
         // Library's Playlists, in `EmbyProvider+Playlists.swift`.
         if path == "/api/v1/playlists", method == "GET" {
@@ -291,6 +299,22 @@ extension EmbyAdapter {
         [
             "Season": season, "Fields": episodeFields, "Recursive": "false", "IncludeItemTypes": "Episode",
             "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
+        ]
+    }
+
+    /// Every episode of a series that has a file, for Live. The files are
+    /// asked for because an episode without any reads as missing, but not
+    /// their tracks, which a long series has thousands of.
+    static let wholeSeriesQuery = [
+        "Fields": "PremiereDate,Overview,MediaSources,UserData", "IsMissing": "false", "Recursive": "false",
+        "IncludeItemTypes": "Episode", "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
+    ]
+
+    /// Films and episodes the user has watched, the last one first.
+    static func historyQuery(limit: String) -> [String: String] {
+        [
+            "IncludeItemTypes": "Movie,Episode", "Filters": "IsPlayed", "SortBy": "DatePlayed", "SortOrder": "Descending",
+            "Limit": limit, "Fields": "ProductionYear,Overview,Genres", "EnableTotalRecordCount": "false",
         ]
     }
 

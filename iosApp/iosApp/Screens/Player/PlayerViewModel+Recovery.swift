@@ -1093,7 +1093,7 @@ extension PlayerViewModel {
         activePlaybackSessionId = replacement.session.sessionId
         currentWatchDetail = replacement.watchDetail
         currentSelectedVersion = replacement.selectedVersion
-        rememberStreamedVersion(replacement)
+        if !leavesNoTrace { rememberStreamedVersion(replacement) }
         activePreparedProtocolV3 = replacement.protocolV3
         adoptProtocolV3RenewalIntent(from: replacement)
         if hasExplicitSubtitleChoice {

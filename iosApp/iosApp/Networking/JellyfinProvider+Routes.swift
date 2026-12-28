@@ -71,6 +71,11 @@ extension JellyfinAdapter {
         if route.parts.count == 8, route.parts[2] == "catalog", route.parts[3] == "series", route.parts[7] == "episodes" {
             return try await episodes(seriesID: route.parts[4], seasonNumber: route.parts[6], resumeEpisodeID: query["resume_episode_id"])
         }
+        if let series = route.capture("catalog/series/*/episodes"), method == "GET" {
+            let raw = try await connection.object("GET", "/Shows/\(JellyfinConnection.id(series))/Episodes", query: wholeSeriesQuery)
+            try await connection.validate()
+            return ["episodes": try convert(raw["Items"] as? [[String: Any]] ?? [])]
+        }
         if route.parts.count == 4, ["favorites", "watched"].contains(route.parts[2]) {
             return try await userDataRoute(route.parts[2], id: route.parts[3], method: method)
         }
@@ -95,6 +100,10 @@ extension JellyfinAdapter {
             return try await items(query: Self.collectionQuery(
                 id: JellyfinConnection.id(id), offset: query["offset"] ?? "0", limit: query["limit"] ?? "200"
             ))
+        }
+        // What the user has watched, for the titles Live's picker opens on.
+        if path == "/api/v1/history", method == "GET" {
+            return try await items(query: Self.historyQuery(limit: query["limit"] ?? "100"))
         }
         // Library's Playlists, in `JellyfinProvider+Playlists.swift`.
         if path == "/api/v1/playlists", method == "GET" {

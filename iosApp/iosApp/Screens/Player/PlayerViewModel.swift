@@ -132,7 +132,9 @@ class PlayerViewModel {
         if forReplacement {
             vividPlaybackController.prepareForReplacement()
         } else {
-            vividPlaybackController.dispose()
+            // A title that ends for good in Live's preview is followed by
+            // another, so the TV keeps its mode until Live itself ends.
+            vividPlaybackController.dispose(keepingDisplayMode: programme?.isPreview == true && !isDisposed)
         }
         #if os(iOS) || os(tvOS)
         if !forReplacement { removeOpenSubtitleFiles(openSubtitleFiles.clear()) }
@@ -398,6 +400,18 @@ class PlayerViewModel {
     /// Shuffle. Next Up follows it instead of the series order, and every
     /// episode in it starts from the beginning.
     var shuffleQueue: EpisodeShuffleQueue?
+    /// Live's timetable, for a player that follows one. Set before its first
+    /// load and never taken away: see `leavesNoTrace` (`+Programme`).
+    @ObservationIgnored var programme: (any PlayerProgramme)?
+    /// The timetable's title that's loaded.
+    @ObservationIgnored var programmeEntry: ProgrammeEntry?
+    /// The timetable's title that Next Up offers.
+    var nextProgramme: ProgrammeEntry?
+    /// The seconds of that title that have played at full screen.
+    @ObservationIgnored var programmeWatched = IndexSet()
+    /// The next fresh load is a new viewing, even of the same title.
+    @ObservationIgnored var beginsProgrammeTitle = false
+    @ObservationIgnored var programmeStartPrepared = false
     /// The cinema intros playing before a movie, and the movie waiting
     /// behind them. Nil once the movie itself loads.
     var cinemaIntroQueue: CinemaIntroQueue?
@@ -808,6 +822,11 @@ class PlayerViewModel {
     /// or a load or replan was busy. Stays set until an output that exists
     /// has been compared.
     @ObservationIgnored var outputRouteCheckPending = false
+    /// The TV's change of mode while Live grows to full screen or shrinks
+    /// back. No other player asks for one in the middle of a title.
+    @ObservationIgnored private(set) lazy var displayChange = DisplayModeChange { [weak self] in
+        self?.checkDeferredOutputRoute()
+    }
     /// Waits for a network to compare the output with.
     @ObservationIgnored var outputRouteNetworkTask: Task<Void, Never>?
     /// How many times Vivid has gone to the background, so a request can
@@ -1025,10 +1044,11 @@ class PlayerViewModel {
     var progressIsEligible: Bool { progressIsEligible(at: currentTime) }
     /// Whether `position` may be reported. A cinema intro is never eligible:
     /// nothing about it is reported. Nor is a position that would only cost
-    /// another cut, or another device, its saved one.
+    /// another cut, or another device, its saved one. Nor is anything on Live,
+    /// until a title has been watched.
     func progressIsEligible(at position: Double) -> Bool {
         !suppressHandoffProgress && !isPlayingCinemaIntro
-            && ((hasStartedPlayback && mayReplaceSavedPlace(at: position) && !isLeftPaused(at: position))
+            && ((hasStartedPlayback && !leavesNoTrace && mayReplaceSavedPlace(at: position) && !isLeftPaused(at: position))
                 || completedPlaybackContentId != nil)
     }
     /// The longest length known of the title as the player closed, for the
@@ -1373,6 +1393,9 @@ class PlayerViewModel {
     private func isReadyToCompareOutput() -> Bool {
         guard !isDisposed, activePreparedProtocolV3 != nil, isAppActive(), !isLoading,
               protocolV3ReplanTask == nil, !freshLoadOwnsFailureHandling else { return false }
+        // An HDMI change can take the audio output away and bring it back.
+        // Silo mustn't plan again for that, or the title would reload.
+        if leavesNoTrace, displayChange.isSettling { return false }
         if directStreamNetworkIsAvailable() { return true }
         guard outputRouteNetworkTask == nil else { return false }
         outputRouteNetworkTask = Task { @MainActor [weak self] in
@@ -1580,6 +1603,7 @@ class PlayerViewModel {
         let finalProgressEligible = progressIsEligible(at: finalPosition)
             || (pendingDecision != nil && hasStartedPlayback && mayReplaceSavedPlace(at: finalPosition))
         let finalCompletedContentId = completedPlaybackContentId
+        let changesPages = !leavesNoTrace || finalCompletedContentId != nil
         let playbackMutationContentIds = contentIdsNeedingDetailRefresh
         let completions = completedContentIdsNeedingDetailAdvance
         #if os(iOS) || os(tvOS)
@@ -1642,7 +1666,7 @@ class PlayerViewModel {
                                             sentAt: closedAt)
                 }
                 #if os(iOS) || os(tvOS)
-                if progressResult != .success {
+                if progressResult != .success, changesPages {
                     refreshHome?()
                     let confirmed = PlaybackProgressCommitPolicy.confirmedCompletedContentIds(
                         Set(completions.keys),

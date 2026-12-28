@@ -19,6 +19,8 @@ extension PlayerViewModel {
     /// has already played changes neither: it's the same viewing. Unless
     /// another cut opened in its place, which starts one.
     func followEdition(of prepared: PreparedPlayback, request: LoadRequest) {
+        // Live keeps no place, so it has none to hold back or remember.
+        guard !leavesNoTrace else { return }
         let detail = prepared.watchDetail
         var edition: String?
         var kept: EditionState.Place?

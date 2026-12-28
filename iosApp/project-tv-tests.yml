@@ -10,8 +10,20 @@ targets:
     platform: tvOS
     sources:
       - path: Tests/ImageDataCoalescingTests.swift
+      # Live's drawn guide, shared with iPad and the open iPhone Duo.
+      - path: Tests/LiveGuideCanvasTests.swift
+      # How the remote moves through Live's guide, and its page's sums.
+      - path: Tests/TVLiveGuideNavigationTests.swift
+      - path: Tests/TVLiveLayoutTests.swift
+      # What the Apple TV page does while nobody presses anything.
+      - path: Tests/TVLiveModelTests.swift
+      - path: Tests/LivePageSupport.swift
       # A phone starting a title on this Apple TV through Silo.
       - path: Tests/PlayOnReceiverTests.swift
+      # Live's player: what it plays, and that it leaves no trace.
+      - path: Tests/LivePlaybackTests.swift
+      - path: Tests/LiveTraceTests.swift
+      - path: Tests/LivePlayerHostTests.swift
       # The frozen Settings contract: Apple TV's keys, defaults and screens.
       - path: Tests/SettingsContractManifestTests.swift
       # A person's titles past the first page on Silo, on Apple TV too.
@@ -37,6 +49,13 @@ targets:
       - path: Tests/SeeAllKeepsPlaceTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
+      # Live's timetable, its synced channels, its store and what it reads.
+      - path: Tests/LiveTimelineTests.swift
+      - path: Tests/LiveChannelsSyncTests.swift
+      - path: Tests/LiveStoreTests.swift
+      - path: Tests/LiveLibraryReaderTests.swift
+      - path: Tests/LiveCatalogueTests.swift
+      - path: Tests/LiveTasteTests.swift
       # Emby and Jellyfin watchlists too long for one address.
       - path: Tests/LongWatchlistTests.swift
       - path: Tests/LibraryPlaylistsTests.swift

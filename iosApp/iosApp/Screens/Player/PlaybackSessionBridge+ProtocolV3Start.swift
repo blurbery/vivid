@@ -105,7 +105,8 @@ extension PlaybackSessionBridge {
             ? await readyDirectGateway(profileId: profileId) : nil
         let fileId = version.fileId
         // A title a phone started here plays exactly what Silo set aside.
-        let reservedAttemptId = try SiloReservedStart.shared.take(contentID: detail.contentId, fileID: fileId)
+        // Live's preview can be starting one of its own as that comes in.
+        let reservedAttemptId = leavesNoTrace ? nil : try SiloReservedStart.shared.take(contentID: detail.contentId, fileID: fileId)
         let playbackAttemptId = reservedAttemptId ?? "apple:\(UUID().uuidString.lowercased())"
         let audio = audioIndex.flatMap { $0 < 0 ? nil : $0 }
         let request = PlaybackV3StartRequest(
@@ -116,8 +117,11 @@ extension PlaybackSessionBridge {
             playbackAttemptId: playbackAttemptId,
             qualityPreference: serverQualityPreference(quality),
             subtitleFidelityPreference: "preserve",
-            progressPersistence: nil,
-            startPosition: reservedAttemptId == nil ? startPosition : startPosition ?? 0,
+            // Silo then saves no place, history or scrobble from the session,
+            // even if it only expires. It turns such a start down without a
+            // position. A replan keeps what its session started with.
+            progressPersistence: leavesNoTrace ? PlaybackProtocolV3.ProgressPersistence.client : nil,
+            startPosition: reservedAttemptId == nil && !leavesNoTrace ? startPosition : startPosition ?? 0,
             audioTrackId: audio.map { Self.trackIdentifier(fileId: fileId, kind: "audio", index: $0) },
             audioTrackIndex: audio,
             subtitleTrackId: subtitleCombinedIndex.flatMap {
@@ -139,15 +143,16 @@ extension PlaybackSessionBridge {
         // runs shielded from cancellation, and anything it allocated after
         // the caller left is retired rather than left for the server's idle
         // timeout.
+        let api = playbackAPI
         let response = try await PlaybackCancellationShield.run {
             do {
-                return try await VividAPI.shared.startPlaybackV3(request: request)
+                return try await api.startPlaybackV3(request: request)
             } catch HTTPError.network {
                 // One more try with the identical request and
                 // playback_attempt_id, so an unclear first answer can't
                 // create a second logical attempt. It stays inside the shield
                 // so the reclaim below sees how it really ended.
-                return try await VividAPI.shared.startPlaybackV3(request: request)
+                return try await api.startPlaybackV3(request: request)
             }
         } reclaim: { [self] abandoned in
             if let leftover = Self.allocatedSessionId(in: abandoned) {

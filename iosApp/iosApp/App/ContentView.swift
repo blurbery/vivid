@@ -306,8 +306,9 @@ struct ContentView: View {
                 MainTabView(router: router)
                     .modifier(ProfileSwitchDestinationOpener(router: router))
                     // Under the player Who's watching waits for. The shell
-                    // stays, because it presents that player.
-                    .opacity(TVSavedAccountStore.shared.selectorWaitsForVideo ? 0 : 1)
+                    // stays, because it presents that player. Live's is part
+                    // of the shell, and covers the rest of it itself.
+                    .opacity(TVSavedAccountStore.shared.selectorWaitsForVideo && !router.isLiveFullScreen ? 0 : 1)
             }
         }
     }

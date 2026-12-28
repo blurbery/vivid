@@ -174,6 +174,7 @@ extension VividMPVPlayer {
         }
         #endif
         instance.matchContentEnabled = options.matchContentEnabled
+        instance.displayCriteria.setDeferred(displayMatching == .deferred)
         instance.headers = options.httpHeaders
         instance.reconnectsDroppedConnections = options.reconnectsDroppedConnections
         instance.readsStoredFile = options.readsStoredFile

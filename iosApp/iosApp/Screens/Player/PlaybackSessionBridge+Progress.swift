@@ -23,7 +23,8 @@ extension PlaybackSessionBridge {
     /// Reports the position to the current session, after any earlier write.
     /// An ineligible position (before the first frame) only pings Emby and
     /// Jellyfin and reports zero to Silo; Silo answers `deferred` only when
-    /// that zero write succeeds. A `completedContentId` makes the position
+    /// that zero write succeeds. A Silo session that leaves no trace reports
+    /// where it is either way. A `completedContentId` makes the position
     /// eligible and marks that item watched: Emby and Jellyfin only after a
     /// successful report, Silo whatever the position write returned.
     func reportProgress(position: Double, isPaused: Bool, eligible: Bool, completedContentId: String? = nil,
@@ -52,15 +53,18 @@ extension PlaybackSessionBridge {
             // Only the ten-second timer skips a confirmed completion. A
             // position sent while closing or leaving the app must be followed
             // by the watched write, which clears the resume point on Silo.
-            let pendingCompletion = skipsConfirmedCompletion ? completions.pending(completedContentId) : completedContentId
+            // One that leaves no trace has no resume point to clear.
+            let pendingCompletion = skipsConfirmedCompletion || leavesNoTrace
+                ? completions.pending(completedContentId) : completedContentId
             if let playback = jellyfin {
-                guard eligible else {
+                guard eligible, !leavesNoTrace else {
                     do {
                         try await playback.ping()
-                        return PlaybackProgressReportResult.deferred
                     } catch {
-                        return .transientFailure
+                        return PlaybackProgressReportResult.transientFailure
                     }
+                    guard completedContentId != nil else { return PlaybackProgressReportResult.deferred }
+                    return await writeJellyfinCompletion(after: .success, contentId: pendingCompletion, playback: playback, completions: completions)
                 }
                 do {
                     try await playback.report(position: position, isPaused: isPaused)
@@ -71,13 +75,14 @@ extension PlaybackSessionBridge {
                 }
             }
             if let playback = emby {
-                guard eligible else {
+                guard eligible, !leavesNoTrace else {
                     do {
                         try await playback.ping()
-                        return PlaybackProgressReportResult.deferred
                     } catch {
-                        return .transientFailure
+                        return PlaybackProgressReportResult.transientFailure
                     }
+                    guard completedContentId != nil else { return PlaybackProgressReportResult.deferred }
+                    return await writeCompletion(after: .success, contentId: pendingCompletion, playback: playback, completions: completions)
                 }
                 do {
                     try await playback.report(position: position, isPaused: isPaused)
@@ -86,7 +91,9 @@ extension PlaybackSessionBridge {
                     return .transientFailure
                 }
             }
-            let result = await writeSiloProgress(sessionId: sid, position: eligible ? position : 0, isPaused: isPaused, eligible: eligible)
+            let sendsPosition = eligible || leavesNoTrace
+            let result = await writeSiloProgress(
+                sessionId: sid, position: sendsPosition ? position : 0, isPaused: isPaused, eligible: sendsPosition)
             return await writeCompletion(
                 after: !eligible && result == .success ? .deferred : result,
                 contentId: pendingCompletion,
@@ -120,6 +127,7 @@ extension PlaybackSessionBridge {
                         "POST", "/Users/\(EmbyConnection.id(userID))/PlayedItems/\(EmbyConnection.id(contentId))"
                     )
                 }
+                WatchedMarkChange.post(contentId: contentId, played: true, auth: connection.identity)
                 #if os(iOS)
                 // Series monitoring keeps the next unwatched episodes.
                 await DownloadManager.shared.noteWatchedStateChanged()
@@ -128,7 +136,12 @@ extension PlaybackSessionBridge {
                 await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
                 await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
             } else {
-                try await VividAPI.shared.setWatched(contentId: contentId, played: true)
+                // The mark goes to whoever is signed in now, and that can be
+                // someone else by the time a slow one is sent.
+                if let siloOwner, let current = await Self.currentOwner(), current != siloOwner {
+                    throw HTTPError.requestIdentityChanged
+                }
+                try await playbackAPI.setWatched(contentId: contentId, played: true)
             }
             completions?.contentIds.insert(contentId)
             return result
@@ -155,6 +168,7 @@ extension PlaybackSessionBridge {
                 if Self.needsPlayedWrite(item) {
                     _ = try await connection.request("POST", "/UserPlayedItems/\(JellyfinConnection.id(contentId))")
                 }
+                WatchedMarkChange.post(contentId: contentId, played: true, auth: connection.identity)
                 #if os(iOS)
                 // Series monitoring keeps the next unwatched episodes.
                 await DownloadManager.shared.noteWatchedStateChanged()

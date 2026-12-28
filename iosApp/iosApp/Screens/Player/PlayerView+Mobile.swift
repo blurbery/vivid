@@ -25,7 +25,8 @@ extension PlayerView {
     /// The single place the PiP hooks are installed, so the restore and
     /// start-failure handlers can't end up on one path and missing from the
     /// other.
-    private func hookUpPictureInPicture(to model: PlayerViewModel) {
+    func hookUpPictureInPicture(to model: PlayerViewModel) {
+        let playback = live?.playback
         PictureInPictureCoordinator.shared.bind(
             engine: model.vividEngine,
             owner: model,
@@ -36,6 +37,9 @@ extension PlayerView {
                 // With the engaged player gone, AVKit must hear that the
                 // interface did not come back.
                 guard let model else { return completion(false) }
+                // Live's page never went, so back from the window is back to
+                // full screen.
+                playback?.expand()
                 model.restorePictureInPictureUserInterface(completion)
             },
             onStartFailure: { [weak model] failure in

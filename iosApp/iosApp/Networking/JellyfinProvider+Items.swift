@@ -561,6 +561,24 @@ struct JellyfinAdapter {
         ]
     }
 
+    /// Films and episodes the user has watched, the last one first.
+    static func historyQuery(limit: String) -> [String: String] {
+        [
+            "IncludeItemTypes": "Movie,Episode", "Filters": "IsPlayed", "SortBy": "DatePlayed", "SortOrder": "Descending",
+            "Limit": limit, "Fields": "Overview,Genres", "EnableTotalRecordCount": "false",
+        ]
+    }
+
+    /// Every episode of a series that has a file, for Live. The files are
+    /// asked for because an episode without any reads as missing.
+    var wholeSeriesQuery: [String: String] {
+        [
+            "UserId": userID, "EnableUserData": "true", "Fields": "Overview,MediaSources", "IsMissing": "false",
+            "Recursive": "false", "IncludeItemTypes": "Episode",
+            "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
+        ]
+    }
+
     /// A deleted resume version mustn't hide the rest of the season, so a
     /// 404 reads as none. Sign-in, cancellation and other failures still throw.
     private func resumeItem(_ id: String?) async throws -> [String: Any]? {

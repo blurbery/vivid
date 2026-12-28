@@ -163,9 +163,22 @@ actor PlaybackSessionBridge {
 
     var sessionId: String? {
         didSet {
-            if sessionId != oldValue { progressCompletions = ProgressCompletions() }
+            if sessionId != oldValue, !leavesNoTrace { progressCompletions = ProgressCompletions() }
         }
     }
+
+    /// Whether this player leaves no trace, as its Silo starts say. Silo is
+    /// then asked to keep nothing from any session, so each reports where it
+    /// really is, and Vivid itself marks a finished title watched: once,
+    /// however many sessions the title takes.
+    var leavesNoTrace = false
+    /// Set as a title begins on Live, so finishing the same one again counts
+    /// again. A recovery or quality change isn't a new viewing.
+    var startsNewViewing = false
+    /// The last session's stop, until it's through.
+    var stopping: Task<PlaybackProgressReportResult, Never>?
+    /// Whose Silo sessions these are.
+    var siloOwner: (server: String, profile: String?)?
 
     // Queued reports retain their own session's successes even when Stop
     // clears the session before draining the last writes.
@@ -225,8 +238,8 @@ actor PlaybackSessionBridge {
     // MARK: - Emby and Jellyfin sessions
 
     var embyPlayback: EmbyPlayback?
-    /// Where a Silo session's reports, replans and stops go. Tests give it a
-    /// stand-in server.
+    /// Where a Silo session's start, reports, replans, stop and watched mark
+    /// go. Tests give it a stand-in server.
     var playbackAPI = VividAPI.shared
     /// The Silo sessions that have reported a position of their own. Any
     /// other ends without one: Silo would save where it was asked to start,

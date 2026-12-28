@@ -232,9 +232,10 @@ extension PlayerViewModel {
 
     /// True while the viewer has paused, or is scrubbing, choosing a time or
     /// holding to seek. An automatic skip would then move a paused picture or
-    /// drop the time being chosen, so it is put off as during a hold.
+    /// drop the time being chosen, so it is put off as during a hold. In
+    /// Live's preview the countdown can't be seen, so nothing skips there.
     private var viewerDefersAutomaticSkips: Bool {
-        !vividPlaybackController.isPlaybackWanted || isScrubbing || isHoldSeeking
+        programme?.isPreview == true || !vividPlaybackController.isPlaybackWanted || isScrubbing || isHoldSeeking
     }
 
     /// Starts the intro (or recap) countdown on entering its range, and

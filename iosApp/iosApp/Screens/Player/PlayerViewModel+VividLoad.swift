@@ -250,7 +250,7 @@ extension PlayerViewModel {
         // previews were readied, and that milestone only fires once.
         if startedVividLoadEpoch == loadEpoch {
             if prepared.protocolV3 == nil { finishQueuedStart(started: true) }
-            scrubPreviewProvider.playbackStarted()
+            if programme?.isPreview != true { scrubPreviewProvider.playbackStarted() }
         }
     }
 

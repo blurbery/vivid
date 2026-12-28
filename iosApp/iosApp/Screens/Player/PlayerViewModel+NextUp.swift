@@ -17,6 +17,7 @@ extension PlayerViewModel {
         nextUpLookupError = nil
         isLoadingNextUpEpisode = false
         queuedNextUpEntry = nil
+        nextProgramme = nil
         if !refreshingQueue {
             nextUpAutoplayCancelled = false
             nextUpPromptDismissed = false
@@ -31,6 +32,19 @@ extension PlayerViewModel {
             nextUpArtworkTask = nil
             nextUpTitleArtwork = nil
             nextUpEpisode = offlineNextUpCandidate(for: detail)
+            if showNextUpScreen {
+                startNextUpCountdownIfNeeded()
+            } else {
+                updateNextUpPresentation(for: currentTime)
+            }
+            return
+        }
+
+        // A channel knows what follows, so there's nothing to look up.
+        if let programme {
+            nextUpArtworkTask?.cancel()
+            nextUpArtworkTask = nil
+            offerProgramme(programme.following)
             if showNextUpScreen {
                 startNextUpCountdownIfNeeded()
             } else {
@@ -146,8 +160,9 @@ extension PlayerViewModel {
         nextUpOnDeckTask?.cancel()
         nextUpOnDeckTask = nil
         nextUpOnDeckItems = []
-        // On Deck is the server's Home, which a download never reads.
-        guard offlinePlaybackContext == nil else {
+        // On Deck is the server's Home, which a download never reads and a
+        // channel, with a title of its own to follow, never needs.
+        guard offlinePlaybackContext == nil, programme == nil else {
             isLoadingNextUpOnDeck = false
             return
         }
@@ -418,6 +433,10 @@ extension PlayerViewModel {
     /// shows.
     func updateNextUpPresentation(for movieTime: Double) {
         guard !suppressHandoffProgress else { return }
+        guard programme?.isPreview != true else {
+            prepareProgrammeStartIfDue(at: movieTime)
+            return
+        }
         // A kept native host must not reopen the outgoing episode's postroll
         // before the next episode has shown its own first frame.
         guard !hasReachedEndOfFile, error == nil, !isLoading, !isBuffering,
@@ -893,6 +912,10 @@ extension PlayerViewModel {
             cancelNextUpCountdown()
             return
         }
+        if programme != nil {
+            playNextProgramme(startOrigin: startOrigin)
+            return
+        }
         if let entry = queuedNextUpEntry {
             guard queuedSuccessor?.id == entry.id else {
                 cancelNextUpAutoPlay()
@@ -1023,14 +1046,23 @@ extension PlayerViewModel {
     /// Nothing is started on the server (see `PlaybackStartPreparation`). A
     /// download plays from the device and has nothing to prepare.
     func prepareNextEpisodeStart() {
+        if let nextProgramme {
+            guard showNextUpScreen, !isNextUpTransitioning else { return }
+            prepareStart(of: programmeLoadRequest(for: nextProgramme, at: 0, followingOn: true))
+            return
+        }
         // A queued title can carry its own edition and track selections.
         guard queuedNextUpEntry == nil, showNextUpScreen, !isNextUpTransitioning, offlinePlaybackContext == nil,
               case .load(let contentId) = PlayerNextUpPlaybackAction.resolve(
                   candidateId: nextUpEpisode?.contentId,
                   currentId: lastLoadRequest?.contentId
               ) else { return }
+        prepareStart(of: nextEpisodeLoadRequest(contentId: contentId, offlineDownloadId: nil))
+    }
+
+    func prepareStart(of request: LoadRequest) {
         let start = sessionStartRequest(
-            for: nextEpisodeLoadRequest(contentId: contentId, offlineDownloadId: nil),
+            for: request,
             // As `playNextEpisodeNow` starts it: at the episode's own resume
             // point.
             resumePosition: nil,

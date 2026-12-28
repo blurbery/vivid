@@ -617,6 +617,46 @@ final class VividPlayerDisplayCriteriaTests: XCTestCase {
         XCTAssertNotNil(core.displayCriteria.earlySnapshotEpoch(), "\(message): still wanted", file: file, line: line)
     }
 
+    /// A small picture in a page leaves the TV alone. Filling the screen
+    /// writes once, whatever changed meanwhile, with nothing loaded again.
+    func testDeferredWritesWaitAndThenHappenOnce() async {
+        let core = makeCore()
+        core.displayCriteria.setDeferred(true)
+        prepareEarly(core)
+        core.eventQueue.sync { core.takeRestartSnapshot() }
+        core.eventQueue.sync { core.takeRestartSnapshot() }
+        await drainMain()
+        XCTAssertTrue(core.writes.isEmpty)
+
+        core.displayCriteria.setDeferred(false)
+        core.scheduleCachedDisplayApply()
+        core.scheduleCachedDisplayApply()
+        await drainMain()
+        XCTAssertEqual(core.writes.count, 1)
+        XCTAssertEqual(core.writes.first?.rate, 24)
+    }
+
+    /// Put off before the file's first picture and allowed again in time, the
+    /// early write is still made.
+    func testDeferringDoesntSpendTheEarlyWrite() async {
+        let core = makeCore()
+        core.displayCriteria.setDeferred(true)
+        prepareEarly(core)
+        XCTAssertNil(core.displayCriteria.earlySnapshotEpoch())
+        core.displayCriteria.setDeferred(false)
+        XCTAssertNotNil(core.displayCriteria.earlySnapshotEpoch())
+        prepareEarly(core)
+        await drainMain()
+        XCTAssertEqual(core.writes.count, 1)
+
+        // One already on its way when writes are put off is dropped.
+        let late = makeCore()
+        prepareEarly(late)
+        late.displayCriteria.setDeferred(true)
+        await drainMain()
+        XCTAssertTrue(late.writes.isEmpty)
+    }
+
     func testIncompleteEarlySnapshotsWriteNothingAndStayWanted() async {
         await assertNoEarlyWrite({ $0.early = false }, "early snapshot disabled")
         await assertNoEarlyWrite({ $0.maps["video-out-params"] = nil }, "output parameters missing")
@@ -1063,6 +1103,113 @@ final class VividPlayerDisplayCriteriaTests: XCTestCase {
         NotificationCenter.default.post(name: .AVDisplayManagerModeSwitchStart, object: nil)
         NotificationCenter.default.post(name: .AVDisplayManagerModeSwitchEnd, object: nil)
         XCTAssertEqual(switches().count, delivered, "observers are removed at dispose")
+    }
+
+    /// Back to 60 Hz for a guide: the range and size stay as the title set
+    /// them, so the TV has as little to change as possible.
+    func testReturningTheRefreshRateKeepsTheRange() throws {
+        let window = tvWindow()
+        let manager = StandInDisplayManager()
+        Criteria.forgetWrittenIdentityForTesting()
+        Criteria.displayManagerForTesting = { _ in manager.access }
+        addTeardownBlock { @MainActor in
+            Criteria.displayManagerForTesting = nil
+            Criteria.forgetWrittenIdentityForTesting()
+        }
+        XCTAssertFalse(Criteria.returnRefreshRate(to: 60, window: window), "no title has set the display")
+        XCTAssertEqual(manager.assignments, 0)
+
+        let vision = request(profile: 8, level: 6, compatibility: 1, rate: 23.976, width: 3_840, height: 2_160,
+                             transfer: "smpte2084")
+        XCTAssertTrue(Criteria.commit(vision, matchContentEnabled: true, window: window))
+        XCTAssertTrue(Criteria.returnRefreshRate(to: 60, window: window))
+        let rested = try XCTUnwrap(Criteria.writtenIdentityForTesting)
+        XCTAssertEqual(rested.rate, 60)
+        XCTAssertEqual(rested.range, .dolbyVision)
+        XCTAssertEqual(rested.width, 3_840)
+        XCTAssertEqual(manager.assignments, 2)
+
+        XCTAssertFalse(Criteria.returnRefreshRate(to: 60, window: window), "already there")
+        XCTAssertEqual(manager.assignments, 2)
+        // Opening the same title again asks for its own rate.
+        XCTAssertTrue(Criteria.commit(vision, matchContentEnabled: true, window: window))
+        XCTAssertEqual(Criteria.writtenIdentityForTesting?.rate, Float(23.976))
+        XCTAssertEqual(manager.assignments, 3)
+
+        // 59.94 isn't worth a change of mode.
+        XCTAssertTrue(Criteria.commit(request(rate: 59.94, transfer: "bt.1886"), matchContentEnabled: true, window: window))
+        XCTAssertFalse(Criteria.returnRefreshRate(to: 60, window: window))
+    }
+
+    /// The audio output can go and come back with an HDMI change. Silo isn't
+    /// asked for a new plan until it has settled.
+    func testAModeChangeSettlesBeforeTheOutputIsCompared() async throws {
+        let center = NotificationCenter()
+        var settled = 0
+        let change = DisplayModeChange(center: center) { settled += 1 }
+        XCTAssertFalse(change.isSettling)
+        change.willAsk()
+        XCTAssertTrue(change.isSettling)
+        center.post(name: .AVDisplayManagerModeSwitchStart, object: nil)
+        let began = await change.begins(within: .milliseconds(500))
+        XCTAssertTrue(began)
+        let isOver = await change.ends(within: .milliseconds(60))
+        XCTAssertFalse(isOver, "the TV is still black")
+        center.post(name: .AVDisplayManagerModeSwitchEnd, object: nil)
+        let ended = await change.ends(within: .milliseconds(500))
+        XCTAssertTrue(ended)
+        XCTAssertTrue(change.isSettling, "the audio output has yet to come back")
+        try await Task.sleep(for: DisplayModeChange.settleTime + .milliseconds(300))
+        XCTAssertFalse(change.isSettling)
+        XCTAssertEqual(settled, 1)
+
+        // A TV already in the mode never answers.
+        change.willAsk()
+        change.cancel()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertFalse(change.isSettling)
+    }
+
+    /// Back straight after a change, when the TV is already where it's going:
+    /// the output is still on its way back from the change before.
+    func testAnotherAskThatComesToNothingKeepsWaitingForTheOutput() async throws {
+        let center = NotificationCenter()
+        var settled = 0
+        let change = DisplayModeChange(center: center) { settled += 1 }
+        change.willAsk()
+        center.post(name: .AVDisplayManagerModeSwitchStart, object: nil)
+        center.post(name: .AVDisplayManagerModeSwitchEnd, object: nil)
+        let ended = ContinuousClock.now
+        try await Task.sleep(for: .milliseconds(300))
+        change.willAsk()
+        change.cancel()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(change.isSettling)
+        XCTAssertEqual(settled, 0)
+        while change.isSettling, ContinuousClock.now < ended + .seconds(4) { try await Task.sleep(for: .milliseconds(20)) }
+        let took = ContinuousClock.now - ended
+        XCTAssertGreaterThan(took, DisplayModeChange.settleTime - .milliseconds(100))
+        XCTAssertLessThan(took, DisplayModeChange.settleTime + .milliseconds(700), "and no longer")
+        XCTAssertEqual(settled, 1)
+    }
+
+    /// Back before the TV has begun a change it was asked for, when going
+    /// back asks for nothing more. The change still comes.
+    func testAnAskThatComesToNothingKeepsWaitingForTheOneBefore() async throws {
+        let center = NotificationCenter()
+        let change = DisplayModeChange(center: center) {}
+        change.willAsk()
+        try await Task.sleep(for: .milliseconds(100))
+        change.willAsk()
+        change.cancel()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(change.isSettling)
+        center.post(name: .AVDisplayManagerModeSwitchStart, object: nil)
+        let began = await change.begins(within: .milliseconds(200))
+        XCTAssertTrue(began)
+        center.post(name: .AVDisplayManagerModeSwitchEnd, object: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(change.isSettling)
     }
 
     func testPreservingDisposeLeavesTheCriteria() throws {

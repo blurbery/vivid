@@ -5,10 +5,11 @@ import Foundation
 /// episode finish and then holds Next Up's autoplay, and After 2 or 3
 /// Episodes does that on the last of them.
 extension PlayerViewModel {
-    /// Movies normally stop on their own. A queue gives them a successor.
+    /// Movies normally stop on their own. A queue or a channel gives them a
+    /// successor.
     var canSleepAtEndOfEpisode: Bool {
         currentWatchDetail?.type == "episode"
-            || (currentWatchDetail?.type == "movie" && queuedSuccessor != nil)
+            || (currentWatchDetail?.type == "movie" && (queuedSuccessor != nil || nextProgramme != nil))
     }
 
     func sleepTimerLabel(_ choice: SleepTimer.Choice) -> String {

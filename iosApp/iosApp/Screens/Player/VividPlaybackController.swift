@@ -232,6 +232,10 @@ final class VividPlaybackController {
     }
 
     private var load = LoadProgress()
+    /// Where the last stop left the TV in its title's mode, for the title
+    /// that follows it in Live's preview. The page can have gone by the time
+    /// the mode is let go.
+    private weak var windowInTitlesMode: UIWindow?
     /// The media services resets this controller has seen. Each one leaves
     /// an engine built before it dead.
     private(set) var mediaServicesResets: UInt64 = 0
@@ -802,9 +806,15 @@ final class VividPlaybackController {
         announceSystemMediaChange()
     }
 
-    func dispose() { stop() }
+    func dispose(keepingDisplayMode: Bool = false) { stop(keepingDisplayMode: keepingDisplayMode) }
 
-    func stop() {
+    /// Another title is about to take this one's place, once its session has
+    /// closed. Until then Play has nothing to play.
+    func retireLoad() { load.committed = false }
+
+    /// With `keepingDisplayMode` the TV stays in the mode the last title put
+    /// it in, until a later stop without it.
+    func stop(keepingDisplayMode: Bool = false) {
         #if os(iOS)
         handleHandOff(.userStopped)
         airPlayHandOffAvailable = false
@@ -818,12 +828,22 @@ final class VividPlaybackController {
         // SwiftUI may build a model eagerly and throw it away unused. Its
         // clean-up must leave another engine's audio session and the active
         // player's display criteria alone.
-        guard load.engineStarted else { return }
+        guard load.engineStarted else {
+            if !keepingDisplayMode, let window = windowInTitlesMode {
+                windowInTitlesMode = nil
+                engine.releaseDisplayMode(in: window)
+            }
+            return
+        }
         load.engineStarted = false
+        // Between two titles there's no core to take the TV out of the mode
+        // the first one left it in.
+        if !keepingDisplayMode, !engine.hasCore, let window = windowInTitlesMode { engine.releaseDisplayMode(in: window) }
+        windowInTitlesMode = keepingDisplayMode ? engine.surface.window ?? windowInTitlesMode : nil
         // Video is the app's only playback owner, so the final teardown hands
         // the shared audio session back and other apps can carry on.
         engine.deactivatesAudioSessionOnStop = true
-        engine.stop(finalTeardown: true)
+        engine.stop(resetDisplayCriteria: !keepingDisplayMode, finalTeardown: true)
         updateExternalPlaybackStatus()
         announceSystemMediaChange()
     }

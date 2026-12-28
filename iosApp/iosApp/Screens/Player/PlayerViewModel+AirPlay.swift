@@ -263,7 +263,7 @@ extension PlayerViewModel {
         let isSilo = activePreparedProtocolV3 != nil
         // A cut barely started while another holds the title's position says
         // nothing yet, on the receiver either.
-        let mayReport = mayReplaceSavedPlace(at: position) || completedPlaybackContentId != nil
+        let mayReport = (mayReplaceSavedPlace(at: position) && !leavesNoTrace) || completedPlaybackContentId != nil
         Task { @MainActor [weak self, sessionBridge] in
             let result = await sessionBridge.commitAirPlayReceiverSession(
                 stream, position: position, mayReport: mayReport)

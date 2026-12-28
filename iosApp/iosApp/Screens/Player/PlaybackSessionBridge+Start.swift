@@ -53,6 +53,7 @@ extension PlaybackSessionBridge {
         // Jellyfin start still in progress finds out it has lost.
         let attempt = UUID()
         jellyfinStartAttempt = attempt
+        beginViewing(request)
         let began = ProcessInfo.processInfo.systemUptime
         let prepared = request.handoff == nil ? await takePreparedStart(for: request.contentId) : nil
         let resolved = try await resolveStart(request, prepared: prepared, attempt: attempt)

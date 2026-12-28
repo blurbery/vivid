@@ -34,51 +34,70 @@ extension PlaybackSessionBridge {
             await waitForJellyfinTransition()
             if jellyfinStartAttempt != stopToken { return .deferred }
         }
-        guard let sid = sessionId else { return .transientFailure }
+        guard let sid = sessionId else {
+            // Flicking through Live's channels: the one before is let go
+            // first, or a server that counts streams turns the next away.
+            if leavesNoTrace { _ = await stopping?.value }
+            return .transientFailure
+        }
         let earlierWrite = progressWriteTail
-        let reportsPosition = eligible || completedContentId != nil
+        // Emby and Jellyfin never hear where a title that leaves no trace
+        // had got to, even one that's been watched.
+        let isNative = jellyfinPlayback != nil || embyPlayback != nil
+        let reportsPosition = (eligible || completedContentId != nil) && !(isNative && leavesNoTrace)
+        // The stop is always followed by the watched write, which clears the
+        // resume point. A session that leaves no trace has none, so a mark
+        // already made isn't made again.
+        let completions = leavesNoTrace ? progressCompletions : nil
+        let pendingCompletion = { completions.map { $0.pending(completedContentId) } ?? completedContentId }
 
         if let playback = jellyfinPlayback {
             jellyfinTransitionInProgress = true
             jellyfinTransitionPlayback = playback
-            defer { finishJellyfinTransition() }
             jellyfinPlayback = nil
             sessionId = nil
             currentSession = nil
-            _ = await earlierWrite?.value
-            if !reportsPosition {
-                do {
-                    try await playback.stopWithoutProgress()
-                } catch {
-                    return .transientFailure
+            return await seeThrough(Task { [self] in
+                defer { finishJellyfinTransition() }
+                _ = await earlierWrite?.value
+                if !reportsPosition {
+                    do {
+                        try await playback.stopWithoutProgress()
+                    } catch {
+                        return .transientFailure
+                    }
+                    guard let contentId = pendingCompletion() else { return .deferred }
+                    return await writeJellyfinCompletion(after: .success, contentId: contentId, playback: playback, completions: completions)
                 }
-                return .deferred
-            }
-            var outcome = PlaybackProgressReportResult.success
-            do {
-                try await playback.report(position: position, isPaused: isPaused, stopping: true)
-            } catch {
-                logger.warning("Jellyfin stop report failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
-                outcome = .transientFailure
-            }
-            return await writeJellyfinCompletion(after: outcome, contentId: completedContentId, playback: playback)
+                var outcome = PlaybackProgressReportResult.success
+                do {
+                    try await playback.report(position: position, isPaused: isPaused, stopping: true)
+                } catch {
+                    logger.warning("Jellyfin stop report failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
+                    outcome = .transientFailure
+                }
+                return await writeJellyfinCompletion(after: outcome, contentId: completedContentId, playback: playback)
+            })
         }
 
         if let playback = embyPlayback {
             embyPlayback = nil
             sessionId = nil
             currentSession = nil
-            _ = await earlierWrite?.value
-            do {
-                if !reportsPosition {
-                    try await playback.stopWithoutProgress()
-                    return .deferred
+            return await seeThrough(Task { [self] in
+                _ = await earlierWrite?.value
+                do {
+                    if !reportsPosition {
+                        try await playback.stopWithoutProgress()
+                        guard let contentId = pendingCompletion() else { return .deferred }
+                        return await writeCompletion(after: .success, contentId: contentId, playback: playback, completions: completions)
+                    }
+                    try await playback.report(position: position, isPaused: isPaused, stopping: true)
+                } catch {
+                    return .transientFailure
                 }
-                try await playback.report(position: position, isPaused: isPaused, stopping: true)
-            } catch {
-                return .transientFailure
-            }
-            return await writeCompletion(after: .success, contentId: completedContentId, playback: playback)
+                return await writeCompletion(after: .success, contentId: completedContentId, playback: playback)
+            })
         }
 
         // Silo. Everything session-scoped is cleared before the first await.
@@ -93,69 +112,81 @@ extension PlaybackSessionBridge {
         consecutiveProgressFailures = 0
         emittedOrphanedSessionWarning = false
 
-        _ = await earlierWrite?.value
-        if let replacedSessionId, replacedSessionId != sid {
-            stopStaleSession(replacedSessionId)
-        }
-        #if os(iOS) || os(tvOS)
-        // Diagnostics attributes have no float type, so the position goes in
-        // whole milliseconds.
-        DiagTrace.breadcrumb(
-            .essential,
-            category: .playback,
-            tag: "PlaybackSession",
-            message: "playback session stopped",
-            attrs: ["session_id": .string(sid), "position_ms": .int(Self.diagnosticsPositionMilliseconds(position))]
-        )
-        #endif
-
-        if let stoppingAttempt {
-            let stoppedAt = position.isFinite ? max(0, position) : 0
-            await emitProtocolV3Event(
-                active: stoppingAttempt,
-                sessionId: sid,
-                event: "stopped",
-                classification: nil,
-                fallbackReason: nil,
-                diagnostics: ["target_source_position_seconds": String(stoppedAt)]
+        let leavesNoTrace = leavesNoTrace
+        return await seeThrough(Task { [self] in
+            _ = await earlierWrite?.value
+            if let replacedSessionId, replacedSessionId != sid {
+                stopStaleSession(replacedSessionId)
+            }
+            #if os(iOS) || os(tvOS)
+            // Diagnostics attributes have no float type, so the position goes in
+            // whole milliseconds.
+            DiagTrace.breadcrumb(
+                .essential,
+                category: .playback,
+                tag: "PlaybackSession",
+                message: "playback session stopped",
+                attrs: ["session_id": .string(sid), "position_ms": .int(Self.diagnosticsPositionMilliseconds(position))]
             )
-        }
+            #endif
 
-        var finalWrite: PlaybackProgressReportResult = finalProgressAlreadyReported ? .success : .transientFailure
-        if reportsPosition, !finalProgressAlreadyReported, position.isFinite, position >= 0 {
-            do {
-                try await playbackAPI.reportPlaybackProgress(
-                    sessionId: sid, report: ProgressReport(position: position, isPaused: isPaused))
-                if position > 0 { positionedSiloSessions.insert(sid) }
-                finalWrite = .success
-            } catch {
-                finalWrite = Self.isPlaybackSessionMissing(error) ? .missingSession : .transientFailure
-                logger.warning(
-                    "final stop-session progress report failed for \(sid, privacy: .public): \(MediaLogRedactor.sanitize(error), privacy: .public)"
+            if let stoppingAttempt {
+                let stoppedAt = position.isFinite ? max(0, position) : 0
+                await emitProtocolV3Event(
+                    active: stoppingAttempt,
+                    sessionId: sid,
+                    event: "stopped",
+                    classification: nil,
+                    fallbackReason: nil,
+                    diagnostics: ["target_source_position_seconds": String(stoppedAt)]
                 )
             }
-        }
 
-        // One that may not report ends without a position, in the same request:
-        // a report of its own could be lost and the stop still arrive.
-        let withoutPosition = !reportsPosition || !positionedSiloSessions.contains(sid)
-        positionedSiloSessions.remove(sid)
-        do {
-            try await playbackAPI.stopPlayback(sessionId: sid, withoutPosition: withoutPosition)
-            if !reportsPosition, !finalProgressAlreadyReported { finalWrite = .deferred }
-        } catch {
-            if !reportsPosition, Self.isPlaybackSessionMissing(error) { finalWrite = .missingSession }
-            // Best effort. The server ends idle sessions on its own, but a
-            // missed DELETE holds the slot for longer, so it's logged.
-            logger.error(
-                "stop-session DELETE failed for \(sid, privacy: .public); server-side session may linger until idle timeout: \(MediaLogRedactor.sanitize(error), privacy: .public)"
-            )
-        }
+            var finalWrite: PlaybackProgressReportResult = finalProgressAlreadyReported ? .success : .transientFailure
+            if reportsPosition, !finalProgressAlreadyReported, position.isFinite, position >= 0 {
+                do {
+                    try await playbackAPI.reportPlaybackProgress(
+                        sessionId: sid, report: ProgressReport(position: position, isPaused: isPaused))
+                    if position > 0 { positionedSiloSessions.insert(sid) }
+                    finalWrite = .success
+                } catch {
+                    finalWrite = Self.isPlaybackSessionMissing(error) ? .missingSession : .transientFailure
+                    logger.warning(
+                        "final stop-session progress report failed for \(sid, privacy: .public): \(MediaLogRedactor.sanitize(error), privacy: .public)"
+                    )
+                }
+            }
 
-        #if os(tvOS)
-        // The position moved, so the Top Shelf reloads.
-        TVTopShelfContentProvider.topShelfContentDidChange()
-        #endif
-        return await writeCompletion(after: finalWrite, contentId: completedContentId, playback: nil)
+            // One that may not report ends without a position, in the same request:
+            // a report of its own could be lost and the stop still arrive. Silo
+            // keeps none from a session that leaves no trace.
+            let withoutPosition = !leavesNoTrace && (!reportsPosition || !positionedSiloSessions.contains(sid))
+            positionedSiloSessions.remove(sid)
+            do {
+                try await playbackAPI.stopPlayback(sessionId: sid, withoutPosition: withoutPosition)
+                if !reportsPosition, !finalProgressAlreadyReported { finalWrite = .deferred }
+            } catch {
+                if !reportsPosition, Self.isPlaybackSessionMissing(error) { finalWrite = .missingSession }
+                // Best effort. The server ends idle sessions on its own, but a
+                // missed DELETE holds the slot for longer, so it's logged.
+                logger.error(
+                    "stop-session DELETE failed for \(sid, privacy: .public); server-side session may linger until idle timeout: \(MediaLogRedactor.sanitize(error), privacy: .public)"
+                )
+            }
+
+            #if os(tvOS)
+            // The position moved, so the Top Shelf reloads.
+            TVTopShelfContentProvider.topShelfContentDidChange()
+            #endif
+            return await writeCompletion(after: finalWrite, contentId: pendingCompletion(), playback: nil, completions: completions)
+        })
+    }
+
+    /// Finishes what ends a session even if the load that began it has been
+    /// overtaken: a cancelled stop leaves the stream open on the server until
+    /// it times out.
+    private func seeThrough(_ task: Task<PlaybackProgressReportResult, Never>) async -> PlaybackProgressReportResult {
+        stopping = task
+        return await task.value
     }
 }

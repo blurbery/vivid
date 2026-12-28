@@ -24,6 +24,50 @@ Shared player fixes belong here so each server core uses the same behaviour.
 Server-specific authentication, requests, session negotiation and progress persistence belong behind the relevant server connection.
 A new server core should translate its data into the shared player rather than copy Vivid’s controls or implement a separate player.
 
+### Live's player
+
+Live has one player for its preview and for full screen: one `PlayerView`, one `PlayerViewModel` and one engine surface.
+`LivePlayerHost` puts it over the Live page, `LivePlayback` decides what it plays, and going between the two only moves the picture, with no load and no seek.
+Apple TV lays the video out once at the size of the screen and scales it, because both places are 16:9.
+Back on the remote while the picture grows turns it round: focus is between the page and the player then, so the host listens for it itself.
+iPhone and iPad animate its frame, since their screens have other shapes.
+Its frames are exact, and nothing in the picture may ignore the safe area: SwiftUI stretches a view that does as soon as it touches the safe area's edge, which a preview under the status bar does.
+On iPhone the picture turns as it grows while the screen and the page stay upright, and the screen turns only once the picture covers it, without animation; going back it stands up first.
+The page keeps its size and layout meanwhile, and the status bar changes only while the page is out of sight, because it moves the safe area on iPad.
+At full screen it's the normal player with the normal controls, and VoiceOver reads only the player.
+In the preview it has no controls, focus, gestures or keyboard shortcuts, and leaves the status bar, orientation, idle timer, theme music and Picture in Picture alone.
+
+What follows a title comes from the channel through `PlayerProgramme` in place of the queue, Shuffle and the series order.
+In the preview the next title follows by itself, whatever Auto-play says, and automatic skips wait for full screen.
+Its artwork fades in over the last picture of the title before, which stays up until the fade is over.
+At full screen the normal Next Up offers the channel's next title.
+In both places the next title starts at once and from its beginning, so nothing waits and no opening is missed.
+Files aren't as long as they're listed, so a channel left playing drifts from its timetable.
+Its viewer is still with it, and the page offers Start Over rather than Back to Live; only pausing, rewinding, skipping ahead or starting over leaves the channel.
+Running ahead is left alone.
+A channel more than 15 minutes behind as a title ends moves to the title listed nearest to now, never the one that has just ended, and plays that from its beginning.
+The pages describe what's really playing: `LivePlayback.airing` is that title at the times it's really on, and `asItAirs(_:on:)` puts it at the head of its channel's row, with the title after it starting when it can and the rest of the evening at its listed times.
+A press on that channel opens full screen, and nothing starts a title again that has already ended there.
+A title that can't play is reported to `LiveStore` and skipped, three times in a row at most; a server that can't be reached stops Live at once with its message.
+
+Live plays only while its page is open.
+Another tab, a page or a title's details over it, another player, and a change of server or profile all stop it.
+Leaving the app ends a title that's playing in the preview, and coming back joins the channel where it has got to, or returns to the same place if the viewer had left the channel.
+At full screen the normal player's rules apply, and a title that fell behind the timetable while Vivid was away is replaced by what's on now.
+A call or lost headphones pause it as any other player, until the viewer presses Play.
+Picture in Picture starts from full screen only, shows the page under it, and ends when Live stops.
+Another video still in Picture in Picture ends when Live starts to play.
+
+Live leaves no trace.
+`PlayerViewModel.leavesNoTrace` is true for any player with a programme, so no recovery or reload can lose it.
+Emby and Jellyfin only get pings and an end without a position, as for a cinema intro, and Silo is asked to keep nothing from the session (see [Silo](silo.md)).
+Remembered cuts, detail pages, Home, device handoff, Prism and playback from a phone never hear of it, and an AirPlay receiver's session is started and reported the same way.
+The one exception is a title that has really been watched: when at least half of it has played at full screen and it reaches its normal completion point, it's marked watched the normal way, trackers included.
+Emby and Jellyfin still aren't told a position then, so going back in a finished title and leaving can't put it in Continue Watching.
+Seconds played are counted, so skipping along the timeline or watching the same scene again doesn't add up to it.
+Nor do seconds in Picture in Picture, beside Next Up or with Vivid in the background.
+Each watched mark a server accepts, on Live or anywhere else in Vivid, is told through `watchedMarkDidChange` with the title, its server and its profile.
+
 ## Inputs from a server core
 
 Each server core must provide the available media sources and their required authentication, stable item and track identities, episode ordering, resume information and the metadata needed by shared features.

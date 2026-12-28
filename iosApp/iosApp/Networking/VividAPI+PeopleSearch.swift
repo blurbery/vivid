@@ -67,12 +67,15 @@ extension VividAPI {
     /// The most people one search shows.
     static let peopleSearchLimit = 20
 
-    func searchPeople(_ query: String) async throws -> [PersonSearchResult] {
+    /// `expectedAuth` sends the search only while that sign-in and profile
+    /// are still in use, for one that may have waited its turn.
+    func searchPeople(_ query: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> [PersonSearchResult] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return [] }
         let limit = String(Self.peopleSearchLimit)
-        if MediaServerProvider.active.usesNativeUser {
-            let page: PersonSearchPage = try await http.get("/api/v1/people", query: ["q": text, "limit": limit])
+        let provider = expectedAuth.map { MediaServerProvider.forServerID($0.account.serverId) } ?? .active
+        if provider.usesNativeUser {
+            let page: PersonSearchPage = try await http.get("/api/v1/people", query: ["q": text, "limit": limit], expectedAuth: expectedAuth)
             return Array(page.items.prefix(Self.peopleSearchLimit))
         }
         // `video` keeps to people credited on movies and series, the titles
@@ -81,7 +84,8 @@ extension VividAPI {
             method: "GET",
             path: "/api/v2/catalog/people",
             query: ["q": String(text.prefix(200)), "limit": limit, "media_scope": "video"],
-            quietStatuses: [401, 403, 404]
+            quietStatuses: [401, 403, 404],
+            expectedAuth: expectedAuth
         ) else { return [] }
         return try Self.siloPeople(from: response.data, serverURL: response.serverURL)
     }

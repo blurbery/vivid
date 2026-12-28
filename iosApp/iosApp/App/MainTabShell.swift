@@ -9,6 +9,7 @@ struct MainTabView: View {
 
     @AppStorage private var showsDownloadsTab: Bool
     @AppStorage private var showsCalendarTab: Bool
+    @AppStorage private var showsLiveTab: Bool
     @State private var showsSearchPage = false
     /// A search to run as the Search page opens, such as one asked for by a
     /// switch to another saved profile.
@@ -36,6 +37,7 @@ struct MainTabView: View {
         self.router = router
         _showsDownloadsTab = AppStorage(wrappedValue: true, MobileProfilePreferenceKeys.key("vivid.mobile.showDownloadsTab"))
         _showsCalendarTab = AppStorage(wrappedValue: true, MobileProfilePreferenceKeys.key("vivid.mobile.showCalendarTab"))
+        _showsLiveTab = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab"))
         _librarySnapshot = State(initialValue: MainTabLibrarySnapshot.cachedForCurrentAuthority())
     }
 
@@ -50,6 +52,7 @@ struct MainTabView: View {
 
     private var visibleDestinations: [MainTabDestination] {
         var destinations = libraryMainTabDestinations(menuItems: UICustomizationPreferences.shared.resolvedPrimaryMenuItems())
+        if showsLiveTab { destinations.append(.app(.live)) }
         if showsCalendarTab, !destinations.contains(where: { $0.id == .app(.calendar) }) {
             destinations.append(.app(.calendar))
         }
@@ -105,6 +108,10 @@ struct MainTabView: View {
             .onChange(of: showsCalendarTab) {
                 keepSelectionVisible()
             }
+            .onChange(of: showsLiveTab) {
+                LiveStore.tabChanged()
+                keepSelectionVisible()
+            }
             .onChange(of: UICustomizationPreferences.shared.primaryMenu) {
                 keepSelectionVisible()
             }
@@ -117,6 +124,7 @@ struct MainTabView: View {
             .modifier(PlayerPresentationModifier(router: router))
             .modifier(ItemDetailPresentationModifier(router: router, zoomNamespace: zoomNamespace))
             .environment(router)
+            .environment(\.liveIsOn, showsLiveTab)
     }
 
     private var layeredShell: some View {
@@ -128,14 +136,12 @@ struct MainTabView: View {
 
                 if usesCornerTabBar, router.path.isEmpty {
                     cornerTabBar
-                        .allowsHitTesting(!isPageShown)
-                        .accessibilityHidden(isPageShown)
+                        .modifier(ShellBarVisibility(isHidden: router.isLiveFullScreen, isCovered: isPageShown))
                 }
 
                 if let duoSideStrip, router.path.isEmpty {
                     duoSideTabBar(duoSideStrip)
-                        .allowsHitTesting(!isPageShown)
-                        .accessibilityHidden(isPageShown)
+                        .modifier(ShellBarVisibility(isHidden: router.isLiveFullScreen, isCovered: isPageShown))
                 }
 
                 if showsSearchPage {
@@ -299,6 +305,8 @@ struct MainTabView: View {
             CalendarView()
         case .app(.downloads):
             DownloadsView()
+        case .app(.live):
+            LivePage()
         case .app:
             unknownPage
         }
@@ -527,6 +535,21 @@ private struct RequestPageZoom: ViewModifier {
         // Used once: the next request page, from a sheet or a list, doesn't
         // zoom out of this card.
         .onAppear { router.requestZoomSourceID = nil }
+    }
+}
+
+/// A tab bar under Search or Settings can't be reached. One under Live's
+/// full-screen player, which is part of its page, isn't seen either.
+private struct ShellBarVisibility: ViewModifier {
+    let isHidden: Bool
+    let isCovered: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isHidden ? 0 : 1)
+            .animation(.easeInOut(duration: 0.25), value: isHidden)
+            .allowsHitTesting(!isCovered && !isHidden)
+            .accessibilityHidden(isCovered || isHidden)
     }
 }
 

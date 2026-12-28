@@ -73,7 +73,8 @@ struct CatalogGrid: View {
                     contentId: item.contentId,
                     cardWidthOverride: cardWidth,
                     episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item),
-                    onOpen: onItemOpen.map { onItemOpen in { onItemOpen(item) } }
+                    onOpen: onItemOpen.map { onItemOpen in { onItemOpen(item) } },
+                    liveSource: .series(type: item.type, id: item.contentId)
                 )
                 .frame(maxWidth: .infinity)
                 .background {

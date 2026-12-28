@@ -44,6 +44,9 @@ struct PhoneStudiosNetworksRow: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(store.brand(id)?.name ?? id)
+                        .addToLiveMenu({ LiveCandidate(brandID: id, name: store.brand(id)?.name ?? id) }) {
+                            router.navigate(to: .studioNetwork(brandId: id))
+                        }
                     }
                 }
             }
@@ -175,7 +178,8 @@ struct PhoneStudioNetworkPage: View {
                             userState: item.userState,
                             action: { router.navigate(to: .itemDetail(browseItem: item)) },
                             contentId: item.contentId,
-                            cardWidthOverride: HomeFeedMetrics.posterWidth
+                            cardWidthOverride: HomeFeedMetrics.posterWidth,
+                            liveSource: .series(type: item.type, id: item.contentId)
                         )
                     }
                 }

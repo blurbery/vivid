@@ -154,7 +154,9 @@ extension PlayerViewModel {
             rate: prismEffectivePlaybackSpeed
         )
         countCutPlay(until: movieTime)
+        countProgrammePlay(until: movieTime)
         currentTime = movieTime
+        programme?.playerReached(movieTime, of: duration)
         observeHandoffPlayback()
         updatePlaybackCompletion(at: movieTime)
         updateNextUpPresentation(for: movieTime)
@@ -364,8 +366,9 @@ extension PlayerViewModel {
         songIdentification.loadDidStart()
         // Preview sheets are asked for only now, so they never share the
         // connection or the main thread with startup.
-        scrubPreviewProvider.playbackStarted()
+        if programme?.isPreview != true { scrubPreviewProvider.playbackStarted() }
         handleFileLoaded()
+        programme?.playerShowedPicture()
         if activePreparedProtocolV3 == nil, isVividLoadEstablished { finishQueuedStart(started: true) }
         if isNextUpTransitioning {
             isNextUpTransitioning = false
@@ -382,7 +385,7 @@ extension PlayerViewModel {
             loadNextUpOnDeckItems(for: detail)
         }
         // After a Next Up hand-off has finished, so Prism sees a ready player.
-        if !isPlayingCinemaIntro { PrismCenter.shared.playerStarted(self) }
+        if !isPlayingCinemaIntro, !leavesNoTrace { PrismCenter.shared.playerStarted(self) }
         if activePreparedProtocolV3 != nil {
             pendingProtocolV3FirstFrameEpoch = epoch
             completeProtocolV3FirstFrameIfCommitted(epoch)

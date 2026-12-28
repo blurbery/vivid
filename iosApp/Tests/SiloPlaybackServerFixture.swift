@@ -16,6 +16,9 @@ import XCTest
 /// - A v2 stop can carry a last sample. Without one it saves where the last
 ///   report put the session, or where it started.
 /// - A v1 stop reads no body, and saves where the session is.
+/// - A session started with a `progress_persistence` of `client` saves
+///   nothing on either, however it ends and whatever replans it had. Such a
+///   start has to say where it begins, and any other value is refused.
 struct FakeSilo {
     struct Saved: Equatable {
         var file: Int
@@ -27,6 +30,7 @@ struct FakeSilo {
         var position: Double
         var sequence = 0
         var sample: Double?
+        var savesNothing = false
     }
 
     /// What becomes of a request on its way. A proxy answers for one that's
@@ -44,6 +48,11 @@ struct FakeSilo {
     var replan: (body: Data, file: Int)?
     private(set) var stopped: [String] = []
     private(set) var writes: [String] = []
+    /// Who keeps the progress and where it begins, for each start asked for.
+    private(set) var starts: [String] = []
+    /// The titles marked watched, and the fate of each request to.
+    private(set) var marks: [String] = []
+    var markFates: [Fate] = []
     private var sessions: [String: Session] = [:]
 
     init(saved: Saved) { self.saved = saved }
@@ -54,16 +63,56 @@ struct FakeSilo {
         sessions[id] = Session(file: file, position: position)
     }
 
-    private mutating func save(_ position: Double, of file: Int) {
-        guard position > 0, position >= Self.duration * minimum else { return }
-        saved = Saved(file: file, position: position)
+    private mutating func save(_ position: Double, of session: Session) {
+        guard !session.savesNothing, position > 0, position >= Self.duration * minimum else { return }
+        saved = Saved(file: session.file, position: position)
+    }
+
+    /// `POST /playback/start`. Without a position it carries on from the saved one.
+    private mutating func start(_ body: [String: Any]) -> (Int, Data) {
+        let keeper = body["progress_persistence"] as? String
+        let position = (body["start_position"] as? NSNumber)?.doubleValue
+        starts.append("\(keeper ?? "server")\(position.map { "@\(Int($0))" } ?? "")")
+        guard [nil, "server", "client"].contains(keeper), keeper != "client" || position != nil,
+              let file = (body["file_id"] as? NSNumber)?.intValue ?? (body["file_id"] as? String).flatMap(Int.init)
+        else { return (400, Data("{}".utf8)) }
+        let id = "session-\(starts.count)"
+        sessions[id] = Session(file: file, position: position ?? saved.position, savesNothing: keeper == "client")
+        return (200, Self.decision(session: id, file: file, isV2: isV2))
+    }
+
+    /// A playable plan for the original file.
+    static func decision(session: String, file: Int, isV2: Bool) -> Data {
+        let file = isV2 ? "\"\(file)\"" : "\(file)"
+        return Data(#"""
+        {"protocol_version":3,"server_features":["playback_plan_v3","header_authenticated_media_v1"],
+         "outcome":"playable","session_id":"\#(session)",
+         "playback_plan":{
+           "protocol_version":3,"plan_id":"plan:\#(session)","plan_attempt_key":"v3:\#(session)","session_id":"\#(session)",
+           "expires_at":"2030-01-01T00:00:00Z","delivery":"original_http",
+           "stream":{"url":"\#(isV2 ? "/api/v2" : "")/stream/\#(session)","protocol":"http_progressive","container":"mkv",
+             "mime_type":"video/x-matroska","headers":{},"header_refresh":"none"},
+           "timeline":{"source_start_seconds":0,"stream_origin_seconds":0,"player_start_seconds":0,
+             "timeline_offset_seconds":0,"can_seek_anywhere":true,"seek_restoration":"player_position"},
+           "selected_tracks":{},"effective_recipe":{"video_codec":"hevc","width":3840,"height":2160},
+           "claims":{
+             "video":{"hdr10":false,"hdr10_plus":false,"hlg":false,"dolby_vision":false},
+             "audio":{"passthrough":false,"atmos_preserved":false},
+             "subtitles":{"ass_styling_preserved":false,"bitmap_overlay":false,"bitmap_sidecar":false}},
+           "subtitle":{"mode":"off","inventory":[]},
+           "transformations":[],"applied_quirks":[],"runtime_corrections":[],"degradation_warnings":[],
+           "available_qualities":[],"decision_reason":"validated_original_playback",
+           "requested_media_file_id":\#(file),"effective_media_file_id":\#(file),
+           "source":{"media_file_id":\#(file),"hdr10_plus":false,"dv_enhancement_layer":"none"},
+           "subtitle_fidelity_policy":"allow_simplified_rendering"}}
+        """#.utf8)
     }
 
     /// Ends what's still open, as the server does once it's idle.
     mutating func expire() {
         for (id, session) in sessions {
             // v2 saves nothing for a session that never reported.
-            if let position = isV2 ? session.sample : session.position { save(position, of: session.file) }
+            if let position = isV2 ? session.sample : session.position { save(position, of: session) }
             sessions[id] = nil
         }
     }
@@ -71,6 +120,12 @@ struct FakeSilo {
     /// The reply, or nil when none arrives.
     mutating func receive(_ method: String, _ path: String, _ body: [String: Any]) -> (Int, Data)? {
         let parts = path.split(separator: "/").map(String.init)
+        if path.hasSuffix("/playback/start") { return start(body) }
+        if parts.dropLast().last == "watched", let title = parts.last {
+            let fate = markFates.isEmpty ? Fate.answered : markFates.removeFirst()
+            if fate != .lost { marks.append(title) }
+            return fate == .answered ? (200, Data("{}".utf8)) : nil
+        }
         guard let id = parts.first(where: { sessions[$0] != nil || stopped.contains($0) }) else { return (404, Data("{}".utf8)) }
         let fate = fates.isEmpty ? Fate.answered : fates.removeFirst()
         let position = (body["position"] as? NSNumber)?.doubleValue
@@ -82,7 +137,7 @@ struct FakeSilo {
             reply = (200, Data("{}".utf8))
             if method == "DELETE" {
                 if isV2, let position, let sequence, sequence > session.sequence { session.sample = position }
-                save(isV2 ? session.sample ?? session.position : session.position, of: session.file)
+                save(isV2 ? session.sample ?? session.position : session.position, of: session)
                 sessions[id] = nil
                 stopped.append(id)
             } else if path.hasSuffix("/progress"), let position {
@@ -92,7 +147,7 @@ struct FakeSilo {
                 }
                 (session.position, session.sample) = (position, position)
                 sessions[id] = session
-                save(position, of: session.file)
+                save(position, of: session)
             } else if path.hasSuffix("/replan"), let replan {
                 session.file = replan.file
                 if let target = (body["position_seconds"] as? NSNumber)?.doubleValue { session.position = target }
@@ -195,6 +250,24 @@ final class FakeSiloTransport: URLProtocol {
 }
 
 extension PlaybackSessionBridge {
+    /// Starts file 2 of `contentId` on `api`'s server, as a start worked out
+    /// for `request` does.
+    @discardableResult
+    func startSilo(_ request: StartRequest, at position: Double?, on api: VividAPI) async throws -> PreparedPlayback {
+        playbackAPI = api
+        let detail = try JSONDecoder().decode(WatchDetail.self, from: Data(#"""
+            {"contentId":"\#(request.contentId)","type":"movie","title":"T","versions":[{"fileId":2}]}
+            """#.utf8))
+        let plan = SiloStartPlan(
+            detail: detail, version: detail.versions[0], profileId: "profile-a", quality: "original", bitrateKbps: nil,
+            startPosition: position, audioOrdinal: nil, subtitleIndex: nil, subtitleCombinedIndex: nil)
+        await PlaybackV3CapabilityGate.shared.answerForTesting(.init(supported: true, authorizedMediaOrigins: false))
+        let started: Result<PreparedPlayback, Error>
+        do { started = .success(try await startSilo(plan, for: request)) } catch { started = .failure(error) }
+        await PlaybackV3CapabilityGate.shared.answerForTesting(nil)
+        return try started.get()
+    }
+
     /// Makes `id` the Silo session playing, on `api`'s server.
     func playSilo(_ id: String, on api: VividAPI, attempt: SiloAttempt? = nil) {
         playbackAPI = api

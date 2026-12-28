@@ -33,13 +33,14 @@ extension HTTPClient {
         query: [String: String] = [:],
         body: Data? = nil,
         quietStatuses: Set<Int> = [],
-        refreshesSession: Bool = false
+        refreshesSession: Bool = false,
+        expectedAuth: CapturedOrdinaryRequestAuth? = nil
     ) async throws -> OptionalSiloV2Response? {
         guard path.hasPrefix("/api/v2/") else { throw HTTPError.invalidURL(path) }
         let dispatchRevision = try captureRequestDispatchRevision()
-        guard let auth = await tokenStore.captureOrdinaryRequestAuth(), auth.accessToken != nil,
-              MediaServerProvider.forServerID(auth.account.serverId) == .silo
-        else { return nil }
+        let auth = await tokenStore.captureOrdinaryRequestAuth()
+        if let expectedAuth, auth?.isSameSignIn(as: expectedAuth) != true { throw HTTPError.requestIdentityChanged }
+        guard let auth, auth.accessToken != nil, MediaServerProvider.forServerID(auth.account.serverId) == .silo else { return nil }
         let serverURL = auth.account.serverURL
         // The same probe URL ordinary requests derive, so the cached answer
         // is shared. A probe that fails throws, so the caller can tell "no
@@ -99,6 +100,7 @@ extension HTTPClient {
     func optionalSiloV2Exchange(
         method: String,
         path: String,
+        query: [String: String] = [:],
         body: Data? = nil,
         headers: [String: String] = [:],
         expected: (account: RefreshAccountIdentity, profileId: String)? = nil
@@ -123,7 +125,7 @@ extension HTTPClient {
         guard usesV2 else { return nil }
 
         func signed(_ auth: CapturedOrdinaryRequestAuth) throws -> URLRequest {
-            var request = try buildRequest(serverUrl: serverURL, method: method, path: path, query: [:], body: nil)
+            var request = try buildRequest(serverUrl: serverURL, method: method, path: path, query: query, body: nil)
             if let body {
                 request.httpBody = body
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")

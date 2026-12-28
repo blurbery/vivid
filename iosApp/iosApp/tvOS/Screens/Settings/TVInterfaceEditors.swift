@@ -284,11 +284,13 @@ extension TVSettingsView {
         @State private var preferences = UICustomizationPreferences.shared
         @AppStorage private var swapsUtilities: Bool
         @AppStorage private var showsCalendar: Bool
+        @AppStorage private var showsLive: Bool
         @Environment(\.dismiss) private var dismiss
 
         init() {
             _swapsUtilities = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.swapMenuUtilities"))
             _showsCalendar = AppStorage(wrappedValue: true, MobileProfilePreferenceKeys.key("vivid.mobile.showCalendarTab"))
+            _showsLive = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab"))
         }
 
         /// Home and the saved tab that places Library, in bar order.
@@ -307,6 +309,7 @@ extension TVSettingsView {
                 TVSettingsPageHeader(title: "Customise Tab Bar")
                 searchAndProfile
                 visibleSection
+                liveSection
                 calendarSection
                 TVSettingsFooter(TVSettingsScope.footer(
                     String(localized: "Changes save automatically. Home and Library stay visible; press Back to return."),
@@ -328,6 +331,10 @@ extension TVSettingsView {
                 let calendar = TabBarPreview.Tab(id: "vivid.calendar", title: AppTab.calendar.title,
                                                  symbol: AppTab.calendar.icon)
                 tabs.insert(calendar, at: library + 1)
+            }
+            if showsLive, let library = visible.firstIndex(where: { !$0.isHome }) {
+                let live = TabBarPreview.Tab(id: "vivid.live", title: AppTab.live.title, symbol: AppTab.live.icon)
+                tabs.insert(live, at: library + 1)
             }
             return TabBarPreview(tabs: tabs, swapsUtilities: swapsUtilities)
         }
@@ -385,9 +392,25 @@ extension TVSettingsView {
             }
         }
 
+        private var liveSection: some View {
+            let detail: LocalizedStringResource = !showsLive ? "Hidden from the tab bar. Turning Live off keeps your channels."
+                : "Your collections, series, studios and people as channels that are always on."
+            return Group {
+                TVSettingsSectionHeader("LIVE")
+                HStack(alignment: .top, spacing: 14) {
+                    EditorLabel(title: Text(verbatim: AppTab.live.title), subtitle: Text(detail), hidden: !showsLive)
+                    EditorSymbolButton(systemName: showsLive ? "eye" : "eye.slash",
+                                       label: showsLive ? Text("Hide Live") : Text("Show Live")) {
+                        showsLive.toggle()
+                    }
+                }
+                .focusSection()
+            }
+        }
+
         private var calendarSection: some View {
             let detail: LocalizedStringResource = !showsCalendar ? "Hidden from the tab bar."
-                : "Shown in the tab bar, just after Library."
+                : showsLive ? "Shown in the tab bar, after Live." : "Shown in the tab bar, just after Library."
             return Group {
                 TVSettingsSectionHeader("CALENDAR")
                 HStack(alignment: .top, spacing: 14) {

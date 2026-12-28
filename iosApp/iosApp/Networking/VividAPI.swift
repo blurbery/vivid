@@ -219,6 +219,12 @@ actor VividAPI {
                                   expectedAuth: expectedAuth)
     }
 
+    /// Every episode of a series in one request, which only Emby and Jellyfin
+    /// answer. Silo lists them a season at a time.
+    func wholeSeriesEpisodes(seriesId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> EpisodesResponse {
+        try await http.get("/api/v1/catalog/series/\(seriesId)/episodes", expectedAuth: expectedAuth)
+    }
+
     /// Every original file of one episode. Emby lists one source per
     /// episode, so download menus ask for the rest; Silo and Jellyfin
     /// already list them all, so this is empty for them.
@@ -367,6 +373,16 @@ actor VividAPI {
         try await http.get("/api/v1/watchlist", query: await withImageSize(page(offset, limit)))
     }
 
+    /// Favourites or the watchlist, or on Emby and Jellyfin the watch
+    /// history, in the caller's own shape.
+    func personalList<Page: Decodable & Sendable>(
+        _ list: PersonalList, limit: Int, as _: Page.Type, expectedAuth: CapturedOrdinaryRequestAuth?
+    ) async throws -> Page {
+        try await http.get("/api/v1/\(list.rawValue)", query: await withImageSize(page(0, limit)), expectedAuth: expectedAuth)
+    }
+
+    enum PersonalList: String, Sendable { case favorites, watchlist, history }
+
     /// The server answers 204 for a favourite and 404 otherwise.
     func isFavorite(contentId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> Bool {
         try await http.exists("/api/v1/favorites/\(contentId)", expectedAuth: expectedAuth)
@@ -438,6 +454,7 @@ actor VividAPI {
             path: "/api/v1/watched/\(contentId)",
             requestIdentity: identity
         )
+        WatchedMarkChange.post(contentId: contentId, played: played, auth: auth)
         if played { await sendWatchToTrackers(contentId: contentId, watchedAt: watchedAt, auth: auth) }
         #endif
         #if os(iOS)
@@ -600,6 +617,32 @@ actor VividAPI {
         }
         return typed
     }
+}
+
+/// A watched mark the server has accepted: the viewer's own, or a title that
+/// finished playing, which is told as each one is saved and not only once the
+/// player closes. The same mark can be told more than once.
+struct WatchedMarkChange: Sendable {
+    /// A film, series, season or episode.
+    let contentId: String
+    let played: Bool
+    /// Whose mark it is. The app can be on another server or profile by the
+    /// time it's heard.
+    var serverId: String?
+    var profileId: String?
+
+    static func post(contentId: String, played: Bool, auth: CapturedOrdinaryRequestAuth?) {
+        let change = WatchedMarkChange(contentId: contentId, played: played, serverId: auth?.account.serverId,
+                                       profileId: auth?.profileId)
+        if let server = change.serverId, let profile = change.profileId {
+            LiveStore.markMade(contentId, watched: played, server: server, profile: profile)
+        }
+        NotificationCenter.default.post(name: .watchedMarkDidChange, object: change)
+    }
+}
+
+extension Notification.Name {
+    static let watchedMarkDidChange = Notification.Name("vivid.watchedMarkDidChange")
 }
 
 /// A request path split at `/` (empty pieces dropped), for matching patterns

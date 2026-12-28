@@ -58,6 +58,12 @@ extension JellyfinAdapter: MediaServerClient {
            route.parts.count == 8, route.parts[2] == "catalog", route.parts[3] == "series", route.parts[7] == "episodes" {
             return .typed(try await typedEpisodes(seriesID: route.parts[4], seasonNumber: route.parts[6], resumeEpisodeID: query["resume_episode_id"]))
         }
+        if expecting == EpisodesResponse.self, let series = route.capture("catalog/series/*/episodes") {
+            let data = try await connection.data("GET", "/Shows/\(JellyfinConnection.id(series))/Episodes", query: wholeSeriesQuery)
+            let rows = try Self.decodeDTO(data, as: JellyfinItemsPageDTO.self).items
+            try await connection.validate()
+            return .typed(try episodeRows(rows))
+        }
         return nil
     }
 
@@ -99,6 +105,10 @@ extension JellyfinAdapter: MediaServerClient {
             }
         }
         try await connection.validate()
+        return try episodeRows(rows)
+    }
+
+    private func episodeRows(_ rows: [JellyfinItemDTO]) throws -> EpisodesResponse {
         let watchlist = Set(watchlistIDs)
         return EpisodesResponse(episodes: try rows.map { row in
             let item = try mapped(row, watchlist: watchlist, includeEditions: false)

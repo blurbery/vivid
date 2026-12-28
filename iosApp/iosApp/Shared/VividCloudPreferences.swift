@@ -163,6 +163,9 @@ enum VividCloudPreferencePolicy {
             } else if HomeLayoutSync.matches(name) {
                 let latest = newer(lhs, rhs)
                 result[name] = HomeLayoutSync.merge(latest, latest == lhs ? rhs : lhs)
+            } else if LiveChannelsSync.matches(name) {
+                let latest = newer(lhs, rhs)
+                result[name] = LiveChannelsSync.merge(latest, latest == lhs ? rhs : lhs, now: now)
             } else {
                 result[name] = newer(lhs, rhs)
             }
@@ -288,7 +291,7 @@ enum VividCloudPreferencePolicy {
     /// arrives from another device the App Group copy is the stale one.
     static func isAppStorageDefault(_ key: String) -> Bool {
         ["vivid.mobile.swapMenuUtilities.profile.", "vivid.mobile.showDownloadsTab.profile.",
-         "vivid.mobile.showCalendarTab.profile."].contains { key.hasPrefix($0) }
+         "vivid.mobile.showCalendarTab.profile.", "vivid.mobile.showLiveTab.profile."].contains { key.hasPrefix($0) }
     }
 
     /// The stored value of a synced default. The App Group copy is read first,
@@ -410,6 +413,9 @@ enum VividCloudPreferencePolicy {
             guard !HomeLayoutSync.matches(name), !CalendarTrendingFilterStore.isDefaultsKey(key) else { continue }
             let value = try read(key)
             guard value != captured.entries[name]?.value, value != local[name]?.value else { continue }
+            // Removing a channel is saved in its list, so a missing list was
+            // never given to this device rather than cleared here.
+            if value == nil, LiveChannelsSync.matches(name) { continue }
             local[name] = VividCloudPreference(value: value, modifiedAt: now, writer: writer)
         }
         return local
@@ -706,6 +712,7 @@ final class VividCloudPreferences {
             guard let profile = account.profile?.id else { continue }
             let suffix = "\(account.serverID).\(profile)"
             keys.formUnion(["tvos.homeSections.v1.\(suffix)", "tvos.homeSections.v2.\(suffix)", HomeLayoutSync.rulesPrefix + suffix, "tvos.homeSpotlight.v1.\(suffix)", "tvos.homeStudiosNetworks.v1.\(suffix)", "tvos.homeCollections.v1.\(suffix)", "tvos.homeCards.v1.\(suffix)", "tvos.homeCards.v1.\(suffix).captions"])
+            keys.insert(LiveChannelsSync.key(server: account.serverID, profile: profile))
             keys.insert(LibraryRowOrderStore.defaultsKey(serverId: account.serverID, profileId: profile))
             keys.insert(CalendarTrendingFilterStore.defaultsKey(serverId: account.serverID, profileId: profile))
             for key in storedKeys {
@@ -722,7 +729,7 @@ final class VividCloudPreferences {
             }
             keys.formUnion(candidateKeys.filter { $0.hasPrefix("vivid.browsePrefs." + suffix + ".") && ($0.hasSuffix(".state") || $0.hasSuffix(".preserve")) })
             let scope = Data("\(account.serverID)|\(profile)".utf8).base64EncodedString()
-            keys.formUnion(["vivid.mobile.swapMenuUtilities.profile.\(scope)", "vivid.mobile.showDownloadsTab.profile.\(scope)", "vivid.mobile.showCalendarTab.profile.\(scope)"])
+            keys.formUnion(["vivid.mobile.swapMenuUtilities.profile.\(scope)", "vivid.mobile.showDownloadsTab.profile.\(scope)", "vivid.mobile.showCalendarTab.profile.\(scope)", "vivid.mobile.showLiveTab.profile.\(scope)"])
         }
         return keys
     }
@@ -786,9 +793,18 @@ final class VividCloudPreferences {
         let deletion = VividCloudPreference.homeDeletion(at: deletedAt ?? Date(), writer: writer)
         var proposed = entries
         var listsToRemove: [String] = []
-        for key in eligible {
+        // Live's channels merge one by one, so their list has to say when it
+        // was cleared, here and in the vault.
+        let clearedChannels = LiveChannelsDocument.cleared(at: deletion.modifiedAt)
+        // Someone who never made a channel has nothing to clear.
+        let hadChannels = eligible.contains { key in
+            LiveChannelsSync.matches(key)
+                && (entries[key] != nil || SharedDefaults.shared.containsObject(forKey: String(key.dropFirst("defaults|".count))))
+        }
+        for key in eligible where hadChannels || !LiveChannelsSync.matches(key) {
             proposed[key] = HomeLayoutSync.matches(key) ? deletion
-                : VividCloudPreference(value: nil, modifiedAt: Date(), writer: writer)
+                : VividCloudPreference(value: LiveChannelsSync.matches(key) ? LiveChannelsSync.value(of: clearedChannels) : nil,
+                                       modifiedAt: Date(), writer: writer)
         }
         // The watchlist goes with the profile, here and on the person's other devices.
         for (name, prefix) in Self.watchlistPrefixes(accounts: [account])
@@ -804,7 +820,13 @@ final class VividCloudPreferences {
         // Dating this device's copy here could overwrite a newer move.
         entries = try Self.commitDeletion(proposed, credentials: credentials, delete: keychain.delete, persist: persist)
         for prefix in listsToRemove { ProviderWatchlistStore.remove(prefix: prefix) }
-        for key in defaults { SharedDefaults.shared.removeObject(forKey: key) }
+        for key in defaults {
+            if LiveChannelsSync.matches("defaults|" + key), hadChannels, let data = clearedChannels.encoded {
+                SharedDefaults.shared.set(data, forKey: key)
+            } else {
+                SharedDefaults.shared.removeObject(forKey: key)
+            }
+        }
         // Simkl's and Trakt's sign-ins are per device and never in the vault, so they're removed here.
         if !profile.isEmpty {
             let scope = Self.pluginScope(server: account.serverID, user: account.userID, profile: profile)
@@ -821,6 +843,8 @@ final class VividCloudPreferences {
         if !profile.isEmpty { StudiosNetworksStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeCollectionsStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeSeriesBackdrops.removeCache(server: account.serverID, profile: profile) }
+        if !profile.isEmpty { LiveDiskCache.removeAll(server: account.serverID, profile: profile) }
+        LiveStore.channelsChangedElsewhere()
         TVHomeCardPreferences.shared.cloudPreferencesChanged()
         CalendarTrendingFilterStore.shared.cloudPreferencesChanged()
         return deletion.modifiedAt
@@ -926,6 +950,8 @@ final class VividCloudPreferences {
     private func encodedDefault(_ key: String) throws -> Data? {
         guard let value = VividCloudPreferencePolicy.storedDefault(
             key, suite: SharedStorage.suite, standard: .standard) else { return nil }
+        // A damaged channel list counts as missing, so the vault's replaces it.
+        if LiveChannelsSync.matches("defaults|" + key), let data = value as? Data, !LiveChannelsSync.isWhole(data) { return nil }
         return try PropertyListSerialization.data(fromPropertyList: ["value": value], format: .binary, options: 0)
     }
     /// The order the ledger holds under `key`, when it can be read.
@@ -1043,7 +1069,9 @@ final class VividCloudPreferences {
             // that itself. So a missing one was never given to this device,
             // such as after 1.0.2, which kept every entry in its ledger and
             // wrote only the ones it knew. `reconcile` installs it.
-            if value == nil, HomeLayoutSync.matches(key) { continue }
+            // The same goes for Live's channels, whose removals are kept in
+            // their list.
+            if value == nil, HomeLayoutSync.matches(key) || LiveChannelsSync.matches(key) { continue }
             let observation = VividCloudPreferencePolicy.capturedDefault(
                 value, previous: entries[key], isHomeLayout: HomeLayoutSync.matches(key), bootstrap: !capturedOnce,
                 writer: VividCloudPreferencePolicy.newEntryWriter(key, entries: entries, writer: writer))
@@ -1121,7 +1149,7 @@ final class VividCloudPreferences {
         )
         var candidates = local.filter { key, value in
             remote[key] == nil || value.modifiedAt != .distantPast ||
-                (HomeLayoutSync.matches(key) && remote[key]?.value != nil && value.value != nil)
+                ((HomeLayoutSync.matches(key) || LiveChannelsSync.matches(key)) && remote[key]?.value != nil && value.value != nil)
         }
         for scope in accounts.compactMap(VividHomeScope.init) {
             guard let signIn = localSignIns[scope.identity] else { continue }
@@ -1158,8 +1186,9 @@ final class VividCloudPreferences {
             if name.hasPrefix("defaults|"), keys.contains(String(name.dropFirst(9))) {
                 let key = String(name.dropFirst(9))
                 // Only a profile that arrived during this sync needs the read,
-                // and a Home layout, which `capture` can leave missing.
-                let newlyEligible = !captured.keys.contains(key) || HomeLayoutSync.matches(name)
+                // and a Home layout or Live's channels, which `capture` can
+                // leave missing.
+                let newlyEligible = !captured.keys.contains(key) || HomeLayoutSync.matches(name) || LiveChannelsSync.matches(name)
                 guard VividCloudPreferencePolicy.installsDefault(
                     entry, ledger: local[name], newlyEligible: newlyEligible,
                     stored: newlyEligible && local[name] == entry ? try encodedDefault(key) : nil
@@ -1253,6 +1282,7 @@ final class VividCloudPreferences {
             if !turnedOn.isEmpty { TVHomeMetadataCache.shared.reconcilePreferences(turnedOn: turnedOn, held: heldSections) }
             StudiosNetworksStore.shared.refresh(force: true)
             HomeCollectionsStore.shared.refresh(force: true)
+            LiveStore.channelsChangedElsewhere()
             TVHomeCardPreferences.shared.cloudPreferencesChanged()
             LibraryRowOrderStore.shared.cloudPreferencesChanged()
             TVTMDbStore.shared.reloadForCurrentProfile(force: true)
