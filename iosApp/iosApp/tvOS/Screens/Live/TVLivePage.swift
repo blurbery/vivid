@@ -60,12 +60,11 @@ struct TVLivePage: View {
             // Always black, whatever Theme Mode shows behind the other tabs.
             Color.black
             TVLiveArtwork(title: model.settledTitle)
-                .padding(.leading, 760)
             TVLiveInfoPanel(model: model)
-                .padding(.leading, 880)
-                .padding(.top, 70)
-            preview
                 .padding(.leading, 90)
+                .padding(.top, 81)
+            preview
+                .padding(.leading, Self.screen.width - 90 - 720)
                 .padding(.top, 80)
             guide
                 .frame(width: TVLiveModel.canvasFrame.width, height: TVLiveModel.canvasFrame.height)

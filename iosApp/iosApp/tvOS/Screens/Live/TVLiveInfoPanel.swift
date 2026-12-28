@@ -11,7 +11,7 @@ struct TVLiveInfoPanel: View {
     @State private var store = LiveStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let size = CGSize(width: 660, height: 404)
+    static let size = CGSize(width: 720, height: 404)
 
     var body: some View {
         let subject = model.subject

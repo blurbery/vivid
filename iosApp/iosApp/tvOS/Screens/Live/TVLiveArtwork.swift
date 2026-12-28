@@ -2,13 +2,15 @@
 import SwiftUI
 
 /// The picture behind the words on Live: the title's main backdrop, never an
-/// episode's still, set at the far side of the words with its subject clear
-/// of them and fading out towards them.
+/// episode's still. It runs the width of the screen down to the guide, with
+/// its subject between the words and the preview, and fades out under the
+/// words and towards the guide.
 struct TVLiveArtwork: View {
     /// The title the box has rested on. Nil fades the picture out.
     let title: LiveTitle?
 
-    static let size = CGSize(width: 1160, height: 530)
+    /// Down to the guide's first row, which is black behind the names.
+    static let size = CGSize(width: 1920, height: 556)
 
     private struct Picture: Equatable {
         let id: String
@@ -41,7 +43,10 @@ struct TVLiveArtwork: View {
                     .interpolation(.high)
                     .frame(width: shown.frame.width, height: shown.frame.height)
                     .mask {
-                        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.38)],
+                        // An edge that isn't at the screen's fades out.
+                        LinearGradient(stops: [.init(color: shown.frame.minX > 1 ? .clear : .black, location: 0),
+                                               .init(color: .black, location: 0.25), .init(color: .black, location: 0.78),
+                                               .init(color: shown.frame.maxX < Self.size.width - 1 ? .clear : .black, location: 0.99)],
                                        startPoint: near, endPoint: far)
                     }
                     .offset(x: mirrored ? Self.size.width - shown.frame.maxX : shown.frame.minX, y: shown.frame.minY)
@@ -51,14 +56,14 @@ struct TVLiveArtwork: View {
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
         .clipped()
-        .opacity(0.88)
+        .opacity(0.86)
         .mask {
-            LinearGradient(stops: [.init(color: .black, location: 0.44), .init(color: .clear, location: 0.95)],
+            LinearGradient(stops: [.init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
                            startPoint: .top, endPoint: .bottom)
         }
         .mask {
-            LinearGradient(stops: [.init(color: .clear, location: 0.05), .init(color: .black.opacity(0.42), location: 0.42),
-                                   .init(color: .black, location: 0.68)],
+            LinearGradient(stops: [.init(color: .clear, location: 0.12), .init(color: .black.opacity(0.4), location: 0.31),
+                                   .init(color: .black, location: 0.5)],
                            startPoint: near, endPoint: far)
         }
         .environment(\.layoutDirection, .leftToRight)
@@ -112,20 +117,19 @@ struct TVLiveArtwork: View {
     static let defaultSubject = CGPoint(x: 0.5, y: 0.33)
 
     /// Where to draw a backdrop in the box so its subject, a point given as
-    /// fractions of the image, sits at `anchor` in the box. The image is
-    /// never narrower than three quarters of the box or shorter than it, and
-    /// reaches the box's far edge. A subject near the image's far side would
-    /// need a great enlargement to sit at the anchor, so the enlargement is
-    /// capped and the image's far edge kept on the box's.
+    /// fractions of the image, sits at `anchor` in the box: between the words
+    /// and the preview. The image is never narrower than the box, and grows
+    /// by no more than a sixth to reach past a subject near its far side.
+    /// What it still leaves there fades out, behind the preview.
     static func frame(image: CGSize, subject: CGPoint, in box: CGSize,
-                      anchor: CGPoint = CGPoint(x: 0.72, y: 0.42)) -> CGRect {
+                      anchor: CGPoint = CGPoint(x: 0.455, y: 0.42)) -> CGRect {
         guard image.width > 0, image.height > 0 else { return CGRect(origin: .zero, size: box) }
         let aspect = image.width / image.height
         let x = min(0.95, max(0, subject.x))
-        let least = max(box.width * 0.76, box.height * aspect * 1.06)
-        let width = min(max(least, box.width * (1 - anchor.x) / (1 - x)), least * 1.3)
+        let least = max(box.width, box.height * aspect)
+        let width = min(max(least, box.width * 0.47 / (1 - x)), least * 1.16)
         let height = width / aspect
-        let left = max(box.width * anchor.x - x * width, box.width - width)
+        let left = box.width * anchor.x - x * width
         let top = min(0, max(box.height - height, box.height * anchor.y - subject.y * height))
         return CGRect(x: left, y: top, width: width, height: height)
     }

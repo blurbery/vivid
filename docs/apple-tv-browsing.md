@@ -612,11 +612,12 @@ Live is an optional tab, off until it is switched on in Settings > General > Tab
 This section covers its Apple TV page; the channels, their timetables and the player are described with the code that owns them.
 
 The page reads left to right, as time does.
-The preview sits top left, 720 by 405 points, black and empty until something is chosen.
-Beside it are the words for whatever has focus: the channel's name, the title's logo, its episode or its year and genres, its times and time left, and two lines of overview.
+The words for whatever has focus are top left: the channel's name, the title's logo, its episode or its year and genres, its times and time left, and two lines of overview.
 A series channel that still has the series' own name leaves the name out, since the logo already says it.
 An unwatched episode's name and description are covered here, in the guide's rows and in the VoiceOver list wherever Hide Episode Spoilers covers them, and the page follows the setting when it changes.
-Behind the words is the title's main backdrop, never an episode's still, placed around its subject with the same face, person and saliency search the Spotlight uses, and fading out towards the words and the guide.
+The preview sits top right, 720 by 405 points, black and empty until something is chosen.
+Behind both is the title's main backdrop, never an episode's still, the width of the screen with its subject between the words and the preview.
+The subject is found with the same face, person and saliency search the Spotlight uses, and the picture fades out under the words and towards the guide.
 The guide fills the lower half.
 
 The guide is divided by the now line.

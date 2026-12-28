@@ -9,29 +9,29 @@ final class TVLiveLayoutTests: XCTestCase {
     private let box = TVLiveArtwork.size
     private let backdrop = CGSize(width: 1920, height: 1080)
 
-    func testTheBackdropPutsItsSubjectClearOfTheWords() {
+    func testTheBackdropPutsItsSubjectBetweenTheWordsAndThePreview() {
         // The mock-up's own sums for a subject in the middle of the image.
         let frame = TVLiveArtwork.frame(image: backdrop, subject: CGPoint(x: 0.5, y: 0.45), in: box)
-        XCTAssertEqual(frame.width, max(box.width * 0.76, box.height * 16 / 9 * 1.06), accuracy: 0.01)
-        XCTAssertEqual(frame.minX + 0.5 * frame.width, box.width * 0.72, accuracy: 0.01)
+        XCTAssertEqual(frame.width, box.width, accuracy: 0.01)
+        XCTAssertEqual(frame.minX + 0.5 * frame.width, box.width * 0.455, accuracy: 0.01)
         XCTAssertEqual(frame.minY + 0.45 * frame.height, box.height * 0.42, accuracy: 0.01)
-        XCTAssertGreaterThanOrEqual(frame.maxX, box.width)
         // A subject near the top can't be brought down without leaving a
         // gap above the image, so the image stays at the top.
         let high = TVLiveArtwork.frame(image: backdrop, subject: CGPoint(x: 0.5, y: 0.2), in: box)
         XCTAssertEqual(high.minY, 0)
     }
 
-    func testTheBackdropAlwaysReachesTheFarEdgeAndCoversTheHeight() {
+    /// Wherever its subject is, the picture reaches past it to the preview,
+    /// and never leaves a gap above or below.
+    func testTheBackdropReachesThePreviewAndCoversTheHeight() {
         for x in stride(from: CGFloat(0), through: 1, by: 0.05) {
             for y in stride(from: CGFloat(0), through: 1, by: 0.25) {
                 let frame = TVLiveArtwork.frame(image: backdrop, subject: CGPoint(x: x, y: y), in: box)
-                XCTAssertGreaterThanOrEqual(frame.maxX, box.width - 0.01, "subject \(x), \(y)")
-                XCTAssertLessThanOrEqual(frame.minY, 0.01)
+                XCTAssertLessThanOrEqual(frame.minY, 0.01, "subject \(x), \(y)")
                 XCTAssertGreaterThanOrEqual(frame.maxY, box.height - 0.01)
-                // A subject at the image's far side isn't chased with a
-                // great enlargement.
-                XCTAssertLessThanOrEqual(frame.width, box.height * 16 / 9 * 1.06 * 1.3 + 0.01)
+                XCTAssertGreaterThanOrEqual(frame.width, box.width)
+                XCTAssertLessThanOrEqual(frame.width, box.width * 1.16 + 0.01)
+                if x <= 0.8 { XCTAssertGreaterThan(frame.maxX, 1_110, "subject \(x)") }
             }
         }
     }
