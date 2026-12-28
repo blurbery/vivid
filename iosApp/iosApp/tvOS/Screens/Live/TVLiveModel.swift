@@ -482,8 +482,12 @@ final class TVLiveModel {
         canvas.setFocus(nil)
         focus = nil
         catalogue.show(kind, query: query)
-        subject = .invite
-        rest(on: nil, ringArtwork: nil)
+        // Back from the set-up the box returns to the same tile, so what's
+        // above it stays.
+        if case .source(let candidate) = subject, candidate.id == candidateID {} else {
+            subject = .invite
+            rest(on: nil, ringArtwork: nil)
+        }
         focusClaim &+= 1
     }
 
@@ -498,12 +502,18 @@ final class TVLiveModel {
         focusClaim &+= 1
     }
 
-    /// A tile took focus in the picker.
+    /// A tile took focus in the picker, or what's in it arrived.
     func focused(_ candidate: LiveCandidate) {
         guard zone == .picker else { return }
         if subject != .source(candidate) { subject = .source(candidate) }
         if failedCandidateID != nil, failedCandidateID != candidate.id { failedCandidateID = nil }
-        rest(on: nil, ringArtwork: candidate.posters.first?.url ?? candidate.photo?.url)
+        rest(on: candidate.contents?.lead, for: candidate)
+    }
+
+    /// The first title's picture and colour stand for something to add. A
+    /// person nothing is known about yet still has their photo's colour.
+    private func rest(on lead: LiveTitle?, for candidate: LiveCandidate) {
+        rest(on: lead, ringArtwork: lead?.posterURL ?? lead?.backdropURL ?? candidate.posters.first?.url ?? candidate.photo?.url)
     }
 
     /// A tile was pressed: its channel is read, then set up.
@@ -546,8 +556,7 @@ final class TVLiveModel {
         setup = Setup(draft: draft, options: options)
         zone = .setup
         subject = .source(draft.candidate)
-        let lead = draft.titles.first
-        rest(on: lead, ringArtwork: lead?.posterURL ?? draft.candidate.posters.first?.url)
+        rest(on: draft.titles.first, for: draft.candidate)
         focusClaim &+= 1
     }
 

@@ -26,13 +26,15 @@ final class LiveCatalogue {
     /// Where the series on screen carry on from. Nil when there are no more.
     @ObservationIgnored private var next: (offset: Int, snapshot: String?)?
     @ObservationIgnored private var isLoadingMore = false
-    @ObservationIgnored private var posters: [String: [LiveCandidate.Artwork]] = [:]
-    @ObservationIgnored private var posterUpdate: Task<Void, Never>?
+    @ObservationIgnored private var looks: [String: LiveCandidate.Look] = [:]
+    @ObservationIgnored private var lookUpdate: Task<Void, Never>?
 
     /// What the picker reads that isn't asked of the server here.
     struct Shelf: Sendable {
         var collections: @MainActor @Sendable () -> (list: [LiveCandidate], status: Status)
         var studios: @MainActor @Sendable () -> (list: [LiveCandidate], status: Status)
+        /// A studio's first few titles, from the same index.
+        var studio: @MainActor @Sendable (_ brandID: String) async -> LiveCandidate.Contents?
         var load: @MainActor @Sendable (LiveSource.Kind, _ force: Bool) async -> Void
         var scope: @MainActor @Sendable () -> LiveScope?
     }
@@ -206,23 +208,41 @@ final class LiveCatalogue {
 
     // MARK: Posters
 
-    /// A collection's stacked posters load as its tile appears.
+    /// A collection's stacked posters load as its tile appears, and what's in
+    /// it comes with them.
     func loadPosters(for candidate: LiveCandidate) async {
-        guard candidate.source.kind == .collection, candidate.posters.isEmpty, posters[candidate.id] == nil,
-              let read = try? await Self.kept.posters(of: candidate.source, scope: shelf.scope(), server: server) else { return }
-        posters[candidate.id] = read
-        // Tiles appear by the dozen, so their posters go up together.
-        guard posterUpdate == nil else { return }
-        posterUpdate = Task {
+        guard candidate.source.kind == .collection, candidate.contents == nil, looks[candidate.id] == nil,
+              var look = try? await Self.kept.look(at: candidate.source, scope: shelf.scope(), server: server) else { return }
+        // A server that leaves the total out of the page sent it with the
+        // collection. A playlist's counts episodes, not titles.
+        if look.contents?.count == nil, case .collection(_, let kind, _) = candidate.source, kind != .playlist {
+            look.contents?.count = candidate.count
+        }
+        keep(look, for: candidate.id)
+    }
+
+    /// What's in a collection or a studio, for a picker that describes the
+    /// tile in focus. Series and people come with theirs.
+    func loadContents(for candidate: LiveCandidate) async {
+        guard case .studio(let brandID) = candidate.source else { return await loadPosters(for: candidate) }
+        guard candidate.contents == nil, looks[candidate.id] == nil, let contents = await shelf.studio(brandID), !Task.isCancelled else { return }
+        keep(.init(contents: contents), for: candidate.id)
+    }
+
+    private func keep(_ look: LiveCandidate.Look, for id: String) {
+        looks[id] = look
+        // Tiles appear by the dozen, so what they brought goes up together.
+        guard lookUpdate == nil else { return }
+        lookUpdate = Task {
             try? await Task.sleep(for: .milliseconds(80))
-            posterUpdate = nil
+            lookUpdate = nil
             set(candidates)
         }
     }
 
     private static let kept = Kept()
 
-    /// Stacks, people and playlists already read, for every picker opened
+    /// Collections, people and playlists already read, for every picker opened
     /// while the app runs.
     private actor Kept {
         private struct Key: Hashable {
@@ -230,15 +250,17 @@ final class LiveCatalogue {
             let list: String
         }
 
-        private var stacks: [Key: (value: [LiveCandidate.Artwork], readAt: Date)] = [:]
+        private var looks: [Key: (value: LiveCandidate.Look, readAt: Date)] = [:]
         private var lists: [Key: (value: [LiveCandidate], readAt: Date)] = [:]
 
-        func posters(of source: LiveSource, scope: LiveScope?, server: LiveServer) async throws -> [LiveCandidate.Artwork] {
+        func look(at source: LiveSource, scope: LiveScope?, server: LiveServer) async throws -> LiveCandidate.Look {
             let key = Key(scope: scope, list: source.channelID)
-            if let kept = stacks[key], Self.isGood(kept.readAt, for: 30 * 60, kept.value) { return kept.value }
-            let posters = try await server.posters(source, server.signIn())
-            stacks[key] = (posters, .now)
-            return posters
+            if let kept = looks[key], Self.isGood(kept.readAt, for: 30 * 60, kept.value.posters.map(\.url) + (kept.value.contents?.links ?? [])) {
+                return kept.value
+            }
+            let look = try await server.look(source, server.signIn())
+            looks[key] = (look, .now)
+            return look
         }
 
         /// Working out who to offer takes a read for each of a couple of
@@ -254,25 +276,29 @@ final class LiveCatalogue {
         private func list(_ name: String, for age: TimeInterval, _ scope: LiveScope?,
                           _ read: () async throws -> [LiveCandidate]) async throws -> [LiveCandidate] {
             let key = Key(scope: scope, list: name)
-            if let kept = lists[key], Self.isGood(kept.readAt, for: age, kept.value.compactMap(\.photo)) { return kept.value }
+            if let kept = lists[key],
+               Self.isGood(kept.readAt, for: age, kept.value.flatMap { [$0.photo?.url].compactMap { $0 } + ($0.contents?.links ?? []) }) {
+                return kept.value
+            }
             let list = try await read()
             if !list.isEmpty { lists[key] = (list, .now) }
             return list
         }
 
-        private static func isGood(_ readAt: Date, for age: TimeInterval, _ artwork: [LiveCandidate.Artwork]) -> Bool {
+        private static func isGood(_ readAt: Date, for age: TimeInterval, _ links: [String]) -> Bool {
             Date.now.timeIntervalSince(readAt) < age
-                && artwork.allSatisfy { (SiloAPICompatibility.artworkExpiry($0.url) ?? .distantFuture) > .now }
+                && links.allSatisfy { (SiloAPICompatibility.artworkExpiry($0) ?? .distantFuture) > .now }
         }
     }
 
     // MARK: Setting
 
     private func set(_ list: [LiveCandidate]) {
-        let list = posters.isEmpty ? list : list.map { candidate in
-            guard candidate.posters.isEmpty, let known = posters[candidate.id] else { return candidate }
+        let list = looks.isEmpty ? list : list.map { candidate in
+            guard let look = looks[candidate.id] else { return candidate }
             var candidate = candidate
-            candidate.posters = known
+            if candidate.posters.isEmpty { candidate.posters = look.posters }
+            if candidate.contents == nil { candidate.contents = look.contents }
             return candidate
         }
         if list != candidates { candidates = list }
@@ -312,6 +338,13 @@ extension LiveCatalogue.Shelf {
             }
             return (brands.map { LiveCandidate(source: .studio(brandID: $0.id), name: $0.name, count: store.results[$0.id]?.allIDs.count) }, status)
         },
+        studio: { brandID in
+            // The library file on the device, so there's nothing to ask for.
+            let store = StudiosNetworksStore.shared, ids = store.results[brandID]?.allIDs ?? []
+            guard !ids.isEmpty else { return nil }
+            let first = await store.libraryItems(Array(ids.prefix(6))).compactMap(LiveTitle.init)
+            return first.isEmpty ? nil : .init(first, count: ids.count, isWhole: ids.count == first.count)
+        },
         load: { kind, force in
             switch kind {
             case .collection: await HomeCollectionsStore.shared.loadIfNeeded(force: force)
@@ -330,6 +363,7 @@ extension LiveFixture {
         return LiveCatalogue.Shelf(
             collections: { (candidates.filter { $0.source.kind == .collection }, .ready) },
             studios: { (candidates.filter { $0.source.kind == .studio }, .ready) },
+            studio: { self.look(at: .studio(brandID: $0)).contents },
             load: { _, _ in }, scope: { LiveScope(server: "fixture", profile: "fixture") }
         )
     }

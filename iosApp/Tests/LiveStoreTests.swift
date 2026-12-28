@@ -322,7 +322,7 @@ private final class StandInServer: @unchecked Sendable {
                 guard let title = try await self.answer().titles.first(where: { $0.id == id }) else { throw HTTPError.http(statusCode: 404, body: nil) }
                 return title
             },
-            season: { _, _ in nil }, posters: { _, _ in [] },
+            season: { _, _ in nil }, look: { _, _ in .init() },
             series: { _, _, _, _ in .init(candidates: [], nextOffset: 0, hasMore: false) },
             people: { _, _ in [] }, notablePeople: { _ in [] }, playlists: { _ in [] }
         )

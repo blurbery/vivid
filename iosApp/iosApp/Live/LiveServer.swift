@@ -59,8 +59,8 @@ struct LiveServer: Sendable {
     var title: @Sendable (_ contentID: String, Auth?) async throws -> LiveTitle
     /// What a season's own ID stands for. Nil when it isn't a season's.
     var season: @Sendable (_ contentID: String, Auth?) async throws -> SeasonPlace?
-    /// The first few posters of a collection.
-    var posters: @Sendable (LiveSource, Auth?) async throws -> [LiveCandidate.Artwork]
+    /// The first few titles of a collection.
+    var look: @Sendable (LiveSource, Auth?) async throws -> LiveCandidate.Look
     var series: @Sendable (_ query: String, _ offset: Int, _ snapshot: String?, Auth?) async throws -> CandidatePage
     var people: @Sendable (_ query: String, Auth?) async throws -> [LiveCandidate]
     /// People to offer before anything is typed.
@@ -130,7 +130,7 @@ struct LiveLibraryReader: Sendable {
             episodes: { try await episodes(of: $0, previous: $1, auth: $2) },
             title: { try await title($0, auth: $1) },
             season: { try await season($0, auth: $1) },
-            posters: { try await posters($0, auth: $1) },
+            look: { try await look($0, auth: $1) },
             series: { try await seriesPage(query: $0, offset: $1, snapshot: $2, auth: $3) },
             people: { try await people(matching: $0, auth: $1) },
             notablePeople: { try await notablePeople(auth: $0) },
@@ -379,33 +379,36 @@ struct LiveLibraryReader: Sendable {
             return casts
         }
         try Task.checkCancellation()
-        return Self.leads(of: casts).map { member, id in
+        let isNative = Self.provider(auth).usesNativeUser
+        return Self.leads(of: casts).map { member, id, roles in
             LiveCandidate(source: Self.person(id: id, auth: auth), name: member.name,
-                          photo: member.photoUrl.map { .init(url: $0, thumbhash: member.photoThumbhash) })
+                          photo: member.photoUrl.map { .init(url: $0, thumbhash: member.photoThumbhash) },
+                          contents: .init(roles.compactMap { films.items[$0].liveTitle(isNative: isNative) }, count: nil, isWhole: false))
         }
     }
 
-    static func leads(of casts: [[CastMember]], limit: Int = notablePeople) -> [(CastMember, Int)] {
-        var people: [Int: (member: CastMember, films: Int, billing: Int, first: Int)] = [:]
+    /// Each person with their ID and which of the films they're in.
+    static func leads(of casts: [[CastMember]], limit: Int = notablePeople) -> [(CastMember, Int, [Int])] {
+        var people: [Int: (member: CastMember, films: [Int], billing: Int)] = [:]
         for (film, cast) in casts.enumerated() {
             var inFilm = Set<Int>()
             for (billing, member) in cast.enumerated() {
                 guard let id = member.personId.flatMap(personID), inFilm.insert(id).inserted else { continue }
                 if let known = people[id] {
-                    people[id] = (known.member.photoUrl == nil ? member : known.member, known.films + 1,
-                                  min(known.billing, billing), known.first)
+                    people[id] = (known.member.photoUrl == nil ? member : known.member, known.films + [film],
+                                  min(known.billing, billing))
                 } else {
-                    people[id] = (member, 1, billing, film)
+                    people[id] = (member, [film], billing)
                 }
             }
         }
         let ranked = people.sorted { lhs, rhs in
             let left = lhs.value, right = rhs.value
-            if left.films != right.films { return left.films > right.films }
+            if left.films.count != right.films.count { return left.films.count > right.films.count }
             if left.billing != right.billing { return left.billing < right.billing }
-            return left.first != right.first ? left.first < right.first : lhs.key < rhs.key
+            return left.films[0] != right.films[0] ? left.films[0] < right.films[0] : lhs.key < rhs.key
         }
-        return ranked.prefix(limit).map { ($0.value.member, $0.key) }
+        return ranked.prefix(limit).map { ($0.value.member, $0.key, $0.value.films) }
     }
 
     /// A cast member's ID as the number the person page opens with.
@@ -413,11 +416,19 @@ struct LiveLibraryReader: Sendable {
 
     // MARK: Picker
 
-    func posters(_ source: LiveSource, auth: LiveServer.Auth?) async throws -> [LiveCandidate.Artwork] {
-        // Three are shown. A few more are asked for in case some have none.
+    /// A collection's first few titles. They're in the order its line-up
+    /// starts with, so what stands for it here still does once it's opened.
+    func look(_ source: LiveSource, auth: LiveServer.Auth?) async throws -> LiveCandidate.Look {
+        // Three posters are shown. A few more titles are asked for in case
+        // some have none, and to name what's in a small collection.
         let page = try await page(of: source, offset: 0, limit: 6, snapshot: nil, auth: auth)
-        return page.items.compactMap { row in row.posterUrl.map { LiveCandidate.Artwork(url: $0, thumbhash: row.posterThumbhash) } }
-            .prefix(3).map { $0 }
+        let posters = page.items.compactMap { row in row.posterUrl.map { LiveCandidate.Artwork(url: $0, thumbhash: row.posterThumbhash) } }
+        let listing = await listing(rows: page.items, auth: auth)
+        // Several episodes of one series are one title here, and then the
+        // server's count says nothing about how many titles there are.
+        let isOneEach = listing.titles.count == page.items.count
+        return .init(posters: Array(posters.prefix(3)), contents: .init(
+            listing.titles, episodes: listing.episodes, count: isOneEach ? page.total : nil, isWhole: page.hasMore != true))
     }
 
     func seriesPage(query text: String, offset: Int, snapshot: String?, auth: LiveServer.Auth?) async throws -> LiveServer.CandidatePage {
@@ -435,9 +446,11 @@ struct LiveLibraryReader: Sendable {
         let page = try await gate.run { [api, query] in
             try await api.catalog(query: query, as: LiveTitlePage.self, expectedAuth: auth)
         }
+        let isNative = Self.provider(auth).usesNativeUser
         let candidates = page.items.filter { $0.type == "series" }.map { row in
             LiveCandidate(source: .series(id: row.contentId), name: row.title ?? "",
-                          posters: row.posterUrl.map { [.init(url: $0, thumbhash: row.posterThumbhash)] } ?? [], count: row.episodeCount)
+                          posters: row.posterUrl.map { [.init(url: $0, thumbhash: row.posterThumbhash)] } ?? [], count: row.episodeCount,
+                          contents: row.liveTitle(isNative: isNative).map(LiveCandidate.Contents.init(series:)))
         }
         return .init(candidates: candidates, nextOffset: offset + page.items.count, snapshot: snapshot ?? page.snapshot,
                      hasMore: page.hasMore == true && !page.items.isEmpty)

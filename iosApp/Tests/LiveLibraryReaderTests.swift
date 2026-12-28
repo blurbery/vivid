@@ -34,6 +34,25 @@ final class LiveLibraryReaderTests: XCTestCase {
         XCTAssertEqual(LiveReaderStub.urls("/api/v2/catalog").last.map(Self.query)?["source"], "user_collection")
     }
 
+    /// The picker's look at a collection is one small page.
+    func testALookAtACollectionIsOneRequest() async throws {
+        let (reader, auth) = try await silo { url in
+            guard url.path == "/api/v2/catalog" else { return nil }
+            let isSmall = Self.query(url)["collection_id"] == "small"
+            let items = (0..<(isSmall ? 2 : 6)).map { #"{"content_id":"m\#($0)","type":"movie","title":"Film \#($0)","runtime":90,"poster_url":"/p/\#($0).jpg","backdrop_url":"/b/\#($0).jpg"}"# }
+            return #"{"items":[\#(items.joined(separator: ","))],"page":{"has_more":\#(!isSmall)}}"#
+        }
+        let large = try await reader.look(.collection(id: "large", kind: .regular, libraryID: 1), auth: auth)
+        XCTAssertEqual(large.posters.count, 3)
+        XCTAssertEqual(large.contents?.lead?.backdropURL, "http://live-reader-test.invalid/b/0.jpg")
+        XCTAssertNil(large.contents?.count)
+        XCTAssertNil(large.contents?.seconds)
+        let small = try await reader.look(.collection(id: "small", kind: .regular, libraryID: 1), auth: auth)
+        XCTAssertEqual(small.contents?.count, 2)
+        XCTAssertEqual(small.contents?.seconds, 2 * 90 * 60)
+        XCTAssertEqual(LiveReaderStub.urls("/api/v2/catalog").count, 2)
+    }
+
     func testSiloSeriesAreReadBySeasonAndOnlyChangedOnesAgain() async throws {
         let counts = Mutex([1: 2, 2: 3])
         let (reader, auth) = try await silo { url in
@@ -165,6 +184,7 @@ final class LiveLibraryReaderTests: XCTestCase {
         }
         let leads = LiveLibraryReader.leads(of: [[member(1), member(2)], [member(3), member(2)], [member(4)]], limit: 3)
         XCTAssertEqual(leads.map(\.1), [2, 1, 3])
+        XCTAssertEqual(leads.map(\.2), [[0, 1], [0], [1]], "And which films they're in")
     }
 
     // MARK: Stand-ins

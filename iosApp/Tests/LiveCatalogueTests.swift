@@ -28,7 +28,8 @@ final class LiveCatalogueTests: XCTestCase {
         var people: [String] = []
         var notable = 0
         var playlists = 0
-        var posters = 0
+        var looks = 0
+        var studios = 0
         var fails = false
     }
 
@@ -37,7 +38,7 @@ final class LiveCatalogueTests: XCTestCase {
     private let scope = LiveScope(server: "catalogue-" + UUID().uuidString, profile: "one")
 
     private nonisolated static func collection(_ name: String, _ kind: LibraryCollectionKind = .regular) -> LiveCandidate {
-        LiveCandidate(source: .collection(id: name, kind: kind, libraryID: 1), name: name)
+        LiveCandidate(source: .collection(id: name, kind: kind, libraryID: 1), name: name, count: 9)
     }
 
     private func makeCatalogue() -> LiveCatalogue {
@@ -45,9 +46,11 @@ final class LiveCatalogueTests: XCTestCase {
         let server = LiveServer(
             signIn: { nil }, listing: { _, _ in .init() }, episodes: { _, _, _ in .init(episodes: []) },
             title: { _, _ in throw CancellationError() }, season: { _, _ in nil },
-            posters: { source, _ in
-                try asked.answer { $0.posters += 1 }
-                return (0..<3).map { .init(url: "\(source.channelID)-\($0)") }
+            look: { source, _ in
+                try asked.answer { $0.looks += 1 }
+                let films = (0..<6).map { LiveTitle(id: "\(source.channelID)-\($0)", kind: .movie, title: "Film \($0)", seconds: 3600) }
+                return .init(posters: (0..<3).map { .init(url: "\(source.channelID)-\($0)") },
+                             contents: .init(films, count: nil, isWhole: false))
             },
             series: { query, offset, _, _ in
                 try asked.answer { $0.series.append("\(query)@\(offset)") }
@@ -72,6 +75,10 @@ final class LiveCatalogueTests: XCTestCase {
         return LiveCatalogue(server: server, shelf: .init(
             collections: { ([Self.collection("Zed Mine", .userCollections), Self.collection("The Dark"), Self.collection("Epics")], .ready) },
             studios: { ([LiveCandidate(source: .studio(brandID: "hbo"), name: "HBO")], .ready) },
+            studio: { _ in
+                asked.withLock { $0.studios += 1 }
+                return .init([LiveTitle(id: "c", kind: .series, title: "Chernobyl")], count: 40, isWhole: false)
+            },
             load: { _, _ in }, scope: { scope }
         ))
     }
@@ -132,7 +139,69 @@ final class LiveCatalogueTests: XCTestCase {
         try await wait("collections again") { second.candidates.count == 4 }
         for candidate in second.candidates { await second.loadPosters(for: candidate) }
         try await wait("posters again") { second.candidates.allSatisfy { $0.posters.count == 3 } }
-        XCTAssertEqual(counts.withLock { $0.posters }, 4)
+        XCTAssertEqual(counts.withLock { $0.looks }, 4)
+    }
+
+    // MARK: What's in it
+
+    /// One read brings a collection's posters and what's in it, whichever
+    /// picker asked and however often focus passes.
+    func testWhatsInACollectionComesWithItsPosters() async throws {
+        let catalogue = makeCatalogue()
+        catalogue.show(.collection)
+        try await wait("collections") { catalogue.candidates.count == 4 }
+        let epics = try XCTUnwrap(catalogue.candidates.first { $0.name == "Epics" })
+        XCTAssertNil(epics.contents)
+        for _ in 0..<5 { await catalogue.loadContents(for: epics) }
+        try await wait("what's in it") { catalogue.candidates.contains { $0.name == "Epics" && $0.contents != nil } }
+        let known = try XCTUnwrap(catalogue.candidates.first { $0.name == "Epics" })
+        XCTAssertEqual(known.contents?.lead?.id, "\(epics.id)-0")
+        XCTAssertEqual(known.contents?.names.count, 6)
+        XCTAssertEqual(known.contents?.count, 9, "The collection's own count stands in for a page without one")
+        XCTAssertNil(known.contents?.seconds, "There's more than the page showed")
+        XCTAssertEqual(known.posters.count, 3)
+        await catalogue.loadContents(for: known)
+        XCTAssertEqual(counts.withLock { $0.looks }, 1)
+        XCTAssertEqual(catalogue.candidates.filter { $0.contents != nil }.count, 1, "Nobody else takes the answer")
+    }
+
+    /// Studios answer from the library on the device.
+    func testAStudioIsLookedUpOnTheDevice() async throws {
+        let catalogue = makeCatalogue()
+        catalogue.show(.studio)
+        try await wait("studios") { catalogue.candidates.count == 1 }
+        let hbo = catalogue.candidates[0]
+        await catalogue.loadPosters(for: hbo)
+        XCTAssertEqual(counts.withLock { $0.studios }, 0, "The touch picker shows nothing of it, so it doesn't look")
+        await catalogue.loadContents(for: hbo)
+        try await wait("what's in it") { catalogue.candidates[0].contents != nil }
+        XCTAssertEqual(catalogue.candidates[0].contents?.names, ["Chernobyl"])
+        XCTAssertEqual(catalogue.candidates[0].contents?.count, 40)
+        XCTAssertEqual(counts.withLock { [$0.looks, $0.studios] }, [0, 1])
+    }
+
+    func testATileThatHasGoneAsksForNothing() async throws {
+        let catalogue = makeCatalogue()
+        catalogue.show(.collection)
+        try await wait("collections") { catalogue.candidates.count == 4 }
+        counts.withLock { $0.fails = true }
+        await catalogue.loadContents(for: catalogue.candidates[1])
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertTrue(catalogue.candidates.allSatisfy { $0.contents == nil }, "A failure leaves the tile as it was")
+        counts.withLock { $0.fails = false }
+        await catalogue.loadContents(for: catalogue.candidates[1])
+        try await wait("it to work next time") { catalogue.candidates[1].contents != nil }
+    }
+
+    func testRunningTimeIsOnlySaidWhenItsKnown() {
+        func film(_ id: String, _ seconds: Double?) -> LiveTitle { LiveTitle(id: id, kind: .movie, title: id, seconds: seconds) }
+        let series = LiveTitle(id: "s", kind: .series, title: "s")
+        XCTAssertEqual(LiveCandidate.Contents([film("a", 3600), film("b", 1800)], count: nil, isWhole: true).seconds, 5400)
+        XCTAssertNil(LiveCandidate.Contents([film("a", 3600), film("b", nil)], count: nil, isWhole: true).seconds)
+        XCTAssertNil(LiveCandidate.Contents([film("a", 3600)], count: 9, isWhole: false).seconds)
+        XCTAssertNil(LiveCandidate.Contents([film("a", 3600), series], count: nil, isWhole: true).seconds)
+        XCTAssertNil(LiveCandidate.Contents([], count: nil, isWhole: true).seconds)
+        XCTAssertEqual(LiveCandidate.Contents([film("a", 3600)], count: 9, isWhole: true).count, 1)
     }
 
     func testAFailureCanBeTriedAgain() async throws {

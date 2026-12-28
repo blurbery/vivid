@@ -1355,6 +1355,9 @@ Requests are pinned to the server, sign-in and profile they began under, and Liv
 A line-up is read again once a day, or every two hours with Unwatched Only on, sooner when Silo's signed artwork links are about to expire, and when another device has moved the channel for titles this one hasn't seen.
 A failed read keeps the saved line-up and tries again after five minutes.
 Line-ups are kept compressed in the device's caches, apart for each server and profile, and are read again if the system clears them.
+A collection's tile in the picker reads its first six titles once, as it comes into view, for its stacked posters.
+On Apple TV the same read says what's in it above the tiles, with the first title's background behind the words; a series, a studio and the people offered first bring theirs with the list, so no tile asks for anything more.
+The running time shows only when every title's length came with that read.
 The picker's people, before anything is typed, are the leads of the library's 24 best rated films, as no server lists people by how much of the library they're in.
 
 Unwatched Only leaves out what the server says is watched, and follows marks made in Vivid straight away once Live's page has been opened.

@@ -11,10 +11,49 @@ struct LiveCandidate: Identifiable, Hashable, Sendable {
     var photo: Artwork?
     /// Titles, or episodes for a series, when known without another request.
     var count: Int?
+    /// What's in it, once that's known.
+    var contents: Contents?
 
     struct Artwork: Hashable, Sendable {
         let url: String
         var thumbhash: String?
+    }
+
+    /// What the picker can say about something before it's read in full.
+    struct Contents: Hashable, Sendable {
+        /// Its first title, or the series itself, whose picture stands for it.
+        var lead: LiveTitle?
+        /// The first few titles by name. Empty for a series.
+        var names: [String] = []
+        /// Titles in all. Nil when that isn't known.
+        var count: Int?
+        /// How long everything runs. Nil when it isn't known for every title.
+        var seconds: Double?
+
+        /// `titles` are the first few, or all of them when `isWhole`.
+        init(_ titles: [LiveTitle], episodes: [String: [LiveEpisode]] = [:], count: Int?, isWhole: Bool) {
+            lead = titles.first
+            names = titles.map(\.title)
+            self.count = isWhole ? titles.count : count
+            guard isWhole, !titles.isEmpty else { return }
+            var total = 0.0
+            for title in titles {
+                let lengths = title.kind == .movie ? [title.seconds] : episodes[title.id]?.map(\.seconds) ?? [nil]
+                guard !lengths.contains(nil) else { return }
+                total += lengths.reduce(0) { $0 + ($1 ?? 0) }
+            }
+            seconds = total
+        }
+
+        init(series: LiveTitle) { lead = series }
+
+        var links: [String] { [lead?.posterURL, lead?.backdropURL, lead?.logoURL].compactMap { $0 } }
+    }
+
+    /// One read's worth: a collection's stacked posters and what's in it.
+    struct Look: Sendable {
+        var posters: [Artwork] = []
+        var contents: Contents?
     }
 
     var id: String { source.channelID }
@@ -383,7 +422,8 @@ final class LiveStore {
     func draft(for candidate: LiveCandidate) async throws -> LiveDraft {
         let source = resolved(candidate.source)
         let candidate = source == candidate.source ? candidate
-            : LiveCandidate(source: source, name: candidate.name, posters: candidate.posters, photo: candidate.photo, count: candidate.count)
+            : LiveCandidate(source: source, name: candidate.name, posters: candidate.posters, photo: candidate.photo, count: candidate.count,
+                            contents: candidate.contents)
         let channel = LiveChannel(source: source, sourceName: candidate.name, seed: .random(in: .min ... .max), anchor: Self.wholeSecond())
         return try await draft(candidate, channel, isNew: true)
     }
