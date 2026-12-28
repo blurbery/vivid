@@ -23,7 +23,8 @@ extension PlaybackSessionBridge {
     /// Reports the position to the current session, after any earlier write.
     /// An ineligible position (before the first frame) only pings Emby and
     /// Jellyfin and reports zero to Silo; Silo answers `deferred` only when
-    /// that zero write succeeds. A `completedContentId` makes the position
+    /// that zero write succeeds. A Silo session that leaves no trace reports
+    /// where it is either way. A `completedContentId` makes the position
     /// eligible and marks that item watched: Emby and Jellyfin only after a
     /// successful report, Silo whatever the position write returned.
     func reportProgress(position: Double, isPaused: Bool, eligible: Bool, completedContentId: String? = nil,
@@ -52,7 +53,10 @@ extension PlaybackSessionBridge {
             // Only the ten-second timer skips a confirmed completion. A
             // position sent while closing or leaving the app must be followed
             // by the watched write, which clears the resume point on Silo.
-            let pendingCompletion = skipsConfirmedCompletion ? completions.pending(completedContentId) : completedContentId
+            // One that leaves no trace has no resume point to clear.
+            let isSilo = jellyfin == nil && emby == nil
+            let pendingCompletion = skipsConfirmedCompletion || (isSilo && leavesNoTrace)
+                ? completions.pending(completedContentId) : completedContentId
             if let playback = jellyfin {
                 guard eligible else {
                     do {
@@ -86,7 +90,9 @@ extension PlaybackSessionBridge {
                     return .transientFailure
                 }
             }
-            let result = await writeSiloProgress(sessionId: sid, position: eligible ? position : 0, isPaused: isPaused, eligible: eligible)
+            let sendsPosition = eligible || leavesNoTrace
+            let result = await writeSiloProgress(
+                sessionId: sid, position: sendsPosition ? position : 0, isPaused: isPaused, eligible: sendsPosition)
             return await writeCompletion(
                 after: !eligible && result == .success ? .deferred : result,
                 contentId: pendingCompletion,
@@ -129,7 +135,7 @@ extension PlaybackSessionBridge {
                 await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
                 await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
             } else {
-                try await VividAPI.shared.setWatched(contentId: contentId, played: true)
+                try await playbackAPI.setWatched(contentId: contentId, played: true)
             }
             completions?.contentIds.insert(contentId)
             return result

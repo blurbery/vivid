@@ -6,7 +6,7 @@ import XCTest
 @testable import Vivid
 #endif
 
-/// Live leaves no trace: whatever plays on a channel, the server hears no
+/// Live leaves no trace: whatever plays on a channel, the server keeps no
 /// position and nothing else in Vivid changes. A title that has really been
 /// watched is marked as any other. Requests go to a stand-in server.
 @MainActor
@@ -165,47 +165,135 @@ final class LiveTraceTests: XCTestCase {
 
     // MARK: Silo
 
-    /// An older Silo server saves where a session was asked to start if it
-    /// hears nothing, so it's told zero as soon as the session is ours.
-    func testSiloKeepsTheSavedPlaceEvenIfVividIsGoneStraightAway() async throws {
-        for isLive in [true, false] {
-            let hour = FakeSilo.Saved(file: 2, position: 3_600)
-            var server = FakeSilo(saved: hour)
-            server.isV2 = false
-            server.start("session", file: 1, at: 1_200)
-            FakeSiloTransport.server = server
-            let (model, epoch) = try player(at: 1_200, on: isLive ? LiveProgrammeStub(isPreview: true) : nil)
-            await model.sessionBridge.playSilo("session", on: try await FakeSiloTransport.api(in: self))
-            let plan = PlaybackEndFixtures.plan(sessionId: "session", durationSeconds: FakeSilo.duration)
-            model.activePreparedProtocolV3 = PreparedPlaybackV3(
-                playbackAttemptId: "attempt", planAttemptId: "plan-attempt", planAttemptKey: plan.planAttemptKey,
-                outputContextId: ApplePlaybackV3Capabilities.snapshot().outputContextId, serverFeatures: [], plan: plan)
-            model.activeVividLoadEpoch = epoch
-            model.markProtocolV3VividLoadCommitted()
-            try await Task.sleep(for: .milliseconds(50))
-            await model.sessionBridge.drainHandoffProgress()
-            FakeSiloTransport.with { $0.expire() }
-            XCTAssertEqual(FakeSiloTransport.server.saved == hour, isLive, "\(FakeSiloTransport.server.writes)")
-            XCTAssertEqual(FakeSiloTransport.server.writes.contains("progress@0"), isLive)
+    /// What the player asks its bridge for, on its way to Silo.
+    private func start(_ model: PlayerViewModel, at position: Double?) async throws {
+        let request = model.sessionStartRequest(
+            for: try XCTUnwrap(model.lastLoadRequest), resumePosition: position, allowNearEndResume: false)
+        try await model.sessionBridge.startSilo(request, at: position, on: try await FakeSiloTransport.api(in: self))
+    }
+
+    /// Silo turns such a start down without a position, so it always has one.
+    func testSiloIsAskedToKeepNothing() async throws {
+        for (position, asked) in [(nil, ""), (0, "@0"), (1_200, "@1200")] as [(Double?, String)] {
+            for isLive in [true, false] {
+                FakeSiloTransport.server = FakeSilo(saved: .init(file: 2, position: 3_600))
+                let (model, _) = try player(at: 1_200, on: isLive ? LiveProgrammeStub(isPreview: true) : nil)
+                try await start(model, at: position)
+                XCTAssertEqual(FakeSiloTransport.server.starts, isLive ? ["client" + (asked.isEmpty ? "@0" : asked)] : ["server" + asked])
+                // Recovery, renewal and a change of quality, track or cut
+                // all replace the session with a start like the first.
+                try await start(model, at: 1_300)
+                XCTAssertEqual(FakeSiloTransport.server.starts.last, isLive ? "client@1300" : "server@1300")
+                await close(model)
+            }
         }
     }
 
+    #if os(iOS)
+    func testAnAirPlayReceiversSessionIsAskedToKeepNothing() async throws {
+        for isLive in [true, false] {
+            FakeSiloTransport.server = FakeSilo(saved: .init(file: 2, position: 3_600))
+            let (model, _) = try player(at: 1_200, on: isLive ? LiveProgrammeStub(isPreview: true) : nil)
+            try await start(model, at: 1_200)
+            try await model.sessionBridge.askForReceiver(at: 1_250)
+            XCTAssertEqual(FakeSiloTransport.server.starts,
+                           isLive ? ["client@1200", "client@1250"] : ["server@1200", "server@1250"])
+            await close(model)
+        }
+    }
+    #endif
+
+    /// A v1 server saves where a session was asked to start if it expires
+    /// unheard, which is all that happens when Vivid is gone straight away.
+    func testSiloKeepsTheSavedPlaceEvenIfVividIsGoneStraightAway() async throws {
+        let hour = FakeSilo.Saved(file: 2, position: 3_600)
+        for isLive in [true, false] {
+            var server = FakeSilo(saved: hour)
+            server.isV2 = false
+            FakeSiloTransport.server = server
+            let (model, _) = try player(at: 1_200, on: isLive ? LiveProgrammeStub(isPreview: true) : nil)
+            try await start(model, at: 1_200)
+            FakeSiloTransport.with { $0.expire() }
+            XCTAssertEqual(FakeSiloTransport.server.saved == hour, isLive, "\(FakeSiloTransport.server.writes)")
+            await close(model)
+        }
+    }
+
+    /// The server hears where Live really is, for its own list of what's
+    /// playing, and keeps none of it however the session ends.
     func testAWholeSiloSessionLeavesTheSavedPlace() async throws {
         let hour = FakeSilo.Saved(file: 2, position: 3_600)
         for isV2 in [true, false] {
-            var server = FakeSilo(saved: hour)
-            server.isV2 = isV2
-            server.start("session", file: 1, at: 1_200)
-            FakeSiloTransport.server = server
-            let (model, epoch) = try player(at: 1_200, on: LiveProgrammeStub(isPreview: true))
-            await model.sessionBridge.playSilo("session", on: try await FakeSiloTransport.api(in: self))
-            play(model, epoch, to: 3_500)
-            model.flushPlaybackProgressNow(reason: "test")
-            await model.sessionBridge.drainHandoffProgress()
-            await close(model)
-            XCTAssertEqual(FakeSiloTransport.server.saved, hour, "\(isV2): \(FakeSiloTransport.server.writes)")
-            XCTAssertEqual(FakeSiloTransport.server.open, [], "nothing is left open")
+            for (isLive, isClosed) in [(true, true), (true, false), (false, true)] {
+                var server = FakeSilo(saved: hour)
+                server.isV2 = isV2
+                FakeSiloTransport.server = server
+                let (model, epoch) = try player(at: 1_200, on: isLive ? LiveProgrammeStub(isPreview: true) : nil)
+                try await start(model, at: 1_200)
+                play(model, epoch, to: 3_000)
+                model.flushPlaybackProgressNow(reason: "test")
+                await Task.yield()
+                await model.sessionBridge.drainHandoffProgress()
+                let result = await model.sessionBridge.reportProgress(position: 3_000, isPaused: false, eligible: model.progressIsEligible)
+                XCTAssertEqual(result, isLive ? .deferred : .success, "nothing was saved, so nothing reloads")
+                if !isClosed { FakeSiloTransport.with { $0.expire() } }
+                await close(model)
+                let message = "v2 \(isV2), Live \(isLive), closed \(isClosed): \(FakeSiloTransport.server.writes)"
+                XCTAssertEqual(FakeSiloTransport.server.saved == hour, isLive, message)
+                XCTAssertTrue(FakeSiloTransport.server.writes.contains("progress@3000"), message)
+                XCTAssertFalse(FakeSiloTransport.server.writes.contains { $0.hasSuffix("@0") }, message)
+                XCTAssertEqual(FakeSiloTransport.server.open, [], "nothing is left open")
+            }
         }
+    }
+
+    /// Silo records nothing itself, so Vivid's own mark is the only one. It's
+    /// made once, whatever is reported after it and however many sessions
+    /// the title takes, and again only when it didn't get through.
+    func testAFinishedTitleIsMarkedOnceOnSilo() async throws {
+        for fates in [[], [.lost], [.lost, .lost]] as [[FakeSilo.Fate]] {
+            var server = FakeSilo(saved: .init(file: 2, position: 3_600))
+            server.markFates = fates
+            FakeSiloTransport.server = server
+            let heard = Sent()
+            let observer = NotificationCenter.default.addObserver(forName: .watchedMarkDidChange, object: nil, queue: nil) {
+                if let mark = $0.object as? WatchedMarkChange, mark.played {
+                    heard.add("\(mark.contentId) \(mark.serverId ?? "") \(mark.profileId ?? "")")
+                }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            let (model, epoch) = try player(at: 0, on: LiveProgrammeStub(isPreview: false))
+            try await start(model, at: 0)
+            play(model, epoch, to: 3_300)
+            await model.naturalEndProgressTask?.value
+            XCTAssertEqual(FakeSiloTransport.server.marks.count, fates.isEmpty ? 1 : 0, "\(fates)")
+            // The end of the file, then the session is lost and replaced.
+            model.updatePlaybackCompletion(at: 3_600, endedNaturally: true)
+            await model.naturalEndProgressTask?.value
+            _ = await model.sessionBridge.stopSession(
+                position: 3_600, isPaused: true, eligible: false, completedContentId: model.completedPlaybackContentId)
+            try await start(model, at: 3_600)
+            await close(model)
+            XCTAssertEqual(FakeSiloTransport.server.marks, [PlayerPolishFixture.contentId], "\(fates)")
+            XCTAssertEqual(heard.all, ["\(PlayerPolishFixture.contentId) server-a profile-a"], "\(fates)")
+        }
+    }
+
+    /// The next title on the channel has a mark of its own.
+    func testEachTitleIsMarkedOnSilo() async throws {
+        FakeSiloTransport.server = FakeSilo(saved: .init(file: 2, position: 3_600))
+        let bridge = PlaybackSessionBridge()
+        let api = try await FakeSiloTransport.api(in: self)
+        for title in ["one", "two", "one"] {
+            var request = PlaybackSessionBridge.StartRequest(contentId: title, startFromBeginning: true)
+            request.leavesNoTrace = true
+            try await bridge.startSilo(request, at: 0, on: api)
+            for _ in 0..<2 {
+                _ = await bridge.reportProgress(position: 3_500, isPaused: false, eligible: false, completedContentId: title)
+            }
+            _ = await bridge.stopSession(position: 3_600, isPaused: true, eligible: false, completedContentId: title)
+        }
+        XCTAssertEqual(FakeSiloTransport.server.marks, ["one", "two", "one"])
     }
 
     // MARK: What counts as watched
@@ -343,6 +431,21 @@ final class LiveProgrammeStub: PlayerProgramme {
 }
 
 private extension PlaybackSessionBridge {
+    #if os(iOS)
+    /// The start an AirPlay hand-off sends. What Silo answers here isn't a
+    /// stream a receiver can fetch, so it goes no further.
+    func askForReceiver(at position: Double) async throws {
+        let detail = try JSONDecoder().decode(WatchDetail.self, from: Data(
+            #"{"contentId":"film","type":"movie","title":"T","versions":[{"fileId":2}]}"#.utf8))
+        await PlaybackV3CapabilityGate.shared.answerForTesting(.init(supported: true, authorizedMediaOrigins: false))
+        _ = try? await requestStartPlan(
+            detail: detail, version: detail.versions[0], profileId: "profile-a", quality: "original",
+            bandwidthCapKbps: nil, startPosition: position, audioIndex: nil, subtitleCombinedIndex: nil,
+            airPlayReceiverServerURL: "https://media.example.test")
+        await PlaybackV3CapabilityGate.shared.answerForTesting(nil)
+    }
+    #endif
+
     func playForLive(_ playback: EmbyPlayback, session: PlaybackSessionResponse) {
         embyPlayback = playback
         adoptSession(session)

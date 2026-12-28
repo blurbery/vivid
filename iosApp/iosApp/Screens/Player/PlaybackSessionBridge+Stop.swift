@@ -84,6 +84,10 @@ extension PlaybackSessionBridge {
         // Silo. Everything session-scoped is cleared before the first await.
         let stoppingAttempt = activeProtocolV3
         let replacedSessionId = pendingProtocolV3Transition?.priorSessionId
+        // The stop is always followed by the watched write, which clears the
+        // resume point. A session that leaves no trace has none, so a mark
+        // already made isn't made again.
+        let completions = leavesNoTrace ? progressCompletions : nil
         sessionId = nil
         currentSession = nil
         activeProtocolV3 = nil
@@ -137,8 +141,9 @@ extension PlaybackSessionBridge {
         }
 
         // One that may not report ends without a position, in the same request:
-        // a report of its own could be lost and the stop still arrive.
-        let withoutPosition = !reportsPosition || !positionedSiloSessions.contains(sid)
+        // a report of its own could be lost and the stop still arrive. Silo
+        // keeps none from a session that leaves no trace.
+        let withoutPosition = !leavesNoTrace && (!reportsPosition || !positionedSiloSessions.contains(sid))
         positionedSiloSessions.remove(sid)
         do {
             try await playbackAPI.stopPlayback(sessionId: sid, withoutPosition: withoutPosition)
@@ -156,6 +161,7 @@ extension PlaybackSessionBridge {
         // The position moved, so the Top Shelf reloads.
         TVTopShelfContentProvider.topShelfContentDidChange()
         #endif
-        return await writeCompletion(after: finalWrite, contentId: completedContentId, playback: nil)
+        let pendingCompletion = if let completions { completions.pending(completedContentId) } else { completedContentId }
+        return await writeCompletion(after: finalWrite, contentId: pendingCompletion, playback: nil, completions: completions)
     }
 }

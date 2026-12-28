@@ -80,7 +80,12 @@ extension PlaybackSessionBridge {
 
     /// Starts `plan`, on the cut it names as long as the server can play it.
     func startSilo(_ plan: SiloStartPlan, for request: StartRequest) async throws -> PreparedPlayback {
-        try await Self.startKeepingEdition(plan, for: request) { [self] plan in
+        leavesNoTrace = request.leavesNoTrace
+        // Another title is starting, so the last one's watched mark is done with.
+        if leavesNoTrace, !progressCompletions.contentIds.isSubset(of: [request.contentId]) {
+            progressCompletions = ProgressCompletions()
+        }
+        return try await Self.startKeepingEdition(plan, for: request) { [self] plan in
             try await startProtocolV3(
                 watchDetail: plan.detail,
                 selectedVersion: plan.version,

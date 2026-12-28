@@ -213,10 +213,17 @@ A v1 server's stop takes no sample, so the zero goes first and the session is on
 Known limit: if a v1 server gets neither the zero nor its one retry, Vivid leaves the session to expire, and the server can then save where it started or was last moved to.
 Stopping it instead would save that for certain.
 A session a replan moved to another edition's file is closed the same way, whatever else is wrong with the answer.
-Live's titles never report a position, and they start part-way in, so Vivid sends zero as soon as each of their sessions is committed instead of with the first ten-second report.
-That matters on a v1 server, which saves where a session was asked to start if it expires unheard; a v2 server saves nothing for one that never reported.
-If Vivid is closed in the seconds before that, while the stream opens, a v1 server can still save that start.
-This was read from Silo's source and hasn't been checked against a live server.
+These zeros are for ordinary players, whose sessions Silo keeps the progress of.
+
+Live's titles use `progress_persistence` instead.
+Every start from a player that leaves no trace sends `client`: the first one, a recovery or renewal, a change of quality, track or edition, the direct path, and an AirPlay receiver's.
+Silo then saves no position, history or scrobble from the session, whether it's stopped or only expires, and a replan keeps what its session started with.
+Silo refuses such a start without a `start_position`, so Vivid always sends one, zero included.
+Its reports carry the real position, which Silo only shows in its list of what's playing, and it's stopped without a zero.
+Silo doesn't count a finished title either, so Vivid marks it watched through `/watched`, once for the title however many sessions it took, and again only if that request failed.
+No fallback is needed: Silo gained the field in the same change as the neutral Protocol V3 contract, and Vivid refuses to play from a server without that contract.
+An ordinary start leaves the field out, which is Silo's own policy.
+This was read from Silo's source and tested with a stand-in server, not against a live one.
 
 ## Shared player boundary
 

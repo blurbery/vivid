@@ -842,7 +842,8 @@ extension PlayerViewModel {
             mobileDataQuality: request.startQuality.mobileData,
             // Emby and Jellyfin draw a bitmap pick into the video when they transcode.
             serverBurnInSubtitleIndex: serverBurnInCandidate(for: request),
-            handoff: incomingHandoff?.snapshot
+            handoff: incomingHandoff?.snapshot,
+            leavesNoTrace: leavesNoTrace
         )
     }
 
