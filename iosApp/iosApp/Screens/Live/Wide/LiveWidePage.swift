@@ -60,6 +60,10 @@ struct LiveWidePage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = .now }
         }
+        .onChange(of: playing == nil) { _, stopped in
+            // The page's own clock rests while a title plays.
+            if stopped { now = .now }
+        }
         .task(id: onNow.map { "\($0.id)|\(now.timeIntervalSinceReferenceDate)" }) {
             // Only what's on while nothing plays follows this clock. A
             // title that's playing brings its own minutes.
