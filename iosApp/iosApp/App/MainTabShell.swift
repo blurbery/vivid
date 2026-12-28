@@ -134,14 +134,12 @@ struct MainTabView: View {
 
                 if usesCornerTabBar, router.path.isEmpty {
                     cornerTabBar
-                        .allowsHitTesting(!isPageShown)
-                        .accessibilityHidden(isPageShown)
+                        .modifier(ShellBarVisibility(isHidden: router.isLiveFullScreen, isCovered: isPageShown))
                 }
 
                 if let duoSideStrip, router.path.isEmpty {
                     duoSideTabBar(duoSideStrip)
-                        .allowsHitTesting(!isPageShown)
-                        .accessibilityHidden(isPageShown)
+                        .modifier(ShellBarVisibility(isHidden: router.isLiveFullScreen, isCovered: isPageShown))
                 }
 
                 if showsSearchPage {
@@ -535,6 +533,21 @@ private struct RequestPageZoom: ViewModifier {
         // Used once: the next request page, from a sheet or a list, doesn't
         // zoom out of this card.
         .onAppear { router.requestZoomSourceID = nil }
+    }
+}
+
+/// A tab bar under Search or Settings can't be reached. One under Live's
+/// full-screen player, which is part of its page, isn't seen either.
+private struct ShellBarVisibility: ViewModifier {
+    let isHidden: Bool
+    let isCovered: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isHidden ? 0 : 1)
+            .animation(.easeInOut(duration: 0.25), value: isHidden)
+            .allowsHitTesting(!isCovered && !isHidden)
+            .accessibilityHidden(isCovered || isHidden)
     }
 }
 

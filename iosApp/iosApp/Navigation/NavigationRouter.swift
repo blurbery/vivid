@@ -119,10 +119,13 @@ final class AppRouter {
     @ObservationIgnored private var pushedPages: [Int: PushedPage] = [:]
     /// The page `path` is about to gain.
     @ObservationIgnored private var pagePushing: PushedPage?
-    /// A player is showing: presented on its own, or as a page on the stack
-    /// as Apple TV's Play does.
+    /// Live's player fills the screen. It's part of the Live page, not a
+    /// presentation, so the shell puts its bars away for it.
+    var isLiveFullScreen = false
+    /// A player is showing: presented on its own, as a page on the stack as
+    /// Apple TV's Play does, or Live's at full screen.
     var isPlayerOpen: Bool {
-        presentedPlayer != nil || pushedPages.values.contains { $0.route.isPlayer }
+        presentedPlayer != nil || isLiveFullScreen || pushedPages.values.contains { $0.route.isPlayer }
     }
     var requestedTab: AppTab?
 
@@ -131,7 +134,7 @@ final class AppRouter {
     var handoffHomeID: UUID?
     @MainActor var canReceiveHandoff: Bool {
         guard handoffHomeID != nil, authState == .authenticated, path.isEmpty,
-              requestedTab == nil, requestedSearch == nil, presentedPlayer == nil else { return false }
+              requestedTab == nil, requestedSearch == nil, presentedPlayer == nil, !isLiveFullScreen else { return false }
         #if os(iOS)
         return !handoffOverlayPresented && !isItemDetailPresentationActive
             && !PictureInPictureCoordinator.shared.isEngaged

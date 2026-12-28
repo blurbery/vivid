@@ -213,6 +213,8 @@ A v1 server's stop takes no sample, so the zero goes first and the session is on
 Known limit: if a v1 server gets neither the zero nor its one retry, Vivid leaves the session to expire, and the server can then save where it started or was last moved to.
 Stopping it instead would save that for certain.
 A session a replan moved to another edition's file is closed the same way, whatever else is wrong with the answer.
+Live's titles never report a position, and they start part-way in, so Vivid sends zero as soon as each of their sessions is committed instead of with the first ten-second report.
+If Vivid is closed before that, in the seconds while the stream opens, the session expires and Silo can save where it was asked to start.
 This was read from Silo's source and hasn't been checked against a live server.
 
 ## Shared player boundary
