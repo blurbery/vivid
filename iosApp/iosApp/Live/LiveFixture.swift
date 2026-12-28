@@ -7,7 +7,7 @@ import Foundation
 @MainActor
 final class LiveFixture {
     static let shared: LiveFixture? = {
-        guard let path = ProcessInfo.processInfo.environment["VIVID_LIVE_FIXTURE"],
+        guard let path = LiveFixturePlayer.setting("VIVID_LIVE_FIXTURE"),
               let data = FileManager.default.contents(atPath: path),
               let library = try? JSONDecoder().decode(Library.self, from: data) else { return nil }
         return LiveFixture(library)
@@ -52,8 +52,7 @@ final class LiveFixture {
         }
         self.candidates = candidates
         self.titleIDs = titleIDs
-        let environment = ProcessInfo.processInfo.environment
-        let wanted = environment["VIVID_LIVE_FIXTURE_CHANNELS"].flatMap(Int.init) ?? library.channels.count
+        let wanted = LiveFixturePlayer.setting("VIVID_LIVE_FIXTURE_CHANNELS").flatMap(Int.init) ?? library.channels.count
         let order = library.channels + library.sources.map(\.id).filter { !library.channels.contains($0) }
         let anchor = Calendar.current.startOfDay(for: .now)
         startingChannels = order.prefix(wanted).enumerated().compactMap { index, id in
