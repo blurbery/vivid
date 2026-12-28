@@ -148,6 +148,10 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     /// own state still reads background as it's told it's coming back.
     private var isBehind = UIApplication.shared.applicationState == .background
     private var rowsBuilt = Date.distantPast
+    /// Every channel's titles from a moment on. Tests bring their own.
+    var readTitles: (Date) -> [LiveGuideRow] = { LiveGuideRow.all(from: .shared, at: $0) }
+    /// The later moment VoiceOver has gone to, while it's there.
+    private var heldMoment: Date?
     private var hasOpened = false
     /// Set when a touch lands while the guide is still moving. That touch
     /// stops it, and mustn't also press what it stopped on.
@@ -230,6 +234,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         canvas.metrics = metrics
         position = CGPoint(x: minutes * metrics.pointsPerMinute, y: rows * metrics.rowHeight)
         syncScrollView()
+        layoutFocusTargets()
     }
 
     private var spoilers: String?
@@ -277,7 +282,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     private func readRows(animated: Bool = false) {
         let now = Date.now
         rowsBuilt = now
-        canvas.apply(rows: LiveGuideRow.all(from: .shared, at: now), showsAdd: content.showsAdd, now: now, animated: animated)
+        canvas.apply(rows: readTitles(now), showsAdd: content.showsAdd, now: now, animated: animated)
     }
 
     /// One target on each channel's box and one on Add Channel. They take
@@ -319,7 +324,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         let tuned = content.tunedChannelID.flatMap { id in content.channels.contains { $0.channel.id == id } ? id : nil }
         canvas.setFocus(tuned.map { .channel($0) }, animated: animated)
         for (id, element) in channelElements {
-            element.accessibilityTraits = id == tuned ? [.button, .selected] : .button
+            element.accessibilityTraits = Self.traits(isTuned: id == tuned)
         }
     }
 
@@ -332,6 +337,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     }
 
     fileprivate func reveal(added channelID: String) {
+        heldMoment = nil
         content = .current()
         applyRows(animated: false)
         hasOpened = true
@@ -381,12 +387,14 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         } else {
             canvas.tick(now)
         }
+        keepHeldMoment()
     }
 
     @objc private func cameToFront() {
         // Hours may have gone by: everything is read again for now.
         isBehind = false
         readRows()
+        keepHeldMoment()
         startClock()
     }
 
@@ -458,6 +466,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !isAdjustingOffset else { return }
+        heldMoment = nil
         let raw = scrollView.contentOffset
         let limit = furthest
         let held = CGPoint(x: min(max(0, raw.x), limit.x), y: min(max(0, raw.y), limit.y))
@@ -601,13 +610,68 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     }
 
     private func returnToNow() {
+        heldMoment = nil
         scroll(to: CGPoint(x: 0, y: position.y), animated: true)
     }
 
     // MARK: VoiceOver
 
-    // Each channel is one element with its menu as actions. The clock is an
-    // element only while the guide is scrolled on, when it returns to now.
+    // Each channel is one element with its menu as actions. Swiping up or
+    // down moves through its titles, and the guide with them, for every
+    // channel at once: each says what's on at that moment, and a press opens
+    // a later title's sheet. The clock is an element only while the guide is
+    // scrolled on, when it returns to now.
+
+    private static func traits(isTuned: Bool) -> UIAccessibilityTraits {
+        isTuned ? [.button, .adjustable, .selected] : [.button, .adjustable]
+    }
+
+    /// The moment beside the now line while the guide is scrolled on, or nil
+    /// at now.
+    private var spokenMoment: Date? {
+        if let heldMoment { return heldMoment > canvas.now ? heldMoment : nil }
+        guard position.x > 2, canvas.metrics.pointsPerMinute > 0 else { return nil }
+        return canvas.now.addingTimeInterval(Double(position.x / canvas.metrics.pointsPerMinute) * 60)
+    }
+
+    private func timeline(_ channelID: String) -> LivePhoneTimeline {
+        LivePhoneTimeline(programmes: canvas.rows.first { $0.id == channelID }?.programmes ?? [])
+    }
+
+    /// What VoiceOver says is on a channel: at now, or at the moment the
+    /// guide is scrolled to.
+    private func spokenProgramme(_ channelID: String) -> LiveProgramme? {
+        guard let moment = spokenMoment else { return canvas.currentProgramme(channelID) }
+        let timeline = timeline(channelID)
+        return timeline.index(at: moment).map { timeline.programmes[$0] }
+    }
+
+    private func step(later: Bool, on channelID: String) {
+        let now = canvas.now
+        let moment = spokenMoment ?? now
+        if later {
+            guard let start = timeline(channelID).start(after: moment, limit: .distantFuture) else { return }
+            heldMoment = start
+        } else {
+            guard spokenMoment != nil else { return }
+            heldMoment = timeline(channelID).start(before: moment, now: now)
+        }
+        scrollToHeldMoment()
+        UIAccessibility.post(notification: .layoutChanged, argument: nil)
+    }
+
+    private func scrollToHeldMoment() {
+        let distance = heldMoment.map { canvas.metrics.distance(from: canvas.now, to: $0) } ?? 0
+        scroll(to: CGPoint(x: max(0, distance), y: position.y), animated: false)
+    }
+
+    /// The guide stays at the moment VoiceOver chose until it has passed, so
+    /// what's on screen is what's said.
+    private func keepHeldMoment() {
+        guard let held = heldMoment, !scrollView.isDragging, !scrollView.isDecelerating else { return }
+        scrollToHeldMoment()
+        if held <= canvas.now { heldMoment = nil }
+    }
 
     private func rebuildAccessibility() {
         var elements: [String: LiveWideGuideElement] = [:]
@@ -615,10 +679,18 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
             let id = entry.channel.id
             let element = channelElements[id] ?? LiveWideGuideElement(accessibilityContainer: self)
             element.accessibilityLabel = entry.channel.name
-            element.accessibilityTraits = id == content.tunedChannelID ? [.button, .selected] : .button
+            element.accessibilityTraits = Self.traits(isTuned: id == content.tunedChannelID)
             element.frame = { [weak self] in self?.canvas.frame(of: .channel(id)).flatMap { self?.convert($0, from: self?.canvas) } }
             element.value = { [weak self] in self?.spokenValue(for: id, status: entry.status) }
-            element.activate = { [weak self] in self?.onRequest?(.channel(id)) }
+            element.activate = { [weak self] in
+                guard let self else { return }
+                if let later = spokenProgramme(id), later.start > canvas.now {
+                    onRequest?(.programme(later))
+                } else {
+                    onRequest?(.channel(id))
+                }
+            }
+            element.step = { [weak self] later in self?.step(later: later, on: id) }
             element.actions = { [weak self] in self?.spokenActions(for: id) ?? [] }
             element.focused = { [weak self] in self?.bringIntoView(id) }
             elements[id] = element
@@ -655,9 +727,16 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     }
 
     private func spokenValue(for channelID: String, status: LiveStore.Status) -> String? {
-        guard let programme = canvas.currentProgramme(channelID) else { return LiveGuideText.message(for: status) }
-        let left = LiveGuideText.left(minutes: LiveGuideText.minutesLeft(programme, at: .now))
-        var parts = [LiveGuideText.title(programme), left]
+        guard let programme = spokenProgramme(channelID) else { return LiveGuideText.message(for: status) }
+        let now = canvas.now
+        let when: String
+        if programme.start > now {
+            let day = LiveGuideText.dayIfAnother(programme.start, than: now)
+            when = [day, LiveGuideText.time(programme.start)].compactMap { $0 }.joined(separator: " ")
+        } else {
+            when = LiveGuideText.left(minutes: LiveGuideText.minutesLeft(programme, at: now))
+        }
+        var parts = [LiveGuideText.title(programme), when]
         if programme.isTonightsFilm { parts.append(LiveGuideText.tonightsFilm) }
         return parts.formatted(.list(type: .and, width: .narrow))
     }
@@ -711,6 +790,8 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         default: return false
         }
         let before = position
+        // Going up or down the channels keeps the moment VoiceOver chose.
+        if target.x != position.x { heldMoment = nil }
         scroll(to: target, animated: false)
         guard position != before else { return false }
         // Says the moment now under the now line's edge.
@@ -758,6 +839,8 @@ private final class LiveWideGuideElement: UIAccessibilityElement {
     var activate: (() -> Void)?
     var actions: (() -> [UIAccessibilityCustomAction])?
     var focused: (() -> Void)?
+    /// Moves to the next title, or the one before.
+    var step: ((_ later: Bool) -> Void)?
 
     override var accessibilityFrame: CGRect {
         get {
@@ -782,6 +865,9 @@ private final class LiveWideGuideElement: UIAccessibilityElement {
         activate()
         return true
     }
+
+    override func accessibilityIncrement() { step?(true) }
+    override func accessibilityDecrement() { step?(false) }
 
     override func accessibilityElementDidBecomeFocused() {
         focused?()
