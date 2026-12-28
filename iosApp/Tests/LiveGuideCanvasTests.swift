@@ -93,8 +93,8 @@ final class LiveGuideCanvasTests: XCTestCase {
 
     func testTheFocusBoxSitsOnItsTarget() {
         let canvas = canvas(twoRows)
-        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 0, y: 67 + 84 + 16, width: 776, height: 64))
-        XCTAssertEqual(canvas.frame(of: .add), CGRect(x: 0, y: 67 + 168 + 3, width: 776, height: 78))
+        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 0, y: 67 + 84 + 5, width: 776, height: 86))
+        XCTAssertEqual(canvas.frame(of: .add), CGRect(x: 0, y: 67 + 168 - 1, width: 776, height: 86))
         let beta = twoRows[0].programmes[1]
         let frame = canvas.frame(of: .programme(beta.id))
         XCTAssertEqual(frame?.minX ?? 0, metrics.pinnedWidth + 50 * 5.5 - 30, accuracy: 0.6)
@@ -256,7 +256,7 @@ final class LiveGuideCanvasTests: XCTestCase {
         let beta = twoRows[0].programmes[1]
         let x = 1860 - (metrics.pinnedWidth + 50 * metrics.pointsPerMinute + 20)
         XCTAssertEqual(canvas.hit(at: CGPoint(x: x, y: 67 + 40)), .programme(beta))
-        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 1860 - 776, y: 67 + 84 + 16, width: 776, height: 64))
+        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 1860 - 776, y: 67 + 84 + 5, width: 776, height: 86))
     }
 
     func testTimetablesAreComparedWhereTheyOverlap() {
