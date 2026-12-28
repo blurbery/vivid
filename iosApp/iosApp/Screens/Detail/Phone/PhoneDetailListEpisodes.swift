@@ -53,7 +53,7 @@ struct MobileDetailListEpisodes: View {
     @State private var openId: String?
     @State private var columnHeight: CGFloat = 0
     /// Each row's top and height in the page, and the open part's height.
-    /// Kept out of the view's state: only a tap or a key reads them.
+    /// Kept out of the view's state: only a tap reads them.
     @State private var frames = RowFrames()
     @Environment(MobileDetailListScroller.self) private var scroller
     @Environment(\.mobileDetailListMetrics) private var metrics
@@ -64,8 +64,6 @@ struct MobileDetailListEpisodes: View {
     private final class RowFrames {
         var rows: [String: CGRect] = [:]
         var openHeight: CGFloat = 0
-        /// The episode on Play now, for work that outlives one update.
-        var currentId: String?
     }
 
     private var current: EpisodeListItem? {
@@ -86,13 +84,11 @@ struct MobileDetailListEpisodes: View {
             }
         }
         .onChange(of: currentEpisodeId, initial: true) { _, id in
-            frames.currentId = id
             // Also after playback, when there is a new episode to be at.
             if let id { openId = id }
         }
         // From the menu, or on its own once a season's last episode finishes.
         .onChange(of: selectedSeason?.seasonNumber) { _, _ in scroller.startAtTop(pin: metrics.pin) }
-        .background { shortcuts }
     }
 
     // MARK: The list
@@ -179,7 +175,7 @@ struct MobileDetailListEpisodes: View {
     /// The tapped row holds its place on screen while the last one closes
     /// above it, and moves only as far as it must to show all of itself.
     private func keepInPlace(_ episode: EpisodeListItem, opens: Bool) {
-        guard let row = rowFrame(episode) else { return }
+        guard let row = frames.rows[episode.contentId] else { return }
         // Only a row that is open here and now closes. After a season
         // change the last one belongs to the season before.
         let open = openId == currentEpisodeId && current != nil ? openId.flatMap { frames.rows[$0] } : nil
@@ -200,21 +196,6 @@ struct MobileDetailListEpisodes: View {
         let offset = max(0, top - wanted)
         guard abs(offset - scroller.offset) > 0.5 else { return }
         scroller.position.scrollTo(y: offset)
-    }
-
-    /// Where a row is in the page. One a very long season hasn't built yet is
-    /// placed by its distance from the nearest that has been.
-    private func rowFrame(_ episode: EpisodeListItem) -> CGRect? {
-        if let frame = frames.rows[episode.contentId] { return frame }
-        guard let index = episodes.firstIndex(where: { $0.contentId == episode.contentId }) else { return nil }
-        let height = MobileDetailListRow<EmptyView>.minHeight
-        let nearest = episodes.indices
-            .filter { frames.rows[episodes[$0].contentId] != nil }
-            .min { abs($0 - index) < abs($1 - index) }
-        guard let nearest, let known = frames.rows[episodes[nearest].contentId] else { return nil }
-        let steps = CGFloat(index - nearest) * (height + rowSpacing)
-        return CGRect(x: known.minX, y: (steps > 0 ? known.maxY - height : known.minY) + steps,
-                      width: known.width, height: height)
     }
 
     // MARK: Season
@@ -305,59 +286,6 @@ struct MobileDetailListEpisodes: View {
         .visualEffect { [top = metrics.contentTop, bottom = metrics.size.height - 24, columnHeight] content, proxy in
             let past = min(top, bottom - proxy.size.height) - proxy.frame(in: .named(MobileDetailListSpace.scroll)).minY
             return content.offset(y: min(max(0, past), max(0, columnHeight - proxy.size.height)))
-        }
-    }
-
-    // MARK: An iPad's keyboard
-
-    /// Up and Down choose, Return plays, once the page has reached the tabs.
-    @ViewBuilder
-    private var shortcuts: some View {
-        if metrics.isPad, let current {
-            let playable = episodes.filter(Self.canChoose)
-            let index = playable.firstIndex { $0.contentId == current.contentId } ?? 0
-            Group {
-                ForEach([-1, 1], id: \.self) { step in
-                    Button("") {
-                        guard playable.indices.contains(index + step) else { return }
-                        chooseWithKeyboard(playable[index + step])
-                    }
-                    .keyboardShortcut(step < 0 ? .upArrow : .downArrow, modifiers: [])
-                }
-                Button("") { onPlay(current, false) }
-                    .keyboardShortcut(.return, modifiers: [])
-            }
-            .disabled(!scroller.isPinned)
-            .opacity(0)
-            .accessibilityHidden(true)
-        }
-    }
-
-    /// A row chosen from the keyboard always ends up clear of the tabs and the
-    /// bottom of the screen.
-    private func chooseWithKeyboard(_ episode: EpisodeListItem) {
-        if metrics.isSplit(dynamicTypeSize) {
-            onSelectEpisode(episode)
-            bringIntoView(episode)
-        } else {
-            choose(episode, opensInPlace: true)
-        }
-        // A row that wasn't built yet was only placed by estimate.
-        Task {
-            try? await Task.sleep(for: .milliseconds(400))
-            if frames.currentId == episode.contentId { bringIntoView(episode) }
-        }
-    }
-
-    private func bringIntoView(_ episode: EpisodeListItem) {
-        guard let row = rowFrame(episode) else { return }
-        let highest = row.maxY + 30 - metrics.size.height
-        let lowest = row.minY - metrics.contentTop
-        // The top wins when a row is taller than the room for it.
-        let offset = min(max(scroller.offset, highest), lowest)
-        guard abs(offset - scroller.offset) > 0.5 else { return }
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25, extraBounce: 0)) {
-            scroller.position.scrollTo(y: max(0, offset))
         }
     }
 }
