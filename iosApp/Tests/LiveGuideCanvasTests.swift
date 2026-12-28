@@ -1,0 +1,219 @@
+import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
+@testable import Vivid
+#endif
+
+/// Live's drawn guide, shared by Apple TV, iPad and the open iPhone Duo:
+/// where things sit, and that the clock moving on never draws a row again.
+@MainActor
+final class LiveGuideCanvasTests: XCTestCase {
+    private let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    private let metrics = LiveGuideMetrics.television
+
+    private func film(_ id: String) -> LiveTitle {
+        LiveTitle(id: id, kind: .movie, title: id.capitalized)
+    }
+
+    /// Titles back to back from ten minutes before `start`.
+    private func programmes(_ channel: String, _ names: [String], minutes: [Int]) -> [LiveProgramme] {
+        var time = start.addingTimeInterval(-600)
+        var list: [LiveProgramme] = []
+        for (name, length) in zip(names, minutes) {
+            let end = time.addingTimeInterval(Double(length) * 60)
+            list.append(LiveProgramme(channelID: channel, start: time, end: end, title: film(name), episode: nil))
+            time = end
+        }
+        return list
+    }
+
+    private func row(_ channel: String, _ names: [String], minutes: [Int], revision: Int = 0) -> LiveGuideRow {
+        LiveGuideRow(id: channel, name: channel.capitalized, status: .ready,
+                     programmes: programmes(channel, names, minutes: minutes), revision: revision)
+    }
+
+    private func canvas(_ rows: [LiveGuideRow], showsAdd: Bool = true) -> LiveGuideCanvas {
+        let canvas = LiveGuideCanvas(metrics: metrics)
+        canvas.frame = CGRect(x: 0, y: 0, width: 1860, height: 582)
+        canvas.apply(rows: rows, showsAdd: showsAdd, now: start)
+        canvas.layoutIfNeeded()
+        return canvas
+    }
+
+    private var twoRows: [LiveGuideRow] {
+        [row("one", ["alpha", "beta", "gamma", "delta"], minutes: [60, 90, 120, 100]),
+         row("two", ["epsilon", "zeta", "eta"], minutes: [130, 45, 200])]
+    }
+
+    func testAppleTVSizesAreTheMockUps() {
+        XCTAssertEqual(metrics.rowTop(0), 67)
+        XCTAssertEqual(metrics.rowTop(2), 67 + 168)
+        XCTAssertEqual(metrics.lineY, 48)
+        XCTAssertEqual(metrics.channelFocusFrame, CGRect(x: 0, y: 16, width: 776, height: 64))
+        XCTAssertEqual(metrics.addFocusFrame, CGRect(x: 0, y: 3, width: 776, height: 78))
+        XCTAssertEqual(metrics.blockFocusFrame(x: 100, width: 300), CGRect(x: 70, y: -8, width: 330, height: 86))
+        XCTAssertEqual(metrics.timelineWidth, 28 * 60 * 5.5)
+        XCTAssertEqual(LiveGuideMetrics.hours, LiveStore.hoursAhead)
+        XCTAssertEqual(metrics.contentSize(rows: 6).height, 58 + 9 + 6 * 84 + 28)
+    }
+
+    func testPadAndDuoSizesFollowThePageWidth() {
+        XCTAssertEqual(LiveGuideMetrics.pad(width: 1376).pinnedWidth, (1376 * 0.36 + 44).rounded())
+        XCTAssertEqual(LiveGuideMetrics.pad(width: 1376).pointsPerMinute, 4.6)
+        XCTAssertEqual(LiveGuideMetrics.pad(width: 951).pointsPerMinute, 3.5)
+        let duo = LiveGuideMetrics.duo(width: 951)
+        XCTAssertEqual(duo.rowHeight, 60)
+        XCTAssertEqual(duo.pinnedWidth, (951 * 0.41 + 44).rounded())
+    }
+
+    func testAPointFindsWhatIsUnderIt() {
+        let canvas = canvas(twoRows)
+        XCTAssertEqual(canvas.hit(at: CGPoint(x: 300, y: 20)), .clock)
+        XCTAssertNil(canvas.hit(at: CGPoint(x: 1200, y: 20)))
+        XCTAssertEqual(canvas.hit(at: CGPoint(x: 300, y: 67 + 40)), .channel("one"))
+        XCTAssertEqual(canvas.hit(at: CGPoint(x: 300, y: 67 + 84 + 40)), .channel("two"))
+        XCTAssertEqual(canvas.hit(at: CGPoint(x: 300, y: 67 + 168 + 40)), .add)
+        XCTAssertNil(canvas.hit(at: CGPoint(x: 1200, y: 67 + 168 + 40)))
+        // Beta starts 50 minutes after now on the first channel.
+        let beta = twoRows[0].programmes[1]
+        let x = metrics.pinnedWidth + 50 * metrics.pointsPerMinute + 20
+        XCTAssertEqual(canvas.hit(at: CGPoint(x: x, y: 67 + 40)), .programme(beta))
+        // Before it is only the wait until it starts.
+        XCTAssertNil(canvas.hit(at: CGPoint(x: metrics.pinnedWidth + 100, y: 67 + 40)))
+    }
+
+    func testAScrolledGuideFindsLaterTitles() {
+        let canvas = canvas(twoRows)
+        canvas.setOffset(CGPoint(x: 400, y: 0), animated: false)
+        let gamma = twoRows[0].programmes[2]
+        // Gamma starts 140 minutes after now: 770 points along, 370 on screen.
+        XCTAssertEqual(canvas.hit(at: CGPoint(x: metrics.pinnedWidth + 380, y: 67 + 40)), .programme(gamma))
+    }
+
+    func testTheFocusBoxSitsOnItsTarget() {
+        let canvas = canvas(twoRows)
+        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 0, y: 67 + 84 + 16, width: 776, height: 64))
+        XCTAssertEqual(canvas.frame(of: .add), CGRect(x: 0, y: 67 + 168 + 3, width: 776, height: 78))
+        let beta = twoRows[0].programmes[1]
+        let frame = canvas.frame(of: .programme(beta.id))
+        XCTAssertEqual(frame?.minX ?? 0, metrics.pinnedWidth + 50 * 5.5 - 30, accuracy: 0.6)
+        XCTAssertEqual(frame?.minY, 67 - 8)
+        XCTAssertEqual(frame?.height, 86)
+        XCTAssertNil(canvas.frame(of: .programme("one@1")))
+    }
+
+    func testARowMovesOnWhenItsTitleEnds() {
+        let canvas = canvas(twoRows)
+        var handed: [String] = []
+        canvas.onHandover = { handed.append($0) }
+        XCTAssertEqual(canvas.currentProgramme("one")?.title.id, "alpha")
+        canvas.tick(start.addingTimeInterval(49 * 60))
+        XCTAssertEqual(canvas.currentProgramme("one")?.title.id, "alpha")
+        XCTAssertTrue(handed.isEmpty)
+        canvas.tick(start.addingTimeInterval(50 * 60 + 1))
+        XCTAssertEqual(canvas.currentProgramme("one")?.title.id, "beta")
+        XCTAssertEqual(canvas.currentProgramme("two")?.title.id, "epsilon")
+        XCTAssertEqual(handed, ["one"])
+        // What was a later title is what's on now, so it left the evening.
+        XCTAssertNil(canvas.frame(of: .programme(twoRows[0].programmes[1].id)))
+    }
+
+    func testTheSameTimetableLaterKeepsWhatIsDrawn() {
+        let canvas = canvas(twoRows)
+        let drawn = canvas.row("one")?.blocks ?? [:]
+        XCTAssertFalse(drawn.isEmpty)
+        // A minute on, asked for again: one more title has come within
+        // reach at the far end, and nothing else changed.
+        var next = twoRows
+        let last = next[0].programmes[3]
+        next[0].programmes.append(LiveProgramme(channelID: "one", start: last.end, end: last.end.addingTimeInterval(3600),
+                                                title: film("omega"), episode: nil))
+        canvas.apply(rows: next, showsAdd: true, now: start.addingTimeInterval(60))
+        let after = canvas.row("one")?.blocks ?? [:]
+        for (key, block) in drawn {
+            XCTAssertTrue(after[key] === block, "A title that was drawn was drawn again")
+        }
+    }
+
+    func testAComingBackHoursLaterShowsThePresent() {
+        let canvas = canvas(twoRows)
+        var handed: [String] = []
+        canvas.onHandover = { handed.append($0) }
+        canvas.setFocus(.programme(twoRows[0].programmes[1].id), animated: false)
+        // Three hours on, the rows asked for again from then.
+        let later = start.addingTimeInterval(3 * 3600)
+        let rows = twoRows.map { row -> LiveGuideRow in
+            var row = row
+            row.programmes = row.programmes.filter { $0.end > later }
+            return row
+        }
+        canvas.apply(rows: rows, showsAdd: true, now: later)
+        XCTAssertEqual(canvas.currentProgramme("one")?.title.id, "gamma")
+        XCTAssertEqual(canvas.currentProgramme("two")?.title.id, "eta")
+        XCTAssertEqual(Set(handed), ["one", "two"])
+        // The title the box was on has been and gone.
+        XCTAssertNil(canvas.frame(of: .programme(twoRows[0].programmes[1].id)))
+    }
+
+    func testANewTimetableIsDrawnAgain() {
+        let canvas = canvas(twoRows)
+        let drawn = canvas.row("one")?.blocks ?? [:]
+        var next = twoRows
+        next[0] = row("one", ["alpha", "delta", "beta", "gamma"], minutes: [60, 90, 120, 100], revision: 1)
+        canvas.apply(rows: next, showsAdd: true, now: start)
+        let after = canvas.row("one")?.blocks ?? [:]
+        XCTAssertFalse(after.isEmpty)
+        for (key, block) in drawn { XCTAssertFalse(after[key] === block) }
+    }
+
+    func testTimetablesAreComparedWhereTheyOverlap() {
+        let whole = programmes("one", ["alpha", "beta", "gamma", "delta"], minutes: [60, 90, 120, 100])
+        XCTAssertTrue(LiveGuideCanvas.isSameTimetable(whole, Array(whole.dropFirst())))
+        XCTAssertTrue(LiveGuideCanvas.isSameTimetable(Array(whole.dropLast()), Array(whole.dropFirst())))
+        XCTAssertTrue(LiveGuideCanvas.isSameTimetable(whole, []))
+        let other = programmes("one", ["alpha", "delta", "gamma", "beta"], minutes: [60, 90, 120, 100])
+        XCTAssertFalse(LiveGuideCanvas.isSameTimetable(whole, other))
+    }
+
+    func testOnlyTitlesNearTheScreenAreDrawn() {
+        let names = (0..<60).map { "title\($0)" }
+        let canvas = canvas([row("one", names, minutes: Array(repeating: 30, count: 60))])
+        let near = canvas.row("one")?.blocks.count ?? 0
+        // The screen shows about three and a quarter hours of half-hour
+        // titles, with half a screen kept ready either side.
+        XCTAssertGreaterThan(near, 5)
+        XCTAssertLessThan(near, 16)
+        canvas.setOffset(CGPoint(x: 4000, y: 0), animated: false)
+        XCTAssertLessThan(canvas.row("one")?.blocks.count ?? 0, 16)
+    }
+
+    func testAChannelWithNothingToShowSaysWhy() {
+        XCTAssertNil(LiveGuideText.message(for: .ready))
+        for status in [LiveStore.Status.loading, .failed, .unavailable, .allWatched, .empty] {
+            XCTAssertFalse(LiveGuideText.message(for: status)?.isEmpty ?? true)
+        }
+        let canvas = canvas([LiveGuideRow(id: "one", name: "One", status: .failed, programmes: [])])
+        XCTAssertNil(canvas.currentProgramme("one"))
+        XCTAssertEqual(canvas.hit(at: CGPoint(x: 300, y: 67 + 40)), .channel("one"))
+    }
+
+    func testGuideWords() {
+        XCTAssertEqual(LiveGuideText.length(minutes: 28), String(localized: "\(28)m"))
+        XCTAssertEqual(LiveGuideText.length(minutes: 120), String(localized: "\(2)h"))
+        XCTAssertEqual(LiveGuideText.length(minutes: 128), String(localized: "\(2)h \(8)m"))
+        let on = twoRows[0].programmes[0]
+        XCTAssertEqual(LiveGuideText.minutesLeft(on, at: start), 50)
+        XCTAssertEqual(LiveGuideText.minutesLeft(on, at: start.addingTimeInterval(30)), 50)
+        XCTAssertEqual(LiveGuideText.minutesLeft(on, at: start.addingTimeInterval(61)), 49)
+        let series = LiveTitle(id: "show", kind: .series, title: "Show")
+        let episode = LiveEpisode(id: "e1", seriesID: "show", season: 4, number: 8, title: "Finale")
+        let own = LiveProgramme(channelID: LiveSource.series(id: "show").channelID, start: start, end: start.addingTimeInterval(60),
+                                title: series, episode: episode)
+        let mixed = LiveProgramme(channelID: "collection.regular.box", start: start, end: start.addingTimeInterval(60),
+                                  title: series, episode: episode)
+        XCTAssertEqual(LiveGuideText.title(own), "Finale")
+        XCTAssertEqual(LiveGuideText.title(mixed), "Show")
+        XCTAssertTrue(LiveGuideText.detail(mixed).hasSuffix("Finale"))
+    }
+}
