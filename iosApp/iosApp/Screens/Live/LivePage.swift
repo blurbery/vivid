@@ -1,21 +1,42 @@
 #if os(iOS)
 import SwiftUI
 
+/// The sheet Live has open, and where its cards land. It belongs to the page
+/// above both layouts, so folding iPhone Duo or resizing a window swaps the
+/// guide under an open sheet and leaves a half-finished set-up as it is.
+@MainActor
+@Observable
+final class LiveDesk {
+    var sheet: LiveSheet?
+    @ObservationIgnored let flight = LiveLineUpFlight()
+    /// Set by the layout on screen: brings a new or edited channel's row into
+    /// sight, for its titles to fly to.
+    @ObservationIgnored var reveal: (LiveChannel) -> Void = { _ in }
+}
+
 /// Live on iPhone, iPad and iPhone Duo. The page's width picks the layout, so
-/// folding, Split View and resizing all follow one rule. The player sits
-/// outside the choice, so it keeps playing through it.
+/// folding, Split View and resizing all follow one rule. The player and the
+/// sheets sit outside the choice, so they carry on through it.
 struct LivePage: View {
     static let wideWidth: CGFloat = 700
+
+    @State private var desk: LiveDesk
+
+    /// `desk` is the page's own unless a test brings one to look at.
+    init(desk: LiveDesk? = nil) {
+        _desk = State(initialValue: desk ?? LiveDesk())
+    }
 
     var body: some View {
         LivePlayerHost {
             GeometryReader { proxy in
                 if proxy.size.width >= Self.wideWidth {
-                    LiveWidePage()
+                    LiveWidePage(desk: desk)
                 } else {
-                    LivePhonePage()
+                    LivePhonePage(desk: desk)
                 }
             }
+            .liveSheets($desk.sheet, flight: desk.flight) { desk.reveal($0) }
         }
         // Saved timetables show straight away, and the rest loads.
         .onAppear { LiveStore.shared.pageAppeared() }
