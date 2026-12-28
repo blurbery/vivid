@@ -1,37 +1,35 @@
 #if os(iOS)
 import SwiftUI
 
-/// Setting up a channel, new or already in Live: its name, its options and
-/// the line-up, which shows what each choice does to the order. The main
+/// Setting up a channel, new or already in Live: the line-up, which shows
+/// what each choice does to the order, then its name and options. The main
 /// button sends the line-up's cards to the guide.
-struct LiveSetupSheet: View {
+///
+/// It's a form in Vivid's glass sheet, pushed from the picker or shown on its
+/// own for Edit Channel.
+struct LiveSetupPage: View {
     let draft: LiveDraft
+    let isWide: Bool
     let flight: LiveLineUpFlight
-    @Binding var isTyping: Bool
-    /// The cards are on their way to the guide.
-    let isBusy: Bool
-    @Binding var fitted: CGFloat
-    /// True when closing goes back to the picker.
-    let returnsToPicker: Bool
-    let onClose: () -> Void
-    let onDone: (LiveOptions) -> Void
+    let onLanded: (LiveChannel?) -> Void
+    /// True when the page is the sheet's first, which needs its own close
+    /// button. Pushed, it has the system's back button.
+    var showsClose = false
 
-    @Environment(\.liveSheetIsWide) private var isWide
+    @Environment(\.dismiss) private var dismiss
     @State private var options: LiveOptions
     @State private var name: String
-    @State private var contentHeight: CGFloat = 0
-    @FocusState private var nameHasFocus: Bool
+    /// The cards are on their way to the guide.
+    @State private var isLanding = false
+    @State private var landings = 0
 
-    init(draft: LiveDraft, flight: LiveLineUpFlight, isTyping: Binding<Bool>, isBusy: Bool, fitted: Binding<CGFloat>,
-         returnsToPicker: Bool, onClose: @escaping () -> Void, onDone: @escaping (LiveOptions) -> Void) {
+    init(draft: LiveDraft, isWide: Bool, flight: LiveLineUpFlight, onLanded: @escaping (LiveChannel?) -> Void,
+         showsClose: Bool = false) {
         self.draft = draft
+        self.isWide = isWide
         self.flight = flight
-        _isTyping = isTyping
-        self.isBusy = isBusy
-        _fitted = fitted
-        self.returnsToPicker = returnsToPicker
-        self.onClose = onClose
-        self.onDone = onDone
+        self.onLanded = onLanded
+        self.showsClose = showsClose
         _options = State(initialValue: draft.editing?.options ?? LiveOptions())
         _name = State(initialValue: draft.editing?.name ?? draft.candidate.name)
     }
@@ -40,128 +38,94 @@ struct LiveSetupSheet: View {
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var shownName: String { trimmedName.isEmpty ? draft.candidate.name : trimmedName }
 
-    /// The room the main button takes under the scrolling part on iPhone.
-    private static let buttonBlock: CGFloat = 4 + 52 + 6
-
     var body: some View {
-        VStack(spacing: 0) {
-            LiveSheetHeader(
-                title: draft.editing == nil ? String(localized: "New Channel") : String(localized: "Edit Channel"),
-                closeLabel: returnsToPicker ? "Back" : "Close",
-                onClose: onClose)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: shownName)
-                        .vividFont(size: isWide ? 22 : 24, weight: .bold)
-                        .foregroundStyle(Color.vividTextPrimary)
-                        .lineLimit(2)
-                    Text(verbatim: size)
-                        .vividFont(size: isWide ? 14 : 15, weight: .medium)
-                        .monospacedDigit()
-                        .foregroundStyle(Color.vividSecondaryText)
-                        .padding(.top, 1)
-                        .padding(.bottom, isWide ? 20 : 18)
-                    LiveLineUpView(draft: draft, options: options, style: isWide ? .touchWide : .touch, flight: flight)
-                        .padding(.horizontal, isWide ? 3 : 2)
-                        .padding(.bottom, isWide ? 18 : 14)
-                    LiveSheetGroup { nameRow }
-                        .padding(.bottom, 14)
-                    LiveSheetGroup { optionRows }
-                        .padding(.bottom, 14)
-                    if isWide { mainButton.padding(.top, 4).padding(.bottom, 40) }
+        Form {
+            Section {
+                lineUp
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+            Section {
+                LabeledContent("Name") {
+                    TextField(draft.candidate.name, text: $name)
+                        .multilineTextAlignment(.trailing)
+                        .submitLabel(.done)
+                        .accessibilityLabel("Channel name")
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, isWide ? 2 : 0)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
-            .scrollIndicators(.hidden)
-            if !isWide {
-                mainButton
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 6)
+            Section {
+                if isSeries {
+                    Picker("Order", selection: $options.playsInOrder) {
+                        Text("Shuffle").tag(false)
+                        Text("In Order").tag(true)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                Toggle("Unwatched Only", isOn: $options.unwatchedOnly)
+                if draft.hasFilms {
+                    Toggle("Tonight’s Film", isOn: $options.tonightsFilm)
+                }
+            }
+            Section {
+                // The detail page's glass Play button, as Calendar's title
+                // sheet has.
+                PhonePrimaryPillButton(
+                    icon: draft.editing == nil ? "plus" : "checkmark",
+                    title: draft.editing == nil ? String(localized: "Add to Live") : String(localized: "Done"),
+                    action: land,
+                    fullWidth: true
+                )
+                .environment(\.phoneDetailUsesTVStyle, false)
+                .disabled(isLanding)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
         }
-        .onChange(of: contentHeight, initial: true) { _, height in
-            if height > 0 { fitted = (76 + height + (isWide ? 0 : Self.buttonBlock)).rounded(.up) }
+        .navigationTitle(draft.editing == nil ? "New Channel" : "Edit Channel")
+        .navigationBarTitleDisplayMode(.inline)
+        .vividScrollContentBackgroundHidden()
+        .background(Color.clear)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            if showsClose { VividSheetCloseItem { dismiss() } }
         }
-        .onChange(of: nameHasFocus) { _, focused in isTyping = focused }
-        .allowsHitTesting(!isBusy)
+        .interactiveDismissDisabled(isLanding)
+        .sensoryFeedback(.success, trigger: landings)
     }
 
-    // MARK: Name
-
-    private var nameRow: some View {
-        HStack(spacing: 14) {
-            Text("Name")
-                .vividFont(size: 17, weight: .medium)
+    /// The channel's name, how much it holds and its titles in the order
+    /// they'll play.
+    private var lineUp: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: shownName)
+                .vividFont(size: isWide ? 22 : 24, weight: .bold)
                 .foregroundStyle(Color.vividTextPrimary)
-            TextField(draft.candidate.name, text: $name)
-                .vividFont(size: 16)
-                .multilineTextAlignment(.trailing)
-                .foregroundStyle(isWide ? Color.vividTextBody : Color.vividSecondaryText)
-                .tint(Color.white)
-                .focused($nameHasFocus)
-                .submitLabel(.done)
-                .accessibilityLabel("Channel name")
+                .lineLimit(2)
+            Text(verbatim: size)
+                .vividFont(size: isWide ? 14 : 15, weight: .medium)
+                .monospacedDigit()
+                .foregroundStyle(Color.vividSecondaryText)
+                .padding(.top, 1)
+                .padding(.bottom, isWide ? 20 : 18)
+            LiveLineUpView(draft: draft, options: options, style: isWide ? .touchWide : .touch, flight: flight)
         }
-        .padding(.vertical, 8)
-        .frame(minHeight: 54)
-        .contentShape(Rectangle())
-        .onTapGesture { nameHasFocus = true }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 2)
+        .accessibilityElement(children: .contain)
     }
 
-    // MARK: Options
-
-    @ViewBuilder
-    private var optionRows: some View {
-        if isSeries {
-            orderRow("Shuffle", inOrder: false)
-            orderRow("In Order", inOrder: true)
+    private func land() {
+        guard !isLanding else { return }
+        isLanding = true
+        landings += 1
+        var chosen = options
+        // A name left as the source's own follows it if that's renamed.
+        chosen.name = trimmedName.isEmpty || trimmedName == draft.candidate.name ? nil : trimmedName
+        Task {
+            await LiveSetupLanding.land(draft, options: chosen, flight: flight, onLanded: onLanded)
+            isLanding = false
         }
-        toggleRow("Unwatched Only", isOn: $options.unwatchedOnly)
-        if draft.hasFilms {
-            toggleRow("Tonight’s Film", isOn: $options.tonightsFilm)
-        }
-    }
-
-    private func orderRow(_ title: LocalizedStringKey, inOrder: Bool) -> some View {
-        let isChosen = options.playsInOrder == inOrder
-        return Button {
-            options.playsInOrder = inOrder
-        } label: {
-            LiveSheetRow(title: title) {
-                if isChosen { LiveSheetRowIcon(symbol: "checkmark") }
-            }
-        }
-        .buttonStyle(LiveSheetRowStyle())
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
-    }
-
-    private func toggleRow(_ title: LocalizedStringKey, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            Text(title)
-                .vividFont(size: 17, weight: .medium)
-                .foregroundStyle(Color.vividTextPrimary)
-        }
-        .padding(.vertical, 8)
-        .frame(minHeight: 54)
-    }
-
-    private var mainButton: some View {
-        Button {
-            nameHasFocus = false
-            var chosen = options
-            // A name left as the source's own follows it if that's renamed.
-            chosen.name = trimmedName.isEmpty || trimmedName == draft.candidate.name ? nil : trimmedName
-            onDone(chosen)
-        } label: {
-            Text(draft.editing == nil ? "Add to Live" : "Done")
-        }
-        .buttonStyle(LiveSheetMainButtonStyle())
-        .disabled(isBusy)
     }
 
     // MARK: How much there is
@@ -211,48 +175,128 @@ struct LiveSetupSheet: View {
     }
 }
 
-/// A row that's a button dims a little under the finger.
-struct LiveSheetRowStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+/// Edit Channel, opened from a channel's menu: the set-up on a sheet of its
+/// own, once the channel's titles have loaded.
+struct LiveEditSheet: View {
+    let channel: LiveChannel
+    let isWide: Bool
+    let flight: LiveLineUpFlight
+    let onLanded: (LiveChannel?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: LiveDraft?
+    @State private var failed = false
+    @State private var attempts = 0
+
+    var body: some View {
+        NavigationStack {
+            if let draft {
+                LiveSetupPage(draft: draft, isWide: isWide, flight: flight, onLanded: onLanded, showsClose: true)
+            } else {
+                waiting
+                    .navigationTitle("Edit Channel")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { VividSheetCloseItem { dismiss() } }
+            }
+        }
+        .vividGlassSheet(startsTall: true)
+        .task(id: attempts) {
+            failed = false
+            do {
+                draft = try await LiveStore.shared.draft(editing: channel)
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var waiting: some View {
+        if failed {
+            ContentUnavailableView {
+                Label("This channel couldn’t be loaded.", systemImage: "exclamationmark.triangle")
+            } actions: {
+                Button("Try Again") { attempts += 1 }
+            }
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 
-/// Stands in for the set-up while a channel opened straight into Edit
-/// Channel loads its titles, and says so when they can't be loaded.
-struct LiveSetupWaiting: View {
-    let name: String
-    let failed: Bool
-    @Binding var fitted: CGFloat
-    let onRetry: () -> Void
-    let onClose: () -> Void
+/// A title that's on later, in the sheet Calendar opens for a title, with
+/// Watch Now to play it from its beginning.
+struct LiveProgrammeSheet: View {
+    let programme: LiveProgramme
+
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 0) {
-            LiveSheetHeader(title: String(localized: "Edit Channel"), onClose: onClose)
-            VStack(alignment: .leading, spacing: 16) {
-                Text(verbatim: name)
-                    .vividFont(size: 24, weight: .bold)
-                    .foregroundStyle(Color.vividTextPrimary)
-                    .lineLimit(2)
-                if failed {
-                    Text("This channel couldn’t be loaded.")
-                        .vividFont(size: 15)
-                        .foregroundStyle(Color.vividSecondaryText)
-                    Button("Try Again", action: onRetry)
-                        .buttonStyle(LiveSheetMainButtonStyle(isBright: false))
-                } else {
-                    ProgressView()
-                        .tint(.white)
-                        .frame(maxWidth: .infinity, minHeight: 120)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(alignment: .top, spacing: 16) {
+                        ZStack {
+                            Color.vividSurfaceVariant
+                            if let url = programme.title.posterURL {
+                                AsyncImageView(url: url, thumbhash: programme.title.posterThumbhash,
+                                               targetSize: CGSize(width: 120, height: 180), contentMode: .fill)
+                            }
+                        }
+                        .frame(width: 120, height: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: programme.title.title).vividFont(size: 20, weight: .bold).foregroundStyle(.white)
+                            Text(verbatim: about).foregroundStyle(Color.vividSecondaryText)
+                            Text(verbatim: when)
+                                .vividFont(size: 14, weight: .semibold)
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    PhonePrimaryPillButton(
+                        icon: "play.fill",
+                        title: String(localized: "Watch Now"),
+                        action: {
+                            dismiss()
+                            LivePlayback.shared.play(programme)
+                        },
+                        fullWidth: true
+                    )
+                    .environment(\.phoneDetailUsesTVStyle, false)
+                    if let overview = LiveSpoilers.overview(of: programme), !overview.isEmpty {
+                        Text(verbatim: overview).vividFont(size: 15).foregroundStyle(Color.vividOnSurface)
+                    }
                 }
+                .padding(20)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+            .navigationTitle(Text(verbatim: LiveStore.shared.channel(programme.channelID)?.name ?? ""))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { VividSheetCloseItem { dismiss() } }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .liveSheetFits($fitted)
+        .vividGlassSheet()
+    }
+
+    /// An episode's number and name, or a film's year and genres.
+    private var about: String {
+        if let episode = programme.episode {
+            let number = String(localized: "S\(String(episode.season)):E\(String(episode.number))",
+                                comment: "Season and episode number, for example S1:E3")
+            return String(localized: "\(number) · \(LiveSpoilers.title(of: programme))")
+        }
+        let genres = programme.title.genres.prefix(2).formatted(.list(type: .and, width: .narrow))
+        return [programme.title.year.map { String($0) }, genres.isEmpty ? nil : genres].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Its times, with the day when that isn't today.
+    private var when: String {
+        let start = programme.start.formatted(date: .omitted, time: .shortened)
+        let end = programme.end.formatted(date: .omitted, time: .shortened)
+        let range = String(localized: "\(start) to \(end)", comment: "A time range in Live, for example 8:43 pm to 11:29 pm")
+        if Calendar.current.isDate(programme.start, inSameDayAs: .now) { return range }
+        return programme.start.formatted(.dateTime.weekday(.wide)) + ", " + range
     }
 }
 #endif

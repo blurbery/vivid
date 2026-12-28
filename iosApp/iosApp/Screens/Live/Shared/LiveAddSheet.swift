@@ -1,8 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-/// What the picker is showing, kept while a set-up covers it so closing the
-/// set-up comes back to the same place.
+/// What the picker is showing.
 @MainActor
 @Observable
 final class LiveAddSearch {
@@ -13,42 +12,55 @@ final class LiveAddSearch {
     var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
-/// Choosing what to make a channel from: collections as stacked posters,
-/// TV series, studios and networks, and people, with a search across all
-/// four.
+/// Add Channel: choosing what to make a channel from, then its set-up pushed
+/// on the same sheet. Collections are stacked posters; TV series, studios
+/// and networks, and people follow, with a search across all four.
 struct LiveAddSheet: View {
-    @Bindable var search: LiveAddSearch
-    /// The candidate whose titles are loading for its set-up.
-    let loading: String?
-    let failed: String?
-    @Binding var isTyping: Bool
-    let onPick: (LiveCandidate) -> Void
-    let onClose: () -> Void
+    let isWide: Bool
+    let flight: LiveLineUpFlight
+    let onLanded: (LiveChannel?) -> Void
 
-    @Environment(\.liveSheetIsWide) private var isWide
+    @Environment(\.dismiss) private var dismiss
     @State private var store = LiveStore.shared
+    @State private var search = LiveAddSearch()
+    /// The channel being set up, which the set-up page shows.
+    @State private var draft: LiveDraft?
+    @State private var showsSetup = false
+    /// The candidate whose titles are loading for its set-up.
+    @State private var loading: String?
+    @State private var failed: String?
+    @State private var load: Task<Void, Never>?
     @FocusState private var searchHasFocus: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            LiveSheetHeader(
-                title: String(localized: "Add Channel"),
-                subtitle: String(localized: "\(store.channels.count) of \(LiveStore.maxChannels)"),
-                onClose: onClose)
-            searchField
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
-            kinds
-            ScrollView {
-                results
+        NavigationStack {
+            VStack(spacing: 0) {
+                searchField
                     .padding(.horizontal, 16)
-                    .padding(.top, 2)
-                    .padding(.bottom, 40)
+                    .padding(.top, 8)
+                kinds
+                    .padding(.top, 12)
+                ScrollView {
+                    results
+                        .padding(.horizontal, 16)
+                        .padding(.top, 16)
+                        .padding(.bottom, 40)
+                }
+                .scrollDismissesKeyboard(.immediately)
             }
-            .scrollDismissesKeyboard(.immediately)
-            .scrollIndicators(.hidden)
+            .navigationTitle("Add Channel")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                VividSheetCloseItem { dismiss() }
+                ToolbarItem(placement: .principal) { title }
+            }
+            .navigationDestination(isPresented: $showsSetup) {
+                if let draft {
+                    LiveSetupPage(draft: draft, isWide: isWide, flight: flight, onLanded: onLanded)
+                }
+            }
         }
-        .onChange(of: searchHasFocus) { _, focused in isTyping = focused }
+        .vividGlassSheet(startsTall: true)
         .task(id: search.kind) { search.catalogue.show(search.kind, query: search.trimmed) }
         .task(id: search.trimmed) {
             // Typing asks once it pauses, not for every letter.
@@ -60,76 +72,96 @@ struct LiveAddSheet: View {
             guard !Task.isCancelled else { return }
             search.catalogue.show(search.kind, query: search.trimmed)
         }
+        .onDisappear { load?.cancel() }
+    }
+
+    /// The title with how many of the ten places are taken under it.
+    private var title: some View {
+        VStack(spacing: 0) {
+            Text("Add Channel")
+                .font(.headline)
+            Text("\(store.channels.count) of \(LiveStore.maxChannels)")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(Color.vividSecondaryText)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     // MARK: Search and kinds
 
+    /// Search's own field.
     private var searchField: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             TextField("Search your library", text: $search.query)
-                .vividFont(size: 16)
-                .foregroundStyle(Color.white)
-                .tint(Color.white)
                 .focused($searchHasFocus)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
             if !search.query.isEmpty {
                 Button {
                     search.query = ""
+                    searchHasFocus = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 16))
-                        .frame(width: 28, height: 40)
-                        .contentShape(Rectangle())
+                        .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Clear")
+                .accessibilityLabel(Text("Clear search"))
             }
         }
-        .foregroundStyle(Color.vividSecondaryText)
-        .padding(.leading, 14)
-        .padding(.trailing, search.query.isEmpty ? 14 : 6)
-        .frame(minHeight: 40)
-        .background(Color.white.opacity(0.08), in: Capsule())
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color.white.opacity(0.1), in: Capsule())
         .contentShape(Capsule())
         .onTapGesture { searchHasFocus = true }
     }
 
+    /// Search's type tabs, with the four kinds. They're as wide as their
+    /// names and scroll when a phone can't fit them all.
     private var kinds: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 0) {
+                HStack(spacing: 4) {
                     ForEach(LiveSource.Kind.allCases) { kind in
-                        let isCurrent = search.trimmed.isEmpty && kind == search.kind
+                        let isSelected = search.trimmed.isEmpty && kind == search.kind
                         Button {
+                            searchHasFocus = false
                             search.query = ""
                             search.kind = kind
                             withAnimation { proxy.scrollTo(kind, anchor: .center) }
                         } label: {
                             Text(kind.plural)
                                 .vividFont(size: 14, weight: .semibold)
-                                .foregroundStyle(isCurrent ? Color.white : Color.vividSecondaryText)
                                 .lineLimit(1)
                                 .padding(.horizontal, 14)
-                                .frame(minHeight: 34)
-                                .background(Color.white.opacity(isCurrent ? 0.18 : 0), in: Capsule())
+                                .padding(.vertical, 11)
+                                .foregroundStyle(isSelected ? Color.black : Color.white)
+                                .background(Capsule().fill(isSelected ? Color.white : Color.clear))
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .id(kind)
                     }
                 }
-                .padding(3)
-                .background(Color.white.opacity(0.07), in: Capsule())
+                .padding(5)
+                .contentShape(Capsule())
+                .vividGlass(in: Capsule())
+                .overlay(
+                    // The platter glass has no rim.
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(PhoneDuo.usesPlatterGlass ? 0 : 0.12), lineWidth: 1)
+                        .allowsHitTesting(false)
+                )
                 .padding(.horizontal, 16)
-                .padding(.bottom, 16)
             }
             .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
     }
 
@@ -139,15 +171,11 @@ struct LiveAddSheet: View {
     private var results: some View {
         let catalogue = search.catalogue
         if catalogue.status == .failed, catalogue.candidates.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Your library couldn’t be loaded.")
-                    .vividFont(size: 15)
-                    .foregroundStyle(Color.vividSecondaryText)
+            ContentUnavailableView {
+                Label("Your library couldn’t be loaded.", systemImage: "exclamationmark.triangle")
+            } actions: {
                 Button("Try Again") { catalogue.retry() }
-                    .buttonStyle(LiveSheetMainButtonStyle(isBright: false))
-                    .frame(maxWidth: 220)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         } else if catalogue.status == .loading, catalogue.candidates.isEmpty {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                 ForEach(0..<(columns.count * 2), id: \.self) { _ in
@@ -157,22 +185,21 @@ struct LiveAddSheet: View {
             .accessibilityHidden(true)
         } else if catalogue.candidates.isEmpty {
             Text("Nothing found")
-                .vividFont(size: 15)
                 .foregroundStyle(Color.vividSecondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 16) {
                 if store.isFull {
                     Text("Live is full. Remove a channel to add another.")
-                        .vividFont(size: 13)
-                        .foregroundStyle(Color.vividTextTertiary)
+                        .font(.footnote)
+                        .foregroundStyle(Color.vividSecondaryText)
                 }
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                     ForEach(catalogue.candidates) { candidate in
                         LiveAddCard(candidate: candidate, isInLive: store.contains(candidate.source),
                                     isLoading: loading == candidate.id, hasFailed: failed == candidate.id,
                                     isOffered: !store.isFull || store.contains(candidate.source)) {
-                            onPick(candidate)
+                            pick(candidate)
                         }
                         .onAppear { catalogue.reached(candidate) }
                         .task { await catalogue.loadPosters(for: candidate) }
@@ -188,6 +215,33 @@ struct LiveAddSheet: View {
         let studios = search.trimmed.isEmpty && search.kind == .studio
         let count = isWide ? (studios ? 3 : 5) : (studios ? 2 : 3)
         return Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: count)
+    }
+
+    /// Loads the titles a set-up needs, then pushes it. Something already in
+    /// Live opens as an edit.
+    private func pick(_ candidate: LiveCandidate) {
+        let editing = store.channel(candidate.id)
+        guard editing != nil || !store.isFull else { return }
+        load?.cancel()
+        loading = candidate.id
+        failed = nil
+        load = Task {
+            let loaded: LiveDraft?
+            if let editing {
+                loaded = try? await store.draft(editing: editing)
+            } else {
+                loaded = try? await store.draft(for: candidate)
+            }
+            guard !Task.isCancelled else { return }
+            loading = nil
+            if let loaded {
+                searchHasFocus = false
+                draft = loaded
+                showsSetup = true
+            } else {
+                failed = candidate.id
+            }
+        }
     }
 }
 
@@ -227,7 +281,7 @@ private struct LiveAddCard: View {
                     }
                 // A studio's tile is its name already.
                 if kind != .studio {
-                    Text(candidate.name)
+                    Text(verbatim: candidate.name)
                         .vividFont(size: 14, weight: .semibold)
                         .foregroundStyle(Color.vividTextPrimary)
                         .multilineTextAlignment(kind == .person ? .center : .leading)
@@ -244,7 +298,7 @@ private struct LiveAddCard: View {
             .frame(maxWidth: .infinity, alignment: kind == .person ? .center : .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(LiveAddCardStyle())
+        .buttonStyle(.plain)
         .disabled(!isOffered || isLoading)
         .accessibilityLabel(Text(verbatim: candidate.name))
         .accessibilityValue(note.map { Text($0) } ?? Text(verbatim: ""))
@@ -253,12 +307,6 @@ private struct LiveAddCard: View {
     private var note: LocalizedStringKey? {
         if hasFailed { return "Couldn’t Load" }
         return isInLive ? "In Live" : nil
-    }
-}
-
-private struct LiveAddCardStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 
