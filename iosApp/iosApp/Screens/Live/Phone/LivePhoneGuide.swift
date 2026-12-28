@@ -39,7 +39,8 @@ struct LivePhoneGuide: View {
                 spoilers: "\(settings.episodeSpoilerScope) \(settings.hidesEpisodeTitles)",
                 bottomRoom: bottomRoom,
                 restingTop: restingTop,
-                isActive: scenePhase == .active && playback.phase != .fullScreen
+                isActive: scenePhase == .active,
+                isCovered: playback.phase == .fullScreen
             ),
             perform: perform
         )

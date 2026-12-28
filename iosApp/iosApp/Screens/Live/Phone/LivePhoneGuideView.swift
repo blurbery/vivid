@@ -15,8 +15,10 @@ struct LivePhoneGuideInput: Equatable {
     /// Where the guide's top edge comes to rest in the window. The page may
     /// still be moving when the line-up asks where a title is.
     var restingTop: CGFloat
-    /// False while Live is at full screen or the app is away.
+    /// False while the app is away.
     var isActive: Bool
+    /// The player has the whole screen, so nobody can see the guide.
+    var isCovered = false
 }
 
 enum LivePhoneGuideAction {
@@ -194,7 +196,9 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
         if isResized || previous?.rows != next.rows || previous?.playing != next.playing {
             showPlaying(animated: previous != nil && !isResized)
         }
-        if previous?.isActive != next.isActive { updateTimer() }
+        // The picture shrinks back onto a guide that's already at now.
+        if previous?.isCovered == true, !next.isCovered { tick(slides: false) }
+        updateTimer()
         if isResized { moveScroller() }
     }
 
@@ -393,10 +397,12 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
     override func didMoveToWindow() {
         super.didMoveToWindow()
         updateTimer()
-        if window == nil { endSlide() }
+        guard window == nil else { return }
+        endSlide()
+        menuChannel = nil
     }
 
-    private var runs: Bool { window != nil && input?.isActive == true }
+    private var runs: Bool { window != nil && input?.isActive == true && input?.isCovered == false }
 
     /// The clock runs only while the page can be seen.
     private func updateTimer() {
@@ -437,7 +443,7 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
 
     /// Moves time on. A finger on the clock, its momentum and a slide are
     /// never disturbed: the clock catches up straight after.
-    func tick() {
+    func tick(slides: Bool = true) {
         defer { if runs { schedule() } }
         guard input != nil, slide == nil, !clockScroller.isTracking, !clockScroller.isDragging, !clockScroller.isDecelerating else { return }
         let time = clock()
@@ -447,7 +453,7 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
         if isTurnedByHand, moment.timeIntervalSince(now) > 1 {
             // The time the viewer chose stays put while now comes closer.
             moveScroller()
-        } else if lag > 90, !isBehind, !UIAccessibility.isReduceMotionEnabled, window != nil {
+        } else if slides, lag > 90, !isBehind, !UIAccessibility.isReduceMotionEnabled, window != nil {
             // The app was away: time catches up instead of jumping.
             return startSlide(to: nil)
         } else {

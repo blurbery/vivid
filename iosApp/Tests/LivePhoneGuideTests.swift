@@ -115,6 +115,7 @@ final class LivePhoneGuideTests: XCTestCase {
         var asked = 0
         private(set) var view: LivePhoneGuideView!
         let model = LivePhoneGuideModel()
+        var input: LivePhoneGuideInput!
 
         init(at time: Date, isRightToLeft: Bool = false) {
             self.time = time
@@ -130,7 +131,8 @@ final class LivePhoneGuideTests: XCTestCase {
             let metrics = LivePhoneGuideMetrics(
                 width: 402, leading: 0, timeStart: 190, isShort: false, typeSize: .large, isRightToLeft: isRightToLeft
             )
-            view.apply(LivePhoneGuideInput(rows: rows, playing: nil, metrics: metrics, bottomRoom: 104, restingTop: 0, isActive: true))
+            input = LivePhoneGuideInput(rows: rows, playing: nil, metrics: metrics, bottomRoom: 104, restingTop: 0, isActive: true)
+            view.apply(input)
             resize(width: 402)
         }
 
@@ -230,6 +232,18 @@ final class LivePhoneGuideTests: XCTestCase {
         // The clock set back shows the earlier time's titles.
         let guide = Guide(at: now)
         guide.pass(-5 * 3600)
+        XCTAssertEqual(guide.titles, Self.expected(at: guide.time))
+    }
+
+    @MainActor
+    func testFullScreenReturnsToAGuideAlreadyAtNow() {
+        let guide = Guide(at: now)
+        guide.input.isCovered = true
+        guide.view.apply(guide.input)
+        guide.time.addTimeInterval(3 * 3600)
+        guide.input.isCovered = false
+        guide.view.apply(guide.input)
+        XCTAssertEqual(guide.view.moment, guide.time)
         XCTAssertEqual(guide.titles, Self.expected(at: guide.time))
     }
 

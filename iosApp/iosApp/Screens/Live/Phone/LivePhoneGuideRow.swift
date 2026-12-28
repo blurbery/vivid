@@ -455,11 +455,6 @@ final class LivePhoneGuideRow: UIView {
         set { super.accessibilityValue = newValue }
     }
 
-    override var accessibilityHint: String? {
-        get { String(localized: "Swipe up or down to hear what’s on later") }
-        set { super.accessibilityHint = newValue }
-    }
-
     override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
         get { guide?.accessibilityActions(for: self) }
         set { super.accessibilityCustomActions = newValue }
