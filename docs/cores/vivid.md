@@ -29,6 +29,7 @@ A new server core should translate its data into the shared player rather than c
 Live has one player for its preview and for full screen: one `PlayerView`, one `PlayerViewModel` and one engine surface.
 `LivePlayerHost` puts it over the Live page, `LivePlayback` decides what it plays, and going between the two only moves the picture, with no load and no seek.
 Apple TV lays the video out once at the size of the screen and scales it, because both places are 16:9.
+Back on the remote while the picture grows turns it round: focus is between the page and the player then, so the host listens for it itself.
 iPhone and iPad animate its frame, since their screens have other shapes.
 Its frames are exact, and nothing in the picture may ignore the safe area: SwiftUI stretches a view that does as soon as it touches the safe area's edge, which a preview under the status bar does.
 On iPhone the picture turns as it grows while the screen and the page stay upright, and the screen turns only once the picture covers it, without animation; going back it stands up first.
