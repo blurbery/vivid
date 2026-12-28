@@ -10,6 +10,8 @@ targets:
     platform: tvOS
     sources:
       - path: Tests/ImageDataCoalescingTests.swift
+      # Live's drawn guide, shared with iPad and the open iPhone Duo.
+      - path: Tests/LiveGuideCanvasTests.swift
       # A phone starting a title on this Apple TV through Silo.
       - path: Tests/PlayOnReceiverTests.swift
       # The frozen Settings contract: Apple TV's keys, defaults and screens.
