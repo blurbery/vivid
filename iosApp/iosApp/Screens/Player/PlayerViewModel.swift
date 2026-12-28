@@ -132,7 +132,9 @@ class PlayerViewModel {
         if forReplacement {
             vividPlaybackController.prepareForReplacement()
         } else {
-            vividPlaybackController.dispose()
+            // A title that ends for good in Live's preview is followed by
+            // another, so the TV keeps its mode until Live itself ends.
+            vividPlaybackController.dispose(keepingDisplayMode: programme?.isPreview == true && !isDisposed)
         }
         #if os(iOS) || os(tvOS)
         if !forReplacement { removeOpenSubtitleFiles(openSubtitleFiles.clear()) }

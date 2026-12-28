@@ -1,6 +1,9 @@
 import SwiftUI
 import XCTest
 #if os(tvOS)
+import AVKit
+#endif
+#if os(tvOS)
 @testable import VividTV
 #else
 @testable import Vivid
@@ -41,6 +44,9 @@ final class LivePlayerHostTests: XCTestCase {
 
         struct WeakBox<Object: AnyObject> { weak var object: Object? }
 
+        /// Titles that won't start, by their place.
+        var broken: Set<Int> = []
+
         init(file: URL, titles: Int, listed: Double = clipLength, elapsed: Double = 0) {
             self.titles = titles
             self.listed = listed
@@ -49,7 +55,11 @@ final class LivePlayerHostTests: XCTestCase {
                 channels: { ["clips"] },
                 on: { [unowned self] in self.programme(Int($1.timeIntervalSince(self.first) / self.listed)) },
                 after: { [unowned self] in self.programme(Int(($0.start.timeIntervalSince(self.first) / self.listed).rounded()) + 1) },
-                couldNotPlay: { XCTFail("\($0.contentID) should have played") }
+                couldNotPlay: { [unowned self] title in
+                    if !self.broken.contains(where: { "clip\($0)" == title.contentID }) {
+                        XCTFail("\(title.contentID) should have played")
+                    }
+                }
             )
             playback = LivePlayback(timetable: timetable) { [unowned self] in
                 self.players += 1
@@ -63,6 +73,7 @@ final class LivePlayerHostTests: XCTestCase {
                     // A start past the end of a file is moved inside it, as it
                     // is for every server.
                     let id = model.lastLoadRequest?.contentId ?? ""
+                    if self.broken.contains(where: { "clip\($0)" == id }) { throw HTTPError.http(statusCode: 404, body: "") }
                     let start = await PlaybackSessionBridge().resolvedStartPosition(
                         .init(contentId: id, startFromBeginning: false, resumePosition: position, allowNearEndResume: true),
                         storedPosition: nil, storedDuration: nil, selectedDuration: clipLength)
@@ -577,6 +588,47 @@ final class LivePlayerHostTests: XCTestCase {
         XCTAssertEqual(channel.opened.map { $0.rounded() }, [300, 0, 0])
         XCTAssertEqual(channel.players, 1)
     }
+
+    #if os(tvOS)
+    /// A TV keeps its mode while the preview goes from a title that won't
+    /// start to the next, and leaves it when Live ends.
+    func testATitleThatWontStartInThePreviewDoesntSwitchTheTV() async throws {
+        typealias Criteria = VividPlayerDisplayCriteria
+        var preferred: AVDisplayCriteria?
+        var changes = 0
+        Criteria.forgetWrittenIdentityForTesting()
+        Criteria.displayManagerForTesting = { _ in
+            Criteria.DisplayManagerAccess(isMatchingEnabled: { true }, preferredCriteria: { preferred },
+                                          setPreferredCriteria: { preferred = $0; changes += 1 })
+        }
+        addTeardownBlock { @MainActor in
+            Criteria.displayManagerForTesting = nil
+            Criteria.forgetWrittenIdentityForTesting()
+        }
+        let channel = Channel(file: try file(), titles: 1_000, listed: 600)
+        channel.broken = [1]
+        let window = try await show(channel)
+        channel.playback.press(channel: "clips")
+        try await wait("a first picture") { channel.playback.hasPicture }
+        // Left from full screen: 60 Hz, with the title's range.
+        XCTAssertTrue(Criteria.commit(
+            .init(profile: 0, level: 0, compatibility: nil, rate: 60, width: 3_840, height: 2_160, signalPeak: 10,
+                  transfer: "pq", primaries: "bt.2020", matrix: "bt.2020-ncl"),
+            matchContentEnabled: true, window: window))
+        XCTAssertEqual(changes, 1)
+        try await wait("the title after the broken one") {
+            channel.playback.programme?.title.id == "clip2" && channel.playback.hasPicture
+        }
+        XCTAssertNotNil(preferred)
+        XCTAssertEqual(changes, 1, "the TV was left alone")
+
+        // One that ends Live, straight after another that wouldn't start.
+        channel.broken = Set(3...20)
+        try await wait("Live gives up") { channel.playback.phase == .idle }
+        XCTAssertNil(preferred, "the TV leaves the mode with Live")
+        XCTAssertEqual(changes, 2)
+    }
+    #endif
 
     // MARK: Left playing
 
