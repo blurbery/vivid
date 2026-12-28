@@ -73,13 +73,13 @@ struct LiveGuideMetrics: Equatable, Sendable {
     /// so sizes can be worked out off the main actor.
     static let hours = 28
 
-    /// Apple TV, 1920 by 1080.
+    /// Apple TV, 1920 by 1080. Every focus box is as tall as a later title's.
     static let television = LiveGuideMetrics(
         headerHeight: 58, rowHeight: 84, nameWidth: 232, pinnedWidth: 790, ringDiameter: 27,
-        inset: 30, endInset: 14, lineFromBottom: 36, focusHeight: 64,
+        inset: 30, endInset: 14, lineFromBottom: 36, focusHeight: 86,
         waitThickness: 4, lineThickness: 2, spineWidth: 2,
         nameSize: 27, titleSize: 28, titleLine: 36, smallSize: 23, smallLine: 27, markSize: 23, clockSize: 34,
-        focusInsetY: 3, focusRadius: 30, rimWidth: 4,
+        focusInsetY: -1, focusRadius: 30, rimWidth: 4,
         crossDistance: 120, fadeWidth: 56, waitHeight: 380,
         pointsPerMinute: 5.5, gap: 12, tinyWidth: 110,
         rowsTopInset: 9, rowsBottomInset: 28,
