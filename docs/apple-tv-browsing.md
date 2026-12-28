@@ -421,11 +421,14 @@ Cached startup is intended to reduce waiting, but no before/after device benchma
 
 ## Tabs and catalogue pages
 
-The tab bar hangs from the top edge of the screen like a notch and contains Search, Home, Library, Calendar and the profile/settings avatar as available.
+The tab bar hangs from the top edge of the screen like a notch and contains Search, Home, Library, Live, Calendar and the profile/settings avatar as available.
 Library replaces the earlier Movies, Series and For You tabs.
 It is always shown and can't be hidden, because it is the only way to the libraries and the personal lists.
 Calendar has its own show/hide eye in Settings > General > Tab Bar, outside the reorderable destinations, and when shown always sits just after Library.
 It shares the profile setting with the iPhone and iPad Calendar tab.
+Live has its own eye in the same place, is off until it's turned on, shares its setting with iPhone and iPad in the same way, and sits between Library and Calendar.
+Its symbol is Vivid's own, three guide lines each broken once (`vivid.live`, an SF Symbols template in the asset catalog), so it's drawn at the size and weight of the symbols beside it.
+While Live is on, collection, series, studio and cast cards offer Add to Live when pressed and held; see [Add to Live](app-design.md#add-to-live).
 Dividers separate Search and Profile.
 While focus is below the bar it closes to Search, the selected tab's symbol in the highlight and the avatar.
 Once the bar has focus the other tabs come back as their symbols, the same ones as on iPhone and iPad.
@@ -653,10 +656,11 @@ On Who’s watching, the white ring marks the centre profile that has focus.
 General's Customise Tab Bar editor saves changes automatically and arranges only Home and Library with readable move controls, without a Pin Libraries section or Done button.
 Home and Library always show and can't be hidden; Calendar keeps its own show and hide control below them.
 The saved menu still keeps its Movies, Series and For You entries for other clients: moving Library before Home puts Home after all of them, and they keep their own order.
-Its preview includes Search and Profile, which can swap ends without joining the main tab order, and Calendar in its fixed place.
+Its preview includes Search and Profile, which can swap ends without joining the main tab order, and Live and Calendar in their fixed places.
 The preview stays expanded above the controls and shows the first tab selected.
 It uses the same labels, dividers and notch as the main tab bar.
 Below the destinations, a Calendar section has its own eye, since Calendar isn't reordered with them; the crossed-out eye means Calendar is hidden.
+A Live section follows with an eye of its own, and hiding Live keeps its channels.
 Crash and problem reports are covered in Diagnostics.
 Home timing/geometry capture is opt-in through a developer launch argument, as described in the focus guide; local player stats remain available.
 The shared footer reads “© 2026 Vivid™”.

@@ -91,7 +91,8 @@ It opens a page with the row's title and a grid of seven posters or four landsca
 Continue Watching and Next Up keep their landscape cards, and selecting a Continue Watching episode opens its series at that episode when the series and season are known.
 Back returns to the tile.
 
-The bar offers Search, Home, Library, Calendar and Settings/Profile; Library replaces the earlier Movies, Series and For You tabs and is always shown.
+The bar offers Search, Home, Library, Live, Calendar and Settings/Profile; Library replaces the earlier Movies, Series and For You tabs and is always shown.
+Live is off until it's turned on.
 Library is one page: a row of library cards above Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, with each library opening on its own pushed page.
 Sub-tabs and the Sort, Filter and A–Z pills share one height and the top bar's dark glass with its outline, and their focus is the bar's white outline rather than a white fill.
 The notch, its tucked state on a scrolled page and the library row are described in [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages).
@@ -235,9 +236,13 @@ Pages keep room under their content for the bar, so the last row scrolls clear o
 This is the iPhone Duo's tab bar, on the same rimless glass; beside the Duo's side status bar it stands vertically in the strip instead; see [iPhone Duo](#iphone-duo).
 Icons do not expand into text labels or scroll sideways.
 Search and the signed-in profile sit outside the main destinations, separated by dividers.
-The main destinations are Home and Library, then Calendar and Downloads when they are on.
+The main destinations are Home and Library, then Live, Calendar and Downloads when they are on.
+Live is off by default; it shares one setting per profile with the Apple TV's Live tab.
+Its symbol is Vivid's own, three guide lines each broken once, since no SF Symbol says a channel guide.
+It's kept in the asset catalog as an SF Symbols template with three weights (`vivid.live`), so it takes a font's size and weight like the symbols beside it, in both tab bars, the iPhone Duo's strip, the settings previews and menus.
+`Image(vividSymbol:)` draws a symbol by name: Vivid's own when the name starts `vivid.`, an SF Symbol otherwise.
 Library replaces the earlier Movies, Series and For You tabs and is always shown.
-Settings > General > Customise Tab Bar arranges only Home and Library, which both always show and can't be hidden; Downloads and Calendar keep their own show and hide controls.
+Settings > General > Customise Tab Bar arranges only Home and Library, which both always show and can't be hidden; Downloads, Calendar and Live keep their own show and hide controls.
 The saved menu keeps its Movies, Series and For You entries for other clients; moving Library before Home puts Home after all of them, and they keep their own order.
 The stage in Customise Tab Bar shows the expanded bar on a miniature of Home.
 It reflects the visible tabs, their order and the position of Search and Profile.
@@ -647,6 +652,21 @@ Settings > Home > Collections has a Show on Home toggle, a preview of the chosen
 Tap a collection in the grid to add it or remove it.
 Touch and hold a preview poster to make the posters wobble and keep dragging to move it, as with Studios & Networks; − removes a poster while they wobble, and VoiceOver offers Move earlier and Move later.
 The wobble honours Reduce Motion.
+
+### Add to Live
+
+While the Live tab is on, whatever a channel can be made from offers Add to Live in its press-and-hold menu, on iPhone, iPad and Apple TV.
+That covers collection and playlist cards (Home's Collections row and Library's Collections and Playlists), series posters (Home's poster rows, library and saved-title grids and Studios & Networks pages), the Studios & Networks tiles on Home, and people in Cast & Crew and in Search's People row.
+A card that already has a menu gains the row at its end.
+A card that had none gains a menu of Open and Add to Live, and only while Live is on: with Live off those cards are exactly as they were.
+A series page's More menu has the row too, and on iPhone, where More shows only while it has something in it, Add to Live counts.
+Collection, studio and person pages have no More menu and gain no button.
+Films, episodes, More Like This posters, the cast on a request page and another profile's search results don't offer it.
+The row reads Remove from Live once the thing is a channel.
+Either way a short message says what happened, such as "Blockbusters added to Live", or that Live is full when all ten places are taken.
+The message is a glass capsule near the top of the screen on iPhone and iPad and a dark one near the bottom on Apple TV, drawn on the window above whatever page, sheet or cover is showing, for about two and a half seconds.
+It never takes a touch or the focus, and VoiceOver reads it out instead of landing on it.
+Cards learn whether Live is on from one value the shell sets (`liveIsOn`), and the row looks the channel list up only when its menu is drawn (`AddToLiveMenuButton`), so nothing of Live is made or watched for someone who never turns it on, and a card never redraws for it.
 
 ### Mobile player
 

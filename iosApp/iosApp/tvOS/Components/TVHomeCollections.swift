@@ -114,7 +114,8 @@ struct TVHomeCollectionsRow: View {
             action: { open(entry) },
             focusedItemId: $focusedCard,
             contentId: entry.id,
-            cardWidthOverride: VividTheme.Skyline.densePosterCardWidth
+            cardWidthOverride: VividTheme.Skyline.densePosterCardWidth,
+            liveSource: .collection(id: entry.collection.id, kind: entry.collection.kind, libraryID: entry.libraryID)
         )
     }
 

@@ -11,20 +11,29 @@ struct MobileMoreAction {
 extension EnvironmentValues {
     /// Set by a page with another row for `MobilePageMoreButton`.
     @Entry var mobileMoreAction: MobileMoreAction? = nil
+    /// Set by a series page, whose More button offers Add to Live while the
+    /// Live tab is on.
+    @Entry var mobileMoreLive: LiveCandidate? = nil
 }
 
 /// More on series and season pages, the same button movie pages have. Shown
 /// only while it has a row, and never in the iPad hero, which has its own
-/// More menu.
+/// More menu. Add to Live counts as a row while the Live tab is on.
 struct MobilePageMoreButton: View {
     let startOver: (() -> Void)?
 
     @Environment(\.mobileMoreAction) private var extra
+    @Environment(\.mobileMoreLive) private var live
+    @Environment(\.liveIsOn) private var liveIsOn
 
     var body: some View {
-        if startOver != nil || extra != nil {
+        let live = liveIsOn ? live : nil
+        if startOver != nil || extra != nil || live != nil {
             MobileNamedMenu(caption: "More") {
                 MobileStartOverMenuButton(action: startOver)
+                if let live {
+                    AddToLiveMenuButton(candidate: live)
+                }
                 if let extra {
                     Button(action: extra.action) {
                         Label(extra.title, systemImage: extra.icon)
