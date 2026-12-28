@@ -69,6 +69,9 @@ final class TVLiveModel {
     private(set) var refusal: LiveSetupSave.Refusal?
     /// Goes up once a minute, for words that count minutes.
     private(set) var minute = 0
+    /// Goes up as a channel moves on to its next title, which can be at any
+    /// second, for the VoiceOver list.
+    private(set) var handovers = 0
     /// Goes up when the page should hand focus to what the zone owns.
     private(set) var focusClaim = 0
     /// True while a new channel's titles fly onto the guide.
@@ -196,6 +199,7 @@ final class TVLiveModel {
         } else {
             guide.now = now
             canvas.tick(now)
+            keepInView()
         }
     }
 
@@ -232,6 +236,7 @@ final class TVLiveModel {
     /// A channel's title ended and the next one took its place.
     private func rowMovedOn(_ channelID: String) {
         guide.now = canvas.now
+        handovers &+= 1
         settleFocus(animated: true)
     }
 
@@ -248,6 +253,7 @@ final class TVLiveModel {
         if settled != focus || canvas.focus != settled {
             show(settled, animated: animated)
         } else {
+            keepInView()
             refreshSubject()
         }
     }
@@ -263,6 +269,28 @@ final class TVLiveModel {
         canvas.setFocus(focus, animated: animated && !jump)
         canvas.setOffset(target, animated: animated && !jump)
         refreshSubject()
+    }
+
+    /// Keeps the box on screen while nobody presses anything. A later title
+    /// comes closer as time passes; once it's as near the now line as titles
+    /// come to rest, the guide moves back with the clock, so on screen the
+    /// title stays exactly where it is until it starts.
+    private func keepInView() {
+        guard let focus, !isLanding else { return }
+        var target = Navigation.offset(for: focus, from: canvas.offset, in: guide, metrics: canvas.metrics, viewport: viewport)
+        // Under an open menu the rows stay put. It closes back onto its row.
+        if zone == .menu { target.y = canvas.offset.y }
+        if target.x < canvas.offset.x, let programme = programme(for: focus) {
+            // In the drawing's own whole pixels, as its line moves on, so
+            // the two never disagree by one.
+            target.x = max(0, canvas.place(of: programme.start) - canvas.drift - Navigation.lead)
+        }
+        guard abs(target.x - canvas.offset.x) > 0.01 || target.y != canvas.offset.y else { return }
+        // Rows that changed places glide there. The clock's own step is less
+        // than a point, and waits for a glide that's under way.
+        let rowMoved = target.y != canvas.offset.y
+        guard rowMoved || !canvas.isGliding else { return }
+        canvas.setOffset(target, animated: rowMoved)
     }
 
     private func programme(for focus: Focus) -> LiveProgramme? {

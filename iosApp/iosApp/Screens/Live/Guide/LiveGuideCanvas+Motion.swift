@@ -44,6 +44,9 @@ enum LiveGuideMotion {
 extension LiveGuideCanvas {
     // MARK: Gliding
 
+    /// A glide is still on its way.
+    var isGliding: Bool { CACurrentMediaTime() < glideEnd }
+
     /// Where the guide is on screen right now, part-way through a glide or
     /// at rest.
     var shownOffset: CGPoint {
