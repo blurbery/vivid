@@ -71,6 +71,19 @@ final class TVLiveLayoutTests: XCTestCase {
                        "\(String(localized: "\(5) titles")) · \(String(localized: "\(10) hours"))")
         XCTAssertTrue(TVLiveInfoPanel.contents(of: draft)?.hasPrefix("Film 0, Film 1, Film 2") ?? false)
         XCTAssertNil(TVLiveInfoPanel.size(of: LiveCandidate(source: .studio(brandID: "s"), name: "Studio"), draft: nil))
+        // Before it's read, the first few titles say what's in it.
+        var known = collection
+        known.contents = .init(films, count: nil, isWhole: true)
+        XCTAssertEqual(TVLiveInfoPanel.size(of: known, draft: nil), TVLiveInfoPanel.size(of: collection, draft: draft))
+        XCTAssertEqual(known.contents.flatMap(TVLiveInfoPanel.words(for:)), TVLiveInfoPanel.contents(of: draft))
+        let few = LiveCandidate.Contents(Array(films.prefix(3)), count: nil, isWhole: true)
+        XCTAssertEqual(TVLiveInfoPanel.words(for: few), ["Film 0", "Film 1", "Film 2"].formatted(.list(type: .and, width: .narrow)))
+        let some = LiveCandidate.Contents(films, count: 40, isWhole: false)
+        XCTAssertEqual(TVLiveInfoPanel.words(for: some), String(localized: "\("Film 0, Film 1, Film 2") and \(37) more"))
+        let unknown = LiveCandidate.Contents(films, count: nil, isWhole: false)
+        XCTAssertEqual(TVLiveInfoPanel.words(for: unknown), String(localized: "\("Film 0, Film 1, Film 2") and more"))
+        let series = LiveCandidate.Contents(series: LiveTitle(id: "s", kind: .series, title: "S", overview: "About it."))
+        XCTAssertEqual(TVLiveInfoPanel.words(for: series), "About it.")
         // More than three days is counted in days.
         let long = LiveDraft(candidate: collection, titles: films, episodes: [], count: 5, totalSeconds: 5 * 86_400,
                              seed: 1, anchor: Date(timeIntervalSinceReferenceDate: 0))
