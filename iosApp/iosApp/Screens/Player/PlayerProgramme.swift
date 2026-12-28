@@ -64,11 +64,8 @@ protocol PlayerProgramme: AnyObject {
     var isPreview: Bool { get }
     /// What follows the title that's loaded.
     var following: ProgrammeEntry? { get }
-    /// Where that starts, and how many seconds it has to wait for its time.
-    /// Both are zero when the viewer asked for it, or isn't with the timetable.
-    func startOfFollowing(automatically: Bool) -> (position: Double, wait: TimeInterval)
-    /// Next Up moved on to `entry`.
-    func playerMovedOn(to entry: ProgrammeEntry, at position: Double, automatically: Bool)
+    /// Next Up moved on to `entry`, from its beginning.
+    func playerMovedOn(to entry: ProgrammeEntry)
     /// The title's first picture.
     func playerShowedPicture()
     func playerReached(_ position: Double, of duration: Double)

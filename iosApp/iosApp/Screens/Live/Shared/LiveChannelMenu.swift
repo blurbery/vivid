@@ -72,8 +72,7 @@ enum LiveChannelMenu {
             onEdit()
         case .shuffleAgain:
             store.shuffleAgain(channel.id)
-            // What was playing has no place in the new order.
-            if playback.channelID == channel.id { playback.backToLive(channel: channel.id) }
+            playback.timetableChanged(channel: channel.id)
         case .moveUp:
             store.move(channel.id, by: -1)
         case .moveDown:

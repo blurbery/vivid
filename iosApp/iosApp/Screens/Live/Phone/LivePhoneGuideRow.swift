@@ -135,6 +135,29 @@ final class LivePhoneGuideRow: UIView {
         return true
     }
 
+    /// The channel is playing, at times of its own, and they or the title
+    /// changed. What stands on the line stays drawn, and the next title steps
+    /// into the column as it does when the clock reaches it. False when the
+    /// row has to start again instead.
+    func follow(_ titles: [LiveProgramme], state next: LivePhoneGuideRowState) -> Bool {
+        guard let current, let first = titles.first, let place = timeline.programmes.firstIndex(where: { $0.id == first.id }),
+              place == current || place == current + 1 else { return false }
+        let line = Array(timeline.programmes.dropFirst(place))
+        guard zip(line, titles).allSatisfy({ $0.id == $1.id }) else { return false }
+        if place != current { step(to: place, animated: !UIAccessibility.isReduceMotionEnabled) }
+        guard extend(with: titles) else { return false }
+        state = next
+        // Only a title with other times than it was drawn at is drawn again.
+        for (index, item) in items where line.indices.contains(index) && titles.indices.contains(index)
+            && (line[index].start != titles[index].start || line[index].end != titles[index].end) {
+            items[index] = nil
+            recycle(item)
+        }
+        visible = nil
+        metaKey = ""
+        return true
+    }
+
     private func layoutFrames() {
         let width = metrics.width
         name.text = state.channel.name

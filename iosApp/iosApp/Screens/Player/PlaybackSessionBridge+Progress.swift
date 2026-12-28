@@ -120,6 +120,7 @@ extension PlaybackSessionBridge {
                         "POST", "/Users/\(EmbyConnection.id(userID))/PlayedItems/\(EmbyConnection.id(contentId))"
                     )
                 }
+                WatchedMarkChange.post(contentId: contentId, played: true, auth: connection.identity)
                 #if os(iOS)
                 // Series monitoring keeps the next unwatched episodes.
                 await DownloadManager.shared.noteWatchedStateChanged()
@@ -155,6 +156,7 @@ extension PlaybackSessionBridge {
                 if Self.needsPlayedWrite(item) {
                     _ = try await connection.request("POST", "/UserPlayedItems/\(JellyfinConnection.id(contentId))")
                 }
+                WatchedMarkChange.post(contentId: contentId, played: true, auth: connection.identity)
                 #if os(iOS)
                 // Series monitoring keeps the next unwatched episodes.
                 await DownloadManager.shared.noteWatchedStateChanged()

@@ -121,13 +121,15 @@ struct LiveGuideRow: Identifiable, Equatable, Sendable {
 
     /// Every channel's row from the store, from `now` to the guide's end.
     /// Ask again about once a minute: the guide keeps what it has drawn and
-    /// takes in the titles that have come within reach at the far end.
+    /// takes in the titles that have come within reach at the far end. The
+    /// channel that's playing has what's really on it.
     @MainActor
     static func all(from store: LiveStore, at now: Date) -> [LiveGuideRow] {
         let end = now.addingTimeInterval(Double(LiveStore.hoursAhead) * 3600)
         return store.channels.map { channel in
             let status = store.status(channel.id)
-            let programmes = status == .ready ? store.programmes(channel.id, from: now, to: end) : []
+            let listed = status == .ready ? store.programmes(channel.id, from: now, to: end) : []
+            let programmes = LivePlayback.shared.asItAirs(listed, on: channel.id)
             return LiveGuideRow(id: channel.id, name: channel.name, status: status, programmes: programmes,
                                 revision: store.revision(channel.id))
         }

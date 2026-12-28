@@ -380,6 +380,13 @@ extension VividMPVPlayer {
         #endif
     }
 
+    /// Takes the TV out of the mode a stopped title left it in.
+    func releaseDisplayMode(in window: UIWindow) {
+        #if os(tvOS)
+        VividPlayerDisplayCriteria.clear(in: window)
+        #endif
+    }
+
     #if os(tvOS)
     /// Puts matching off and returns the TV to `rate`, keeping the range a
     /// title set. Returns whether the TV was asked for anything.

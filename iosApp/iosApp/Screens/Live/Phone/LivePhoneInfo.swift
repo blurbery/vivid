@@ -35,7 +35,7 @@ struct LivePhoneInfo: View {
     var body: some View {
         if store.channels.isEmpty {
             LivePhoneNothingOn(isShort: isShort)
-        } else if let programme = playback.programme {
+        } else if let programme = playback.airing ?? playback.programme {
             LivePhoneProgrammeInfo(isShort: isShort, programme: programme, minutes: playback.minutesLeft, playback: playback)
         } else if isShort, let lead = guide.lead {
             LivePhoneProgrammeInfo(isShort: true, programme: lead, minutes: guide.leadMinutes, playback: nil)
@@ -119,8 +119,8 @@ private struct LivePhoneProgrammeInfo: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The timetable while the viewer is with it, and plain time left once
-    /// they aren't.
+    /// When it's on while the viewer is with the channel, and plain time left
+    /// once they aren't.
     @ViewBuilder
     private var when: some View {
         let left = LivePhoneText.left(minutes: minutes)

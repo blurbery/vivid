@@ -130,6 +130,11 @@ final class LiveTraceTests: XCTestCase {
     func testAWatchedTitleIsMarkedTheNormalWay() async throws {
         for server in Server.allCases {
             let sent = stub()
+            let heard = Sent()
+            let observer = NotificationCenter.default.addObserver(forName: .watchedMarkDidChange, object: nil, queue: nil) {
+                if let mark = $0.object as? WatchedMarkChange, mark.played { heard.add(mark.contentId) }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
             let programme = LiveProgrammeStub(isPreview: false)
             let (model, epoch) = try player(at: 1_500, on: programme)
             try await connect(model, to: server)
@@ -138,6 +143,7 @@ final class LiveTraceTests: XCTestCase {
             play(model, epoch, to: 3_590)
             XCTAssertNotNil(model.completedPlaybackContentId, "\(server)")
             await model.naturalEndProgressTask?.value
+            XCTAssertEqual(heard.all, ["11111111111111111111111111111111"], "\(server): Live's channels hear it at once")
             await close(model)
             XCTAssertFalse(sent.marks.isEmpty, "\(server): \(sent.all)")
             XCTAssertFalse(sent.positions.isEmpty, "\(server): a watched title reports as any other")
@@ -228,6 +234,29 @@ final class LiveTraceTests: XCTestCase {
         XCTAssertNotNil(other.completedPlaybackContentId)
     }
 
+    /// Swiping Home at full screen leaves Live there, with the title playing
+    /// on in Picture in Picture or as sound alone.
+    func testPlayingOnInAWindowOrTheBackgroundIsNotWatching() throws {
+        for isWindow in [true, false] {
+            let (model, epoch) = try player(at: 0, on: LiveProgrammeStub(isPreview: false))
+            var isAway = false
+            model.isInBackground = { isAway }
+            play(model, epoch, to: 600)
+            if isWindow { model.vividEngine.pictureInPictureActive = true } else { isAway = true }
+            play(model, epoch, to: 3_000)
+            model.vividEngine.pictureInPictureActive = false
+            isAway = false
+            play(model, epoch, to: 3_590)
+            XCTAssertFalse(model.hasWatchedHalfAtFullScreen, "in a window: \(isWindow)")
+            XCTAssertNil(model.completedPlaybackContentId, "in a window: \(isWindow)")
+
+            // Back at full screen, watching goes on counting.
+            model.currentTime = 600
+            play(model, epoch, to: 1_900)
+            XCTAssertTrue(model.hasWatchedHalfAtFullScreen, "in a window: \(isWindow)")
+        }
+    }
+
     func testJumpingAndRepeatingAreNotWatching() throws {
         let programme = LiveProgrammeStub(isPreview: false)
         let (model, epoch) = try player(at: 0, on: programme)
@@ -282,7 +311,6 @@ final class LiveTraceTests: XCTestCase {
 final class LiveProgrammeStub: PlayerProgramme {
     var isPreview: Bool
     var following: ProgrammeEntry?
-    var nextStart: (position: Double, wait: TimeInterval) = (0, 0)
     private(set) var movedOn: [String] = []
     private(set) var pictures = 0
     private(set) var ends: [Bool] = []
@@ -306,10 +334,7 @@ final class LiveProgrammeStub: PlayerProgramme {
         )
     }
 
-    func startOfFollowing(automatically: Bool) -> (position: Double, wait: TimeInterval) {
-        automatically ? nextStart : (0, 0)
-    }
-    func playerMovedOn(to entry: ProgrammeEntry, at position: Double, automatically: Bool) { movedOn.append(entry.slotID) }
+    func playerMovedOn(to entry: ProgrammeEntry) { movedOn.append(entry.slotID) }
     func playerShowedPicture() { pictures += 1 }
     func playerReached(_ position: Double, of duration: Double) {}
     func playerReachedEnd(sleepTimerStopped: Bool) { ends.append(sleepTimerStopped) }

@@ -113,6 +113,8 @@ final class LivePhoneGuideTests: XCTestCase {
     private final class Guide {
         var time: Date
         var asked = 0
+        /// A channel's titles as they really run, in place of the endless ones.
+        var playing: [String: [LiveProgramme]] = [:]
         private(set) var view: LivePhoneGuideView!
         let model = LivePhoneGuideModel()
         var input: LivePhoneGuideInput!
@@ -121,7 +123,7 @@ final class LivePhoneGuideTests: XCTestCase {
             self.time = time
             view = LivePhoneGuideView(model: model, clock: { [unowned self] in self.time }, programmes: { [unowned self] in
                 self.asked += 1
-                return LivePhoneGuideTests.endless($0, $1, $2)
+                return self.playing[$0] ?? LivePhoneGuideTests.endless($0, $1, $2)
             })
             let rows = ["a", "b"].map { brand in
                 LivePhoneGuideRowState(
@@ -170,6 +172,39 @@ final class LivePhoneGuideTests: XCTestCase {
         for (id, row) in guide.view.rows { XCTAssertTrue(row === rows[id]) }
         // Two channels over three days: a request for each every hour or two.
         XCTAssertLessThan(guide.asked - first, 2 * 72)
+    }
+
+    /// The channel that's playing runs at times of its own, and its row
+    /// follows without starting again.
+    @MainActor
+    func testAPlayingChannelsRowFollowsWhatIsReallyOn() throws {
+        let guide = Guide(at: now)
+        let row = try XCTUnwrap(guide.view.rows["studio.a"])
+        let listed = row.timeline.programmes
+        func play(_ airing: LiveProgramme, then later: [LiveProgramme]) {
+            guide.playing["studio.a"] = [airing] + later
+            guide.input.rows[0].airing = airing
+            guide.view.apply(guide.input)
+        }
+        let first = listed[0].airing(from: listed[0].start, to: listed[0].end.addingTimeInterval(-240))
+        play(first, then: Array(listed.dropFirst()))
+        XCTAssertEqual(row.currentProgramme, first)
+        let line = row.track.subviews
+        // It ended before its listed end, and the next follows at once.
+        guide.time = first.end.addingTimeInterval(-1)
+        guide.view.tick()
+        let second = listed[1].airing(from: guide.time, to: guide.time.addingTimeInterval(listed[1].seconds))
+        play(second, then: Array(listed.dropFirst(2)))
+        XCTAssertEqual(row.currentProgramme, second)
+        XCTAssertEqual(row.timeline.programmes.first, second)
+        XCTAssertTrue(row.track.subviews.contains { view in line.contains { $0 === view } }, "what stood on the line stays")
+        guide.pass(120)
+        XCTAssertEqual(row.currentProgramme?.id, second.id)
+        // Another channel plays: the row is the timetable's again.
+        guide.playing = [:]
+        guide.input.rows[0].airing = nil
+        guide.view.apply(guide.input)
+        XCTAssertEqual(guide.titles, Self.expected(at: guide.time))
     }
 
     @MainActor

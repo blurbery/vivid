@@ -633,11 +633,12 @@ The now line, the ring, the time left and the clock follow the real clock.
 When a title ends its row moves on by itself: the next title crosses the line and the new wait grows out of it.
 The rows are read again once a minute, always from now to 28 hours ahead, so later titles keep arriving at the far end for as long as the page is open.
 A row whose timetable is the one it had, moved on by the clock, keeps everything already drawn.
+The channel that's playing shows the title that's really on and its own time left, which can differ from the timetable, and the words above the guide follow it.
 Coming back after the app was in the background, or after any gap of more than five seconds, the rows change straight to what's on without the hand-over animation.
 
 One press on a channel plays it in the preview, part-way in where the timetable is, and a second opens it full screen.
 A later title plays from its beginning.
-Holding Select on a channel or one of its later titles opens its menu: Start Over, Back to Live once what's playing is behind the timetable, Edit Channel, Shuffle Again (not for a series in order), Move Up, Move Down and Remove.
+Holding Select on a channel or one of its later titles opens its menu: Start Over, Back to Live once the viewer has paused, rewound, skipped or started over, Edit Channel, Shuffle Again (not for a series in order), Move Up, Move Down and Remove.
 The rows, their words and their symbols are the ones iPhone, iPad and iPhone Duo show (`LiveChannelMenu`); only the menu's dark panel is Apple TV's own.
 Rows that change place glide there.
 The remote's rules are in [Apple TV Focus](apple-tv-focus.md#lives-guide).

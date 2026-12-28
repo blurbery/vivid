@@ -53,13 +53,17 @@ struct LivePhoneGuideRowState: Equatable, Identifiable {
     let channel: LiveChannel
     let status: LiveStore.Status
     let revision: Int
+    /// What's playing on it, at the times it's really on.
+    var airing: LiveProgramme?
 
     var id: String { channel.id }
 
     @MainActor
     static func all(in store: LiveStore) -> [LivePhoneGuideRowState] {
         store.channels.map { channel in
-            LivePhoneGuideRowState(channel: channel, status: store.status(channel.id), revision: store.revision(channel.id))
+            let airing = LivePlayback.shared.airing
+            return LivePhoneGuideRowState(channel: channel, status: store.status(channel.id), revision: store.revision(channel.id),
+                                          airing: airing?.channelID == channel.id ? airing : nil)
         }
     }
 }

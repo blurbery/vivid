@@ -23,8 +23,11 @@ extension PlayerViewModel {
     }
 
     /// Counts what plays at full screen, as `countCutPlay` does for a cut.
+    /// Picture in Picture and sound that plays on in the background leave
+    /// Live at full screen, but nobody is watching it there.
     func countProgrammePlay(until time: Double) {
-        guard let programme, !programme.isPreview, currentTime.isFinite, currentTime >= 0 else { return }
+        guard let programme, !programme.isPreview, currentTime.isFinite, currentTime >= 0,
+              !vividEngine.pictureInPictureActive, !isInBackground() else { return }
         let step = time - currentTime
         guard step > 0, step < 5 else { return }
         programmeWatched.insert(integersIn: Int(currentTime)..<max(Int(currentTime) + 1, Int(time)))
@@ -87,18 +90,21 @@ extension PlayerViewModel {
         return request
     }
 
-    /// Next Up's Play Now or its countdown, with a programme. A title that
-    /// ended before its time has Next Up count down to the next one's.
+    /// Next Up's Play Now or its countdown, with a programme.
     func playNextProgramme(startOrigin: PlaybackStartOrigin) {
-        guard let programme, let entry = nextProgramme, !isNextUpTransitioning else { return }
-        let start = programme.startOfFollowing(automatically: startOrigin.isAutomatic)
-        if start.wait > 0 {
-            countDownToNextUp(from: Int(start.wait.rounded(.up)))
+        guard let programme, let offered = nextProgramme, !isNextUpTransitioning else { return }
+        // The channel can have been shuffled, edited or removed since this
+        // was offered, on another device too. What loads and what Live says
+        // is on both come from this one answer.
+        let entry = programme.following
+        if entry != offered { offerProgramme(entry) }
+        guard let entry else {
+            cancelNextUpCountdown()
             return
         }
         sleepTimerItemEnded()
-        playProgramme(entry, at: start.position, followingOn: true, origin: .autoplay, startOrigin: startOrigin)
-        programme.playerMovedOn(to: entry, at: start.position, automatically: startOrigin.isAutomatic)
+        playProgramme(entry, at: 0, followingOn: true, origin: .autoplay, startOrigin: startOrigin)
+        programme.playerMovedOn(to: entry)
     }
 
     /// Reads what follows again. The channel can be shuffled or edited while
