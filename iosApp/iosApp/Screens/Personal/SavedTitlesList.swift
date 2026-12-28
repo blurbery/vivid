@@ -291,7 +291,8 @@ private struct SavedTitlesGrid: View {
                     contentId: item.contentId,
                     cardWidthOverride: cardWidth,
                     episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item),
-                    onUserStateChanged: { onRemovedState(item.contentId, $0) }
+                    onUserStateChanged: { onRemovedState(item.contentId, $0) },
+                    liveSource: .series(type: item.type, id: item.contentId)
                 )
                 .frame(maxWidth: .infinity)
                 .task(id: item.contentId == items.last?.contentId ? nextOffset : nil) {

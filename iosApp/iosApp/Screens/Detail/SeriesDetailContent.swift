@@ -107,6 +107,7 @@ struct MobileSeriesPage: View {
         .environment(\.mobileMoreAction, requestMoreSeasons.map {
             MobileMoreAction(title: "Request More Seasons", icon: "plus", action: $0)
         })
+        .environment(\.mobileMoreLive, liveCandidate)
         .checksForMoreSeasons(
             tmdbId: detail.tmdbId.flatMap(Int.init),
             isPageLoaded: !model.episodes.isEmpty || model.isEpisodePageConfirmed,
@@ -294,6 +295,7 @@ struct MobileSeriesPage: View {
             MobileFavoriteMenuButton(isFavorite: model.isFavorite) {
                 Task { await model.toggleFavorite() }
             }
+            AddToLiveMenuRow(candidate: liveCandidate)
             seriesWatchedButtons
             if let requestMoreSeasons {
                 Button(action: requestMoreSeasons) {
@@ -301,6 +303,12 @@ struct MobileSeriesPage: View {
                 }
             }
         }
+    }
+
+    /// The series as a Live channel, for Add to Live in the More menus.
+    private func liveCandidate() -> LiveCandidate? {
+        LiveCandidate(seriesID: detail.contentId, title: detail.title, posterURL: detail.posterUrl,
+                      posterThumbhash: detail.posterThumbhash)
     }
 
     /// Opens the series' request page, while it has a season to ask for.

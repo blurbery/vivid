@@ -38,6 +38,22 @@ extension View {
             self
         }
     }
+
+    /// The same for a card that can become a Live channel. While the Live
+    /// tab is on its menu ends with Add to Live, and a card with no items
+    /// gains a menu of Open and Add to Live.
+    @ViewBuilder
+    func personalListContextMenu(_ items: PersonalListMenuItems?, live: @escaping () -> LiveCandidate?,
+                                 open: @escaping () -> Void) -> some View {
+        if let items {
+            contextMenu {
+                items
+                AddToLiveMenuRow(candidate: live)
+            }
+        } else {
+            addToLiveMenu(live, open: open)
+        }
+    }
 }
 
 /// Saves a favourite or watchlist change, then refreshes the cached copies

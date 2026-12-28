@@ -302,6 +302,8 @@ struct TVSeriesDetailPage: View {
             TVDetailMoreMenuRows.shuffle(action: shuffle)
         }
         TVDetailMoreMenuRows.favorite(isFavorite: viewModel.isFavorite, action: actions.toggleFavorite)
+        TVDetailMoreMenuRows.addToLive(seriesID: detail.contentId, title: detail.title, posterURL: detail.posterUrl,
+                                       posterThumbhash: detail.posterThumbhash)
         if let target = playTarget {
             let played = target.userData?.played ?? false
             TVDetailMoreMenuRows.episodeWatched(isWatched: played) {

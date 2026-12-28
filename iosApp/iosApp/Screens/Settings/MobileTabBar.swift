@@ -158,7 +158,7 @@ struct MobileGlassNavigationBar: View {
         let isSelected = item.id == selectedID
         let icon = isSelected ? (item.selectedIcon ?? item.icon) : item.icon
         return Button { onSelect(item.id) } label: {
-            Image(systemName: icon)
+            Image(vividSymbol: icon)
                 .font(.system(size: 18, weight: .semibold))
                 .frame(maxWidth: .infinity)
                 .frame(height: 34)
@@ -170,7 +170,7 @@ struct MobileGlassNavigationBar: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         // The tabs are symbols only, so at the larger text sizes a touch and
         // hold shows the tab's name, as the system tab bar does.
-        .accessibilityShowsLargeContentViewer { Label(item.title, systemImage: icon) }
+        .accessibilityShowsLargeContentViewer { Label(verbatim: item.title, vividSymbol: icon) }
     }
 
     /// A row up to 44 points long, shrinking if the bar is short of room,
@@ -181,7 +181,7 @@ struct MobileGlassNavigationBar: View {
         let highlight = Self.compactHighlightSize
         // Minimised, the one tab showing opens the bar.
         return Button { isCollapsed ? onExpand() : onSelect(item.id) } label: {
-            Image(systemName: icon)
+            Image(vividSymbol: icon)
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(isSelected ? Color.black : Color.white.opacity(0.7))
                 .frame(width: highlight, height: highlight)
@@ -194,7 +194,7 @@ struct MobileGlassNavigationBar: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         // The tabs are symbols only, so at the larger text sizes a touch and
         // hold shows the tab's name, as the system tab bar does.
-        .accessibilityShowsLargeContentViewer { Label(item.title, systemImage: icon) }
+        .accessibilityShowsLargeContentViewer { Label(verbatim: item.title, vividSymbol: icon) }
         .accessibilityHint(isCollapsed ? Text("Shows all tabs and your profile") : Text(verbatim: ""))
     }
 
