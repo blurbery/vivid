@@ -615,31 +615,28 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         return parts.formatted(.list(type: .and, width: .narrow))
     }
 
+    /// The channel's menu, item for item, as VoiceOver actions.
     private func spokenActions(for channelID: String) -> [UIAccessibilityCustomAction] {
-        guard let index = content.channels.firstIndex(where: { $0.channel.id == channelID }) else { return [] }
-        let channel = content.channels[index].channel
-        let store = LiveStore.shared
-        let playback = LivePlayback.shared
-        func action(_ name: String, _ run: @escaping @MainActor () -> Void) -> UIAccessibilityCustomAction {
-            UIAccessibilityCustomAction(name: name) { _ in
-                MainActor.assumeIsolated { run() }
+        guard let channel = LiveStore.shared.channel(channelID) else { return [] }
+        let menu = LiveChannelMenu.uiMenu(for: channel) { [weak self] in self?.onRequest?(.edit(channelID)) }
+        return Self.actions(in: menu).map { item in
+            UIAccessibilityCustomAction(name: item.title) { _ in
+                MainActor.assumeIsolated { item.performWithSender(nil, target: nil) }
                 return true
             }
         }
-        var actions = [action(String(localized: "Start Over")) { playback.startOver(channel: channelID) }]
-        if playback.channelID == channelID, !playback.isWithTimetable {
-            actions.append(action(String(localized: "Back to Live")) { playback.backToLive(channel: channelID) })
+    }
+
+    private static func actions(in menu: UIMenu) -> [UIAction] {
+        var found: [UIAction] = []
+        for child in menu.children {
+            if let action = child as? UIAction {
+                found.append(action)
+            } else if let submenu = child as? UIMenu {
+                found += actions(in: submenu)
+            }
         }
-        actions.append(action(String(localized: "Edit Channel")) { [weak self] in self?.onRequest?(.edit(channelID)) })
-        if !(channel.source.kind == .series && channel.options.playsInOrder) {
-            actions.append(action(String(localized: "Shuffle Again")) { store.shuffleAgain(channelID) })
-        }
-        if index > 0 { actions.append(action(String(localized: "Move Up")) { store.move(channelID, by: -1) }) }
-        if index < content.channels.count - 1 {
-            actions.append(action(String(localized: "Move Down")) { store.move(channelID, by: 1) })
-        }
-        actions.append(action(String(localized: "Remove")) { store.remove(channelID) })
-        return actions
+        return found
     }
 
     /// VoiceOver moved to a channel that's under the header or off the
