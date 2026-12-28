@@ -903,6 +903,21 @@ final class LiveGuideCanvas: UIView {
         refreshFocus()
     }
 
+    /// Writes every time again, the clock and the hours above the guide
+    /// included, for another time zone or a 12 or 24-hour clock. Nothing
+    /// moves.
+    func redrawTimes() {
+        for label in marks.values { label.removeFromSuperview() }
+        marks = [:]
+        shownMinute = -1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        updateMarks()
+        updateClock()
+        CATransaction.commit()
+        redrawWords()
+    }
+
     /// New sizes: everything is drawn again.
     private func rebuild() {
         fonts = LiveGuideFonts(metrics)

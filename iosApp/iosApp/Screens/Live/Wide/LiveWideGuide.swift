@@ -407,7 +407,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         // A new day, time zone or clock style changes every time shown.
         guard window != nil else { return }
         readRows()
-        canvas.redrawWords()
+        canvas.redrawTimes()
     }
 
     // MARK: Scrolling

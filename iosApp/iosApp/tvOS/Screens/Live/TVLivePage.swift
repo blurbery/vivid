@@ -114,6 +114,12 @@ struct TVLivePage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.becameActive() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            model.clockStyleChanged()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
+            model.clockStyleChanged()
+        }
         .onChange(of: voiceOver) { claimFocus() }
     }
 

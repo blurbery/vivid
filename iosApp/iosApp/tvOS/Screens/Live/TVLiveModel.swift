@@ -177,6 +177,13 @@ final class TVLiveModel {
         }
     }
 
+    /// The time zone, or a 12 or 24-hour clock, changed: every time in the
+    /// guide is written again.
+    func clockStyleChanged() {
+        guard clock != nil else { return }
+        canvas.redrawTimes()
+    }
+
     private func startClock() {
         clock?.invalidate()
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
