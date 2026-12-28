@@ -40,6 +40,9 @@ struct TVCastAndCrewRail: View {
     let cast: [CastMember]
     let crew: [CrewMember]
     let onSelectPerson: (String) -> Void
+    /// False where nobody can be opened, as on a request page. Add to Live
+    /// isn't offered there, since those people aren't the library's.
+    var opensPeople = true
 
     @FocusState private var focusedKey: String?
 
@@ -60,7 +63,8 @@ struct TVCastAndCrewRail: View {
                             person: person,
                             photoSize: photoSize,
                             focus: $focusedKey,
-                            focusKey: key
+                            focusKey: key,
+                            offersLive: opensPeople
                         ) {
                             if let personId = person.personId {
                                 onSelectPerson(personId)
@@ -113,6 +117,7 @@ private struct TVCastPersonCard: View {
     let photoSize: CGSize
     var focus: FocusState<String?>.Binding
     let focusKey: String
+    let offersLive: Bool
     let action: () -> Void
 
     private var isFocused: Bool { focus.wrappedValue == focusKey }
@@ -131,6 +136,7 @@ private struct TVCastPersonCard: View {
             }
             .buttonStyle(.card)
             .focused(focus, equals: focusKey)
+            .addToLiveMenu({ offersLive ? .person(person) : nil }, open: action)
             .accessibilityLabel(Text(verbatim: role.map { "\(person.name), \($0)" } ?? person.name))
 
             VStack(spacing: 4) {

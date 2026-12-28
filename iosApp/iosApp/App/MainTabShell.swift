@@ -123,6 +123,7 @@ struct MainTabView: View {
             .modifier(PlayerPresentationModifier(router: router))
             .modifier(ItemDetailPresentationModifier(router: router, zoomNamespace: zoomNamespace))
             .environment(router)
+            .environment(\.liveIsOn, showsLiveTab)
     }
 
     private var layeredShell: some View {

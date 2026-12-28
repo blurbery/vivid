@@ -74,6 +74,9 @@ struct MobileCastCrewSection: View {
                 cardLabel(person, width: width, height: height)
             }
             .buttonStyle(.plain)
+            .addToLiveMenu({ .person(person) }) {
+                if let personId = person.personId { onSelectPerson(personId) }
+            }
         } else {
             cardLabel(person, width: width, height: height)
                 .accessibilityElement(children: .combine)

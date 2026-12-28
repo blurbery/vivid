@@ -78,6 +78,13 @@ struct TVMediaCard: View {
         self.onUserStateChanged = onUserStateChanged
     }
 
+    /// The series as Live's picker would show it, made only when the menu
+    /// needs it. Nil for a film.
+    private func liveCandidate() -> LiveCandidate? {
+        guard playsSeries, let id = contentId ?? focusContentId else { return nil }
+        return LiveCandidate(seriesID: id, title: title, posterURL: posterUrl, posterThumbhash: posterThumbhash)
+    }
+
     private var posterFrame: CGSize {
         let scale = (posterSize ?? UICustomizationPreferences.shared.cardPresentation.posterSize).scale
         let width = cardWidth * scale
@@ -159,7 +166,7 @@ struct TVMediaCard: View {
         .applyDefaultFocusIfNeeded(prefersDefaultFocus, namespace: defaultFocusNamespace)
         .tvSeriesPlayWait(playsSeries ? contentId : nil, isFocused: isFocused)
         .onPlayPauseCommand(perform: playAction)
-        .tvPosterMenu(personalListItems, playNext: playsSeries ? playAction : nil)
+        .tvPosterMenu(personalListItems, playNext: playsSeries ? playAction : nil, live: liveCandidate, open: action)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
     }

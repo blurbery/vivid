@@ -74,6 +74,7 @@ struct ForYouCollectionsGrid: View {
     @State private var latestSiloLoad = 0
     @State private var gridWidth: CGFloat = 0
     @Environment(\.forYouPageTabs) private var pageTabs
+    @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private let spacing: CGFloat = 12
@@ -146,6 +147,14 @@ struct ForYouCollectionsGrid: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(libraryCollectionAccessibilityLabel(entry.collection))
+                    .addToLiveMenu({ LiveCandidate(collection: entry.collection, libraryID: entry.libraryID) }) {
+                        router.navigate(to: .libraryCollection(
+                            libraryId: entry.libraryID,
+                            collectionId: entry.collection.id,
+                            title: entry.collection.name,
+                            kind: entry.collection.kind ?? section.kind
+                        ))
+                    }
                 }
             }
         }

@@ -193,7 +193,7 @@ struct TVTopMenuTabLabel: View {
         ZStack {
             // Whichever is leaving fades out before the other fades in,
             // so they never show on top of each other.
-            Image(systemName: symbol)
+            Image(vividSymbol: symbol)
                 .animation(fade(in: !showsName)) { $0.opacity(showsName ? 0 : 1) }
             Text(verbatim: title)
                 .lineLimit(1)
