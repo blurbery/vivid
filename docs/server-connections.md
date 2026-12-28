@@ -1352,12 +1352,12 @@ Requests are pinned to the server, sign-in and profile they began under, and Liv
 | Episodes of a series | One request a season, and only seasons whose counts have changed on later reads | One request for the whole series |
 | Logos the list leaves out | The title's own page, once a week, for titles the guide shows | Studios only |
 
-A line-up is read again once a day, sooner when Silo's signed artwork links are about to expire, and when another device has moved the channel for titles this one hasn't seen.
+A line-up is read again once a day, or every two hours with Unwatched Only on, sooner when Silo's signed artwork links are about to expire, and when another device has moved the channel for titles this one hasn't seen.
 A failed read keeps the saved line-up and tries again after five minutes.
 Line-ups are kept compressed in the device's caches, apart for each server and profile, and are read again if the system clears them.
 The picker's people, before anything is typed, are the leads of the library's 24 best rated films, as no server lists people by how much of the library they're in.
 
-Unwatched Only leaves out what the server says is watched, and follows marks made in Vivid straight away.
+Unwatched Only leaves out what the server says is watched, and follows marks made in Vivid straight away once Live's page has been opened.
 
 This has been checked with automated tests against stand-in servers only, not against a live Silo, Emby or Jellyfin server.
 

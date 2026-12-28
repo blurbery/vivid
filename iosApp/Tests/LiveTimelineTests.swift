@@ -145,6 +145,31 @@ final class LiveTimelineTests: XCTestCase {
         }
     }
 
+    /// Several changes while one title is on, then for a week: never a gap.
+    func testChangesInQuickSuccessionLeaveNoGap() throws {
+        for seed in 0..<30 {
+            var library = LiveSample(films: 9, series: 3)
+            var timeline = library.timeline(seed: UInt64(seed), anchor: Self.now - 50 * Self.day)
+            for step in 0..<40 {
+                let moment = step < 12 ? step * 240 : step * 15_000
+                if step.isMultiple(of: 3) {
+                    library.lineup.titles.append(LiveSample.film("new\(step)", seconds: 5000 + Double(step)))
+                } else if step.isMultiple(of: 5) {
+                    var channel = timeline.channel
+                    channel.seed = UInt64(step * 100 + seed)
+                    timeline = timeline.following(channel, pools: library.pools(for: channel), now: Self.now + moment)
+                } else {
+                    library.lineup.titles.remove(at: step % 5)
+                }
+                let onNow = try XCTUnwrap(timeline.programme(at: Self.date(moment)))
+                timeline = timeline.changing(to: library.pools(for: timeline.channel), now: Self.now + moment)
+                let list = timeline.programmes(from: Self.date(moment), to: Self.date(moment + 2 * Self.day))
+                XCTAssertEqual(list.first?.id, onNow.id, "Seed \(seed), step \(step)")
+                XCTAssertTrue(zip(list, list.dropFirst()).allSatisfy { $0.end == $1.start }, "Seed \(seed), step \(step) has a gap")
+            }
+        }
+    }
+
     /// A second device that sees the same library and the synced channel gets
     /// the same timetable, without knowing what the first one saw before.
     func testDevicesAgreeAfterAChange() throws {

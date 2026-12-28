@@ -42,6 +42,7 @@ targets:
       - path: Tests/LiveChannelsSyncTests.swift
       - path: Tests/LiveStoreTests.swift
       - path: Tests/LiveLibraryReaderTests.swift
+      - path: Tests/LiveCatalogueTests.swift
       # Emby and Jellyfin watchlists too long for one address.
       - path: Tests/LongWatchlistTests.swift
       - path: Tests/LibraryPlaylistsTests.swift

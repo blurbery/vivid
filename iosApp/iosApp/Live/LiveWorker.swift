@@ -31,8 +31,11 @@ struct LiveWindow: Sendable {
 /// Reads line-ups and works out timetables for one server and profile, away
 /// from the main actor.
 actor LiveWorker {
-    /// Line-ups are read again once a day.
-    static let refreshInterval: TimeInterval = 24 * 3600
+    /// Line-ups are read again once a day, and every two hours when what's
+    /// been watched decides what plays, as another app may have watched it.
+    private static func refreshInterval(_ channel: LiveChannel) -> TimeInterval {
+        channel.options.unwatchedOnly ? 2 * 3600 : 24 * 3600
+    }
     /// After a failure, and before Silo's signed artwork links expire.
     static let retryDelay: TimeInterval = 5 * 60
     static let artworkLead: TimeInterval = 15 * 60
@@ -85,7 +88,7 @@ actor LiveWorker {
             let catchesUp = isBehind && (known.map { $0.titlesReadAt < movedAt } ?? true)
             var line: LiveLineup
             var channel = channel
-            if let known, !force, !catchesUp, !needsTitles(known, now: now) {
+            if let known, !force, !catchesUp, !needsTitles(known, channel, now: now) {
                 line = known
             } else {
                 line = try await readTitles(channel.source, previous: known, now: now)
@@ -133,14 +136,14 @@ actor LiveWorker {
     }
 
     private func reading(_ timeline: LiveTimeline, line: LiveLineup, now: Date) -> LiveReading {
+        let again = line.titlesReadAt.addingTimeInterval(Self.refreshInterval(timeline.channel))
         guard !timeline.isEmpty else {
             let isWatched = timeline.channel.options.unwatchedOnly && line.isPlayable
-            return LiveReading(status: isWatched ? .allWatched : .empty, checkAt: line.titlesReadAt.addingTimeInterval(Self.refreshInterval))
+            return LiveReading(status: isWatched ? .allWatched : .empty, checkAt: again)
         }
         let window = LiveWindow(timeline, now: now)
         let short = window.end.addingTimeInterval(-Double(LiveStore.hoursAhead) * 3600)
-        let old = line.titlesReadAt.addingTimeInterval(Self.refreshInterval)
-        let next = min(short, old, Self.artworkEnds(window) ?? short)
+        let next = min(short, again, Self.artworkEnds(window) ?? short)
         return LiveReading(status: .ready, timeline: timeline, window: window, checkAt: max(next, now.addingTimeInterval(Self.retryDelay)))
     }
 
@@ -160,9 +163,9 @@ actor LiveWorker {
         return links.compactMap { $0.flatMap(SiloAPICompatibility.artworkExpiry) }.min()?.addingTimeInterval(-artworkLead)
     }
 
-    private func needsTitles(_ line: LiveLineup, now: Date) -> Bool {
+    private func needsTitles(_ line: LiveLineup, _ channel: LiveChannel, now: Date) -> Bool {
         let age = now.timeIntervalSince(line.titlesReadAt)
-        if age < 0 || age >= Self.refreshInterval { return true }
+        if age < 0 || age >= Self.refreshInterval(channel) { return true }
         // Links read a moment ago that are already ending would only be read
         // again and again.
         guard age > Self.retryDelay else { return false }
@@ -260,8 +263,10 @@ actor LiveWorker {
         while true {
             let sets = Self.sets(channel, now: now) { loaded[$0]?.isEmpty == true }.subtracting(loaded.keys)
             guard !sets.isEmpty else { break }
-            try await readEpisodes(&line, of: Self.series(in: line, channel, sets: sets), force: force, now: now)
-            loaded.merge(pools(line, channel, sets: sets, now: now)) { _, new in new }
+            try await readEpisodes(&line, of: Self.series(in: line, channel, sets: sets), after: Self.refreshInterval(channel), force: force, now: now)
+            let made = pools(line, channel, sets: sets, now: now)
+            guard !made.isEmpty else { break }
+            loaded.merge(made) { _, new in new }
         }
         if channel.rotation != nil {
             let old = line.episodesReadAt.filter { now.timeIntervalSince($0.value) > Self.restingEpisodes }.keys
@@ -276,11 +281,11 @@ actor LiveWorker {
 
     /// Any series that fails fails the whole read, so a channel never quietly
     /// loses part of its library.
-    private func readEpisodes(_ line: inout LiveLineup, of series: [String], force: Bool, now: Date) async throws {
+    private func readEpisodes(_ line: inout LiveLineup, of series: [String], after age: TimeInterval, force: Bool, now: Date) async throws {
         let due = series.filter { id in
             guard !line.listedSeries.contains(id) else { return false }
             guard !force, line.episodes[id] != nil, let readAt = line.episodesReadAt[id] else { return true }
-            return now.timeIntervalSince(readAt) >= Self.refreshInterval || readAt > now
+            return now.timeIntervalSince(readAt) >= age || readAt > now
         }
         guard !due.isEmpty else { return }
         let server = server, auth = try await server.signIn()
@@ -393,7 +398,7 @@ actor LiveWorker {
         // A series shows its episodes' own pictures, so theirs are renewed
         // too. Other channels show posters only.
         let isEnding = known?.hasEndingArtwork(now: now) ?? false
-        if let known, !needsTitles(known, now: now), !isEnding {
+        if let known, !needsTitles(known, channel, now: now), !isEnding {
             line = known
         } else {
             line = try await readTitles(candidate.source, previous: known, now: now)
