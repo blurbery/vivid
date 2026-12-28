@@ -185,6 +185,8 @@ struct TVLiveInfoPanel: View {
             paragraph(String(localized: "Couldn’t load this. Try again.",
                              comment: "Shown when a collection, series, studio or person couldn't be read to make a Live channel"),
                       topGap: 10)
+        } else if let draft, let refusal = model.refusal {
+            paragraph(refusal.words(for: draft), topGap: 10)
         } else if let holds = draft.map(Self.contents(of:)) ?? candidate.contents.flatMap(Self.words(for:)) {
             paragraph(holds, topGap: 10)
         }

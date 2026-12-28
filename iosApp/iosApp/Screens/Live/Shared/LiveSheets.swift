@@ -64,30 +64,9 @@ private struct LiveSheetPresenter: ViewModifier {
 
     /// Runs as a set-up's cards leave for the guide: the sheet closes and the
     /// guide makes room for the row.
-    private func landed(_ channel: LiveChannel?) {
+    private func landed(_ channel: LiveChannel) {
         sheet = nil
-        if let channel { onAdded(channel) }
-    }
-}
-
-/// Saves a set-up and sends its cards to the guide.
-@MainActor
-enum LiveSetupLanding {
-    /// Adds the channel, or updates the one being edited, as the line-up
-    /// lifts off. `onLanded` closes the sheet.
-    static func land(_ draft: LiveDraft, options: LiveOptions, flight: LiveLineUpFlight,
-                     onLanded: @escaping (LiveChannel?) -> Void) async {
-        let store = LiveStore.shared
-        await flight.drop {
-            let channel: LiveChannel?
-            if let editing = draft.editing {
-                store.update(editing.id, options: options)
-                channel = store.channel(editing.id)
-            } else {
-                channel = store.add(draft, options: options)
-            }
-            onLanded(channel)
-        }
+        onAdded(channel)
     }
 }
 #endif

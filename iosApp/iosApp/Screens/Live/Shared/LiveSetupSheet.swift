@@ -11,7 +11,7 @@ struct LiveSetupPage: View {
     let draft: LiveDraft
     let isWide: Bool
     let flight: LiveLineUpFlight
-    let onLanded: (LiveChannel?) -> Void
+    let onLanded: (LiveChannel) -> Void
     /// True when the page is the sheet's first, which needs its own close
     /// button. Pushed, it has the system's back button.
     var showsClose = false
@@ -22,8 +22,10 @@ struct LiveSetupPage: View {
     /// The cards are on their way to the guide.
     @State private var isLanding = false
     @State private var landings = 0
+    /// Why the last press couldn't save it.
+    @State private var refusal: LiveSetupSave.Refusal?
 
-    init(draft: LiveDraft, isWide: Bool, flight: LiveLineUpFlight, onLanded: @escaping (LiveChannel?) -> Void,
+    init(draft: LiveDraft, isWide: Bool, flight: LiveLineUpFlight, onLanded: @escaping (LiveChannel) -> Void,
          showsClose: Bool = false) {
         self.draft = draft
         self.isWide = isWide
@@ -80,6 +82,8 @@ struct LiveSetupPage: View {
                 .disabled(isLanding)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
+            } footer: {
+                if let refusal { Text(verbatim: refusal.words(for: draft)) }
             }
         }
         .navigationTitle(draft.editing == nil ? "New Channel" : "Edit Channel")
@@ -118,26 +122,37 @@ struct LiveSetupPage: View {
 
     private func land() {
         guard !isLanding else { return }
-        isLanding = true
-        landings += 1
         var chosen = options
         // A name left as the source's own follows it if that's renamed.
         chosen.name = trimmedName.isEmpty || trimmedName == draft.candidate.name ? nil : trimmedName
-        Task {
-            await LiveSetupLanding.land(draft, options: chosen, flight: flight, onLanded: onLanded)
-            isLanding = false
+        switch LiveSetupSave.save(draft, options: chosen, in: .shared) {
+        case .success(let channel):
+            refusal = nil
+            isLanding = true
+            landings += 1
+            Task {
+                // The cards lift off, then the sheet closes under them.
+                await flight.drop { onLanded(channel) }
+                isLanding = false
+            }
+        case .failure(let reason):
+            refusal = reason
+            UIAccessibility.post(notification: .announcement, argument: reason.words(for: draft))
         }
     }
 
     // MARK: How much there is
 
-    /// "8 titles · 21 hours", counting only what Unwatched Only leaves.
-    private var size: String {
+    private var size: String { Self.size(of: draft, unwatchedOnly: options.unwatchedOnly) }
+
+    /// "8 titles · 21 hours", counting only what Unwatched Only leaves, which
+    /// can be nothing.
+    static func size(of draft: LiveDraft, unwatchedOnly: Bool) -> String {
         let amount: String
         let seconds: Double?
-        if isSeries {
+        if draft.candidate.source.kind == .series {
             let unwatched = draft.episodes.filter { !$0.isWatched }
-            if options.unwatchedOnly, !unwatched.isEmpty, unwatched.count < draft.episodes.count {
+            if unwatchedOnly, unwatched.count < draft.episodes.count {
                 amount = String(localized: "\(unwatched.count) episodes")
                 seconds = Self.total(unwatched.map(\.seconds))
             } else {
@@ -146,7 +161,7 @@ struct LiveSetupPage: View {
             }
         } else {
             let unwatched = draft.titles.filter { !$0.isWatched }
-            if options.unwatchedOnly, !unwatched.isEmpty, unwatched.count < draft.titles.count {
+            if unwatchedOnly, unwatched.count < draft.titles.count {
                 amount = String(localized: "\(unwatched.count) titles")
                 // A series' length isn't known here, so a mix shows no total.
                 seconds = Self.total(unwatched.map(\.seconds))
@@ -182,7 +197,7 @@ struct LiveEditSheet: View {
     let channel: LiveChannel
     let isWide: Bool
     let flight: LiveLineUpFlight
-    let onLanded: (LiveChannel?) -> Void
+    let onLanded: (LiveChannel) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var draft: LiveDraft?

@@ -396,10 +396,10 @@ final class LiveLineUpCanvas: UIView {
     /// The cards cross over into the order they'll play in, from wherever
     /// they are, then take their times.
     private func plan() {
-        // With nothing to play there's no order to show: the titles stay as
-        // they sit in the collection.
-        guard !planned.isEmpty else { return }
         turn += 1
+        // With nothing to play there's no order to show: the titles stay
+        // where they are, with no times and nothing on now.
+        guard !planned.isEmpty else { return clearTimes() }
         let plan = planned
         var free = cards
         var used = [Card?](repeating: nil, count: plan.count)
@@ -469,6 +469,16 @@ final class LiveLineUpCanvas: UIView {
         slots = plan.map(\.programmeID)
         isTimed = false
         after(reduceMotion ? 0.04 : 0.86) { $0.time() }
+    }
+
+    private func clearTimes() {
+        pending?.cancel()
+        slots = nil
+        isTimed = false
+        for card in cards {
+            card.ring.isHidden = true
+            fade(card.words.layer, to: 0, duration: 0.4, curve: Self.ease)
+        }
     }
 
     /// Each card takes its time, one after another.

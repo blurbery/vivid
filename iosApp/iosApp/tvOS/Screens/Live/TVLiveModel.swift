@@ -65,6 +65,8 @@ final class TVLiveModel {
     private(set) var loadingCandidateID: String?
     /// The tile that couldn't be read.
     private(set) var failedCandidateID: String?
+    /// Why the set-up on screen couldn't be saved.
+    private(set) var refusal: LiveSetupSave.Refusal?
     /// Goes up once a minute, for words that count minutes.
     private(set) var minute = 0
     /// Goes up when the page should hand focus to what the zone owns.
@@ -97,6 +99,8 @@ final class TVLiveModel {
     @ObservationIgnored private var guide = Navigation.Guide(rows: [], canAdd: true, now: .now)
     @ObservationIgnored private var clock: Timer?
     @ObservationIgnored private var rest: Task<Void, Never>?
+    /// Reading the titles of what was picked, or of the channel to edit.
+    @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var lastMinute = -1
     @ObservationIgnored private var hasOpened = false
     @ObservationIgnored private var isWatchingStore = false
@@ -113,11 +117,12 @@ final class TVLiveModel {
     /// The time. A test can stand in its own.
     @ObservationIgnored var clockNow: () -> Date = { Date() }
 
-    private let store = LiveStore.shared
+    private let store: LiveStore
     private let playback = LivePlayback.shared
 
-    /// The app's own direction unless a test asks for one.
-    init(isRightToLeft: Bool? = nil) {
+    /// The app's own direction and store unless a test brings others.
+    init(isRightToLeft: Bool? = nil, store: LiveStore? = nil) {
+        self.store = store ?? .shared
         self.isRightToLeft = isRightToLeft ?? (UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft)
     }
 
@@ -140,6 +145,7 @@ final class TVLiveModel {
         clock?.invalidate()
         clock = nil
         rest?.cancel()
+        dropReading()
     }
 
     /// The app came back to the front, perhaps hours later: the guide moves
@@ -332,6 +338,7 @@ final class TVLiveModel {
     func leftForTopBar() {
         guard zone == .guide, focus != nil else { return }
         hasLeftForTopBar = true
+        dropReading()
         focus = nil
         anchor = nil
         canvas.setFocus(nil)
@@ -476,8 +483,10 @@ final class TVLiveModel {
 
     func openPicker(startingAt candidateID: String? = nil) {
         if zone == .guide, case .channel(let id)? = focus { returnChannel = id }
+        dropReading()
         pickerStart = candidateID
         setup = nil
+        refusal = nil
         zone = .picker
         canvas.setFocus(nil)
         focus = nil
@@ -493,12 +502,15 @@ final class TVLiveModel {
     }
 
     func choose(kind: LiveSource.Kind) {
+        if kind != self.kind { dropReading() }
         self.kind = kind
         catalogue.show(kind, query: query)
     }
 
     func search(_ text: String) {
-        query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if wanted != query { dropReading() }
+        query = wanted
         catalogue.show(kind, query: query)
         focusClaim &+= 1
     }
@@ -522,7 +534,7 @@ final class TVLiveModel {
         guard zone == .picker, loadingCandidateID == nil else { return }
         loadingCandidateID = candidate.id
         failedCandidateID = nil
-        Task {
+        reading = Task {
             do {
                 let draft: LiveDraft
                 if let channel = store.channel(candidate.id) {
@@ -530,21 +542,30 @@ final class TVLiveModel {
                 } else {
                     draft = try await store.draft(for: candidate)
                 }
-                guard zone == .picker, loadingCandidateID == candidate.id else { return }
+                guard !Task.isCancelled, zone == .picker else { return }
                 loadingCandidateID = nil
                 open(draft)
             } catch {
-                guard loadingCandidateID == candidate.id else { return }
+                guard !Task.isCancelled else { return }
                 loadingCandidateID = nil
                 failedCandidateID = candidate.id
             }
         }
     }
 
+    /// Forgets what's still being read, so its set-up never opens over
+    /// something else the viewer has gone on to.
+    private func dropReading() {
+        reading?.cancel()
+        reading = nil
+        loadingCandidateID = nil
+    }
+
     private func edit(_ channel: LiveChannel) {
+        dropReading()
         returnChannel = channel.id
-        Task {
-            guard let draft = try? await store.draft(editing: channel), zone == .guide else { return }
+        reading = Task {
+            guard let draft = try? await store.draft(editing: channel), !Task.isCancelled, zone == .guide else { return }
             canvas.setFocus(nil)
             focus = nil
             open(draft)
@@ -555,6 +576,7 @@ final class TVLiveModel {
         var options = draft.editing?.options ?? LiveOptions()
         if draft.editing == nil { options.name = nil }
         setup = Setup(draft: draft, options: options)
+        refusal = nil
         zone = .setup
         subject = .source(draft.candidate)
         rest(on: draft.titles.first, for: draft.candidate)
@@ -573,16 +595,20 @@ final class TVLiveModel {
         guard zone == .setup, let setup, !isLanding else { return }
         let draft = setup.draft
         let options = setup.options
-        let id = draft.id
-        if draft.editing == nil, store.isFull || store.contains(draft.candidate.source) { return }
+        let id: String
+        switch LiveSetupSave.save(draft, options: options, in: store) {
+        case .success(let channel):
+            id = channel.id
+            refusal = nil
+        case .failure(let reason):
+            // The words above say why, and the set-up stays as it is.
+            refusal = reason
+            UIAccessibility.post(notification: .announcement, argument: reason.words(for: draft))
+            return
+        }
         isLanding = true
         Task {
             await flight.drop { [self] in
-                if draft.editing != nil {
-                    store.update(id, options: options)
-                } else {
-                    store.add(draft, options: options)
-                }
                 self.setup = nil
                 zone = .guide
                 returnChannel = nil
@@ -612,8 +638,9 @@ final class TVLiveModel {
         }
         guard zone == .setup || zone == .picker else { return }
         setup = nil
-        loadingCandidateID = nil
+        dropReading()
         failedCandidateID = nil
+        refusal = nil
         zone = .guide
         let wanted = returnChannel
         returnChannel = nil
