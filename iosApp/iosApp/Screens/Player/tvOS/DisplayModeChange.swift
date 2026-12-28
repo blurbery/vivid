@@ -21,6 +21,9 @@ final class DisplayModeChange {
 
     private enum Stage { case idle, asked, changing }
     private var stage = Stage.idle
+    /// When the audio output is back after the last change. Asking for
+    /// another that comes to nothing doesn't bring it back sooner.
+    private var outputReturns: ContinuousClock.Instant?
     private var observers: [NSObjectProtocol] = []
     private var settling: Task<Void, Never>?
     private let center: NotificationCenter
@@ -54,14 +57,14 @@ final class DisplayModeChange {
         // One already under way is part of this change.
         if stage != .changing {
             stage = .asked
-            settle(after: Self.startLimit)
+            settle(at: max(.now + Self.startLimit, outputReturns ?? .now))
         }
     }
 
     /// Nothing was asked after all.
     func cancel() {
         guard stage == .asked else { return }
-        settle(after: .zero)
+        settle(at: outputReturns ?? .now)
     }
 
     /// Waits for the change to begin. False when it hasn't by then, as when
@@ -87,21 +90,24 @@ final class DisplayModeChange {
     private func changeStarted() {
         guard isSettling else { return }
         stage = .changing
-        settle(after: Self.endLimit)
+        settle(at: .now + Self.endLimit)
     }
 
     private func changeEnded() {
         guard stage == .changing else { return }
         stage = .asked
-        settle(after: Self.settleTime)
+        let returns = ContinuousClock.now + Self.settleTime
+        outputReturns = returns
+        settle(at: returns)
     }
 
-    private func settle(after wait: Duration) {
+    private func settle(at time: ContinuousClock.Instant) {
         settling?.cancel()
         settling = Task { [weak self] in
-            if wait > .zero { try? await Task.sleep(for: wait) }
+            if time > .now { try? await Task.sleep(until: time, clock: .continuous) }
             guard !Task.isCancelled, let self else { return }
             self.stage = .idle
+            self.outputReturns = nil
             self.isSettling = false
             self.onSettled()
         }
