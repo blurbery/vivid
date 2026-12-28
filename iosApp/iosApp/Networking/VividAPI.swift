@@ -619,19 +619,22 @@ actor VividAPI {
     }
 }
 
-/// A watched mark the server has accepted, and whose it is. By the time it's
-/// heard another profile may be in use.
+/// A watched mark the server has accepted: the viewer's own, or a title that
+/// finished playing, which is told as each one is saved and not only once the
+/// player closes. The same mark can be told more than once.
 struct WatchedMarkChange: Sendable {
     /// A film, series, season or episode.
     let contentId: String
     let played: Bool
-    let serverId: String
-    let profileId: String
+    /// Whose mark it is. The app can be on another server or profile by the
+    /// time it's heard.
+    var serverId: String?
+    var profileId: String?
 
-    static func post(contentId: String, played: Bool, auth: CapturedOrdinaryRequestAuth) {
-        guard let profile = auth.profileId else { return }
-        NotificationCenter.default.post(name: .watchedMarkDidChange, object: WatchedMarkChange(
-            contentId: contentId, played: played, serverId: auth.account.serverId, profileId: profile))
+    static func post(contentId: String, played: Bool, auth: CapturedOrdinaryRequestAuth?) {
+        let change = WatchedMarkChange(contentId: contentId, played: played, serverId: auth?.account.serverId,
+                                       profileId: auth?.profileId)
+        NotificationCenter.default.post(name: .watchedMarkDidChange, object: change)
     }
 }
 

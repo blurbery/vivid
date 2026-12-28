@@ -814,8 +814,9 @@ final class LiveStore {
             })
         }
         observe(.watchedMarkDidChange) { store, notification in
-            guard let mark = notification.object as? WatchedMarkChange else { return }
-            store.setWatched(mark.contentId, mark.played, by: LiveScope(server: mark.serverId, profile: mark.profileId))
+            // A mark that can't say whose it is could be another profile's.
+            guard let mark = notification.object as? WatchedMarkChange, let server = mark.serverId, let profile = mark.profileId else { return }
+            store.setWatched(mark.contentId, mark.played, by: LiveScope(server: server, profile: profile))
         }
         // Tonight's Film goes by the device's own evening, and a new time puts
         // the channel somewhere else.
