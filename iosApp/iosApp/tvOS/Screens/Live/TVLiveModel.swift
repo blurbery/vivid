@@ -281,7 +281,8 @@ final class TVLiveModel {
     /// Keeps the box on screen while nobody presses anything. A later title
     /// comes closer as time passes; once it's as near the now line as titles
     /// come to rest, the guide moves back with the clock, so on screen the
-    /// title stays exactly where it is until it starts.
+    /// title stays exactly where it is. Once the guide is back at now, it
+    /// drifts the last stretch to the line and starts there.
     private func keepInView() {
         guard let focus, !isLanding else { return }
         var target = Navigation.offset(for: focus, from: canvas.offset, in: guide, metrics: canvas.metrics, viewport: viewport)

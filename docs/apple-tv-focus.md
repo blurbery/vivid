@@ -508,7 +508,8 @@ After the menu closes it is on the menu's channel; after a channel is removed, o
 When a title ends, its row moves on without the box moving; when the focused later title starts, it becomes what's on now and the box goes with it to its channel.
 The same check runs before each step and whenever the rows are read again, including after hours in the background.
 A later title that keeps the box drifts towards the now line with the evening.
-Once it is 84 points past the line, where titles come to rest, the guide moves back with the clock, less than a point at a time and never during a glide, so the box stays where it is on screen until its title starts.
+Once it is 84 points past the line, where titles come to rest, the guide moves back with the clock, less than a point at a time and never during a glide, so the box stays where it is on screen.
+With the guide back at now it drifts the last stretch to the line, and its title starts there.
 Coming back from full screen, the page claims focus for the guide again.
 
 With VoiceOver running the drawn guide gives way to `TVLiveAccessibleList`: one ordinary button for each channel, which says what's on and how long is left and carries the menu's rows as named actions, followed by the channel's next three titles and Add Channel.
