@@ -16,6 +16,10 @@ import AVKit
 /// single writes on main. The source-transition lock keeps those holds from
 /// interleaving with a write in progress. It is always taken before the cache
 /// lock, and the platform write runs with it held and the cache lock released.
+///
+/// A picture that doesn't fill the screen can put display writes off as well
+/// (`setDeferred`). What the stream asks for is still kept, so ending that
+/// makes one correct write in the middle of playback.
 final class VividPlayerDisplayCriteria: @unchecked Sendable {
     /// What one platform write asks the display for.
     struct Request: Equatable {
@@ -79,6 +83,7 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
         var epoch: UInt64 = 0
         var earlySnapshotWanted = false
         var applyScheduled = false
+        var deferred = false
     }
 
     private let transitionLock = NSLock()
@@ -205,9 +210,19 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
     }
 
     /// The epoch to write against when this file still wants an early write.
+    /// None while writes are put off, which leaves the early one to be taken
+    /// if that ends first.
     func earlySnapshotEpoch() -> UInt64? {
         inputsLock.lock(); defer { inputsLock.unlock() }
-        return state.earlySnapshotWanted && state.held ? state.epoch : nil
+        return state.earlySnapshotWanted && state.held && !state.deferred ? state.epoch : nil
+    }
+
+    /// Puts display writes off, or allows them again. After allowing them the
+    /// caller schedules a cached apply.
+    func setDeferred(_ deferred: Bool) {
+        transitionLock.lock(); defer { transitionLock.unlock() }
+        inputsLock.lock(); defer { inputsLock.unlock() }
+        state.deferred = deferred
     }
 
     /// At most one early write per file, however often video reconfigures.
@@ -250,19 +265,20 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
     func commitEarly(_ request: Request, epoch: UInt64, write: (Request) -> Bool, applied: () -> Void) {
         transitionLock.lock(); defer { transitionLock.unlock() }
         inputsLock.lock()
-        let current = state.epoch == epoch && state.held
+        let current = state.epoch == epoch && state.held && !state.deferred
         inputsLock.unlock()
         guard current else { return }
         if write(request) { applied() }
     }
 
-    /// One merged write from the cached inputs. Nothing is written while held.
+    /// One merged write from the cached inputs. Nothing is written while held
+    /// or put off.
     func runCachedApply(write: (Request) -> Void) {
         transitionLock.lock(); defer { transitionLock.unlock() }
         inputsLock.lock()
         // Changes that arrive during the write schedule a fresh pass.
         state.applyScheduled = false
-        guard !state.held else {
+        guard !state.held, !state.deferred else {
             inputsLock.unlock()
             return
         }
@@ -455,6 +471,8 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
     /// The criteria this bridge last wrote, shared by every core so a new
     /// episode recognises the mode already on the HDMI link. Main thread only.
     nonisolated(unsafe) private static var writtenIdentity: WrittenIdentity?
+    /// The request behind it, for asking for the same range at another rate.
+    nonisolated(unsafe) private static var writtenRequest: Request?
 
     /// Test seam: when set, writes and clears go to this stand-in instead of
     /// the window's display manager. The app never sets it.
@@ -466,6 +484,7 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
     /// Test seam: forgets the shared identity without touching any display.
     static func forgetWrittenIdentityForTesting() {
         writtenIdentity = nil
+        writtenRequest = nil
     }
 
     private static func displayManager(for window: UIWindow) -> DisplayManagerAccess {
@@ -499,6 +518,7 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
         if identity == writtenIdentity, manager.preferredCriteria() != nil { return true }
         manager.setPreferredCriteria(AVDisplayCriteria(refreshRate: rate, formatDescription: format.hint))
         writtenIdentity = identity
+        writtenRequest = request
         return true
         #else
         return false
@@ -518,6 +538,17 @@ final class VividPlayerDisplayCriteria: @unchecked Sendable {
         guard writtenIdentity != nil || manager.preferredCriteria() != nil else { return }
         manager.setPreferredCriteria(nil)
         writtenIdentity = nil
+        writtenRequest = nil
+    }
+
+    /// Asks for the last written criteria again at `rate`, so the TV keeps
+    /// its range and changes only its refresh rate. Returns whether anything
+    /// was asked for: nothing is when no title has set the display, or its
+    /// rate is already about `rate`, or it named none.
+    static func returnRefreshRate(to rate: Double, window: UIWindow?) -> Bool {
+        guard var request = writtenRequest, request.rate > 0, abs(request.rate - rate) >= 1 else { return false }
+        request.rate = rate
+        return commit(request, matchContentEnabled: true, window: window)
     }
 
     /// Dolby Vision is requested without a capability check. A hint that
