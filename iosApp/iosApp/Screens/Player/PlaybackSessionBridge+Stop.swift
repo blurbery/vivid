@@ -57,7 +57,7 @@ extension PlaybackSessionBridge {
             jellyfinPlayback = nil
             sessionId = nil
             currentSession = nil
-            return await seeThrough { [self] in
+            return await seeThrough(Task { [self] in
                 defer { finishJellyfinTransition() }
                 _ = await earlierWrite?.value
                 if !reportsPosition {
@@ -77,14 +77,14 @@ extension PlaybackSessionBridge {
                     outcome = .transientFailure
                 }
                 return await writeJellyfinCompletion(after: outcome, contentId: completedContentId, playback: playback)
-            }
+            })
         }
 
         if let playback = embyPlayback {
             embyPlayback = nil
             sessionId = nil
             currentSession = nil
-            return await seeThrough { [self] in
+            return await seeThrough(Task { [self] in
                 _ = await earlierWrite?.value
                 do {
                     if !reportsPosition {
@@ -97,7 +97,7 @@ extension PlaybackSessionBridge {
                     return .transientFailure
                 }
                 return await writeCompletion(after: .success, contentId: completedContentId, playback: playback)
-            }
+            })
         }
 
         // Silo. Everything session-scoped is cleared before the first await.
@@ -113,7 +113,7 @@ extension PlaybackSessionBridge {
         emittedOrphanedSessionWarning = false
 
         let leavesNoTrace = leavesNoTrace
-        return await seeThrough { [self] in
+        return await seeThrough(Task { [self] in
             _ = await earlierWrite?.value
             if let replacedSessionId, replacedSessionId != sid {
                 stopStaleSession(replacedSessionId)
@@ -179,14 +179,13 @@ extension PlaybackSessionBridge {
             TVTopShelfContentProvider.topShelfContentDidChange()
             #endif
             return await writeCompletion(after: finalWrite, contentId: pendingCompletion(), playback: nil, completions: completions)
-        }
+        })
     }
 
     /// Finishes what ends a session even if the load that began it has been
     /// overtaken: a cancelled stop leaves the stream open on the server until
     /// it times out.
-    private func seeThrough(_ work: @escaping () async -> PlaybackProgressReportResult) async -> PlaybackProgressReportResult {
-        let task = Task { await work() }
+    private func seeThrough(_ task: Task<PlaybackProgressReportResult, Never>) async -> PlaybackProgressReportResult {
         stopping = task
         return await task.value
     }
