@@ -124,7 +124,7 @@ struct LiveWideHeadline: View {
             }
             LiveWideLogo(title: programme.title.title, image: resolved.logo, area: layout.logoArea,
                          maxWidth: layout.logoMaxWidth, compact: compact)
-            LiveWideLine(text: LiveWideText.subtitle(programme),
+            LiveWideLine(text: LiveGuideText.detail(programme),
                          style: VividTextStyle(size: compact ? 16 : 18, weight: .semibold), colour: .vividTextStrong)
                 .padding(.top, compact ? 10 : 14)
             LiveWideWhen(programme: programme, now: now, style: VividTextStyle(size: compact ? 14 : 16, weight: .medium))
@@ -176,12 +176,12 @@ private struct LiveWideWhen: View {
         let playback = LivePlayback.shared
         guard playback.programme?.id == programme.id else {
             // Nothing is playing: this is what's on.
-            let left = LiveWideText.left(minutes: LiveWideText.minutesLeft(of: programme, at: now))
-            return "\(LiveWideText.range(programme)) · \(left)"
+            let left = LiveGuideText.left(minutes: LiveGuideText.minutesLeft(programme, at: now))
+            return "\(LiveGuideText.range(programme)) · \(left)"
         }
         if playback.isPaused { return String(localized: "Paused") }
-        let left = LiveWideText.left(minutes: playback.minutesLeft)
-        return playback.isWithTimetable ? "\(LiveWideText.range(programme)) · \(left)" : left
+        let left = LiveGuideText.left(minutes: playback.minutesLeft)
+        return playback.isWithTimetable ? "\(LiveGuideText.range(programme)) · \(left)" : left
     }
 }
 

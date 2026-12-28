@@ -291,10 +291,10 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
     }
 
     /// Nothing has focus on a touch screen, so the one box marks what's
-    /// playing.
+    /// playing. The drawing's own playing mark, a play symbol beside the
+    /// name, is Apple TV's and stays off here.
     private func applyTuned(animated: Bool) {
         let tuned = content.tunedChannelID.flatMap { id in content.channels.contains { $0.channel.id == id } ? id : nil }
-        canvas.tunedChannelID = tuned
         canvas.setFocus(tuned.map { .channel($0) }, animated: animated)
         for (id, element) in channelElements {
             element.accessibilityTraits = id == tuned ? [.button, .selected] : .button
@@ -568,7 +568,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
             let id = entry.channel.id
             let element = channelElements[id] ?? LiveWideGuideElement(accessibilityContainer: self)
             element.accessibilityLabel = entry.channel.name
-            element.accessibilityTraits = id == canvas.tunedChannelID ? [.button, .selected] : .button
+            element.accessibilityTraits = id == content.tunedChannelID ? [.button, .selected] : .button
             element.frame = { [weak self] in self?.canvas.frame(of: .channel(id)).flatMap { self?.convert($0, from: self?.canvas) } }
             element.value = { [weak self] in self?.spokenValue(for: id, status: entry.status) }
             element.activate = { [weak self] in self?.onRequest?(.channel(id)) }
