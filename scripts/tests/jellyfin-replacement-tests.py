@@ -22,11 +22,12 @@ state = source[source.index('    var embyPlayback:'):source.index('    func repo
 methods = '\n'.join(method(marker) for marker in [
     '    func startSession(', '    func startSession(_ request:', '    func resolveStart(',
     '    private func validateHandoffSource(', '    func resolvedStartPosition(',
-    '    func stopSession(', '    func reportProgress(',
+    '    func stopSession(', '    private func seeThrough(', '    func reportProgress(',
     '    func adoptSession(', '    private static func usableResumePosition(',
     '    static func editions(of detail:', '    static func offeredVersions(',
     '    static func startsOver(',
     '    private func initialVersion(', '    func adoptJellyfinPlayback('])
+methods += '\n' + method('    func beginViewing(', (player / 'PlaybackSessionBridge+Editions.swift').read_text())
 rules = (player / 'PlaybackSessionBridge+Rules.swift').read_text()
 methods += '\n' + '\n'.join(method(marker, rules) for marker in [
     '    static func trackIndexesApply(', '    static func startingAudioOrdinal('])
@@ -210,8 +211,11 @@ actor Bridge {
     var progressWriteTail: Task<PlaybackProgressReportResult, Never>?
     let logger = Logger()
     var sessionId: String? {
-        didSet { if sessionId != oldValue { progressCompletions = ProgressCompletions() } }
+        didSet { if sessionId != oldValue, !leavesNoTrace { progressCompletions = ProgressCompletions() } }
     }
+    var leavesNoTrace = false
+    var startsNewViewing = false
+    var stopping: Task<PlaybackProgressReportResult, Never>?
     PRODUCTION_COMPLETIONS
     var progressCompletions = ProgressCompletions()
     var currentSession: PlaybackSessionResponse?
