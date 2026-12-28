@@ -76,6 +76,10 @@ struct LiveGuideMetrics: Equatable, Sendable {
     var blockFocusBottom: CGFloat
     /// The guide fades to black over this much at its bottom edge.
     var bottomFade: CGFloat
+    /// Whether what's behind the guide shows through it. On Apple TV the
+    /// artwork carries on down behind the hours, so later titles and hours
+    /// are clipped at the now line there instead of sliding under black.
+    var showsThrough: Bool = false
 
     /// How far ahead the guide goes: `LiveStore.hoursAhead`, repeated here
     /// so sizes can be worked out off the main actor.
@@ -92,7 +96,7 @@ struct LiveGuideMetrics: Equatable, Sendable {
         crossDistance: 120, fadeWidth: 56, waitHeight: 380,
         pointsPerMinute: 5.5, gap: 12, tinyWidth: 110, fitsShortTitles: true,
         rowsTopInset: 9, rowsBottomInset: 28,
-        blockFocusTop: -1, blockFocusBottom: -1, bottomFade: 28
+        blockFocusTop: -1, blockFocusBottom: -1, bottomFade: 28, showsThrough: true
     )
 
     /// iPad, for a page this wide.

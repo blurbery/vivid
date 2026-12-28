@@ -113,6 +113,11 @@ final class LiveGuideCanvas: UIView {
     let marksContainer = UIView()
     private let cornerBackground = UIView()
     private let cornerFade = CAGradientLayer()
+    /// Right of the now line, for a guide that shows what's behind it. Their
+    /// bounds start at the line, so what's in them keeps its place.
+    private let eveningClip = UIView()
+    private let marksClip = UIView()
+    private let marksMask = CAGradientLayer()
     private let clockLabel: LiveGuideLabel
     private let bottomFade = CAGradientLayer()
     private(set) var addCell: LiveGuideAddCell?
@@ -157,8 +162,9 @@ final class LiveGuideCanvas: UIView {
         isMirrored = mirrored
         clockLabel = LiveGuideLabel(mirrored: mirrored)
         super.init(frame: .zero)
-        backgroundColor = .black
-        isOpaque = true
+        let showsThrough = metrics.showsThrough
+        backgroundColor = showsThrough ? .clear : .black
+        isOpaque = !showsThrough
         clipsToBounds = true
         isUserInteractionEnabled = false
         isAccessibilityElement = false
@@ -168,17 +174,26 @@ final class LiveGuideCanvas: UIView {
         addSubview(content)
         rowsClip.clipsToBounds = true
         header.clipsToBounds = true
-        header.backgroundColor = .black
+        header.backgroundColor = showsThrough ? .clear : .black
         pinnedBackground.backgroundColor = .black
         cornerBackground.backgroundColor = .black
         for view in [stripContainer, pinnedContainer, marksContainer] { view.liveGuidePin() }
         content.addSubview(rowsClip)
         content.addSubview(header)
-        rowsClip.addSubview(stripContainer)
-        rowsClip.addSubview(pinnedBackground)
+        if showsThrough {
+            eveningClip.clipsToBounds = true
+            marksClip.clipsToBounds = true
+            eveningClip.addSubview(stripContainer)
+            marksClip.addSubview(marksContainer)
+            rowsClip.addSubview(eveningClip)
+            header.addSubview(marksClip)
+        } else {
+            rowsClip.addSubview(stripContainer)
+            rowsClip.addSubview(pinnedBackground)
+            header.addSubview(marksContainer)
+            header.addSubview(cornerBackground)
+        }
         rowsClip.addSubview(pinnedContainer)
-        header.addSubview(marksContainer)
-        header.addSubview(cornerBackground)
         header.addSubview(clockLabel)
 
         let black = UIColor.black.cgColor
@@ -192,7 +207,15 @@ final class LiveGuideCanvas: UIView {
             fade.zPosition = 5
         }
         pinnedContainer.layer.addSublayer(rowsFade)
-        header.layer.addSublayer(cornerFade)
+        if showsThrough {
+            // The hours fade themselves out, so the artwork doesn't darken.
+            marksMask.startPoint = CGPoint(x: 0, y: 0.5)
+            marksMask.endPoint = CGPoint(x: 1, y: 0.5)
+            marksMask.colors = [black, black, black]
+            marksClip.layer.mask = marksMask
+        } else {
+            header.layer.addSublayer(cornerFade)
+        }
         spine.backgroundColor = LiveGuideTone.white(LiveGuideTone.spine).cgColor
         spine.zPosition = 6
         pinnedContainer.layer.addSublayer(spine)
@@ -534,6 +557,15 @@ final class LiveGuideCanvas: UIView {
         pinnedBackground.frame = CGRect(x: 0, y: 0, width: metrics.pinnedWidth, height: rowsClip.bounds.height)
         cornerBackground.frame = CGRect(x: 0, y: 0, width: metrics.pinnedWidth, height: top)
         cornerFade.frame = CGRect(x: metrics.pinnedWidth, y: 0, width: metrics.fadeWidth, height: top)
+        let evening = CGRect(x: metrics.pinnedWidth, y: 0, width: eveningWidth, height: rowsClip.bounds.height)
+        eveningClip.frame = evening
+        eveningClip.bounds = evening
+        let hours = CGRect(x: metrics.pinnedWidth, y: 0, width: eveningWidth, height: top)
+        marksClip.frame = hours
+        marksClip.bounds = hours
+        marksMask.frame = hours
+        let faded = eveningWidth > 0 ? min(1, metrics.fadeWidth / eveningWidth) : 0
+        marksMask.locations = [0, NSNumber(value: faded * 0.12), NSNumber(value: faded)]
         bottomFade.isHidden = metrics.bottomFade <= 0
         bottomFade.frame = CGRect(x: 0, y: size.height - metrics.bottomFade, width: size.width, height: metrics.bottomFade)
     }
@@ -561,8 +593,25 @@ final class LiveGuideCanvas: UIView {
         if scrolled != isScrolled {
             isScrolled = scrolled
             LiveGuideMotion.fade(rowsFade, to: scrolled ? 1 : 0, animated: true, duration: 0.25)
-            LiveGuideMotion.fade(cornerFade, to: scrolled ? 1 : 0, animated: true, duration: 0.25)
+            if metrics.showsThrough {
+                fadeHours(scrolled)
+            } else {
+                LiveGuideMotion.fade(cornerFade, to: scrolled ? 1 : 0, animated: true, duration: 0.25)
+            }
         }
+    }
+
+    /// Hours that have slid up to the now line fade out beside it.
+    private func fadeHours(_ scrolled: Bool) {
+        let black = UIColor.black.cgColor
+        let edge = scrolled ? UIColor.black.withAlphaComponent(0).cgColor : black
+        let colours = [edge, edge, black]
+        let change = CABasicAnimation(keyPath: "colors")
+        change.fromValue = marksMask.presentation()?.colors ?? marksMask.colors
+        change.toValue = colours
+        change.duration = 0.25
+        marksMask.colors = colours
+        marksMask.add(change, forKey: "colors")
     }
 
     func stripPosition(at offset: CGPoint, drift: CGFloat) -> CGPoint {

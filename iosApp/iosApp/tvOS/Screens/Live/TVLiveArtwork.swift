@@ -3,14 +3,14 @@ import SwiftUI
 
 /// The picture behind the words on Live: the title's main backdrop, never an
 /// episode's still. It runs the width of the screen down to the guide, with
-/// its subject between the words and the preview, and fades out under the
-/// words and towards the guide.
+/// its subject between the words and the preview, fades out under the words,
+/// and carries on behind the guide's clock and hours into its first row.
 struct TVLiveArtwork: View {
     /// The title the box has rested on. Nil fades the picture out.
     let title: LiveTitle?
 
-    /// Down to the guide's first row, which is black behind the names.
-    static let size = CGSize(width: 1920, height: 556)
+    /// Down to just inside the guide's first row, where it has faded to black.
+    static let size = CGSize(width: 1920, height: 620)
 
     private struct Picture: Equatable {
         let id: String
@@ -58,7 +58,8 @@ struct TVLiveArtwork: View {
         .clipped()
         .opacity(0.86)
         .mask {
-            LinearGradient(stops: [.init(color: .black, location: 0.5), .init(color: .clear, location: 1)],
+            LinearGradient(stops: [.init(color: .black, location: 0.5), .init(color: .black.opacity(0.42), location: 0.79),
+                                   .init(color: .black.opacity(0.13), location: 0.92), .init(color: .clear, location: 1)],
                            startPoint: .top, endPoint: .bottom)
         }
         .mask {

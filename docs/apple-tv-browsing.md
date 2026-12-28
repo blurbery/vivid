@@ -617,7 +617,8 @@ A series channel that still has the series' own name leaves the name out, since 
 An unwatched episode's name and description are covered here, in the guide's rows and in the VoiceOver list wherever Hide Episode Spoilers covers them, and the page follows the setting when it changes.
 The preview sits top right, 720 by 405 points, black and empty until something is chosen.
 Behind both is the title's main backdrop, never an episode's still, the width of the screen with its subject between the words and the preview.
-The subject is found with the same face, person and saliency search the Spotlight uses, and the picture fades out under the words and towards the guide.
+The subject is found with the same face, person and saliency search the Spotlight uses, and the picture fades out under the words.
+It carries on down behind the clock and hours and fades to black inside the first row, so on Apple TV the guide is clear where the iPad and iPhone Duo one is black.
 The guide fills the lower half.
 
 The guide is divided by the now line.
