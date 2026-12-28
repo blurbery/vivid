@@ -218,7 +218,7 @@ struct LiveEditSheet: View {
                     .toolbar { VividSheetCloseItem { dismiss() } }
             }
         }
-        .liveGlassSheet(startsTall: true)
+        .vividGlassSheet()
         .task(id: attempts) {
             failed = false
             do {
@@ -295,7 +295,7 @@ struct LiveProgrammeSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { VividSheetCloseItem { dismiss() } }
         }
-        .liveGlassSheet()
+        .vividGlassSheet()
     }
 
     /// An episode's number and name, or a film's year and genres.

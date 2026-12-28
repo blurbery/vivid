@@ -99,7 +99,7 @@ struct LiveAddSheet: View {
                 }
             }
         }
-        .liveGlassSheet(startsTall: true)
+        .vividGlassSheet()
         .task(id: search.kind) { search.catalogue.show(search.kind, query: search.trimmed) }
         .task(id: search.trimmed) {
             // Typing asks once it pauses, not for every letter.
