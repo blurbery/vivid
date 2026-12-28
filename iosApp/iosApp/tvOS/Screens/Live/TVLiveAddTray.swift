@@ -9,7 +9,7 @@ struct TVLiveAddTray: View {
     var focus: FocusState<TVLivePage.Target?>.Binding
 
     @State private var store = LiveStore.shared
-    @State private var searchText = ""
+    @State private var searchRequest = 0
 
     private var catalogue: LiveCatalogue { model.catalogue }
 
@@ -35,7 +35,6 @@ struct TVLiveAddTray: View {
                 kinds
             } else {
                 Button {
-                    searchText = ""
                     model.search("")
                 } label: {
                     HStack(spacing: 12) {
@@ -58,30 +57,27 @@ struct TVLiveAddTray: View {
         }
         .frame(height: 60)
         .focusSection()
+        // Coming up from the tiles lands on the kind that's showing, not on
+        // whichever control is nearest.
+        .defaultFocus(focus, model.query.isEmpty ? .kind(model.kind) : .clearSearch, priority: .userInitiated)
     }
 
-    /// The round search control is a text field under its symbol, so a
-    /// press brings up the system keyboard.
+    /// A press on the round search control brings up the system keyboard.
     private var searchField: some View {
-        let isFocused = focus.wrappedValue == .search
-        return ZStack {
-            TVLiveGlass(shape: Circle(), ring: model.ring, isFocused: isFocused)
+        Button { searchRequest &+= 1 } label: {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 25, weight: .semibold))
-                .foregroundStyle(Color.vividTextPrimary)
-                .allowsHitTesting(false)
-            TextField(String(localized: "Search"), text: $searchText)
-                .textFieldStyle(.plain)
-                .foregroundStyle(Color.clear)
-                .tint(.clear)
-                .focused(focus, equals: .search)
-                .onSubmit { model.search(searchText) }
-                .accessibilityLabel(Text("Search"))
+                .frame(width: 60, height: 60)
         }
-        .frame(width: 60, height: 60)
-        .clipShape(Circle())
-        .scaleEffect(isFocused ? 1.06 : 1)
-        .animation(.timingCurve(0.22, 0.8, 0.24, 1, duration: 0.28), value: isFocused)
+        .buttonStyle(TVLiveGlassStyle(shape: Circle(), ring: model.ring))
+        .focused(focus, equals: .search)
+        .accessibilityLabel(Text("Search"))
+        .background {
+            TVLiveTextEntry(request: searchRequest, text: model.query, prompt: String(localized: "Search")) { text in
+                model.search(text)
+            }
+            .frame(width: 0, height: 0)
+        }
     }
 
     private var kinds: some View {

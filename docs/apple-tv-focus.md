@@ -500,7 +500,8 @@ The channel's menu, the picker and a channel's set-up are native focus zones of 
 Back works layer by layer: the set-up returns to the picker it came from, the picker to the guide, and the menu closes on Back or Left.
 When a zone opens or closes, the page sets focus once, on the next turn of the run loop, to what that zone owns: the menu's first row, the picker's first tile that isn't a channel yet (or the tile the set-up came from), Add to Live, or the guide.
 That is a programmatic move this guide allows, because the item that had focus has gone or been disabled.
-The picker's search and a channel's name are native text fields drawn as the mock-up's controls, so a press brings up the system keyboard.
+The picker's search and a channel's name are ordinary buttons, and a press brings up the system keyboard through a text field that is never a focus target (`TVLiveTextEntry`), so tvOS's white field platter never shows and focus is back on the button when the keyboard goes.
+Up from the tiles lands on the kind that's showing, the row's default focus, not on whichever control is nearest.
 
 The box never ends up on nothing.
 After the menu closes it is on the menu's channel; after a channel is removed, on the row that took its place, or the one before it, or Add Channel when none are left; after a move, on the moved channel.
@@ -511,9 +512,15 @@ Coming back from full screen, the page claims focus for the guide again.
 With VoiceOver running the drawn guide gives way to `TVLiveAccessibleList`: one ordinary button for each channel, which says what's on and how long is left and carries the menu's rows as named actions, followed by the channel's next three titles and Add Channel.
 A guide with two axes doesn't fit one adjustable element, which is why this path is a separate list.
 
-These were checked in the tvOS 27.2 simulator by showing the page in the app and driving `TVLiveModel` directly, because no remote input could be sent to the Apple TV simulator from the tools available: the box's moves and scrolling, the menu, the picker, the set-up, adding, removing, moving and shuffling a channel, titles ending under an open page, and coming back hours later.
-After each of those the focus engine still reported a focused item.
-Real presses and swipes, a held arrow's repeat, Select against a hold, focus moving through the menu, the picker and the set-up with the remote, and VoiceOver itself have not been tried on the simulator or on an Apple TV.
+These were checked in the tvOS 27.2 simulator on 28 December 2026 with real remote button presses, sent by a UI test to the app running on a stand-in library with no player behind the preview.
+Single presses of each arrow stepped once; arrows held for 1.2 to 2.5 seconds stepped at the press and then every 0.13 seconds, and stopped at the release with no step after it; Up held from a lower row stopped in the top menu.
+A short Select played the channel and a one-second Select opened the menu with no press following it, from a channel and from a later title.
+Down moved through the menu, and Menu and Left each closed it with the box back on its channel.
+Menu on the guide went to the top menu with nothing playing and asked for full screen with something playing, and Down from the top menu landed on the first channel.
+Add Channel opened the picker on the first tile that wasn't a channel, Right moved along the tiles, Up landed on the showing kind, the search control and Name each brought up the system keyboard and took focus back after Menu, and Add to Live returned focus to the guide on the new row.
+Menu left the set-up for the picker and the picker for the guide.
+The same pages were also driven through `TVLiveModel` with the focus engine's focused item read after each change: titles ending under an open page, the focused later title starting, coming back hours later, and moving, shuffling and removing channels all left the guide focused.
+Swipes on the clickpad, a physical Siri Remote and Apple TV, VoiceOver itself, and closing full screen (the player isn't part of this page) have not been tried.
 
 ## References
 

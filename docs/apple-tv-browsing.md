@@ -1095,6 +1095,11 @@ Before treating a revision as device-verified, record its exact commit, Apple TV
 Check cold/warm startup, multiple accounts, manual sign-out, optional PINs, spotlight cycling, Continue Watching returns, the Library row and its rearranging, library pages, sort/filter changes, paging beyond seventy items, reverse scrolling, cache clearing and Settings navigation.
 The changed shared code also needs iOS validation; the current tvOS build does not cover those platforms.
 
+The Live page was checked in the tvOS 27.2 simulator only, on 28 December 2026, on a stand-in library with no player behind the preview, and each scene was compared with the approved mock-up at the same size.
+With `-perfHitchLog`, two 22-second runs of a step every 0.13 seconds (Right and Left, then Down and Up) reported no late frames in about 1,700 and 1,500 frames; an earlier build dropped two or three single frames at the start of the sideways run.
+Opening the picker for the first time cost one frame 40 to 70 milliseconds late.
+These are a Mac's numbers, with nothing decoding video above the guide, and say nothing yet about an Apple TV.
+
 Read [focus ownership rules](apple-tv-focus.md) before changing navigation.
 Preserve series season/episode focus, context-menu restoration, and cancellation of obsolete artwork work.
 

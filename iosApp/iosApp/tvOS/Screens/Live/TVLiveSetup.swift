@@ -13,7 +13,7 @@ struct TVLiveSetup: View {
         case commit, name, order, unwatched, tonightsFilm
     }
 
-    @State private var name = ""
+    @State private var nameRequest = 0
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -55,7 +55,6 @@ struct TVLiveSetup: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onExitCommand { model.leaveDesk() }
-        .onAppear { name = setup.options.name ?? setup.draft.candidate.name }
     }
 
     private static func onOff(_ isOn: Bool) -> String {
@@ -71,6 +70,8 @@ struct TVLiveSetup: View {
                 if let value {
                     Text(verbatim: value)
                         .font(.system(size: 26, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .opacity(0.65)
                 }
             }
@@ -80,39 +81,21 @@ struct TVLiveSetup: View {
         .disabled(model.isLanding)
     }
 
-    /// The name is a text field in a row's clothes, so a press brings up
-    /// the system keyboard. An empty name keeps the source's own.
+    /// A press on Name brings up the system keyboard. An empty name keeps
+    /// the one it had.
     private var nameRow: some View {
-        let isFocused = focus.wrappedValue == .option(.name)
-        return HStack(spacing: 24) {
-            Text("Name")
-                .font(.system(size: 29, weight: .semibold))
-                .layoutPriority(1)
-            TextField(setup.draft.candidate.name, text: $name)
-                .textFieldStyle(.plain)
-                .font(.system(size: 26, weight: .medium))
-                .multilineTextAlignment(.trailing)
-                .foregroundStyle(Color.vividSecondaryText)
-                // The field keeps a margin of its own inside its edge.
-                .padding(.trailing, -Self.fieldMargin)
-                .focused(focus, equals: .option(.name))
-                .onSubmit { commitName() }
-                .accessibilityLabel(Text("Name"))
+        row(.name, String(localized: "Name"), value: setup.options.name ?? setup.draft.candidate.name) {
+            nameRequest &+= 1
         }
-        .foregroundStyle(isFocused ? Color.white : Color.vividTextStrong)
-        .padding(.horizontal, 28)
-        .frame(height: 74)
-        .background { RowBackground(ring: model.ring, isFocused: isFocused) }
-    }
-
-    private static let fieldMargin: CGFloat = 32
-
-    private func commitName() {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let own = setup.draft.candidate.name
-        if trimmed.isEmpty { name = setup.options.name ?? own }
-        model.set { options in
-            if !trimmed.isEmpty { options.name = trimmed == own ? nil : trimmed }
+        .background {
+            TVLiveTextEntry(request: nameRequest, text: setup.options.name ?? setup.draft.candidate.name,
+                            prompt: String(localized: "Channel Name", comment: "Prompt for naming a Live channel")) { text in
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return }
+                let own = setup.draft.candidate.name
+                model.set { $0.name = trimmed == own ? nil : trimmed }
+            }
+            .frame(width: 0, height: 0)
         }
     }
 
