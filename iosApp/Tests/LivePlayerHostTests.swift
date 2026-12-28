@@ -204,13 +204,18 @@ final class LivePlayerHostTests: XCTestCase {
         let player = try XCTUnwrap(channel.playback.player)
         // One long pause, so the clip can't end in the middle of the test.
         player.vividPlaybackController.pause()
+        // A few frames can still play before the pause lands.
+        var position = -1.0
+        for _ in 0..<40 where position != player.currentTime || player.vividEngine.state != .paused {
+            position = player.currentTime
+            try await Task.sleep(for: .milliseconds(500))
+        }
         let surface = try XCTUnwrap(surfaces(in: window).first)
         XCTAssertEqual(surfaces(in: window).count, 1)
         XCTAssertTrue(surface === player.vividEngine.surface)
         let core = try XCTUnwrap(player.vividEngine.surface.core)
         let layer = try XCTUnwrap(core.sampleBufferDisplayLayer)
         let loads = channel.opened.count
-        let position = player.currentTime
         XCTAssertEqual(shown(surface, in: window).width, slot.width, accuracy: 1)
         XCTAssertEqual(shown(surface, in: window).minX, slot.minX, accuracy: 1)
         XCTAssertEqual(shown(surface, in: window).minY, slot.minY, accuracy: 1)
