@@ -60,6 +60,18 @@ actor LiveWorker {
     /// Channels that have been removed, so a read still under way doesn't
     /// put their line-ups back.
     private var forgotten: Set<String> = []
+    /// The latest watched marks, for a read that began before them. Its
+    /// answer may be older than they are.
+    private var marks: [Mark] = []
+    private var markCount = 0
+
+    private struct Mark {
+        let number: Int
+        let contentID: String
+        let watched: Bool
+        /// Set when it was a whole season.
+        var season: (series: String, number: Int)?
+    }
 
     init(scope: LiveScope, server: LiveServer, disk: LiveDiskCache) {
         self.scope = scope
@@ -87,6 +99,7 @@ actor LiveWorker {
     func refresh(_ channel: LiveChannel, showing: LiveTimeline?, movedAt: Date = .distantPast, force: Bool = false,
                  now: Date = Date()) async -> LiveReading? {
         forgotten.remove(channel.id)
+        var seen = markCount
         let known = await lineup(channel.id)
         // What's on by the titles known so far, for any new ones to follow.
         let before = showing?.renamed(channel) ?? known.map { timeline(channel, $0, now: now) }
@@ -109,7 +122,8 @@ actor LiveWorker {
                 channel.rotation = LiveRotation(line.titles)
                 channel.anchor = now
             }
-            let (pools, isPartial) = try await loadedPools(&line, channel, force: force || catchesUp, now: now)
+            var (pools, isPartial) = try await loadedPools(&line, channel, force: force || catchesUp, now: now)
+            while mark(&line, since: &seen) { (pools, isPartial) = try await loadedPools(&line, channel, force: false, now: now) }
             try Task.checkCancellation()
             if line != known { keep(line, for: channel.id) }
             let seconds = Int(now.timeIntervalSince1970)
@@ -199,10 +213,12 @@ actor LiveWorker {
     /// playing out first. Nil when its titles aren't known, so there's nothing
     /// on to follow.
     func changed(_ old: LiveChannel, to channel: LiveChannel, showing: LiveTimeline?, now: Date = Date()) async throws -> LiveReading? {
+        var seen = markCount
         guard var line = await lineup(old.id) else { return nil }
         let seconds = Int(now.timeIntervalSince1970)
         let before = showing ?? timeline(old, line, now: now)
-        let (pools, isPartial) = try await loadedPools(&line, channel, force: false, now: now)
+        var (pools, isPartial) = try await loadedPools(&line, channel, force: false, now: now)
+        while mark(&line, since: &seen) { (pools, isPartial) = try await loadedPools(&line, channel, force: false, now: now) }
         try Task.checkCancellation()
         keep(line, for: channel.id)
         var timeline = before.following(channel, pools: pools, now: seconds)
@@ -220,8 +236,11 @@ actor LiveWorker {
         return saved
     }
 
-    /// A channel being added or edited, with the line-up from its set-up.
-    func adopt(_ line: LiveLineup, for channelID: String) {
+    /// A channel being added or edited, with the line-up from its set-up and
+    /// how many marks that had seen.
+    func adopt(_ line: LiveLineup, for channelID: String, marks seen: Int) {
+        var line = line, seen = seen
+        _ = mark(&line, since: &seen)
         forgotten.remove(channelID)
         keep(line, for: channelID)
     }
@@ -263,6 +282,10 @@ actor LiveWorker {
             line.details = previous.details.filter { listed.contains($0.key) && now.timeIntervalSince($0.value.readAt) < Self.detailLifetime }
         }
         line.episodes.merge(listing.episodes) { _, new in new }
+        // The other way round, its episodes are read again to find out.
+        for index in line.titles.indices where line.titles[index].isWatched {
+            if line.episodes[line.titles[index].id]?.contains(where: { !$0.isWatched }) == true { line.titles[index].isWatched = false }
+        }
         line.applyDetails()
         // The length of films the list sent without one. One that still has
         // none is left out of the channel.
@@ -321,6 +344,7 @@ actor LiveWorker {
                 break
             }
             try await readEpisodes(&line, of: due, force: force, now: now)
+            line.followEpisodes()
             let made = pools(line, channel, sets: sets, now: now)
             guard !made.isEmpty else { break }
             loaded.merge(made) { _, new in new }
@@ -405,6 +429,7 @@ actor LiveWorker {
 
     /// Records a watched mark. Returns the channels it changes.
     func setWatched(_ contentID: String, _ watched: Bool, in channels: [LiveChannel]) async -> [String] {
+        note(contentID, watched)
         var changed: [String] = []
         var isKnown = false
         for channel in channels {
@@ -418,12 +443,31 @@ actor LiveWorker {
         // matters to a channel with episodes in it.
         guard !isKnown, channels.contains(where: { !(lineups[$0.id]?.episodes.isEmpty ?? true) }),
               let auth = try? await server.signIn(for: scope), let season = try? await server.season(contentID, auth) else { return changed }
+        note(contentID, watched, season: (season.seriesID, season.number))
         for channel in channels {
             guard var line = await lineup(channel.id),
                   line.setWatched(series: season.seriesID, season: season.number, watched) else { continue }
             keep(line, for: channel.id)
             changed.append(channel.id)
         }
+        return changed
+    }
+
+    private func note(_ contentID: String, _ watched: Bool, season: (series: String, number: Int)? = nil) {
+        markCount += 1
+        marks = marks.suffix(49) + [Mark(number: markCount, contentID: contentID, watched: watched, season: season)]
+    }
+
+    /// Makes the marks that arrived while `line` was being read. False when
+    /// it has them already.
+    private func mark(_ line: inout LiveLineup, since seen: inout Int) -> Bool {
+        var changed = false
+        for mark in marks where mark.number > seen {
+            let isNew = mark.season.map { line.setWatched(series: $0.series, season: $0.number, mark.watched) }
+                ?? line.setWatched(mark.contentID, mark.watched)
+            changed = changed || isNew
+        }
+        seen = markCount
         return changed
     }
 
@@ -452,6 +496,7 @@ actor LiveWorker {
     /// so changing one on the page waits for nothing.
     func draft(_ candidate: LiveCandidate, channel: LiveChannel, isNew: Bool, showing: LiveTimeline? = nil, now: Date) async throws -> LiveDraft {
         let isSeries = candidate.source.kind == .series
+        var seen = markCount
         let known = isNew ? nil : await lineup(channel.id)
         var channel = channel
         var line: LiveLineup
@@ -465,6 +510,7 @@ actor LiveWorker {
         }
         if isNew, !isSeries { channel.rotation = LiveRotation(line.titles) }
         _ = try await loadedPools(&line, channel, everything: true, force: isSeries && isEnding, now: now)
+        _ = mark(&line, since: &seen)
         // The edited channel keeps the titles it's showing until it's next
         // read, so opening the set-up never moves it.
         let current = isNew ? nil : showing ?? timeline(channel, line, now: now)
@@ -497,7 +543,7 @@ actor LiveWorker {
         return LiveDraft(
             candidate: candidate, titles: line.titles, episodes: episodes, count: isSeries ? episodes.count : line.titles.count,
             totalSeconds: line.totalSeconds, seed: channel.seed, anchor: channel.anchor, editing: isNew ? nil : channel,
-            openedAt: now, lineup: line, plans: plans
+            openedAt: now, lineup: line, marks: seen, plans: plans
         )
     }
 }

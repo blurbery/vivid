@@ -95,6 +95,8 @@ struct LiveDraft: Identifiable, Sendable {
     var scope: LiveScope?
     /// What the channel plays.
     var lineup: LiveLineup?
+    /// How many watched marks that had seen (`LiveWorker`).
+    var marks = 0
     /// The channel each choice of options would make, worked out while the
     /// set-up loads, so changing one waits for nothing.
     var plans: [LiveVariant: Plan] = [:]
@@ -141,6 +143,8 @@ struct LiveEnvironment: Sendable {
     var scope: @MainActor @Sendable () -> LiveScope?
     /// Whether the Live tab is on.
     var isOn: @MainActor @Sendable () -> Bool = { true }
+    /// Picks a new shuffle.
+    var seed: @MainActor @Sendable () -> UInt64 = { .random(in: .min ... .max) }
     var server: LiveServer
     var disk: LiveDiskCache
     /// The synced channel list.
@@ -415,10 +419,10 @@ final class LiveStore {
         document.set(channel)
         publishChannels()
         saveDocument()
-        let line = draft.lineup
+        let line = draft.lineup, marks = draft.marks
         endDraft()
         Task {
-            if let line { await worker.adopt(line, for: channel.id) }
+            if let line { await worker.adopt(line, for: channel.id, marks: marks) }
             followScope()
             if self.worker === worker { refresh(channel.id) }
         }
@@ -451,7 +455,7 @@ final class LiveStore {
             return
         }
         if let draft, draft.editing?.id == id, let line = draft.lineup, let plan = plan(draft, options) {
-            let timeline = renamed(plan.timeline, options), isPlayable = line.isPlayable
+            let timeline = renamed(plan.timeline, options), isPlayable = line.isPlayable, marks = draft.marks
             cancel(row)
             show(timeline, plan.window, in: row, emptyStatus: isPlayable ? .allWatched : .empty)
             document.set(timeline.channel)
@@ -460,7 +464,7 @@ final class LiveStore {
             endDraft()
             guard let worker else { return }
             Task {
-                await worker.adopt(line, for: id)
+                await worker.adopt(line, for: id, marks: marks)
                 followScope()
                 if self.worker === worker { refresh(id) }
             }
@@ -495,7 +499,7 @@ final class LiveStore {
         let row = row(id)
         var channel = row.pending ?? old
         guard LiveVariant(channel).mode != .inOrder else { return }
-        channel.seed = .random(in: .min ... .max)
+        channel.seed = environment.seed()
         // Another seed deals a studio's series into other sets, which have to
         // be read first.
         guard row.pending == nil, channel.rotation == nil, let timeline = row.timeline else {
@@ -548,7 +552,7 @@ final class LiveStore {
         let candidate = source == candidate.source ? candidate
             : LiveCandidate(source: source, name: candidate.name, posters: candidate.posters, photo: candidate.photo, count: candidate.count,
                             contents: candidate.contents)
-        let channel = LiveChannel(source: source, sourceName: candidate.name, seed: .random(in: .min ... .max), anchor: Self.wholeSecond())
+        let channel = LiveChannel(source: source, sourceName: candidate.name, seed: environment.seed(), anchor: Self.wholeSecond())
         return try await draft(candidate, channel, isNew: true)
     }
 

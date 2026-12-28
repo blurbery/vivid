@@ -259,6 +259,31 @@ final class LiveTimelineTests: XCTestCase {
         }
     }
 
+    /// Watched while the title before it is on, it isn't next after all. Seed
+    /// 40 is one that swaps its first two to keep one from playing twice.
+    func testATitleWatchedBeforeItsTurnDoesntPlay() throws {
+        let library = LiveSample(films: 12, series: 3), options = LiveOptions(unwatchedOnly: true)
+        for seed in 0..<400 {
+            for changesFirst in [false, true] {
+                var library = library
+                var timeline = library.timeline(seed: UInt64(seed), options: options, anchor: Self.now)
+                if changesFirst {
+                    library.lineup.titles.append(LiveSample.film("new", seconds: 6000))
+                    timeline = timeline.changing(to: library.pools(for: timeline.channel), now: Self.now)
+                }
+                let list = timeline.programmes(from: Self.date(30), to: Self.date(Self.day)), next = list[1].contentID
+                XCTAssertTrue(library.lineup.setWatched(next, true))
+                let after = timeline.changing(to: library.pools(for: timeline.channel), now: Self.now + 30)
+                    .programmes(from: Self.date(30), to: Self.date(Self.day))
+                let label = "Seed \(seed), \(next)"
+                XCTAssertEqual(after[0], list[0], label)
+                XCTAssertFalse(after.contains { $0.contentID == next }, label)
+                XCTAssertNotEqual(after[1].title.id, after[0].title.id, label)
+                XCTAssertTrue(zip(after, after.dropFirst()).allSatisfy { $0.end == $1.start }, label)
+            }
+        }
+    }
+
     /// Added while the last one is on, it's next, and not a whole series away.
     func testAnEpisodeAddedDuringTheLastOneFollowsIt() {
         for count in [1, 2, 7, 24] {
@@ -475,6 +500,19 @@ final class LiveTimelineTests: XCTestCase {
     private static func fromTheStart(_ timeline: LiveTimeline, days: Int) -> [LiveProgramme] {
         let start = Date(timeIntervalSince1970: TimeInterval(timeline.channel.start))
         return timeline.programmes(from: start, to: start.addingTimeInterval(TimeInterval(days * day)))
+    }
+}
+
+/// Shuffles for a store under test, the same ones every time.
+@MainActor
+final class LiveSeeds {
+    private var latest: UInt64
+
+    init(from first: UInt64 = 1) { latest = first &- 1 }
+
+    func next() -> UInt64 {
+        latest &+= 1
+        return latest
     }
 }
 

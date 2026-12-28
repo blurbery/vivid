@@ -181,8 +181,9 @@ struct LiveLine: Sendable {
     /// and each series from its next episode.
     ///
     /// `kept` is what still plays as it was: what's on, and in one case the
-    /// title after it. `onAir` is on now when that isn't one of these titles
-    /// at all, because an earlier change hasn't finished playing out.
+    /// title after it, as long as it still plays at all. `onAir` is on now
+    /// when that isn't one of these titles, because an earlier change hasn't
+    /// finished playing out.
     static func position(continuing old: LiveLine, with pool: LivePool, at time: Int, onAir: LiveProgramme? = nil) -> (position: LivePosition, kept: [Slot]) {
         let fresh = LiveLine(pool, LivePosition(time: 0))
         let keepsShuffle = pool.seed == old.pool.seed && pool.variant.mode == old.pool.variant.mode
@@ -190,12 +191,17 @@ struct LiveLine: Sendable {
         var kept = [old.slot(at: time)]
         // Part-way through two that changed places, the shuffle alone
         // couldn't say which had played. Another order has no such trouble.
-        if keepsShuffle, kept[0].index == 0, old.order(of: kept[0].round).isSwapped { kept.append(old.slot(at: kept[0].end)) }
+        let isSwapped = keepsShuffle && kept[0].index == 0 && old.order(of: kept[0].round).isSwapped
+        if isSwapped {
+            let next = old.slot(at: kept[0].end)
+            if pool.plays(next.item.contentID) { kept.append(next) }
+        }
         let last = kept[kept.count - 1]
         var position = LivePosition(time: last.end, lineup: pool.fingerprint)
         if keepsShuffle {
             position.round = last.round
-            position.after = old.entries(in: last.round).sorted(by: isBefore)[last.index].rank
+            // Of two that changed places, the first to play is second here.
+            position.after = old.entries(in: last.round).sorted(by: isBefore)[isSwapped ? 1 : last.index].rank
         } else {
             // A new shuffle.
             let isSameKind = pool.variant.mode == old.pool.variant.mode && pool.seed == old.pool.seed
@@ -477,7 +483,7 @@ struct LiveTimeline: Sendable {
 
     /// Where a change takes over from. When something is still playing out
     /// from the last change, that's as it ends.
-    private func carryingOn(from now: Int) -> Int {
+    private static func carryingOn(from now: Int, _ kept: [LiveProgramme]) -> Int {
         max(now, (kept.last.map { Int($0.end.timeIntervalSince1970) } ?? now) - 1)
     }
 
@@ -516,7 +522,19 @@ struct LiveTimeline: Sendable {
     func changing(to pools: [Int: LivePool], now: Int) -> LiveTimeline {
         var channel = channel
         var kept: [LiveProgramme] = self.kept.filter { $0.end.timeIntervalSince1970 > Double(now) }
-        let now = carryingOn(from: now)
+        var lines = lines
+        // The title after what's on may be kept too. One that no longer plays,
+        // such as a film that has just been watched, has no need to be, and
+        // everything after it comes that much sooner.
+        if channel.rotation == nil, kept.count == 2, let line = lines[0], let pool = pools[0], !pool.isEmpty,
+           line.pool.fingerprint != pool.fingerprint, channel.positions[0]?.lineup != pool.fingerprint, !pool.plays(kept[1].contentID),
+           kept[0].end.timeIntervalSince1970 > Double(now), kept[1].end.timeIntervalSince1970 == Double(line.position.time) {
+            kept.removeLast()
+            var position = line.position
+            position.time = Int(kept[0].end.timeIntervalSince1970)
+            lines[0] = LiveLine(line.pool, position)
+        }
+        let now = Self.carryingOn(from: now, kept)
         let onAir = channel.rotation.map { Self.turns(channel, $0, from: now, to: now + 1) }
         let current = channel.rotation.flatMap { rotation in
             onAir?.last { number in handover(to: number, rotation).map { $0.time <= now } ?? true }
@@ -560,7 +578,7 @@ struct LiveTimeline: Sendable {
     func handingOver(to channel: LiveChannel, pools: [Int: LivePool], now: Int) -> LiveTimeline {
         var channel = channel
         channel.positions = [:]
-        let moment = Date(timeIntervalSince1970: TimeInterval(now)), last = carryingOn(from: now)
+        let moment = Date(timeIntervalSince1970: TimeInterval(now)), last = Self.carryingOn(from: now, kept)
         var kept = programmes(from: moment, to: Date(timeIntervalSince1970: TimeInterval(last + 1)))
         if self.channel.rotation == nil, channel.rotation == nil, let line = lines[0], let pool = pools[0], !pool.isEmpty {
             let next = LiveLine.position(continuing: line, with: pool, at: last, onAir: self.kept.last { $0.end > moment })

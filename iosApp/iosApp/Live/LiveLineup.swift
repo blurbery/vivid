@@ -46,8 +46,9 @@ struct LiveLineup: Codable, Equatable, Sendable {
         return changed
     }
 
-    /// A series is watched when all of its episodes are.
-    private mutating func followEpisodes() {
+    /// A series is watched when all of its episodes are, whatever its own
+    /// mark says, so what's counted is what plays.
+    mutating func followEpisodes() {
         for index in titles.indices where titles[index].kind == .series {
             guard let list = episodes[titles[index].id], !list.isEmpty else { continue }
             titles[index].isWatched = list.allSatisfy(\.isWatched)
@@ -243,6 +244,8 @@ struct LivePool: Sendable {
     /// The same for the same titles and lengths, whatever order they came in.
     let fingerprint: UInt64
     let contentIDs: Set<String>
+
+    func plays(_ contentID: String) -> Bool { contentIDs.contains(contentID) }
 
     var isEmpty: Bool { singles.isEmpty && strands.isEmpty }
 
