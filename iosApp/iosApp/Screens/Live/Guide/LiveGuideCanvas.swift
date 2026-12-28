@@ -64,7 +64,7 @@ final class LiveGuideCanvas: UIView {
     /// What a title is called in the guide. A page that hides episode
     /// spoilers gives its own, and calls `redrawWords()` when the setting
     /// changes.
-    var titleFor: (LiveProgramme) -> String = LiveGuideText.title
+    var titleFor: @MainActor (LiveProgramme) -> String = LiveGuideText.title
 
     // MARK: Parts
 
