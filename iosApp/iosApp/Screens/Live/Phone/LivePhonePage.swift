@@ -57,7 +57,8 @@ struct LivePhonePage: View {
         return ZStack(alignment: .topLeading) {
             LivePhoneInfo(isShort: layout.isShort, guide: guide)
                 .frame(width: layout.info.width, height: layout.info.height, alignment: .topLeading)
-                .offset(x: layout.info.minX, y: layout.info.minY)
+                .padding(.leading, layout.info.minX)
+                .padding(.top, layout.info.minY)
                 .opacity(hidesInfo ? 0 : 1)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: hidesInfo)
                 .accessibilityHidden(hidesInfo)
@@ -76,7 +77,8 @@ struct LivePhonePage: View {
             .accessibilitySortPriority(1)
 
             preview(layout)
-                .offset(x: layout.preview.minX, y: layout.preview.minY)
+                .padding(.leading, layout.preview.minX)
+                .padding(.top, layout.preview.minY)
                 .accessibilitySortPriority(3)
 
             nowPill
@@ -87,59 +89,37 @@ struct LivePhonePage: View {
     // MARK: The preview
 
     private func preview(_ layout: LivePhoneLayout) -> some View {
-        let radius: CGFloat = layout.isShort ? 12 : 0
-        let isPlaying = playback.programme != nil
-        return Color.clear
+        Color.clear
             .frame(width: layout.preview.width, height: layout.preview.height)
-            .livePreviewSlot(cornerRadius: radius)
-            .overlay {
-                if layout.isShort {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(.white.opacity(0.14), lineWidth: 1)
-                        .allowsHitTesting(false)
-                } else if !isPlaying {
-                    // Empty, it's a black band between two hairlines.
-                    VStack {
-                        Color.white.opacity(0.09).frame(height: 1)
-                        Spacer()
-                        Color.white.opacity(0.09).frame(height: 1)
-                    }
-                    .allowsHitTesting(false)
-                }
+            .livePreviewSlot(cornerRadius: layout.isShort ? 12 : 0) {
+                LivePhonePreviewControls(isShort: layout.isShort)
             }
             .contentShape(Rectangle())
             .onTapGesture { playback.expand() }
-            .overlay(alignment: .bottomTrailing) {
-                if isPlaying {
-                    LivePhoneRoundButton(symbol: "arrow.down.left.and.arrow.up.right", isOverVideo: true) { playback.expand() }
-                        .accessibilityLabel("Full Screen")
-                        .padding(layout.isShort ? 6 : 12)
-                }
-            }
     }
 
     // MARK: Back to now
 
     private var nowPill: some View {
-        let isShown = guide.isTurned
-        return Button { guide.goHome() } label: {
-            Text("Now", comment: "Brings the Live guide's clock back to the time it is")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color.vividTextPrimary)
-                .padding(.horizontal, 22)
-                .frame(height: 48)
-                .vividGlass(in: Capsule())
-                .contentShape(Capsule())
+        ZStack {
+            if guide.isTurned {
+                Button { guide.goHome() } label: {
+                    Text("Now", comment: "Brings the Live guide's clock back to the time it is")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.vividTextPrimary)
+                        .padding(.horizontal, 22)
+                        .frame(height: 48)
+                        .vividGlass(in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(LivePhonePressStyle())
+                .padding(.leading, 20)
+                // Level with the tab bar in the other corner.
+                .padding(.bottom, PhoneDuo.ControlCorner.centreFromEdge - 24)
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 16)))
+            }
         }
-        .buttonStyle(LivePhonePressStyle())
-        .padding(.leading, 20)
-        // Level with the tab bar in the other corner.
-        .padding(.bottom, PhoneDuo.ControlCorner.centreFromEdge - 24)
-        .opacity(isShown ? 1 : 0)
-        .offset(y: isShown || reduceMotion ? 0 : 16)
-        .animation(reduceMotion ? nil : LivePhoneMotion.animation, value: isShown)
-        .allowsHitTesting(isShown)
-        .accessibilityHidden(!isShown)
+        .animation(reduceMotion ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: 0.3), value: guide.isTurned)
     }
 
     // MARK: Acting
@@ -157,6 +137,44 @@ struct LivePhonePage: View {
             sheet = .add
         case .retry(let channel):
             store.retry(channel.id)
+        }
+    }
+}
+
+/// What stands over the preview: Full Screen while something plays, and its
+/// outline while it's empty. The player draws it above the picture, outside
+/// this page, so it reads what's playing itself.
+private struct LivePhonePreviewControls: View {
+    let isShort: Bool
+    @State private var playback = LivePlayback.shared
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            if playback.programme != nil {
+                LivePhoneRoundButton(symbol: "arrow.down.left.and.arrow.up.right", isOverVideo: true) { playback.expand() }
+                    .accessibilityLabel("Full Screen")
+                    .padding(isShort ? 6 : 12)
+            } else {
+                outline
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+    }
+
+    @ViewBuilder
+    private var outline: some View {
+        if isShort {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+                .allowsHitTesting(false)
+        } else {
+            // A black band between two hairlines.
+            VStack(spacing: 0) {
+                Color.white.opacity(0.09).frame(height: 1)
+                Spacer(minLength: 0)
+                Color.white.opacity(0.09).frame(height: 1)
+            }
+            .allowsHitTesting(false)
         }
     }
 }

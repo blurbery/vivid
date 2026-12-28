@@ -605,6 +605,42 @@ Tap a collection in the grid to add it or remove it.
 Touch and hold a preview poster to make the posters wobble and keep dragging to move it, as with Studios & Networks; − removes a poster while they wobble, and VoiceOver offers Move earlier and Move later.
 The wobble honours Reduce Motion.
 
+### Live on iPhone
+
+The iPhone page of Live is its own design, not a smaller iPad page (approved by blurbery, 28 December 2026).
+It's used in any window under 700 points wide: every iPhone, the iPhone Duo's cover screen and its inner screen in portrait, and a narrow Split View on iPad.
+`LivePhoneLayout` places everything, and the guide is one UIKit view, `LivePhoneGuideView`.
+
+- **Preview:** 16:9 across the full width under the status bar, black between two hairlines until a channel is chosen.
+  Once something plays, the channel's name, the title, its episode or year and genres, and its times stand under it, with Start Over and AirPlay as 44-point glass circles.
+  Behind the timetable, the two circles become one Back to Live pill and the times become the time left.
+  Before anything plays the guide sits 116 points higher, in the words' place, and moves down as the first channel starts.
+- **Short windows:** under 760 points tall, or where the preview would take more than 42% of the height, the preview stands over the start of time with the words and buttons to its left, and the words show what's on the first channel before anything plays.
+  On the Duo's cover the preview ends 4 points from the status strip and the guide's lines run on under the strip to the screen's edge.
+- **Guide:** each 62-point row (60 in a short window) has the channel's name over what's on, the time left over its ring, and from 190 points in, a line for as long as the title has left at 2.5 points a minute.
+  Later titles stand on that line at their real start.
+  There's no artwork and there are no channel numbers.
+  The channel in the preview has the white capsule and a white line.
+- **Turning the clock:** dragging sideways turns the time for every channel at once, up to 25 hours ahead and never back past now.
+  A title that begins steps from the line into the column, and one that ends makes way.
+  While the clock is turned, each row shows its title's start in place of the time left, the clock says how far ahead it is, and a Now pill level with the tab bar goes back.
+  Letting go within eight minutes of now goes back to now by itself.
+  The clock is a real horizontal scroll view, so the drag, its momentum and telling it apart from a scroll, a tap or a hold are the system's.
+- **Touches:** a tap plays the channel in the preview, a second opens it full screen, and a tap on a later title opens its sheet.
+  Pressing and holding opens the channel's menu, and never plays as well.
+- **Time passing:** the guide runs for as long as the page is open.
+  It wakes for the next minute, the next title's end or the next pixel of movement, about every eight seconds, and draws nothing in between.
+  A row takes more titles at its far end every few hours, without being laid out again.
+  A turned clock stays at the time that was chosen until that time has passed.
+- **Nothing to show:** a channel that couldn't load says Couldn't Load with Try Again, and Unavailable, All Watched and Nothing to Play open the channel's menu.
+  With no channels, the page says Nothing on yet over Add Channel.
+- **Text size:** the rows, the clock and the words grow with the text up to xxxLarge, and the column for what's on now widens with them to at most 54% of the window.
+  Where the name and time left don't both fit, the time drops its "left", because its ring says the same.
+- **VoiceOver:** each channel is one element with its title and time left.
+  Swiping up or down moves through its titles, and its actions are Start Over, Back to Live, Channel Options, Move Up and Move Down.
+  The clock moves by half an hour, and a three-finger swipe sideways by an hour.
+- **Reduce Motion:** the lines and titles change place without sliding or drawing out.
+
 ### Mobile player
 
 Quality, Audio, Subtitles, Song, Chapters and More each have a separate round glass button above the playback bar and open scrollable anchored popovers.

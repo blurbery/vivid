@@ -55,6 +55,7 @@ private struct LivePhoneNothingOn: View {
             Text("Choose a collection, series, studio or person, and it plays around the clock like a channel of your own.")
                 .vividFont(size: isShort ? 13 : 15)
                 .foregroundStyle(Color.vividTextBody)
+                .lineSpacing(isShort ? 2 : 2.25)
                 .lineLimit(isShort ? 6 : 4)
                 .minimumScaleFactor(0.8)
         }

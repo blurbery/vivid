@@ -539,6 +539,8 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate {
         tap.require(toFail: hold)
         let secondary = UITapGestureRecognizer(target: self, action: #selector(secondaryClicked))
         secondary.buttonMaskRequired = .secondary
+        // A finger's tap has no buttons and would count as well.
+        secondary.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         for gesture in [hold, tap, secondary] { pane.addGestureRecognizer(gesture) }
     }
 
