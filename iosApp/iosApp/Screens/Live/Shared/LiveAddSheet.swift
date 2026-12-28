@@ -162,6 +162,9 @@ struct LiveAddSheet: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            // Kept out of the iPhone Duo's side strip, where the sheet's
+            // close button stands.
+            .clipped()
         }
     }
 
