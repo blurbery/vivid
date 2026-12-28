@@ -19,6 +19,15 @@ struct LiveChannelsDocument: Codable, Equatable, Sendable {
     var channels: [String: Entry] = [:]
     var order: [String] = []
     var orderEditedAt: Int64 = 0
+    /// When the profile was last removed, in milliseconds since 1970. It
+    /// stays with the lists that follow once someone signs in again, so a
+    /// device that was away can't bring back what went with the profile.
+    var resetAt: Int64?
+
+    /// What a removed profile's list becomes.
+    static func cleared(at date: Date) -> Self {
+        Self(resetAt: Int64((date.timeIntervalSince1970 * 1000).rounded(.down)))
+    }
 
     /// How long a removal is remembered.
     static let removalLifetime: Int64 = 365 * 24 * 3600 * 1000
@@ -36,10 +45,10 @@ struct LiveChannelsDocument: Codable, Equatable, Sendable {
 
     // MARK: Changes
 
-    /// Later than anything already here, so an edit made on a device whose
-    /// clock is behind still counts.
+    /// Later than anything already here, or removed with the profile, so an
+    /// edit made on a device whose clock is behind still counts.
     private func stamp(after previous: Int64?, _ now: Date) -> Int64 {
-        max(Int64((now.timeIntervalSince1970 * 1000).rounded(.down)), (previous ?? 0) + 1)
+        max(Int64((now.timeIntervalSince1970 * 1000).rounded(.down)), max(previous ?? 0, resetAt ?? 0) + 1)
     }
 
     mutating func set(_ channel: LiveChannel, now: Date = Date()) {
@@ -80,6 +89,14 @@ struct LiveChannelsDocument: Codable, Equatable, Sendable {
         if (rhs.orderEditedAt, rhs.order.joined(separator: "\n")) > (lhs.orderEditedAt, lhs.order.joined(separator: "\n")) {
             result.order = rhs.order
             result.orderEditedAt = rhs.orderEditedAt
+        }
+        if let resetAt = [lhs.resetAt, rhs.resetAt].compactMap({ $0 }).max() {
+            result.resetAt = resetAt
+            result.channels = result.channels.filter { $0.value.editedAt > resetAt }
+            if result.orderEditedAt <= resetAt {
+                result.order = []
+                result.orderEditedAt = 0
+            }
         }
         return result.withoutOldRemovals(now: now)
     }
@@ -163,6 +180,12 @@ enum LiveChannelsSync {
             .flatMap { LiveChannelsDocument.decoded($0.value) }
     }
 
+    /// Wrapped as `VividCloudPreferences.encodedDefault` wraps it, or the next
+    /// capture would read the same channels as a new value.
+    static func value(of document: LiveChannelsDocument) -> Data? {
+        document.encoded.flatMap { try? PropertyListSerialization.data(fromPropertyList: ["value": $0], format: .binary, options: 0) }
+    }
+
     /// `latest` is the entry that would win whole. A removed profile's empty
     /// entry, or one this version can't read, still wins or loses that way.
     static func merge(_ latest: VividCloudPreference, _ other: VividCloudPreference, now: Date) -> VividCloudPreference {
@@ -170,12 +193,7 @@ enum LiveChannelsSync {
               let left = document(in: latest.value), let right = document(in: other.value) else { return latest }
         let merged = LiveChannelsDocument.merged(left, right, now: now)
         if merged == left { return latest }
-        guard let data = merged.encoded else { return latest }
-        // Wrapped as `VividCloudPreferences.encodedDefault` wraps it, or the
-        // next capture would read the same channels as a new value.
-        guard let value = try? PropertyListSerialization.data(fromPropertyList: ["value": data], format: .binary, options: 0) else {
-            return latest
-        }
+        guard let value = value(of: merged) else { return latest }
         return VividCloudPreference(value: value, modifiedAt: latest.modifiedAt, writer: latest.writer)
     }
 }

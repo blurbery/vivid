@@ -793,9 +793,13 @@ final class VividCloudPreferences {
         let deletion = VividCloudPreference.homeDeletion(at: deletedAt ?? Date(), writer: writer)
         var proposed = entries
         var listsToRemove: [String] = []
+        // Live's channels merge one by one, so their list has to say when it
+        // was cleared, here and in the vault.
+        let clearedChannels = LiveChannelsDocument.cleared(at: deletion.modifiedAt)
         for key in eligible {
             proposed[key] = HomeLayoutSync.matches(key) ? deletion
-                : VividCloudPreference(value: nil, modifiedAt: Date(), writer: writer)
+                : VividCloudPreference(value: LiveChannelsSync.matches(key) ? LiveChannelsSync.value(of: clearedChannels) : nil,
+                                       modifiedAt: Date(), writer: writer)
         }
         // The watchlist goes with the profile, here and on the person's other devices.
         for (name, prefix) in Self.watchlistPrefixes(accounts: [account])
@@ -811,7 +815,13 @@ final class VividCloudPreferences {
         // Dating this device's copy here could overwrite a newer move.
         entries = try Self.commitDeletion(proposed, credentials: credentials, delete: keychain.delete, persist: persist)
         for prefix in listsToRemove { ProviderWatchlistStore.remove(prefix: prefix) }
-        for key in defaults { SharedDefaults.shared.removeObject(forKey: key) }
+        for key in defaults {
+            if LiveChannelsSync.matches("defaults|" + key), let data = clearedChannels.encoded {
+                SharedDefaults.shared.set(data, forKey: key)
+            } else {
+                SharedDefaults.shared.removeObject(forKey: key)
+            }
+        }
         // Simkl's and Trakt's sign-ins are per device and never in the vault, so they're removed here.
         if !profile.isEmpty {
             let scope = Self.pluginScope(server: account.serverID, user: account.userID, profile: profile)

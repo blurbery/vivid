@@ -1317,6 +1317,8 @@ A channel's place merges by its own date, so working it out again after new titl
 Removals are remembered for a year.
 Live shows ten channels at most; a merge can leave more, which are kept and move up as others are removed.
 Deleting a saved profile removes its channels and its cached line-ups.
+The list left behind holds only the time that happened, and it stays with any channels added after signing in again, so a device that was away can't bring the old ones back.
+A channel removed on another device takes its cached line-up with it here.
 A list missing from this device is installed from the vault, never read as cleared.
 
 #### What's on
