@@ -126,6 +126,32 @@ final class LiveLibraryReaderTests: XCTestCase {
         XCTAssertEqual(running.withLock { $0.most }, 4)
     }
 
+    /// The picker gives a list four seconds. One still waiting for its turn
+    /// has to let go then, without its place being lost to anyone else.
+    func testARequestWaitingItsTurnCanBeCancelled() async throws {
+        let gate = RequestGate(limit: 1), started = expectation(description: "The slow one has the only slot")
+        let slow = Task {
+            try? await gate.run {
+                started.fulfill()
+                try await Task.sleep(for: .seconds(2))
+            }
+        }
+        await fulfillment(of: [started], timeout: 2)
+        let begun = ContinuousClock.now
+        let waiting = Task { try await gate.run { true } }
+        let patient = Task { try await gate.run { true } }
+        try await Task.sleep(for: .milliseconds(50))
+        waiting.cancel()
+        let result = await waiting.result
+        XCTAssertThrowsError(try result.get())
+        XCTAssertLessThan(ContinuousClock.now - begun, .seconds(1))
+        slow.cancel()
+        let ran = try await patient.value
+        XCTAssertTrue(ran, "The next in line still has its turn")
+        let after = try await gate.run { true }
+        XCTAssertTrue(after)
+    }
+
     // MARK: Emby and Jellyfin
 
     func testEmbyAndJellyfinReadAWholeSeriesInOneRequest() async throws {

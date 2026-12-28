@@ -1,9 +1,11 @@
 import Foundation
 
-/// Caps how many requests run at once. Each `run` waits for a free slot.
+/// Caps how many requests run at once. Each `run` waits for a free slot, and
+/// gives up its place as soon as its task is cancelled.
 actor RequestGate {
     private var available: Int
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    /// First come, first served. Resumed with false when cancelled.
+    private var waiting: [(id: UUID, turn: CheckedContinuation<Bool, Never>)] = []
 
     init(limit: Int) { available = limit }
 
@@ -11,14 +13,29 @@ actor RequestGate {
         if available > 0 {
             available -= 1
         } else {
-            await withCheckedContinuation { waiting.append($0) }
+            let id = UUID()
+            let hasSlot = await withTaskCancellationHandler {
+                await withCheckedContinuation { turn in
+                    if Task.isCancelled { turn.resume(returning: false) } else { waiting.append((id, turn)) }
+                }
+            } onCancel: {
+                Task { await self.withdraw(id) }
+            }
+            guard hasSlot else { throw CancellationError() }
         }
         // A finished request hands its slot straight to the next one waiting.
         defer {
-            if waiting.isEmpty { available += 1 } else { waiting.removeFirst().resume() }
+            if waiting.isEmpty { available += 1 } else { waiting.removeFirst().turn.resume(returning: true) }
         }
         try Task.checkCancellation()
         return try await operation()
+    }
+
+    /// Nothing to do when its turn has already come: `run` then passes the
+    /// slot on.
+    private func withdraw(_ id: UUID) {
+        guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
+        waiting.remove(at: index).turn.resume(returning: false)
     }
 }
 
