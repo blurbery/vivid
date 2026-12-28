@@ -42,6 +42,7 @@ struct PlayerNextUpScreen: View {
     var isFindingEpisode: Bool { player.isLoadingNextUpEpisode }
     var videoEnded: Bool { player.nextUpScreenVideoEnded }
     var isMovie: Bool {
+        if let programme = player.nextProgramme { return programme.isMovie }
         if let queued = player.queuedNextUpEntry { return queued.seasonNumber == nil || queued.episodeNumber == nil }
         return player.currentWatchDetail.map { $0.type != "episode" } ?? false
     }
@@ -49,6 +50,9 @@ struct PlayerNextUpScreen: View {
     /// The series name for an episode, or the movie's title: the logo's
     /// label, and what shows when there's no logo.
     var titleName: String? {
+        // A channel's next title can be of another series, or a movie after
+        // an episode, so it never takes its name from the one that's ending.
+        if let programme = player.nextProgramme { return programme.artwork.title }
         if let queued = player.queuedNextUpEntry {
             let candidates = isMovie ? [queued.title, player.nextUpTitleArtwork?.title]
                 : [queued.seriesTitle, player.nextUpTitleArtwork?.title, queued.title]

@@ -74,6 +74,7 @@ extension PlayerViewModel {
         error = end.userMessage
         isLoading = false
         isPlaying = false
+        reportProgrammeFailure(.service)
         return true
     }
 }

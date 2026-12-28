@@ -190,7 +190,7 @@ final class DeviceHandoff {
 
     func receive(_ router: AppRouter) {
         guard let id = offerID, canReveal(id: id), router.canReceiveHandoff, let record = incoming, let key = incomingScope,
-              router.authState == .authenticated, router.presentedPlayer == nil else { return }
+              router.authState == .authenticated, router.presentedPlayer == nil, !router.isLiveFullScreen else { return }
         // The viewer accepted the offer now. The player opens only once the
         // other device answers, so this moment is what a hold on playback
         // that begins meanwhile is judged against.

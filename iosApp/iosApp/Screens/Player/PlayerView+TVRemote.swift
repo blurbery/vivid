@@ -39,7 +39,12 @@ extension PlayerView {
         (!player.isLoading || player.isHUDPresented) && !player.isHoldSeeking
     }
 
+    /// Live's picture is on its way back to its page, which has the remote
+    /// again once it has moved. A press until then does nothing.
+    private var isLeavingFullScreen: Bool { live?.playback.phase == .returning }
+
     func handleArrowTap(_ direction: TVPressCaptureView.ArrowDirection) {
+        if isLeavingFullScreen { return }
         if player.isHoldSeeking {
             switch direction {
             case .left: player.adjustHoldSeekRate(delta: -1)
@@ -59,6 +64,7 @@ extension PlayerView {
     /// Only left and right start seeking. Holding up or down is ignored, so
     /// a hold can't begin by accident in the middle of skipping.
     func handleArrowHold(_ direction: TVPressCaptureView.ArrowDirection) {
+        if isLeavingFullScreen { return }
         switch direction {
         case .left: player.beginHoldSeek(forward: false)
         case .right: player.beginHoldSeek(forward: true)
@@ -67,6 +73,7 @@ extension PlayerView {
     }
 
     func handleSelectPress() {
+        if isLeavingFullScreen { return }
         if player.isHoldSeeking {
             player.commitHoldSeek()
         } else if player.isPlaying {

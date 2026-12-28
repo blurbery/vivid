@@ -48,7 +48,17 @@ struct PlayerView: View {
     let onPlaybackStarted: (() -> Void)?
     let onDismissRequested: (() -> Void)?
 
-    @State var player = PlayerViewModel()
+    /// Set when this is Live's player, which is also a small picture in a
+    /// page and has a model of its own (`+Live`).
+    let live: LiveStage?
+
+    /// The model playing here.
+    var player: PlayerViewModel {
+        get { live?.player ?? ownPlayer }
+        nonmutating set { ownPlayer = newValue }
+    }
+    @State private var ownPlayer = PlayerViewModel()
+    @State var liveIsOpen = false
     @State var hasReportedPlayback = false
     @Environment(\.dismiss) var dismiss
     #if os(iOS)
@@ -90,7 +100,8 @@ struct PlayerView: View {
         posterURLHint: String? = nil,
         backdropURLHint: String? = nil,
         onPlaybackStarted: (() -> Void)? = nil,
-        onDismissRequested: (() -> Void)? = nil
+        onDismissRequested: (() -> Void)? = nil,
+        live: LiveStage? = nil
     ) {
         self.handoffID = handoffID
         self.contentId = contentId
@@ -112,9 +123,22 @@ struct PlayerView: View {
         self.backdropURLHint = backdropURLHint
         self.onPlaybackStarted = onPlaybackStarted
         self.onDismissRequested = onDismissRequested
+        self.live = live
+    }
+
+    init(live: LiveStage) {
+        self.init(contentId: "", live: live)
     }
 
     var body: some View {
+        if let live {
+            liveBody(live)
+        } else {
+            fullScreenBody
+        }
+    }
+
+    private var fullScreenBody: some View {
         PlayerSurfaceLayout(isPreview: player.showNextUpScreen,
                             isTransitioning: player.isNextUpTransitioning,
                             topRegionHeight: tabletopVideoHeight) {
@@ -192,14 +216,14 @@ struct PlayerView: View {
     var hasFailure: Bool { player.error != nil }
 
     /// The video, hidden behind the failure panel when playback has failed.
-    private var videoLayer: some View {
+    var videoLayer: some View {
         surfaceWithSubtitles()
             .opacity(hasFailure ? 0 : 1)
             .accessibilityHidden(hasFailure)
     }
 
     /// Black behind the video, and the Next Up screen once it has settled.
-    private var backdropLayer: some View {
+    var backdropLayer: some View {
         ZStack {
             Color.black.ignoresSafeArea()
                 #if os(iOS)
@@ -220,7 +244,7 @@ struct PlayerView: View {
     }
 
     /// The failure panel, or the controls and loading indicator.
-    private var foregroundLayer: some View {
+    var foregroundLayer: some View {
         ZStack(alignment: .top) {
             if let error = player.error {
                 PlaybackFailurePanel(error: error, onRetry: player.retry, onBack: closePlayer)
@@ -360,7 +384,7 @@ struct PlayerView: View {
     }
 
     /// How tall the video is above the crease of a half-folded iPhone Duo.
-    private var tabletopVideoHeight: CGFloat? {
+    var tabletopVideoHeight: CGFloat? {
         #if os(iOS)
         duoTabletop?.crease.minY
         #else

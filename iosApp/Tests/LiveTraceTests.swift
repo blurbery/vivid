@@ -1,0 +1,362 @@
+import UIKit
+import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
+@testable import Vivid
+#endif
+
+/// Live leaves no trace: whatever plays on a channel, the server hears no
+/// position and nothing else in Vivid changes. A title that has really been
+/// watched is marked as any other. Requests go to a stand-in server.
+@MainActor
+final class LiveTraceTests: XCTestCase {
+    private var session: URLSession?
+
+    override func setUp() async throws {
+        try await super.setUp()
+        VividPlaybackHold.shared.resetForTesting()
+    }
+
+    override func tearDown() async throws {
+        session?.invalidateAndCancel()
+        session = nil
+        LiveServerStub.handler = nil
+        VividPlaybackHold.shared.resetForTesting()
+        try await super.tearDown()
+    }
+
+    // MARK: Fixtures
+
+    /// Everything sent, as "METHOD Path@seconds", or without a position.
+    private final class Sent: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [String] = []
+        var all: [String] { lock.withLock { items } }
+        func add(_ item: String) { lock.withLock { items.append(item) } }
+        var positions: [String] { all.filter { $0.contains("@") } }
+        var marks: [String] { all.filter { $0.contains("PlayedItems") } }
+    }
+
+    private func stub() -> Sent {
+        let sent = Sent()
+        LiveServerStub.handler = { method, path, body in
+            let name = path.components(separatedBy: "/Sessions/").last ?? path
+            let ticks = (body?["PositionTicks"] as? NSNumber)?.doubleValue
+            let failed = body?["Failed"] as? Bool == true ? " failed" : ""
+            sent.add("\(method) \(name)" + (ticks.map { "@\(Int($0 / 10_000_000))" } ?? "") + failed)
+            return method == "GET" ? (200, Data(#"{"Id":"x","UserData":{"Played":false}}"#.utf8)) : (204, Data())
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LiveServerStub.self]
+        session = URLSession(configuration: configuration)
+        return sent
+    }
+
+    private enum Server: CaseIterable { case emby, jellyfin }
+
+    private func connect(_ model: PlayerViewModel, to server: Server) async throws {
+        let url = try XCTUnwrap(URL(string: "https://media.example.test"))
+        let stream = StreamRequest(url: url, headers: [:], serverUrl: url.absoluteString)
+        let item = "11111111111111111111111111111111"
+        let response = PlaybackSessionResponse(
+            sessionId: "live", userId: nil, profileId: nil, mediaFileId: 1, playMethod: "DirectPlay", position: 0,
+            isPaused: false, streamUrl: "", audioTrackIndex: nil, durationSeconds: 3_600, subtitleUrls: nil,
+            playbackInfo: nil)
+        switch server {
+        case .emby:
+            await model.sessionBridge.playForLive(EmbyPlayback(
+                connection: EmbyConnection(serverURL: url.absoluteString, token: "test-token", userID: "user-1",
+                                           identity: nil, sessionOverride: session),
+                itemID: item, sourceID: "file", playSessionID: "live", stream: stream,
+                method: "DirectPlay", audioIndex: nil, subtitleIndex: nil, position: 0
+            ), session: response)
+        case .jellyfin:
+            await model.sessionBridge.playForLive(JellyfinPlayback(
+                connection: JellyfinConnection(serverURL: url.absoluteString, token: "test-token", userID: item,
+                                               identity: nil, sessionOverride: session),
+                itemID: item, sourceID: "file", playSessionID: "live", stream: stream,
+                method: "DirectPlay", audioIndex: nil, subtitleIndex: nil, position: 0
+            ), session: response)
+        }
+        model.currentWatchDetail = try JSONDecoder().decode(WatchDetail.self, from: Data(#"""
+            {"contentId":"\#(item)","type":"movie","title":"T","versions":[{"fileId":1}]}
+            """#.utf8))
+    }
+
+    private func player(at position: Double, on programme: LiveProgrammeStub?) throws
+        -> (model: PlayerViewModel, epoch: VividPlaybackController.LoadEpoch) {
+        let fixture = try PlayerPolishFixture.make(in: self, position: position)
+        fixture.model.vividPlaybackController.activateAudioSession = { true }
+        fixture.model.programme = programme
+        fixture.model.hasStartedPlayback = true
+        return (fixture.model, fixture.epoch)
+    }
+
+    /// Plays from where the player is to `end`, a second at a time.
+    private func play(_ model: PlayerViewModel, _ epoch: VividPlaybackController.LoadEpoch, to end: Double) {
+        var time = model.currentTime
+        while time < end {
+            time = min(end, time + 1)
+            model.handleVividEvent(.init(epoch: epoch, event: .playerTime(time)))
+        }
+    }
+
+    private func close(_ model: PlayerViewModel) async {
+        model.cleanup()
+        await model.waitForCleanupCompletion()
+    }
+
+    // MARK: Emby and Jellyfin
+
+    func testNothingIsReportedFromTheFirstPictureToTheEnd() async throws {
+        for server in Server.allCases {
+            let sent = stub()
+            let (model, epoch) = try player(at: 0, on: LiveProgrammeStub(isPreview: true))
+            try await connect(model, to: server)
+            play(model, epoch, to: 3_590)
+            XCTAssertFalse(model.progressIsEligible, "\(server)")
+            XCTAssertNil(model.completedPlaybackContentId, "\(server): it only played in the preview")
+            model.flushPlaybackProgressNow(reason: "test")
+            await model.sessionBridge.drainHandoffProgress()
+            await close(model)
+            XCTAssertEqual(sent.positions, [], "\(server): \(sent.all)")
+            XCTAssertEqual(sent.marks, [], "\(server)")
+            XCTAssertTrue(model.contentIdsNeedingDetailRefresh.isEmpty)
+            XCTAssertTrue(model.completedContentIdsNeedingDetailAdvance.isEmpty)
+        }
+    }
+
+    func testAWatchedTitleIsMarkedTheNormalWay() async throws {
+        for server in Server.allCases {
+            let sent = stub()
+            let programme = LiveProgrammeStub(isPreview: false)
+            let (model, epoch) = try player(at: 1_500, on: programme)
+            try await connect(model, to: server)
+            play(model, epoch, to: 3_200)
+            XCTAssertEqual(sent.positions, [], "\(server): nothing before it counts")
+            play(model, epoch, to: 3_590)
+            XCTAssertNotNil(model.completedPlaybackContentId, "\(server)")
+            await model.naturalEndProgressTask?.value
+            await close(model)
+            XCTAssertFalse(sent.marks.isEmpty, "\(server): \(sent.all)")
+            XCTAssertFalse(sent.positions.isEmpty, "\(server): a watched title reports as any other")
+        }
+    }
+
+    /// The same playback without a programme, so the stand-in proves itself.
+    func testAnOrdinaryPlayerStillReports() async throws {
+        for server in Server.allCases {
+            let sent = stub()
+            let (model, epoch) = try player(at: 600, on: nil)
+            try await connect(model, to: server)
+            play(model, epoch, to: 700)
+            XCTAssertTrue(model.progressIsEligible)
+            await close(model)
+            XCTAssertTrue(sent.positions.contains { $0.hasSuffix("@700") }, "\(server): \(sent.all)")
+        }
+    }
+
+    // MARK: Silo
+
+    /// Silo saves where a session was asked to start if it hears nothing, so
+    /// it's told zero as soon as the session is ours.
+    func testSiloKeepsTheSavedPlaceEvenIfVividIsGoneStraightAway() async throws {
+        for isLive in [true, false] {
+            let hour = FakeSilo.Saved(file: 2, position: 3_600)
+            var server = FakeSilo(saved: hour)
+            server.start("session", file: 1, at: 1_200)
+            FakeSiloTransport.server = server
+            let (model, epoch) = try player(at: 1_200, on: isLive ? LiveProgrammeStub(isPreview: true) : nil)
+            await model.sessionBridge.playSilo("session", on: try await FakeSiloTransport.api(in: self))
+            let plan = PlaybackEndFixtures.plan(sessionId: "session", durationSeconds: FakeSilo.duration)
+            model.activePreparedProtocolV3 = PreparedPlaybackV3(
+                playbackAttemptId: "attempt", planAttemptId: "plan-attempt", planAttemptKey: plan.planAttemptKey,
+                outputContextId: ApplePlaybackV3Capabilities.snapshot().outputContextId, serverFeatures: [], plan: plan)
+            model.activeVividLoadEpoch = epoch
+            model.markProtocolV3VividLoadCommitted()
+            try await Task.sleep(for: .milliseconds(50))
+            await model.sessionBridge.drainHandoffProgress()
+            FakeSiloTransport.with { $0.expire() }
+            XCTAssertEqual(FakeSiloTransport.server.saved == hour, isLive, "\(FakeSiloTransport.server.writes)")
+            XCTAssertEqual(FakeSiloTransport.server.writes.contains("progress@0"), isLive)
+        }
+    }
+
+    func testAWholeSiloSessionLeavesTheSavedPlace() async throws {
+        let hour = FakeSilo.Saved(file: 2, position: 3_600)
+        for isV2 in [true, false] {
+            var server = FakeSilo(saved: hour)
+            server.isV2 = isV2
+            server.start("session", file: 1, at: 1_200)
+            FakeSiloTransport.server = server
+            let (model, epoch) = try player(at: 1_200, on: LiveProgrammeStub(isPreview: true))
+            await model.sessionBridge.playSilo("session", on: try await FakeSiloTransport.api(in: self))
+            play(model, epoch, to: 3_500)
+            model.flushPlaybackProgressNow(reason: "test")
+            await model.sessionBridge.drainHandoffProgress()
+            await close(model)
+            XCTAssertEqual(FakeSiloTransport.server.saved, hour, "\(isV2): \(FakeSiloTransport.server.writes)")
+            XCTAssertEqual(FakeSiloTransport.server.open, [], "nothing is left open")
+        }
+    }
+
+    // MARK: What counts as watched
+
+    func testHalfHasToHavePlayedAtFullScreen() throws {
+        // Joined in the preview, opened with 40% left.
+        let programme = LiveProgrammeStub(isPreview: true)
+        let (model, epoch) = try player(at: 0, on: programme)
+        play(model, epoch, to: 2_160)
+        programme.isPreview = false
+        play(model, epoch, to: 3_600)
+        XCTAssertFalse(model.hasWatchedHalfAtFullScreen)
+        XCTAssertNil(model.completedPlaybackContentId)
+
+        // The preview in the middle doesn't undo what was watched.
+        let (other, otherEpoch) = try player(at: 0, on: programme)
+        play(other, otherEpoch, to: 1_000)
+        programme.isPreview = true
+        play(other, otherEpoch, to: 2_000)
+        programme.isPreview = false
+        play(other, otherEpoch, to: 3_000)
+        XCTAssertTrue(other.hasWatchedHalfAtFullScreen)
+        XCTAssertNil(other.completedPlaybackContentId, "not at its completion point yet")
+        programme.isPreview = true
+        play(other, otherEpoch, to: 3_300)
+        XCTAssertNotNil(other.completedPlaybackContentId)
+    }
+
+    func testJumpingAndRepeatingAreNotWatching() throws {
+        let programme = LiveProgrammeStub(isPreview: false)
+        let (model, epoch) = try player(at: 0, on: programme)
+        // The same ten minutes, over and over.
+        for _ in 0..<5 {
+            model.currentTime = 0
+            play(model, epoch, to: 600)
+        }
+        XCTAssertFalse(model.hasWatchedHalfAtFullScreen)
+        // Skipping along in ten-second steps.
+        for time in stride(from: 610.0, through: 3_590, by: 10) {
+            model.currentTime = time
+            model.handleVividEvent(.init(epoch: epoch, event: .playerTime(time + 0.5)))
+        }
+        XCTAssertFalse(model.hasWatchedHalfAtFullScreen)
+        XCTAssertNil(model.completedPlaybackContentId)
+    }
+
+    /// A channel can play the title again, or be told to start it over.
+    func testStartingTheSameTitleAgainIsANewViewing() async throws {
+        let programme = LiveProgrammeStub(isPreview: false)
+        let (model, epoch) = try player(at: 0, on: programme)
+        play(model, epoch, to: 3_400)
+        XCTAssertNotNil(model.completedPlaybackContentId)
+        model.testRecorder?.prepareFreshPlayback = { _ in throw CancellationError() }
+        let same = programme.entry(PlayerPolishFixture.contentId, slot: "again")
+        model.playProgramme(same, at: 0, followingOn: false, startOrigin: .automatic)
+        XCTAssertNil(model.completedPlaybackContentId)
+        XCTAssertFalse(model.hasWatchedHalfAtFullScreen)
+        XCTAssertFalse(model.progressIsEligible)
+        await model.freshLoadTask?.value
+    }
+
+    // MARK: The rest of Vivid
+
+    func testNothingElseHearsOfIt() throws {
+        let (model, _) = try player(at: 600, on: LiveProgrammeStub(isPreview: false))
+        XCTAssertFalse(model.canOfferHandoff)
+        #if os(tvOS)
+        XCTAssertNil(model.remotePlaying)
+        #endif
+        let (ordinary, _) = try player(at: 600, on: nil)
+        XCTAssertFalse(ordinary.leavesNoTrace)
+        #if os(tvOS)
+        XCTAssertNotNil(ordinary.remotePlaying)
+        #endif
+    }
+}
+
+/// A programme a test can turn between the preview and full screen.
+@MainActor
+final class LiveProgrammeStub: PlayerProgramme {
+    var isPreview: Bool
+    var following: ProgrammeEntry?
+    var nextStart: (position: Double, wait: TimeInterval) = (0, 0)
+    private(set) var movedOn: [String] = []
+    private(set) var pictures = 0
+    private(set) var ends: [Bool] = []
+    private(set) var failures: [ProgrammeFailure] = []
+
+    init(isPreview: Bool, following: ProgrammeEntry? = nil) {
+        self.isPreview = isPreview
+        self.following = following
+    }
+
+    func entry(_ contentId: String, slot: String, isMovie: Bool = true, series: String? = nil) -> ProgrammeEntry {
+        ProgrammeEntry(
+            slotID: slot,
+            episode: PlayerNextUpEpisode(
+                contentId: contentId, seriesId: series, seriesTitle: series.map { "Series \($0)" }, seasonNumber: 1,
+                episodeNumber: 2, title: "Title \(contentId)", overview: nil, runtime: 60, stillUrl: nil,
+                stillThumbhash: nil, airDate: nil, offlineDownloadId: nil),
+            isMovie: isMovie,
+            artwork: PlayerNextUpTitleArtwork(titleId: contentId, title: series.map { "Series \($0)" } ?? "Title \(contentId)",
+                                              logoUrl: nil, backdropUrl: nil, backdropThumbhash: nil)
+        )
+    }
+
+    func startOfFollowing(automatically: Bool) -> (position: Double, wait: TimeInterval) {
+        automatically ? nextStart : (0, 0)
+    }
+    func playerMovedOn(to entry: ProgrammeEntry, at position: Double, automatically: Bool) { movedOn.append(entry.slotID) }
+    func playerShowedPicture() { pictures += 1 }
+    func playerReached(_ position: Double, of duration: Double) {}
+    func playerReachedEnd(sleepTimerStopped: Bool) { ends.append(sleepTimerStopped) }
+    func playerFailed(_ failure: ProgrammeFailure, message: String) { failures.append(failure) }
+}
+
+private extension PlaybackSessionBridge {
+    func playForLive(_ playback: EmbyPlayback, session: PlaybackSessionResponse) {
+        embyPlayback = playback
+        adoptSession(session)
+    }
+
+    func playForLive(_ playback: JellyfinPlayback, session: PlaybackSessionResponse) {
+        jellyfinPlayback = playback
+        adoptSession(session)
+    }
+}
+
+private final class LiveServerStub: URLProtocol {
+    nonisolated(unsafe) static var handler: (@Sendable (String, String, [String: Any]?) -> (Int, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let body = (try? JSONSerialization.jsonObject(with: Self.data(of: request))) as? [String: Any]
+        let (status, data) = Self.handler?(request.httpMethod ?? "GET", request.url?.path ?? "", body) ?? (503, Data())
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil,
+                                             headerFields: ["Content-Type": "application/json"]) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    private static func data(of request: URLRequest) -> Data {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4_096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+}

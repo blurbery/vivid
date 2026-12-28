@@ -266,7 +266,7 @@ extension PlayOnReceiver {
 extension PlayerViewModel {
     /// Nil while nothing plays that Silo's list can name.
     var remotePlaying: SiloRemote.Playing? {
-        guard !isDisposed, offlinePlaybackContext == nil, let session = activePlaybackSessionId,
+        guard !isDisposed, !leavesNoTrace, offlinePlaybackContext == nil, let session = activePlaybackSessionId,
               let contentID = currentWatchDetail?.contentId, currentTime.isFinite else { return nil }
         return SiloRemote.Playing(
             sessionId: session, contentId: contentID, position: max(0, currentTime), isPaused: !isPlaying)
