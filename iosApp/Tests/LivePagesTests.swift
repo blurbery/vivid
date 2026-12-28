@@ -10,9 +10,15 @@ import XCTest
 final class LivePagesTests: XCTestCase {
     private var standIn: LivePageStandIn!
 
-    override func setUp() async throws { standIn = LivePageStandIn() }
+    override func setUp() async throws {
+        standIn = LivePageStandIn()
+        LiveAddSearch.catalogueForTesting = standIn.catalogue
+    }
 
-    override func tearDown() async throws { standIn.cleanUp() }
+    override func tearDown() async throws {
+        LiveAddSearch.catalogueForTesting = nil
+        standIn.cleanUp()
+    }
 
     private func wait(_ what: String, until condition: () -> Bool) async throws {
         for _ in 0..<600 {

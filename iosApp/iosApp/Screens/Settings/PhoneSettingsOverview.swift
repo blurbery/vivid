@@ -549,7 +549,7 @@ enum SettingsSearchIndex {
                 Row(String(localized: "Captions"), posters),
                 Row(String(localized: "Use Profile Default"), posters),
                 Row(String(localized: "Episodes & Extras"), String(localized: "episode list shelves detail pages layout")),
-                Row(String(localized: "Customise Tab Bar"), String(localized: "tabs customize menu reorder hide calendar downloads")),
+                Row(String(localized: "Customise Tab Bar"), String(localized: "tabs customize menu reorder hide calendar downloads"), AppTab.live.title),
                 Row(String(localized: "New Episode Alerts"), alerts, String(localized: "calendar upcoming air dates")),
                 Row(String(localized: "Request Alerts"), alerts),
                 Row(search, String(localized: "spotlight system search"))

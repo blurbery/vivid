@@ -135,6 +135,8 @@ struct LiveChannelsDocument: Codable, Equatable, Sendable {
         let oldest = Int64(now.timeIntervalSince1970 * 1000) - Self.removalLifetime
         var result = self
         result.channels = channels.filter { $0.value.channel != nil || $0.value.editedAt > oldest }
+        // Its place in the order would still say what it was made from.
+        result.order = order.filter { result.channels[$0] != nil }
         return result
     }
 
@@ -176,6 +178,10 @@ enum LiveChannelsSync {
 
     /// How the vault wraps a default's value.
     private struct Envelope: Codable { let value: Data }
+
+    /// Whether stored data is whole. Another version's list may not be one
+    /// this can read, but damaged data isn't even JSON.
+    static func isWhole(_ data: Data) -> Bool { (try? JSONSerialization.jsonObject(with: data)) != nil }
 
     static func document(in value: Data?) -> LiveChannelsDocument? {
         value.flatMap { try? PropertyListDecoder().decode(Envelope.self, from: $0) }

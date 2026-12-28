@@ -34,6 +34,9 @@ final class LivePlayback {
     private(set) var programme: LiveProgramme?
     /// False until this title's first picture, so its artwork can stand in.
     private(set) var hasPicture = false
+    /// Where the title was asked to start. Until it has a picture the player
+    /// still says where the last one had got to.
+    @ObservationIgnored private var startsAt = 0.0
     /// The same title at the times it's really on, which is what a page
     /// shows. Files aren't as long as they're listed, and one title starts as
     /// the one before ends, so a channel left playing drifts from its
@@ -177,11 +180,13 @@ final class LivePlayback {
 
     /// A later title from the guide, from its beginning.
     func play(_ programme: LiveProgramme) {
-        if self.programme?.id == programme.id { return expand() }
+        // The same place in the timetable can hold another title by now.
+        if let own = self.programme, own.id == programme.id, own.contentID == programme.contentID { return expand() }
         // The guide moves the title after the one that's playing to when it
         // can really start.
         let listed = programme.listedStart.flatMap { timetable.on(programme.channelID, $0) }
-        begin(listed?.id == programme.id ? listed ?? programme : programme, at: .position(0))
+        let isSame = listed?.id == programme.id && listed?.contentID == programme.contentID
+        begin(isSame ? listed ?? programme : programme, at: .position(0))
     }
 
     /// The title that's on, or the one playing if it's this channel's, from
@@ -199,7 +204,9 @@ final class LivePlayback {
     /// The channel was shuffled or edited. What's playing may have no place
     /// in its new timetable, and then it joins that.
     func timetableChanged(channel id: String) {
-        guard channelID == id, let programme, !isListed(programme), let current = timetable.on(id, .now) else { return }
+        guard channelID == id, let programme, !isListed(programme) else { return }
+        // Unwatched Only can leave nothing at all.
+        guard let current = timetable.on(id, .now) else { return stop() }
         begin(current, at: .timetable)
     }
 
@@ -276,6 +283,7 @@ final class LivePlayback {
             position = seconds
         }
         if position < 1 { position = 0 }
+        startsAt = position
         settleClock(startingAt: position, leftToRun: staysWith)
         describe(position: position, duration: next.seconds)
         watchClock()
@@ -498,7 +506,14 @@ final class LivePlayback {
         guard next.start < airing.end else {
             let early = next.start.timeIntervalSince(airing.end)
             let later = listed.filter { $0.start >= next.start }
-            guard later.first?.id == next.id, early > 0, early < next.seconds / 2 else { return [airing] + later }
+            // A title picked from later on: what follows it starts as it ends,
+            // hours before its listed time, and so on down the evening.
+            if early >= next.seconds / 2 {
+                return [airing] + (later.first?.id == next.id ? later : [next] + later).map {
+                    $0.airing(from: $0.start.addingTimeInterval(-early), to: $0.end.addingTimeInterval(-early))
+                }
+            }
+            guard later.first?.id == next.id, early > 0 else { return [airing] + later }
             return [airing, next.airing(from: next.start, to: next.end.addingTimeInterval(-early))] + later.dropFirst()
         }
         // Mostly still on when it starts, late. Otherwise it has its own time.
@@ -538,15 +553,16 @@ final class LivePlayback {
     /// a page nobody can see, so its title ends. `returnedToApp` picks either
     /// up again. A title that was paused stays as it is.
     func leftApp() {
-        guard let programme, let player, !isPaused else { return }
+        guard let programme, let player, !isPaused, phase != .idle else { return }
+        // A picture on its way counts as where it's going.
+        let isFullScreen = phase == .fullScreen || phase == .expanding
         let left = LeftOnScreen(programme: programme, airing: airing ?? programme, runBegan: runBegan,
-                                position: player.currentTime,
-                                wasWithTimetable: isWithTimetable, isFullScreen: phase == .fullScreen)
-        if phase == .fullScreen {
+                                position: hasPicture ? player.currentTime : startsAt,
+                                wasWithTimetable: isWithTimetable, isFullScreen: isFullScreen)
+        if isFullScreen {
             leftOnScreen = left
             return
         }
-        guard phase == .preview else { return }
         #if os(iOS)
         guard !PictureInPictureCoordinator.shared.ownsEngagedSession(player) else { return }
         #endif
@@ -565,7 +581,8 @@ final class LivePlayback {
         if left.isFullScreen {
             // It may have played on without the picture, or in Picture in
             // Picture, and still be with the timetable.
-            guard phase == .fullScreen, let player else { return }
+            guard phase == .fullScreen || phase == .expanding, let player else { return }
+            guard hasPicture else { return }
             describe(position: player.currentTime, duration: player.duration)
             guard left.wasWithTimetable, !isWithTimetable, let current else { return }
             begin(current, at: .timetable, startOrigin: .automatic)
@@ -657,6 +674,7 @@ extension LivePlayback: PlayerProgramme {
         let staysWith = isWithTimetable
         self.programme = next
         hasPicture = false
+        startsAt = 0
         artworkStandsIn = false
         settleClock(startingAt: 0, leftToRun: staysWith)
         describe(position: 0, duration: next.seconds)

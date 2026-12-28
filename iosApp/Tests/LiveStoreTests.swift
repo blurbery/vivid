@@ -522,7 +522,115 @@ final class LiveStoreTests: XCTestCase {
         try await wait("the other to go") { savedLineups().isEmpty }
     }
 
+    private func worker(_ disk: LiveDiskCache? = nil) -> LiveWorker {
+        LiveWorker(scope: scope!, server: server.server, disk: disk ?? LiveDiskCache(folder: nil))
+    }
+
+    /// Home's studio index is read once a day, and a film watched since then
+    /// came back to the channel with the next refresh.
+    func testAStudioKeepsMarksItsIndexIsTooOldToHave() async throws {
+        let disk = LiveDiskCache(folder: folder), worker = worker(disk), start = Date.now
+        let channel = LiveChannel(source: .studio(brandID: "b"), sourceName: "Studio", options: LiveOptions(unwatchedOnly: true),
+                                  seed: 1, anchor: start)
+        server.watchedAsOf = start.addingTimeInterval(-6 * 3600)
+        let first = await worker.refresh(channel, showing: nil, now: start)
+        XCTAssertTrue(try XCTUnwrap(first?.timeline?.pools[0]).plays("f3"))
+        disk.noteMark("f3", watched: true, scope!, now: start)
+        _ = await worker.setWatched("f3", true, in: [channel])
+        for hours in [3.0, 9] {
+            let later = await worker.refresh(channel, showing: nil, now: start.addingTimeInterval(hours * 3600))
+            XCTAssertFalse(try XCTUnwrap(later?.timeline?.pools[0]).plays("f3"), "\(hours) hours on")
+        }
+        // Read again since, the index is right, whatever it says.
+        server.watchedAsOf = start.addingTimeInterval(20 * 3600)
+        let fresh = await worker.refresh(channel, showing: nil, now: start.addingTimeInterval(21 * 3600))
+        XCTAssertTrue(try XCTUnwrap(fresh?.timeline?.pools[0]).plays("f3"))
+    }
+
+    /// A season is watched, then one of its episodes isn't after all, before
+    /// the server has said which season that was.
+    func testAnEpisodeMarkedAfterItsSeasonKeepsItsOwnMark() async throws {
+        let worker = worker()
+        let channel = LiveChannel(source: Self.series.source, sourceName: "s0", options: LiveOptions(unwatchedOnly: true), seed: 1, anchor: .now)
+        server.auth = Self.auth("one")
+        _ = await worker.refresh(channel, showing: nil)
+        server.season = .init(seriesID: "s0", number: 1)
+        server.seasonDelay = .milliseconds(150)
+        let season = Task { await worker.setWatched("season", true, in: [channel]) }
+        try await Task.sleep(for: .milliseconds(40))
+        _ = await worker.setWatched("s0x1x3", false, in: [channel])
+        _ = await season.value
+        let reading = await worker.saved(channel)
+        let pool = try XCTUnwrap(reading?.timeline?.pools[0])
+        XCTAssertTrue(pool.plays("s0x1x3"))
+        XCTAssertFalse(pool.plays("s0x1x4"))
+    }
+
+    /// Its counts can come back to what they were, with another episode
+    /// watched.
+    func testAMarkMakesASeasonsCountsUseless() {
+        var line = LiveSample(films: 1, series: 1).lineup
+        let mark = LiveSeasonMark(number: 1, episodeCount: 20, played: false, watchedCount: 0, readAt: .now)
+        line.seasons["s0"] = [mark]
+        XCTAssertTrue(line.setWatched("f0", true))
+        XCTAssertEqual(line.seasons["s0"], [mark])
+        XCTAssertTrue(line.setWatched("s0x1x1", true))
+        XCTAssertNil(line.seasons["s0"])
+    }
+
+    func testAFilmTakenOutWhileItsOnIsStillOnAfterARestart() async throws {
+        let disk = LiveDiskCache(folder: folder), first = worker(disk), start = Date.now
+        var channel = LiveChannel(source: Self.candidate().source, sourceName: "c1", seed: 2, anchor: start)
+        let before = await first.refresh(channel, showing: nil, now: start)
+        let onNow = try XCTUnwrap(before?.timeline?.programme(at: start))
+        server.lineup.titles.removeAll { $0.id == onNow.title.id }
+        let after = await first.refresh(channel, showing: before?.timeline, force: true, now: start.addingTimeInterval(5))
+        XCTAssertEqual(after?.timeline?.programme(at: start.addingTimeInterval(5)), onNow)
+        channel = try XCTUnwrap(after?.timeline?.channel)
+        let again = await worker(disk).saved(channel, now: start.addingTimeInterval(10))
+        XCTAssertEqual(again?.timeline?.programme(at: start.addingTimeInterval(10)), onNow)
+    }
+
+    func testAWatchedChannelThatFailsWaitsFiveMinutes() async throws {
+        for index in server.lineup.titles.indices { server.lineup.titles[index].isWatched = true }
+        for id in server.lineup.episodes.keys {
+            for index in server.lineup.episodes[id]!.indices { server.lineup.episodes[id]![index].isWatched = true }
+        }
+        let worker = worker(), start = Date.now, later = start.addingTimeInterval(3 * 3600)
+        let channel = LiveChannel(source: Self.candidate().source, sourceName: "c1", options: LiveOptions(unwatchedOnly: true), seed: 1, anchor: start)
+        let first = await worker.refresh(channel, showing: nil, now: start)
+        XCTAssertEqual(first?.status, .allWatched)
+        server.failure = HTTPError.http(statusCode: 500, body: nil)
+        let failed = await worker.refresh(channel, showing: nil, now: later)
+        XCTAssertEqual(try XCTUnwrap(failed).checkAt, later.addingTimeInterval(LiveWorker.retryDelay))
+        // Outside an Emby account's hours nothing is shown, and it's kept.
+        server.failure = EmbyError.accountRestricted
+        let restricted = await worker.refresh(channel, showing: nil, now: later)
+        XCTAssertEqual(restricted?.status, .unavailable)
+        server.failure = nil
+        let back = await worker.saved(channel, now: later)
+        XCTAssertNil(back, "still all watched, from what it had")
+    }
+
     // MARK: Turned off
+
+    /// What's being read as it's turned off isn't followed by more.
+    func testTurnedOffPartWayItStops() async throws {
+        let store = makeStore()
+        let channel = try await add(Self.candidate("c1"), to: store)
+        server.delay = .milliseconds(80)
+        store.pageAppeared()
+        store.retry(channel.id)
+        try await wait("a read to begin") { server.requests > 3 }
+        isOn = false
+        store.rest()
+        let quick = await store.quickAdd(Self.candidate("late"))
+        XCTAssertNil(quick)
+        let requests = server.requests
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(server.requests, requests)
+        XCTAssertEqual(saved[scope!].flatMap(LiveChannelsDocument.decoded)?.ordered.map(\.sourceName), ["c1"])
+    }
 
     func testTurnedOffItAsksNothing() async throws {
         let store = makeStore()
@@ -611,6 +719,9 @@ private final class StandInServer: @unchecked Sendable {
     private var _episodeReads = 0
     private var _others = 0
     private var _auth: LiveServer.Auth?
+    private var _watchedAsOf: Date?
+    private var _season: LiveServer.SeasonPlace?
+    private var _seasonDelay: Duration = .zero
 
     init(_ lineup: LiveLineup) { _lineup = lineup }
 
@@ -629,6 +740,20 @@ private final class StandInServer: @unchecked Sendable {
     var auth: LiveServer.Auth? {
         get { lock.withLock { _auth } }
         set { lock.withLock { _auth = newValue } }
+    }
+    /// Set for titles that come from an index read back then.
+    var watchedAsOf: Date? {
+        get { lock.withLock { _watchedAsOf } }
+        set { lock.withLock { _watchedAsOf = newValue } }
+    }
+    /// What any season's ID stands for, and how long it takes to say.
+    var season: LiveServer.SeasonPlace? {
+        get { lock.withLock { _season } }
+        set { lock.withLock { _season = newValue } }
+    }
+    var seasonDelay: Duration {
+        get { lock.withLock { _seasonDelay } }
+        set { lock.withLock { _seasonDelay = newValue } }
     }
     var listings: Int { lock.withLock { _listings } }
     var episodeReads: Int { lock.withLock { _episodeReads } }
@@ -650,7 +775,7 @@ private final class StandInServer: @unchecked Sendable {
                 self.lock.withLock { self._listings += 1 }
                 let titles = try await self.answer().titles
                 if case .series(let id) = source { return .init(titles: titles.filter { $0.id == id }) }
-                return .init(titles: titles)
+                return .init(titles: titles, watchedAsOf: self.watchedAsOf)
             },
             episodes: { id, _, _ in
                 self.lock.withLock { self._episodeReads += 1 }
@@ -663,7 +788,8 @@ private final class StandInServer: @unchecked Sendable {
             },
             season: { _, _ in
                 self.lock.withLock { self._others += 1 }
-                return nil
+                try await Task.sleep(for: self.seasonDelay)
+                return self.season
             }, look: { _, _ in .init() },
             series: { _, _, _, _ in .init(candidates: [], nextOffset: 0, hasMore: false) },
             people: { _, _ in [] }, own: { _ in .init() }, bestRated: { _ in [] }, leads: { _, _, _ in [] }, playlists: { _ in [] }

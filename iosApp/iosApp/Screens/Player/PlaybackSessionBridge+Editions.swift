@@ -78,13 +78,27 @@ extension PlaybackSessionBridge {
         return starts + [start(other, at: position)]
     }
 
-    /// Starts `plan`, on the cut it names as long as the server can play it.
-    func startSilo(_ plan: SiloStartPlan, for request: StartRequest) async throws -> PreparedPlayback {
+    /// Another title is starting, or the same one afresh, so the last one's
+    /// watched mark is done with.
+    func beginViewing(_ request: StartRequest) {
         leavesNoTrace = request.leavesNoTrace
-        // Another title is starting, so the last one's watched mark is done with.
-        if leavesNoTrace, !progressCompletions.contentIds.isSubset(of: [request.contentId]) {
+        guard leavesNoTrace else { return }
+        if startsNewViewing || !progressCompletions.contentIds.isSubset(of: [request.contentId]) {
             progressCompletions = ProgressCompletions()
         }
+        startsNewViewing = false
+    }
+
+    func startNewViewing() { startsNewViewing = true }
+
+    static func currentOwner() async -> (server: String, profile: String?)? {
+        await TokenStore.shared.captureOrdinaryRequestAuth().map { ($0.account.serverId, $0.profileId) }
+    }
+
+    /// Starts `plan`, on the cut it names as long as the server can play it.
+    func startSilo(_ plan: SiloStartPlan, for request: StartRequest) async throws -> PreparedPlayback {
+        beginViewing(request)
+        siloOwner = await Self.currentOwner()
         return try await Self.startKeepingEdition(plan, for: request) { [self] plan in
             try await startProtocolV3(
                 watchDetail: plan.detail,

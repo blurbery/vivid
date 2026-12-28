@@ -940,6 +940,11 @@ final class StudiosNetworksStore {
         return database
     }
 
+    /// When the saved library was read. A mark made since isn't in it.
+    var libraryReadAt: Date? {
+        Scope.current.flatMap(openLibrary)?.meta("savedAt").flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
+    }
+
     /// Reads every library title from the server into a new library file,
     /// carrying on from a read cut short within the last hour, and puts it in
     /// place of the saved one once it's complete.

@@ -151,28 +151,7 @@ struct LiveSetupPage: View {
     /// "8 titles · 21 hours", counting only what Unwatched Only leaves, which
     /// can be nothing.
     static func size(of draft: LiveDraft, unwatchedOnly: Bool) -> String {
-        let amount: String
-        let seconds: Double?
-        if draft.candidate.source.kind == .series {
-            let unwatched = draft.episodes.filter { !$0.isWatched }
-            if unwatchedOnly, unwatched.count < draft.episodes.count {
-                amount = String(localized: "\(unwatched.count) episodes")
-                seconds = Self.total(unwatched.map(\.seconds))
-            } else {
-                amount = String(localized: "\(draft.count) episodes")
-                seconds = draft.totalSeconds
-            }
-        } else {
-            let unwatched = draft.titles.filter { !$0.isWatched }
-            if unwatchedOnly, unwatched.count < draft.titles.count {
-                amount = String(localized: "\(unwatched.count) titles")
-                // A series' length isn't known here, so a mix shows no total.
-                seconds = Self.total(unwatched.map(\.seconds))
-            } else {
-                amount = String(localized: "\(draft.count) titles")
-                seconds = draft.totalSeconds
-            }
-        }
+        let (amount, seconds) = LiveGuideText.amount(of: draft, unwatchedOnly: unwatchedOnly)
         guard let seconds, seconds >= 1800 else { return amount }
         let hours = (seconds / 3600).rounded()
         let length: String
@@ -182,15 +161,6 @@ struct LiveSetupPage: View {
             length = Duration.seconds(hours * 3600).formatted(.units(allowed: [.hours], width: .wide))
         }
         return String(localized: "\(amount) · \(length)")
-    }
-
-    private static func total(_ lengths: [Double?]) -> Double? {
-        var sum = 0.0
-        for length in lengths {
-            guard let length else { return nil }
-            sum += length
-        }
-        return sum
     }
 }
 
@@ -227,6 +197,7 @@ struct LiveEditSheet: View {
                 if !Task.isCancelled { failed = true }
             }
         }
+        .onDisappear { if let draft { LiveStore.shared.discard(draft) } }
     }
 
     @ViewBuilder

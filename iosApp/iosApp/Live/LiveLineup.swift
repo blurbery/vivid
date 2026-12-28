@@ -17,6 +17,9 @@ struct LiveLineup: Codable, Equatable, Sendable {
     /// because the list left them out. Kept through a refresh.
     var details: [String: LiveTitleDetail] = [:]
     var titlesReadAt: Date
+    /// What was on when it left the source, as long as it's still playing
+    /// out: a restart, or the viewer's other devices, still find it.
+    var leaving: [Leaving] = []
     /// When each series' episodes were read, as series that take turns are
     /// read when theirs comes.
     var episodesReadAt: [String: Date] = [:]
@@ -24,6 +27,13 @@ struct LiveLineup: Codable, Equatable, Sendable {
     /// Whether anything here could play if nothing were left out.
     var isPlayable: Bool {
         titles.contains { $0.kind == .movie ? $0.seconds != nil : episodes[$0.id]?.isEmpty == false }
+    }
+
+    struct Leaving: Codable, Equatable, Sendable {
+        var title: LiveTitle
+        var episode: LiveEpisode?
+
+        var contentID: String { episode?.id ?? title.id }
     }
 
     /// Marks a film, an episode or a whole series watched or unwatched.
@@ -40,6 +50,8 @@ struct LiveLineup: Codable, Equatable, Sendable {
             for index in list.indices where series == contentID || list[index].id == contentID {
                 guard episodes[series]?[index].isWatched != watched else { continue }
                 episodes[series]?[index].isWatched = watched
+                // Its counts no longer say which episodes these are.
+                seasons[series] = nil
                 changed = true
             }
         }
@@ -63,8 +75,17 @@ struct LiveLineup: Codable, Equatable, Sendable {
             episodes[series]?[index].isWatched = watched
             changed = true
         }
-        if changed { followEpisodes() }
+        if changed {
+            seasons[series] = nil
+            followEpisodes()
+        }
         return changed
+    }
+
+    /// Whether anything is marked differently here.
+    func hasOtherMarks(than other: LiveLineup) -> Bool {
+        titles.map(\.isWatched) != other.titles.map(\.isWatched)
+            || episodes.contains { series, list in list.map(\.isWatched) != other.episodes[series]?.map(\.isWatched) }
     }
 
     /// What a handover names, from everything last read, whether or not it
@@ -73,8 +94,22 @@ struct LiveLineup: Codable, Equatable, Sendable {
         (handover?.slots ?? []).compactMap { slot in
             let episode = episodes.values.lazy.compactMap { $0.first { $0.id == slot.contentID } }.first
             let id = episode?.seriesID ?? slot.contentID
-            guard let title = titles.first(where: { $0.id == id }), episode != nil || title.kind == .movie else { return nil }
-            return LiveProgramme(channelID: channelID, slot, title: title, episode: episode)
+            if let title = titles.first(where: { $0.id == id }), episode != nil || title.kind == .movie {
+                return LiveProgramme(channelID: channelID, slot, title: title, episode: episode)
+            }
+            return leaving.first { $0.contentID == slot.contentID }.map {
+                LiveProgramme(channelID: channelID, slot, title: $0.title, episode: $0.episode)
+            }
+        }
+    }
+
+    /// Keeps what a handover names once it's no longer listed here.
+    mutating func keepLeaving(_ programmes: [LiveProgramme], in handover: LiveHandover?) {
+        let named = Set((handover?.slots ?? []).map(\.contentID))
+        leaving = named.sorted().compactMap { id in
+            guard !contains(id) else { return nil }
+            return programmes.first { $0.contentID == id }.map { Leaving(title: $0.title, episode: $0.episode) }
+                ?? leaving.first { $0.contentID == id }
         }
     }
 

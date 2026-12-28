@@ -90,6 +90,19 @@ final class LiveCatalogue {
         hasShown = false
     }
 
+    /// The picker closed: what it was still reading stops. Home's own lists
+    /// carry on, as they aren't only for the picker.
+    func closed() {
+        task?.cancel()
+        task = nil
+        lookUpdate?.cancel()
+        lookUpdate = nil
+        token += 1
+        next = nil
+        isLoadingMore = false
+        hasShown = false
+    }
+
     private func start(keepsList: Bool, force: Bool = false) {
         task?.cancel()
         token += 1
@@ -99,9 +112,9 @@ final class LiveCatalogue {
             set([])
             set(.loading)
         }
-        let token = token
+        let token = token, scope = shelf.scope()
         task = Task {
-            if query.isEmpty { await load(kind, token, force: force) } else { await search(query, token) }
+            if query.isEmpty { await load(kind, token, force: force) } else { await search(query, token, scope) }
         }
     }
 
@@ -246,7 +259,7 @@ final class LiveCatalogue {
 
     /// What's already on the device answers at once. Series and people from
     /// the server follow it, so nothing already on screen moves.
-    private func search(_ query: String, _ token: Int) async {
+    private func search(_ query: String, _ token: Int, _ scope: LiveScope?) async {
         let local = (shelf.collections().list + shelf.studios().list).filter { $0.name.localizedStandardContains(query) }
         if !local.isEmpty || candidates.isEmpty {
             set(local)
@@ -254,7 +267,7 @@ final class LiveCatalogue {
         }
         // Typing sends one search, not one a letter.
         guard (try? await Task.sleep(for: .milliseconds(300))) != nil, token == self.token else { return }
-        let server = server, scope = shelf.scope()
+        let server = server
         async let series = Self.answer { try await server.series(query, 0, nil, server.signIn(for: scope)).candidates }
         async let people = Self.answer { try await server.people(query, server.signIn(for: scope)) }
         async let playlists = Self.answer { try await Self.kept.playlists(scope: scope, server: server).filter { $0.name.localizedStandardContains(query) } }

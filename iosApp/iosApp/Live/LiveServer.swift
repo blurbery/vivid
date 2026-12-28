@@ -22,6 +22,9 @@ struct LiveServer: Sendable {
     struct Listing: Sendable {
         var titles: [LiveTitle] = []
         var episodes: [String: [LiveEpisode]] = [:]
+        /// When the watched marks in it were true, for titles that come from
+        /// Home's index rather than from the server now.
+        var watchedAsOf: Date?
     }
 
     struct SeriesEpisodes: Sendable {
@@ -155,6 +158,7 @@ struct LiveLibraryReader: Sendable {
     var signIn: @Sendable () async -> LiveServer.Auth? = { await TokenStore.shared.captureOrdinaryRequestAuth() }
     /// A brand's titles from Home's own index, which needs no request.
     var studioTitles: @Sendable (_ brandID: String) async throws -> [BrowseItem] = { try await studioTitles(for: $0) }
+    var studioIndexReadAt: @Sendable () async -> Date? = { await StudiosNetworksStore.shared.libraryReadAt }
 
     var server: LiveServer {
         LiveServer(
@@ -189,7 +193,8 @@ struct LiveLibraryReader: Sendable {
         case .series(let id):
             return LiveServer.Listing(titles: [try await title(id, auth: auth)])
         case .studio(let brandID):
-            return LiveServer.Listing(titles: try await studioTitles(brandID).compactMap(LiveTitle.init))
+            let titles = try await studioTitles(brandID).compactMap(LiveTitle.init)
+            return LiveServer.Listing(titles: titles, watchedAsOf: await studioIndexReadAt() ?? .distantPast)
         case .collection, .person:
             return try await listing(rows: rows(of: source, auth: auth), auth: auth)
         }
@@ -329,6 +334,9 @@ struct LiveLibraryReader: Sendable {
         return state.isNotFound || state.isForbidden
     }
 
+    /// Emby is keeping this account out for now, by its hours.
+    static func isRestricted(_ error: Error) -> Bool { ErrorState(error).isAccountRestricted }
+
     /// The series and number of a season, or nil for anything else.
     func season(_ contentID: String, auth: LiveServer.Auth?) async throws -> LiveServer.SeasonPlace? {
         let detail = try await gate.run { [api] in try await api.itemDetail(contentId: contentID, expectedAuth: auth) }
@@ -358,7 +366,14 @@ struct LiveLibraryReader: Sendable {
             }
             try await Task.sleep(for: .milliseconds(400))
         }
-        return await store.libraryTitles(for: brandID)
+        let titles = await store.libraryTitles(for: brandID)
+        // The system can clear the library behind the matches. It's being
+        // read again, and until then this isn't an empty studio.
+        if titles.isEmpty {
+            try Task.checkCancellation()
+            throw LiveServer.StudioNotReady()
+        }
+        return titles
     }
 
     // MARK: People
@@ -387,7 +402,7 @@ struct LiveLibraryReader: Sendable {
     }
 
     func people(matching query: String, auth: LiveServer.Auth?) async throws -> [LiveCandidate] {
-        let people = try await gate.run { [api] in try await api.searchPeople(query) }
+        let people = try await gate.run { [api] in try await api.searchPeople(query, expectedAuth: auth) }
         return people.map { person in
             LiveCandidate(source: Self.person(id: person.id, auth: auth), name: person.name,
                           photo: person.photoUrl.map { .init(url: $0, thumbhash: person.photoThumbhash) })
@@ -542,7 +557,7 @@ struct LiveLibraryReader: Sendable {
 
     func playlists(auth: LiveServer.Auth?) async throws -> [LiveCandidate] {
         guard Self.provider(auth).supportsPlaylists else { return [] }
-        let playlists = try await gate.run { [api] in try await api.playlists() }
+        let playlists = try await gate.run { [api] in try await api.playlists(expectedAuth: auth) }
         guard let current = await signIn(), let auth, current.isSameSignIn(as: auth) else { throw HTTPError.requestIdentityChanged }
         return playlists.map(LiveCandidate.init(playlist:))
     }

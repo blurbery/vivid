@@ -796,7 +796,12 @@ final class VividCloudPreferences {
         // Live's channels merge one by one, so their list has to say when it
         // was cleared, here and in the vault.
         let clearedChannels = LiveChannelsDocument.cleared(at: deletion.modifiedAt)
-        for key in eligible {
+        // Someone who never made a channel has nothing to clear.
+        let hadChannels = eligible.contains { key in
+            LiveChannelsSync.matches(key)
+                && (entries[key] != nil || SharedDefaults.shared.containsObject(forKey: String(key.dropFirst("defaults|".count))))
+        }
+        for key in eligible where hadChannels || !LiveChannelsSync.matches(key) {
             proposed[key] = HomeLayoutSync.matches(key) ? deletion
                 : VividCloudPreference(value: LiveChannelsSync.matches(key) ? LiveChannelsSync.value(of: clearedChannels) : nil,
                                        modifiedAt: Date(), writer: writer)
@@ -816,7 +821,7 @@ final class VividCloudPreferences {
         entries = try Self.commitDeletion(proposed, credentials: credentials, delete: keychain.delete, persist: persist)
         for prefix in listsToRemove { ProviderWatchlistStore.remove(prefix: prefix) }
         for key in defaults {
-            if LiveChannelsSync.matches("defaults|" + key), let data = clearedChannels.encoded {
+            if LiveChannelsSync.matches("defaults|" + key), hadChannels, let data = clearedChannels.encoded {
                 SharedDefaults.shared.set(data, forKey: key)
             } else {
                 SharedDefaults.shared.removeObject(forKey: key)
@@ -945,6 +950,8 @@ final class VividCloudPreferences {
     private func encodedDefault(_ key: String) throws -> Data? {
         guard let value = VividCloudPreferencePolicy.storedDefault(
             key, suite: SharedStorage.suite, standard: .standard) else { return nil }
+        // A damaged channel list counts as missing, so the vault's replaces it.
+        if LiveChannelsSync.matches("defaults|" + key), let data = value as? Data, !LiveChannelsSync.isWhole(data) { return nil }
         return try PropertyListSerialization.data(fromPropertyList: ["value": value], format: .binary, options: 0)
     }
     /// The order the ledger holds under `key`, when it can be read.

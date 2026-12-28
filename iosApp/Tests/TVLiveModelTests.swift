@@ -15,7 +15,7 @@ final class TVLiveModelTests: XCTestCase {
     override func tearDown() async throws { standIn.cleanUp() }
 
     private func model() -> TVLiveModel {
-        let model = TVLiveModel(isRightToLeft: false, store: standIn.store)
+        let model = TVLiveModel(isRightToLeft: false, store: standIn.store, catalogue: standIn.catalogue)
         time = .now
         model.clockNow = { [unowned self] in self.time }
         model.canvas.frame = CGRect(origin: .zero, size: TVLiveModel.canvasFrame.size)

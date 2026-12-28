@@ -96,7 +96,7 @@ final class TVLiveModel {
         flight.target = { [weak self] id in self?.canvas.titleFrame(for: id) }
         return flight
     }()
-    @ObservationIgnored private(set) lazy var catalogue = LiveCatalogue()
+    @ObservationIgnored let catalogue: LiveCatalogue
     @ObservationIgnored private(set) var focus: Focus?
     @ObservationIgnored private var anchor: Date?
     @ObservationIgnored private var guide = Navigation.Guide(rows: [], canAdd: true, now: .now)
@@ -108,6 +108,8 @@ final class TVLiveModel {
     @ObservationIgnored private var hasOpened = false
     @ObservationIgnored private var isWatchingStore = false
     @ObservationIgnored private var isWatchingSpoilers = false
+    /// The spoiler settings the guide's words were last drawn with.
+    @ObservationIgnored private var drawnSpoilers: String?
     /// What the words are about, kept while the top bar has the remote.
     @ObservationIgnored private var subjectFocus: Focus?
     @ObservationIgnored private var restKey = ""
@@ -124,8 +126,9 @@ final class TVLiveModel {
     private let playback = LivePlayback.shared
 
     /// The app's own direction and store unless a test brings others.
-    init(isRightToLeft: Bool? = nil, store: LiveStore? = nil) {
+    init(isRightToLeft: Bool? = nil, store: LiveStore? = nil, catalogue: LiveCatalogue? = nil) {
         self.store = store ?? .shared
+        self.catalogue = catalogue ?? LiveCatalogue()
         self.isRightToLeft = isRightToLeft ?? (UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft)
     }
 
@@ -137,6 +140,7 @@ final class TVLiveModel {
         store.pageAppeared()
         reload(animated: false)
         startClock()
+        if let drawnSpoilers, drawnSpoilers != TVLiveWords.spoilerSettings { canvas.redrawWords() }
         watchSpoilers()
         if !hasOpened {
             hasOpened = true
@@ -150,6 +154,16 @@ final class TVLiveModel {
         clock = nil
         rest?.cancel()
         dropReading()
+        if zone == .picker || zone == .setup { catalogue.closed() }
+    }
+
+    /// VoiceOver's list moved: what's above the guide says what it's on.
+    func listed(_ id: String) {
+        guard zone == .guide else { return }
+        let next: Focus = id == "add" ? .add : guide.later(id) != nil ? .programme(id) : .channel(id)
+        guard next != focus else { return }
+        focus = next
+        refreshSubject()
     }
 
     /// The app came back to the front, perhaps hours later: the guide moves
@@ -166,7 +180,7 @@ final class TVLiveModel {
         guard !isWatchingSpoilers else { return }
         isWatchingSpoilers = true
         withObservationTracking {
-            _ = TVLiveWords.spoilerSettings
+            drawnSpoilers = TVLiveWords.spoilerSettings
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -235,10 +249,18 @@ final class TVLiveModel {
                 }
             }
         }
+        // Where the box was, in case its channel has gone.
+        let row = focus.flatMap { box -> Int? in
+            switch box {
+            case .channel(let id): guide.index(of: id)
+            case .programme(let id): id.lastIndex(of: "@").flatMap { guide.index(of: String(id[..<$0])) }
+            case .add: nil
+            }
+        }
         guide = Navigation.Guide(rows: rows, canAdd: !store.isFull, now: now)
         canvas.apply(rows: rows, showsAdd: guide.canAdd, now: now, animated: animated)
         canvas.tunedChannelID = playback.channelID
-        settleFocus(animated: true)
+        settleFocus(animated: true, was: row)
     }
 
     /// A channel's title ended and the next one took its place.
@@ -250,14 +272,15 @@ final class TVLiveModel {
 
     /// Keeps the box on something that exists. A title that has started is
     /// what's on now, so the box goes with it to its channel.
-    private func settleFocus(animated: Bool) {
+    private func settleFocus(animated: Bool, was row: Int? = nil) {
         guard zone == .guide || zone == .menu else { return }
         // No box: the top bar has the remote, and only the words follow.
         guard let focus else {
             refreshSubject()
             return
         }
-        let settled = Navigation.settle(focus, in: guide, preferred: returnChannel ?? playback.channelID)
+        let settled = Navigation.settle(focus, in: guide, preferred: returnChannel ?? (row == nil ? playback.channelID : nil),
+                                        fallbackRow: row ?? 0)
         if settled != focus || canvas.focus != settled {
             show(settled, animated: animated)
         } else {
@@ -395,6 +418,7 @@ final class TVLiveModel {
 
     func move(_ direction: Navigation.Direction) {
         guard zone == .guide, !isLanding, var focus else { return }
+        dropReading()
         // Never step from something the clock has since taken away.
         let present = Navigation.settle(focus, in: guide)
         if present != focus {
@@ -417,6 +441,7 @@ final class TVLiveModel {
     /// full screen.
     func select() {
         guard zone == .guide, !isLanding, let focus else { return }
+        dropReading()
         switch focus {
         case .add:
             if !store.isFull { openPicker() }
@@ -458,6 +483,7 @@ final class TVLiveModel {
     /// Press and hold on a channel or one of its later titles.
     func hold() {
         guard zone == .guide, !isLanding, let focus, focus != .add else { return }
+        dropReading()
         let id: String
         switch focus {
         case .channel(let channel): id = channel
@@ -574,12 +600,12 @@ final class TVLiveModel {
         reading = Task {
             do {
                 let draft: LiveDraft
-                if let channel = store.channel(candidate.id) {
+                if let channel = store.channel(for: candidate.source) {
                     draft = try await store.draft(editing: channel)
                 } else {
                     draft = try await store.draft(for: candidate)
                 }
-                guard !Task.isCancelled, zone == .picker else { return }
+                guard !Task.isCancelled, zone == .picker else { return store.discard(draft) }
                 loadingCandidateID = nil
                 open(draft)
             } catch {
@@ -602,7 +628,12 @@ final class TVLiveModel {
         dropReading()
         returnChannel = channel.id
         reading = Task {
-            guard let draft = try? await store.draft(editing: channel), !Task.isCancelled, zone == .guide else { return }
+            let draft = try? await store.draft(editing: channel)
+            guard !Task.isCancelled, zone == .guide else {
+                if let draft { store.discard(draft) }
+                return
+            }
+            guard let draft else { return LiveToast.show(String(localized: "This channel couldn’t be loaded.")) }
             canvas.setFocus(nil)
             focus = nil
             open(draft)
@@ -665,6 +696,7 @@ final class TVLiveModel {
     /// the picker to the guide.
     func leaveDesk() {
         guard !isLanding else { return }
+        if let setup { store.discard(setup.draft) }
         if zone == .setup, let setup, !setup.isEditing {
             openPicker(startingAt: setup.draft.id)
             return
@@ -672,6 +704,7 @@ final class TVLiveModel {
         guard zone == .setup || zone == .picker else { return }
         setup = nil
         dropReading()
+        catalogue.closed()
         failedCandidateID = nil
         refusal = nil
         zone = .guide

@@ -376,8 +376,9 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
     /// Tells the page about the clock, but never while the page is drawing.
     private func publish() {
         let turned = isTurned
+        // Turned, the rows show another time, but this is still about now.
         let lead = input?.rows.first.flatMap { rows[$0.id] }.flatMap { row in
-            turned ? model.lead : row.currentProgramme
+            turned ? row.timeline.programmes.first { $0.isOn(at: now) } : row.currentProgramme
         }
         let minutes = lead.map { LivePhoneText.minutesLeft($0, at: now) } ?? 0
         guard model.isTurned != turned || model.lead != lead || model.leadMinutes != minutes else { return }
@@ -534,7 +535,8 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
         guard window != nil, !UIAccessibility.isReduceMotionEnabled, !UIAccessibility.isVoiceOverRunning else {
             moment = target ?? now
             moveScroller()
-            return draw(animated: false)
+            draw(animated: false)
+            return catchUp()
         }
         let link = CADisplayLink(target: self, selector: #selector(slideFrame))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -559,6 +561,21 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
         slide.link.invalidate()
         self.slide = nil
         isTurnedByHand = isTurned
+        catchUp()
+    }
+
+    /// Turned to another time, the clock only wakes on the minute. Back at
+    /// now, a title may have ended meanwhile, or be about to.
+    private func catchUp() {
+        if !isTurned, runs { DispatchQueue.main.async { [weak self] in self?.tick() } }
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if scrollView === clockScroller, !decelerate { catchUp() }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        if scrollView === clockScroller { catchUp() }
     }
 
     // MARK: Touches

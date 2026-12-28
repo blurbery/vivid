@@ -54,17 +54,17 @@ extension PlaybackSessionBridge {
             // position sent while closing or leaving the app must be followed
             // by the watched write, which clears the resume point on Silo.
             // One that leaves no trace has no resume point to clear.
-            let isSilo = jellyfin == nil && emby == nil
-            let pendingCompletion = skipsConfirmedCompletion || (isSilo && leavesNoTrace)
+            let pendingCompletion = skipsConfirmedCompletion || leavesNoTrace
                 ? completions.pending(completedContentId) : completedContentId
             if let playback = jellyfin {
-                guard eligible else {
+                guard eligible, !leavesNoTrace else {
                     do {
                         try await playback.ping()
-                        return PlaybackProgressReportResult.deferred
                     } catch {
-                        return .transientFailure
+                        return PlaybackProgressReportResult.transientFailure
                     }
+                    guard completedContentId != nil else { return PlaybackProgressReportResult.deferred }
+                    return await writeJellyfinCompletion(after: .success, contentId: pendingCompletion, playback: playback, completions: completions)
                 }
                 do {
                     try await playback.report(position: position, isPaused: isPaused)
@@ -75,13 +75,14 @@ extension PlaybackSessionBridge {
                 }
             }
             if let playback = emby {
-                guard eligible else {
+                guard eligible, !leavesNoTrace else {
                     do {
                         try await playback.ping()
-                        return PlaybackProgressReportResult.deferred
                     } catch {
-                        return .transientFailure
+                        return PlaybackProgressReportResult.transientFailure
                     }
+                    guard completedContentId != nil else { return PlaybackProgressReportResult.deferred }
+                    return await writeCompletion(after: .success, contentId: pendingCompletion, playback: playback, completions: completions)
                 }
                 do {
                     try await playback.report(position: position, isPaused: isPaused)
@@ -135,6 +136,11 @@ extension PlaybackSessionBridge {
                 await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
                 await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: connection.identity)
             } else {
+                // The mark goes to whoever is signed in now, and that can be
+                // someone else by the time a slow one is sent.
+                if let siloOwner, let current = await Self.currentOwner(), current != siloOwner {
+                    throw HTTPError.requestIdentityChanged
+                }
                 try await playbackAPI.setWatched(contentId: contentId, played: true)
             }
             completions?.contentIds.insert(contentId)

@@ -11,7 +11,20 @@ final class LiveAddSearch {
     var query = "" {
         didSet { if query.trimmingCharacters(in: .whitespacesAndNewlines) != oldValue.trimmingCharacters(in: .whitespacesAndNewlines) { dropPick() } }
     }
-    let catalogue = LiveCatalogue()
+    let catalogue: LiveCatalogue
+
+    #if DEBUG
+    /// Tests bring lists of their own.
+    static var catalogueForTesting: LiveCatalogue?
+    #endif
+
+    init() {
+        #if DEBUG
+        catalogue = Self.catalogueForTesting ?? LiveCatalogue()
+        #else
+        catalogue = LiveCatalogue()
+        #endif
+    }
 
     /// The channel being set up, which the set-up page shows.
     private(set) var draft: LiveDraft?
@@ -26,7 +39,7 @@ final class LiveAddSearch {
     /// Loads the titles a set-up needs, then pushes it. Something already in
     /// Live opens as an edit.
     func pick(_ candidate: LiveCandidate, in store: LiveStore) {
-        let editing = store.channel(candidate.id)
+        let editing = store.channel(for: candidate.source)
         guard editing != nil || !store.isFull else { return }
         load?.cancel()
         loading = candidate.id
@@ -55,6 +68,11 @@ final class LiveAddSearch {
         load?.cancel()
         load = nil
         loading = nil
+    }
+
+    /// The set-up has gone, back to the picker or with the sheet.
+    func dropSetup(in store: LiveStore) {
+        if let draft { store.discard(draft) }
     }
 }
 
@@ -112,9 +130,13 @@ struct LiveAddSheet: View {
             search.catalogue.show(search.kind, query: search.trimmed)
         }
         .onChange(of: search.showsSetup) { _, shows in
-            if shows { searchHasFocus = false }
+            if shows { searchHasFocus = false } else { search.dropSetup(in: store) }
         }
-        .onDisappear { search.dropPick() }
+        .onDisappear {
+            search.dropPick()
+            search.dropSetup(in: store)
+            search.catalogue.closed()
+        }
     }
 
     /// The title with how many of the ten places are taken under it.

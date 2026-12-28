@@ -259,6 +259,58 @@ final class LiveTimelineTests: XCTestCase {
         }
     }
 
+    func testGoingToShuffleNeverRepeatsWhatsOn() throws {
+        let library = LiveSample(films: 0, series: 1, episodes: 3)
+        for seed in 0..<60 {
+            let old = library.timeline(seed: UInt64(seed), options: LiveOptions(playsInOrder: true), anchor: Self.now, isSeries: true)
+            var channel = old.channel
+            channel.options.playsInOrder = false
+            let list = old.following(channel, pools: library.pools(for: channel), now: Self.now + 60)
+                .programmes(from: Self.date(60), to: Self.date(Self.day))
+            XCTAssertEqual(list[0].contentID, "s0x1x1")
+            XCTAssertNotEqual(list[1].contentID, list[0].contentID, "Seed \(seed)")
+        }
+    }
+
+    /// Two changes while one title is on. The second must not keep the pair
+    /// the first held on to.
+    func testTwoChangesInARowKeepOnlyWhatsOn() throws {
+        let library = LiveSample(films: 0, series: 1, episodes: 24)
+        for seed in 0..<200 {
+            let old = library.timeline(seed: UInt64(seed), anchor: Self.now, isSeries: true)
+            let onNow = try XCTUnwrap(old.programme(at: Self.date(10)))
+            // It has to be on for both.
+            guard onNow.end > Self.date(60) else { continue }
+            var channel = old.channel
+            channel.options.unwatchedOnly = true
+            let first = old.following(channel, pools: library.pools(for: channel), now: Self.now + 10)
+            channel = first.channel
+            channel.options.playsInOrder = true
+            let list = first.following(channel, pools: library.pools(for: channel), now: Self.now + 20)
+                .programmes(from: Self.date(20), to: Self.date(Self.day))
+            XCTAssertEqual(list[0], onNow, "Seed \(seed)")
+            XCTAssertEqual(list[1].contentID, "s0x1x1", "Seed \(seed)")
+            XCTAssertTrue(zip(list, list.dropFirst()).allSatisfy { $0.end == $1.start }, "Seed \(seed)")
+        }
+    }
+
+    /// One set at a time is all a channel opens with.
+    func testAVeryLongEpisodeIsOnWithOnlyItsOwnSet() throws {
+        var library = LiveSample(films: 0, series: 30, episodes: 4)
+        for id in library.lineup.episodes.keys {
+            for index in library.lineup.episodes[id]!.indices { library.lineup.episodes[id]![index].seconds = 11 * 3600 }
+        }
+        for seed in 0..<40 {
+            let whole = library.timeline(seed: UInt64(seed), anchor: Self.now), channel = whole.channel
+            for hour in stride(from: 0, to: 1500, by: 3) {
+                let date = Date(timeIntervalSince1970: TimeInterval(channel.start + hour * 3600 + 5))
+                let sets = LiveTimeline.sets(channel, from: date, to: date.addingTimeInterval(1))
+                let part = LiveTimeline(channel, pools: whole.pools.filter { sets.contains($0.key) })
+                XCTAssertNotNil(part.programme(at: date), "Seed \(seed), hour \(hour)")
+            }
+        }
+    }
+
     /// Watched while the title before it is on, it isn't next after all. Seed
     /// 40 is one that swaps its first two to keep one from playing twice.
     func testATitleWatchedBeforeItsTurnDoesntPlay() throws {

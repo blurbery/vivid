@@ -39,6 +39,31 @@ struct LiveDiskCache: Sendable {
 
     func writeBlocked(_ blocked: [String: Date], _ scope: LiveScope) { Self.write(blocked, blockedFile(scope)) }
 
+    /// A watched mark made in Vivid, kept until Home's studio index, which is
+    /// read once a day, must have it too.
+    struct SavedMark: Codable, Sendable {
+        let watched: Bool
+        let at: Date
+    }
+
+    private static let markLifetime: TimeInterval = 3 * 24 * 3600
+
+    private func marksFile(_ scope: LiveScope) -> URL? { folder(scope)?.appendingPathComponent("marks-v1") }
+
+    func readMarks(_ scope: LiveScope) async -> [String: SavedMark] {
+        await Self.read([String: SavedMark].self, marksFile(scope)) ?? [:]
+    }
+
+    func noteMark(_ contentID: String, watched: Bool, _ scope: LiveScope, now: Date = Date()) {
+        guard let url = marksFile(scope) else { return }
+        Self.queue.async(qos: .utility) {
+            var marks = (try? Data(contentsOf: url)).flatMap { try? Self.unpack([String: SavedMark].self, $0) } ?? [:]
+            marks = marks.filter { now.timeIntervalSince($0.value.at) < Self.markLifetime }
+            marks[contentID] = SavedMark(watched: watched, at: now)
+            Self.save(marks, url)
+        }
+    }
+
     func remove(_ channelID: String, _ scope: LiveScope) {
         guard let file = file(channelID, scope) else { return }
         Self.queue.async { try? FileManager.default.removeItem(at: file) }
@@ -85,10 +110,12 @@ struct LiveDiskCache: Sendable {
 
     private static func write<Value: Encodable & Sendable>(_ value: Value, _ url: URL?) {
         guard let url else { return }
-        queue.async(qos: .utility) {
-            guard let data = try? pack(value) else { return }
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
-        }
+        queue.async(qos: .utility) { save(value, url) }
+    }
+
+    private static func save<Value: Encodable>(_ value: Value, _ url: URL) {
+        guard let data = try? pack(value) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
     }
 }

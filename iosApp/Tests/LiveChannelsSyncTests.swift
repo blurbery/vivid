@@ -8,6 +8,30 @@ import XCTest
 /// Live's channels merge one by one between devices.
 @MainActor
 final class LiveChannelsSyncTests: XCTestCase {
+    /// What it was made from is in its ID, and the order holds IDs too.
+    func testAYearOnARemovedChannelLeavesNothing() {
+        var document = LiveChannelsDocument()
+        let start = Date(timeIntervalSince1970: 1_798_000_000)
+        for id in ["one", "two"] {
+            document.set(LiveChannel(source: .series(id: id), sourceName: id, seed: 1, anchor: start), now: start)
+        }
+        document.remove(LiveSource.series(id: "one").channelID, now: start)
+        XCTAssertEqual(document.withoutOldRemovals(now: start.addingTimeInterval(300 * 86_400)).channels.count, 2)
+        let later = document.withoutOldRemovals(now: start.addingTimeInterval(366 * 86_400))
+        XCTAssertEqual(later.order, [LiveSource.series(id: "two").channelID])
+        XCTAssertEqual(later.ordered.map(\.sourceName), ["two"])
+    }
+
+    func testDamagedDataIsToldFromAnotherVersions() throws {
+        var document = LiveChannelsDocument()
+        document.set(LiveChannel(source: .series(id: "one"), sourceName: "One", seed: 1, anchor: .now))
+        let data = try XCTUnwrap(document.encoded)
+        XCTAssertTrue(LiveChannelsSync.isWhole(data))
+        XCTAssertTrue(LiveChannelsSync.isWhole(Data(#"{"format":9}"#.utf8)))
+        XCTAssertFalse(LiveChannelsSync.isWhole(data.dropLast(20)))
+        XCTAssertFalse(LiveChannelsSync.isWhole(Data()))
+    }
+
     private static let name = "defaults|" + LiveChannelsSync.key(server: "server-a", profile: "profile-a")
     private static let start = Date(timeIntervalSince1970: 1_798_000_000)
 

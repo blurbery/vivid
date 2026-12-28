@@ -135,6 +135,13 @@ final class LiveLibraryReaderTests: XCTestCase {
         } catch {
             XCTAssertEqual(LiveReaderStub.urls("/api/v2/catalog").count, 0)
         }
+        // Nor does what was typed for one profile go out for another.
+        do {
+            _ = try await reader.people(matching: "somebody", auth: auth)
+            XCTFail("It searched for another profile")
+        } catch {
+            XCTAssertEqual(LiveReaderStub.urls("/people").count, 0)
+        }
     }
 
     /// Four at a time, for everything Live reads.

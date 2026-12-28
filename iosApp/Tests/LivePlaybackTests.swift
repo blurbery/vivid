@@ -442,6 +442,18 @@ final class LivePlaybackTests: XCTestCase {
         XCTAssertEqual(started[1].start, started[0].end)
         XCTAssertEqual(started[1].seconds, 3_600, accuracy: 1)
         XCTAssertTrue(zip(started, started.dropFirst()).allSatisfy { $0.end <= $1.start })
+
+        // Picked from hours later on: what follows it moves up with it, and
+        // the row has no hole until its listed time.
+        let picked = Room(self, elapsed: 1_200)
+        picked.playback.play(try XCTUnwrap(picked.plans["a"]?[5]))
+        picked.showPicture()
+        picked.pass(60)
+        let moved = row(picked)
+        XCTAssertEqual(moved.map(\.contentID), ["a5", "a6", "a7", "a8", "a9"])
+        XCTAssertEqual(moved[0].start.timeIntervalSinceNow, -60, accuracy: 1)
+        for (one, next) in zip(moved, moved.dropFirst()) { XCTAssertEqual(next.start.timeIntervalSince(one.end), 0, accuracy: 1) }
+        XCTAssertEqual(moved.map(\.id), picked.plans["a"]?.suffix(5).map(\.id), "the same places in the timetable")
     }
 
     /// Another device shuffled, edited or removed the channel while Next Up
@@ -516,6 +528,28 @@ final class LivePlaybackTests: XCTestCase {
         room.playback.timetableChanged(channel: "a")
         XCTAssertEqual(room.last?.contentID, "b0")
         XCTAssertEqual(try XCTUnwrap(room.last?.position), 700, accuracy: 1)
+        // Unwatched Only, with everything watched.
+        room.showPicture()
+        XCTAssertEqual(room.playback.channelID, "b")
+        room.plans["b"] = []
+        room.playback.timetableChanged(channel: "b")
+        XCTAssertEqual(room.playback.phase, .idle)
+        XCTAssertEqual(room.playback.asItAirs([], on: "b"), [])
+    }
+
+    /// A sheet can be open on a title that has since been replaced in its
+    /// place, and that place can be the one playing.
+    func testALaterTitleIsNeverAnotherInItsPlace() throws {
+        let room = Room(self)
+        let shown = try XCTUnwrap(room.plans["a"]?[0])
+        room.plans["a"]?[0] = LiveProgramme(channelID: "a", start: shown.start, end: shown.end,
+                                            title: LiveTitle(id: "other", kind: .movie, title: "Other"), episode: nil)
+        room.playback.press(channel: "a")
+        XCTAssertEqual(room.last?.contentID, "other")
+        room.showPicture()
+        room.playback.play(shown)
+        XCTAssertEqual(room.last?.contentID, shown.contentID)
+        XCTAssertEqual(room.playback.phase, .preview)
     }
 
     /// Lengths can be listed minutes too long. The next title begins at once
@@ -681,6 +715,46 @@ final class LivePlaybackTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(room.last?.position), 1_200, accuracy: 2)
         XCTAssertEqual(room.last?.isAutomatic, true, "nobody pressed Play")
         XCTAssertTrue(room.playback.isWithTimetable)
+    }
+
+    /// Until the new title has a picture the player still says where the last
+    /// one was.
+    func testLeavingStraightAfterAStartComesBackToThatStart() throws {
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        room.pass(300)
+        room.playback.startOver(channel: "a")
+        room.playback.leftApp()
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.last?.contentID, "a0")
+        XCTAssertEqual(room.last?.position ?? 0, 0)
+        room.showPicture()
+        room.pass(300)
+        room.playback.play(try XCTUnwrap(room.plans["a"]?[3]))
+        room.playback.leftApp()
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.last?.contentID, "a3")
+        XCTAssertEqual(room.last?.position ?? 0, 0)
+    }
+
+    /// Home, pressed as the picture shrinks or grows.
+    func testLeavingDuringAMoveGoesByWhereItsGoing() async throws {
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        room.showPicture()
+        try await open(room)
+        room.playback.returnToPreview()
+        XCTAssertEqual(room.playback.phase, .returning)
+        room.playback.leftApp()
+        XCTAssertEqual(room.playback.phase, .idle, "nothing plays to nobody")
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.playback.phase, .preview)
+        room.showPicture()
+        room.playback.expand()
+        room.playback.leftApp()
+        XCTAssertNotEqual(room.playback.phase, .idle)
+        try await settle("full screen") { room.playback.phase == .fullScreen }
     }
 
     /// Another profile may be chosen, and this channel may not be theirs.

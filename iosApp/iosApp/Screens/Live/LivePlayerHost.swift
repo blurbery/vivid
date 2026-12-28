@@ -130,7 +130,9 @@ struct LivePlayerHost<Page: View>: View {
             // screen, and the page needs its own layout for it.
             let now = playback.screen
             let isSameScreen = now == heldScreen || now == CGSize(width: heldScreen.height, height: heldScreen.width)
-            if !isSameScreen { heldSize = nil }
+            // Its inner screen stays the way it was turned, too.
+            let staysTurned = PhoneDuo.isDuo && now != heldScreen && min(now.width, now.height) > 600
+            if !isSameScreen || staysTurned { heldSize = nil }
         case .idle, .preview: heldSize = nil
         case .fullScreen: break
         }

@@ -34,6 +34,7 @@ struct TVLiveAccessibleList: View {
                                 .padding(.leading, 60)
                         }
                         .buttonStyle(RowStyle())
+                        .focused(focus, equals: .list(programme.id))
                         .accessibilityLabel(Text(verbatim: "\(row.name), \(TVLiveWords.title(programme)), \(LiveGuideText.time(programme.start))"))
                     }
                 }

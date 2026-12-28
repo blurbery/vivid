@@ -808,6 +808,10 @@ final class VividPlaybackController {
 
     func dispose(keepingDisplayMode: Bool = false) { stop(keepingDisplayMode: keepingDisplayMode) }
 
+    /// Another title is about to take this one's place, once its session has
+    /// closed. Until then Play has nothing to play.
+    func retireLoad() { load.committed = false }
+
     /// With `keepingDisplayMode` the TV stays in the mode the last title put
     /// it in, until a later stop without it.
     func stop(keepingDisplayMode: Bool = false) {
@@ -832,6 +836,9 @@ final class VividPlaybackController {
             return
         }
         load.engineStarted = false
+        // Between two titles there's no core to take the TV out of the mode
+        // the first one left it in.
+        if !keepingDisplayMode, !engine.hasCore, let window = windowInTitlesMode { engine.releaseDisplayMode(in: window) }
         windowInTitlesMode = keepingDisplayMode ? engine.surface.window ?? windowInTitlesMode : nil
         // Video is the app's only playback owner, so the final teardown hands
         // the shared audio session back and other apps can carry on.

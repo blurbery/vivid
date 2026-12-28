@@ -24,10 +24,11 @@ extension PlayerViewModel {
 
     /// Counts what plays at full screen, as `countCutPlay` does for a cut.
     /// Picture in Picture and sound that plays on in the background leave
-    /// Live at full screen, but nobody is watching it there.
+    /// Live at full screen, but nobody is watching it there, and Next Up
+    /// makes the picture a small one.
     func countProgrammePlay(until time: Double) {
         guard let programme, !programme.isPreview, currentTime.isFinite, currentTime >= 0,
-              !vividEngine.pictureInPictureActive, !isInBackground() else { return }
+              !showNextUpScreen, !vividEngine.pictureInPictureActive, !isInBackground() else { return }
         let step = time - currentTime
         guard step > 0, step < 5 else { return }
         programmeWatched.insert(integersIn: Int(currentTime)..<max(Int(currentTime) + 1, Int(time)))
@@ -44,7 +45,11 @@ extension PlayerViewModel {
         guard !isDisposed else { return }
         // The outgoing title falls silent now, not once its session has
         // closed on the server.
-        if hasActiveVividSession { vividPlaybackController.pause() }
+        if hasActiveVividSession {
+            vividPlaybackController.pause()
+            // Nor can Play bring it back under the new title's picture.
+            vividPlaybackController.retireLoad()
+        }
         VividPlaybackHold.shared.acceptViewerStart(startOrigin)
         seriesProfileID = viewingProfile()
         let staysInSeries = entry.episode.seriesId != nil && entry.episode.seriesId == currentWatchDetail?.seriesId

@@ -24,6 +24,10 @@ final class DisplayModeChange {
     /// When the audio output is back after the last change. Asking for
     /// another that comes to nothing doesn't bring it back sooner.
     private var outputReturns: ContinuousClock.Instant?
+    /// How long the TV has to begin what it was last asked, and asked before
+    /// that, in case the latest comes to nothing.
+    private var startsBy: ContinuousClock.Instant?
+    private var startedBy: ContinuousClock.Instant?
     private var observers: [NSObjectProtocol] = []
     private var settling: Task<Void, Never>?
     private let center: NotificationCenter
@@ -57,6 +61,8 @@ final class DisplayModeChange {
         // One already under way is part of this change.
         if stage != .changing {
             stage = .asked
+            startedBy = startsBy
+            startsBy = .now + Self.startLimit
             settle(at: max(.now + Self.startLimit, outputReturns ?? .now))
         }
     }
@@ -64,7 +70,8 @@ final class DisplayModeChange {
     /// Nothing was asked after all.
     func cancel() {
         guard stage == .asked else { return }
-        settle(at: outputReturns ?? .now)
+        startsBy = startedBy
+        settle(at: max(startsBy ?? .now, outputReturns ?? .now))
     }
 
     /// Waits for the change to begin. False when it hasn't by then, as when
@@ -90,6 +97,8 @@ final class DisplayModeChange {
     private func changeStarted() {
         guard isSettling else { return }
         stage = .changing
+        startsBy = nil
+        startedBy = nil
         settle(at: .now + Self.endLimit)
     }
 
@@ -108,6 +117,8 @@ final class DisplayModeChange {
             guard !Task.isCancelled, let self else { return }
             self.stage = .idle
             self.outputReturns = nil
+            self.startsBy = nil
+            self.startedBy = nil
             self.isSettling = false
             self.onSettled()
         }
@@ -125,7 +136,7 @@ extension PlayerViewModel {
     func matchDisplayAtFullScreen() {
         guard vividEngine.displayMatching == .deferred else { return }
         displayChange.willAsk()
-        vividEngine.setDisplayMatching(.automatic)
+        vividEngine.setDisplayMatching(.automatic, fromNextTitle: activeVividLoadEpoch == nil)
     }
 
     /// Returns the TV to 60 Hz with the title's range kept, so there's as

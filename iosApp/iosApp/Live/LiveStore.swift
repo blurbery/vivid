@@ -182,6 +182,8 @@ final class LiveStore {
     @ObservationIgnored private static var isInUse = false
 
     static let maxChannels = 10
+    /// The most titles a new shuffle is worked out for on the spot.
+    static let shufflesHere = 500
     /// How far ahead the guide goes.
     nonisolated static let hoursAhead = 28
     /// The furthest any guide asks for: the iPhone's keeps a few hours more
@@ -330,14 +332,26 @@ final class LiveStore {
     private var isAtWork: Bool {
         guard isOpen else { return false }
         if environment.isOn() { return true }
+        rest()
+        return false
+    }
+
+    /// The tab was turned on or off, here or through a sync. Turned off, what
+    /// was still being read is dropped at once. Does nothing until Live has
+    /// been used.
+    static func tabChanged() {
+        if isInUse, !shared.environment.isOn() { shared.rest() }
+    }
+
+    func rest() {
+        if isOpen { missedChanges = true }
         isOpen = false
-        missedChanges = true
         minder?.cancel()
+        endDraft()
         for row in rows.values {
             cancel(row)
             row.checkAt = .distantPast
         }
-        return false
     }
 
     /// Looks at every channel once a minute while the page is up. A row with
@@ -365,6 +379,7 @@ final class LiveStore {
         isOpen = true
         observe()
         followScope()
+        if document != document.withoutOldRemovals(now: .now) { saveDocument() }
         refreshDue(at: .now, force: missedChanges)
         missedChanges = false
         let channels = document.ordered.map(\.id)
@@ -431,9 +446,10 @@ final class LiveStore {
 
     /// Add to Live from a menu, without the set-up step.
     func quickAdd(_ candidate: LiveCandidate) async -> LiveChannel? {
-        guard !isFull, !contains(candidate.source), let draft = try? await draft(for: candidate), draft.lineup?.isPlayable == true else {
-            return nil
-        }
+        guard !isFull, !contains(candidate.source), let draft = try? await draft(for: candidate) else { return nil }
+        defer { discard(draft) }
+        // The tab can be turned off while it's read.
+        guard draft.lineup?.isPlayable == true, environment.isOn() else { return nil }
         return add(draft, options: LiveOptions())
     }
 
@@ -448,7 +464,11 @@ final class LiveStore {
             document.set(channel)
             publishChannels()
             saveDocument()
-            if let timeline = row.timeline?.renamed(channel) { show(timeline, in: row) }
+            if let timeline = row.timeline?.renamed(channel) {
+                // Only Tonight's Film changes what the guide shows.
+                if channel.options.tonightsFilm == old.options.tonightsFilm { row.timeline = timeline } else { show(timeline, in: row) }
+            }
+            if draft?.editing?.id == id { endDraft() }
             // A read under way is for the channel as it was, and would move
             // it to a place that's never saved.
             if row.task != nil { refresh(id) }
@@ -502,7 +522,9 @@ final class LiveStore {
         channel.seed = environment.seed()
         // Another seed deals a studio's series into other sets, which have to
         // be read first.
-        guard row.pending == nil, channel.rotation == nil, let timeline = row.timeline else {
+        // Thousands of titles take a moment to sort, which is the worker's too.
+        guard row.pending == nil, channel.rotation == nil, let timeline = row.timeline,
+              timeline.pools.values.allSatisfy({ $0.titles.count <= Self.shufflesHere }) else {
             channel.anchor = Self.wholeSecond()
             change(old, to: channel)
             return
@@ -576,6 +598,11 @@ final class LiveStore {
 
     private func endDraft() { draft = nil }
 
+    /// The set-up closed. One that's been opened since stays.
+    func discard(_ draft: LiveDraft) {
+        if self.draft?.id == draft.id, self.draft?.openedAt == draft.openedAt { endDraft() }
+    }
+
     /// What a draft would play from now with these options, for the line-up.
     /// Saving it gives the same titles the same times. Empty when Unwatched
     /// Only leaves nothing.
@@ -629,6 +656,12 @@ final class LiveStore {
     private func publishChannels() {
         let list = Array(document.ordered.prefix(Self.maxChannels))
         if list != shown { shown = list }
+        // One that has moved past the ten starts afresh if it comes back, as
+        // it can be edited meanwhile.
+        for (id, row) in rows where !list.contains(where: { $0.id == id }) {
+            cancel(row)
+            rows[id] = nil
+        }
         // New here, or waiting behind the first ten until now.
         let new = list.filter { rows[$0.id] == nil }
         if !new.isEmpty, isAtWork { for channel in new { refresh(channel.id) } }
@@ -703,7 +736,7 @@ final class LiveStore {
     /// is only noticed when someone looks, so this looks.
     private func isCurrent(_ row: Row, _ token: Int) -> Bool {
         followScope()
-        return row.token == token
+        return row.token == token && environment.isOn()
     }
 
     private func refresh(_ id: String, force: Bool = false) {
@@ -795,7 +828,7 @@ final class LiveStore {
             let found = await worker.readLogos(Array(waiting.prefix(size)), for: channel.id)
             waiting = waiting.dropFirst(size)
             size = 8
-            guard isCurrent(row, token), !found.isEmpty else { return }
+            guard isCurrent(row, token), !found.isEmpty else { break }
             // Only what a logo was found for, and only in place: the
             // timetable itself hasn't changed.
             let logos = found.filter { $0.value.logoURL != nil }
@@ -803,6 +836,7 @@ final class LiveStore {
             row.timeline?.apply(logos)
             row.programmes = row.programmes.map { $0.filled(from: logos) }
         }
+        await worker.saveLineup(channel.id)
     }
 
     // MARK: Changes from outside
@@ -829,6 +863,14 @@ final class LiveStore {
         }
     }
 
+    /// A mark the server has taken, from anywhere in Vivid. While the tab is
+    /// on it's kept for a few days, as Home's studio index won't have it yet.
+    nonisolated static func markMade(_ contentID: String, watched: Bool, server: String, profile: String) {
+        let tab = "vivid.mobile.showLiveTab.profile." + Data("\(server)|\(profile)".utf8).base64EncodedString()
+        guard UserDefaults.standard.bool(forKey: tab) else { return }
+        LiveDiskCache.shared.noteMark(contentID, watched: watched, LiveScope(server: server, profile: profile))
+    }
+
     private func setWatched(_ contentID: String, _ watched: Bool, by owner: LiveScope) {
         followScope()
         // Someone else's title, though this profile may have it too.
@@ -837,7 +879,7 @@ final class LiveStore {
         Task {
             let changed = await worker.setWatched(contentID, watched, in: channels)
             followScope()
-            guard self.worker === worker else { return }
+            guard self.worker === worker, isAtWork else { return }
             // Not only the ones it leaves: an episode that's no longer
             // watched may have to hide its words again.
             for id in changed { refresh(id) }

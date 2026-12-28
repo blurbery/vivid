@@ -373,12 +373,16 @@ extension VividMPVPlayer {
     /// Changing to `automatic` during playback matches the title that's
     /// playing, with no reload and no seek. The mode it's already in is left
     /// alone. Does nothing on iPhone and iPad.
-    func setDisplayMatching(_ matching: DisplayMatching) {
+    /// `fromNextTitle` leaves the title that's going as it is, when another
+    /// has been chosen and is still being fetched.
+    func setDisplayMatching(_ matching: DisplayMatching, fromNextTitle: Bool = false) {
         displayMatching = matching
         #if os(tvOS)
-        core?.setDisplayMatchingDeferred(matching == .deferred)
+        if !fromNextTitle { core?.setDisplayMatchingDeferred(matching == .deferred) }
         #endif
     }
+
+    var hasCore: Bool { core != nil }
 
     /// Takes the TV out of the mode a stopped title left it in.
     func releaseDisplayMode(in window: UIWindow) {

@@ -104,6 +104,7 @@ struct TVLivePage: View {
         }
         .onChange(of: target) { old, new in
             if (old == .guide) != (new == .guide) { model.guideFocusChanged(new == .guide) }
+            if case .list(let id)? = new { model.listed(id) }
         }
         .onChange(of: model.focusClaim) { claimFocus() }
         .onChange(of: playback.channelID) { model.playbackChanged() }

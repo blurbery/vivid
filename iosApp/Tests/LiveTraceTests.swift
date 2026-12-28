@@ -56,6 +56,9 @@ final class LiveTraceTests: XCTestCase {
     private enum Server: CaseIterable { case emby, jellyfin }
 
     private func connect(_ model: PlayerViewModel, to server: Server) async throws {
+        var request = PlaybackSessionBridge.StartRequest(contentId: "x", startFromBeginning: false)
+        request.leavesNoTrace = model.leavesNoTrace
+        await model.sessionBridge.beginViewing(request)
         let url = try XCTUnwrap(URL(string: "https://media.example.test"))
         let stream = StreamRequest(url: url, headers: [:], serverUrl: url.absoluteString)
         let item = "11111111111111111111111111111111"
@@ -145,8 +148,10 @@ final class LiveTraceTests: XCTestCase {
             await model.naturalEndProgressTask?.value
             XCTAssertEqual(heard.all, ["11111111111111111111111111111111"], "\(server): Live's channels hear it at once")
             await close(model)
-            XCTAssertFalse(sent.marks.isEmpty, "\(server): \(sent.all)")
-            XCTAssertFalse(sent.positions.isEmpty, "\(server): a watched title reports as any other")
+            XCTAssertEqual(sent.marks.count, 1, "\(server): \(sent.all)")
+            // Marked, and still no place: going back and leaving would keep
+            // one in Continue Watching.
+            XCTAssertEqual(sent.positions, [], "\(server)")
         }
     }
 
@@ -296,7 +301,52 @@ final class LiveTraceTests: XCTestCase {
         XCTAssertEqual(FakeSiloTransport.server.marks, ["one", "two", "one"])
     }
 
+    /// A channel of one film, watched twice.
+    func testTheSameTitleIsMarkedForEachViewing() async throws {
+        FakeSiloTransport.server = FakeSilo(saved: .init(file: 2, position: 3_600))
+        let bridge = PlaybackSessionBridge()
+        let api = try await FakeSiloTransport.api(in: self)
+        for isNew in [true, false, true] {
+            var request = PlaybackSessionBridge.StartRequest(contentId: "one", startFromBeginning: true)
+            request.leavesNoTrace = true
+            if isNew { await bridge.startNewViewing() }
+            try await bridge.startSilo(request, at: 0, on: api)
+            _ = await bridge.stopSession(position: 3_600, isPaused: true, eligible: false, completedContentId: "one")
+        }
+        XCTAssertEqual(FakeSiloTransport.server.marks, ["one", "one"], "a quality change isn't another viewing")
+    }
+
+    /// Flicking from channel to channel cancels each start as the next one
+    /// comes, and with it the stop of the channel before.
+    func testAChannelLeftInAHurryIsStillLetGo() async throws {
+        FakeSiloTransport.server = FakeSilo(saved: .init(file: 2, position: 3_600))
+        let bridge = PlaybackSessionBridge()
+        let api = try await FakeSiloTransport.api(in: self)
+        for title in ["one", "two", "three"] {
+            var request = PlaybackSessionBridge.StartRequest(contentId: title, startFromBeginning: true)
+            request.leavesNoTrace = true
+            try await bridge.startSilo(request, at: 0, on: api)
+            let leaving = Task { await bridge.stopSession(position: 10, isPaused: true, eligible: false) }
+            await Task.yield()
+            leaving.cancel()
+            // The next start stops whatever is there, which waits for it.
+            _ = await bridge.stopSession(position: 10, isPaused: true, eligible: false)
+            _ = await leaving.value
+            XCTAssertEqual(FakeSiloTransport.server.open, [], title)
+        }
+        XCTAssertEqual(FakeSiloTransport.server.stopped.count, 3)
+    }
+
     // MARK: What counts as watched
+
+    /// Next Up makes the picture a small one, as the preview is.
+    func testNextUpsSmallPictureIsNotWatching() throws {
+        let (model, epoch) = try player(at: 1_500, on: LiveProgrammeStub(isPreview: false))
+        play(model, epoch, to: 3_000)
+        model.showNextUpScreen = true
+        play(model, epoch, to: 3_590)
+        XCTAssertFalse(model.hasWatchedHalfAtFullScreen)
+    }
 
     func testHalfHasToHavePlayedAtFullScreen() throws {
         // Joined in the preview, opened with 40% left.
@@ -339,6 +389,7 @@ final class LiveTraceTests: XCTestCase {
             XCTAssertNil(model.completedPlaybackContentId, "in a window: \(isWindow)")
 
             // Back at full screen, watching goes on counting.
+            model.showNextUpScreen = false
             model.currentTime = 600
             play(model, epoch, to: 1_900)
             XCTAssertTrue(model.hasWatchedHalfAtFullScreen, "in a window: \(isWindow)")

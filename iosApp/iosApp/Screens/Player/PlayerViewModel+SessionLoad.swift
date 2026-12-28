@@ -240,6 +240,7 @@ extension PlayerViewModel {
         PlaybackSessionRecorder.shared.setFollowedPrevious(
             followsAnotherTitle ? (startOrigin.isAutomatic ? "automatic" : "viewer") : nil
         )
+        let isNewViewing = beginsProgrammeTitle
         if beginsProgrammeTitle {
             beginsProgrammeTitle = false
             programmeWatched = []
@@ -396,6 +397,14 @@ extension PlayerViewModel {
                 #if os(iOS) || os(tvOS)
                 if refreshOutgoingItem { self.refreshHomeAfterPlaybackWrite?() }
                 #endif
+                #if os(iOS)
+                // Live goes from title to title without closing, which is
+                // when an open page would otherwise hear of it.
+                if self.leavesNoTrace, priorCompletedContentId != nil, written == .success {
+                    NotificationCenter.default.post(name: .playbackProgressDidCommit, object: PlaybackProgressCommittedEvent(
+                        contentIds: self.contentIdsNeedingDetailRefresh, completions: self.completedContentIdsNeedingDetailAdvance))
+                }
+                #endif
             }
             guard isCurrentLoad() else { return }
             PlaybackTrialTrace.previousWritesFinished()
@@ -404,6 +413,7 @@ extension PlayerViewModel {
             guard isCurrentLoad() else { return }
 
             do {
+                if isNewViewing { await self.sessionBridge.startNewViewing() }
                 self.disposeVividPlayback(forReplacement: true)
                 // The controller itself now counts as a player still loading.
                 self.pendingReplacement = nil
@@ -1015,7 +1025,9 @@ extension PlayerViewModel {
             guard let self, !Task.isCancelled, !self.isDisposed else { return }
             // Silo ignores position 0 in session reports; a forced overwrite
             // would store it and clear the saved resume point.
-            if self.activePlaybackSessionId == sessionID, self.progressIsEligible(at: resumePosition), resumePosition > 0 {
+            // Nothing on Live has one to save, even once it's been watched.
+            if self.activePlaybackSessionId == sessionID, !self.leavesNoTrace, self.progressIsEligible(at: resumePosition),
+               resumePosition > 0 {
                 await self.syncRenewalProgress(contentId: contentId, position: resumePosition, duration: durationHint)
             }
             // A cancelled task no longer owns the handle. Release it before

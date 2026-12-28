@@ -6,8 +6,8 @@ import Foundation
 /// cards, and `/api/v1/playlists/{id}/items` with a playlist's titles in
 /// its own order.
 extension VividAPI {
-    func playlists() async throws -> [LibraryCollection] {
-        let response: LibraryCollectionsWireResponse = try await http.get("/api/v1/playlists")
+    func playlists(expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> [LibraryCollection] {
+        let response: LibraryCollectionsWireResponse = try await http.get("/api/v1/playlists", expectedAuth: expectedAuth)
         return response.collections
     }
 

@@ -410,7 +410,7 @@ extension TVSettingsView {
 
         private var calendarSection: some View {
             let detail: LocalizedStringResource = !showsCalendar ? "Hidden from the tab bar."
-                : "Shown in the tab bar, just after Library."
+                : showsLive ? "Shown in the tab bar, after Live." : "Shown in the tab bar, just after Library."
             return Group {
                 TVSettingsSectionHeader("CALENDAR")
                 HStack(alignment: .top, spacing: 14) {

@@ -109,6 +109,7 @@ struct MainTabView: View {
                 keepSelectionVisible()
             }
             .onChange(of: showsLiveTab) {
+                LiveStore.tabChanged()
                 keepSelectionVisible()
             }
             .onChange(of: UICustomizationPreferences.shared.primaryMenu) {

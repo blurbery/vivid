@@ -47,6 +47,43 @@ enum LiveGuideText {
                comment: "When a title on a Live channel starts and ends, for example 7:10 pm to 8:10 pm")
     }
 
+    /// How much a set-up would play, counting only what Unwatched Only
+    /// leaves, and how long it runs when that's known.
+    static func amount(of draft: LiveDraft, unwatchedOnly: Bool) -> (words: String, seconds: Double?) {
+        let amount: String
+        let seconds: Double?
+        if draft.candidate.source.kind == .series {
+            let unwatched = draft.episodes.filter { !$0.isWatched }
+            if unwatchedOnly, unwatched.count < draft.episodes.count {
+                amount = String(localized: "\(unwatched.count) episodes")
+                seconds = Self.total(unwatched.map(\.seconds))
+            } else {
+                amount = String(localized: "\(draft.count) episodes")
+                seconds = draft.totalSeconds
+            }
+        } else {
+            let unwatched = draft.titles.filter { !$0.isWatched }
+            if unwatchedOnly, unwatched.count < draft.titles.count {
+                amount = String(localized: "\(unwatched.count) titles")
+                // A series' length isn't known here, so a mix shows no total.
+                seconds = Self.total(unwatched.map(\.seconds))
+            } else {
+                amount = String(localized: "\(draft.count) titles")
+                seconds = draft.totalSeconds
+            }
+        }
+        return (amount, seconds)
+    }
+
+    private static func total(_ lengths: [Double?]) -> Double? {
+        var sum = 0.0
+        for length in lengths {
+            guard let length else { return nil }
+            sum += length
+        }
+        return sum
+    }
+
     /// "S4:E8".
     static func episodeLabel(_ episode: LiveEpisode) -> String {
         String(localized: "S\(String(episode.season)):E\(String(episode.number))",

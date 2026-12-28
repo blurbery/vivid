@@ -177,7 +177,7 @@ struct TVLiveInfoPanel: View {
         } else {
             big(model.setup?.options.name ?? candidate.name)
         }
-        if let size = Self.size(of: candidate, draft: draft) {
+        if let size = Self.size(of: candidate, draft: draft, unwatchedOnly: model.setup?.options.unwatchedOnly == true) {
             // As far under a logo as an episode's line is on the guide.
             secondLine(size, topGap: series?.logoURL == nil ? 10 : 22)
         }
@@ -203,11 +203,16 @@ struct TVLiveInfoPanel: View {
 
     /// "5 titles · 29 hours". The hours show once every title's length is
     /// known, which for some only comes with reading the whole channel.
-    static func size(of candidate: LiveCandidate, draft: LiveDraft?) -> String? {
-        guard let count = draft?.count ?? candidate.contents?.count ?? candidate.count else { return nil }
-        let isSeries = candidate.source.kind == .series
-        let counted = isSeries ? String(localized: "\(count) episodes") : String(localized: "\(count) titles")
-        guard let seconds = draft?.totalSeconds ?? candidate.contents?.seconds, seconds > 0 else { return counted }
+    static func size(of candidate: LiveCandidate, draft: LiveDraft?, unwatchedOnly: Bool = false) -> String? {
+        let counted: String, length: Double?
+        if let draft {
+            (counted, length) = LiveGuideText.amount(of: draft, unwatchedOnly: unwatchedOnly)
+        } else {
+            guard let count = candidate.contents?.count ?? candidate.count else { return nil }
+            counted = candidate.source.kind == .series ? String(localized: "\(count) episodes") : String(localized: "\(count) titles")
+            length = candidate.contents?.seconds
+        }
+        guard let seconds = length, seconds >= 1800 else { return counted }
         let minutes = seconds / 60
         let long = minutes > 4320
             ? String(localized: "\(Int((minutes / 1440).rounded())) days", comment: "How long a Live channel's titles run for in all")

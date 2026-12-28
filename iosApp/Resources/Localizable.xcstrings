@@ -89554,6 +89554,47 @@
         }
       }
     },
+    "Shown in the tab bar, after Live." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In der Tab-Leiste nach „Live“ angezeigt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se muestra en la barra de pestañas, después de En directo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiché dans la barre d’onglets, après En direct."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タブバーの「ライブ」の後に表示されます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt getoond in de tabbalk, na Live."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示在标签栏中，位于“直播”之后。"
+          }
+        }
+      }
+    },
     "Shown in the tab bar, just after Library." : {
       "extractionState" : "manual",
       "localizations" : {

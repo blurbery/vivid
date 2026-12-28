@@ -634,6 +634,9 @@ struct WatchedMarkChange: Sendable {
     static func post(contentId: String, played: Bool, auth: CapturedOrdinaryRequestAuth?) {
         let change = WatchedMarkChange(contentId: contentId, played: played, serverId: auth?.account.serverId,
                                        profileId: auth?.profileId)
+        if let server = change.serverId, let profile = change.profileId {
+            LiveStore.markMade(contentId, watched: played, server: server, profile: profile)
+        }
         NotificationCenter.default.post(name: .watchedMarkDidChange, object: change)
     }
 }

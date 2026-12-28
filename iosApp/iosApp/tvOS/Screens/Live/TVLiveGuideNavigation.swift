@@ -39,7 +39,9 @@ enum TVLiveGuideNavigation {
         func later(_ programmeID: String) -> (row: Int, index: Int)? {
             guard let at = programmeID.lastIndex(of: "@"), let row = index(of: String(programmeID[..<at])) else { return nil }
             let programmes = rows[row].programmes
-            guard let index = programmes.firstIndex(where: { $0.id == programmeID }), programmes[index].start > now else {
+            // One started a few seconds early leads its row already.
+            guard let index = programmes.firstIndex(where: { $0.id == programmeID }), programmes[index].start > now,
+                  index != programmes.firstIndex(where: { $0.end > now }) else {
                 return nil
             }
             return (row, index)
@@ -177,7 +179,8 @@ enum TVLiveGuideNavigation {
             if start - lead < current.x || start > current.x + evening - trailingRoom {
                 target.x = max(0, start - lead)
             }
-            target.x = min(target.x, max(0, metrics.timelineWidth - evening))
+            // The box on a short last title is wider than what's left.
+            target.x = min(target.x, max(0, metrics.timelineWidth + metrics.tinyWidth * 2 - evening))
         }
         let top = CGFloat(row) * metrics.rowHeight
         let room = viewport.height - metrics.headerHeight - metrics.rowsTopInset - metrics.rowsBottomInset

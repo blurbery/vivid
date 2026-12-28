@@ -105,7 +105,8 @@ extension PlaybackSessionBridge {
             ? await readyDirectGateway(profileId: profileId) : nil
         let fileId = version.fileId
         // A title a phone started here plays exactly what Silo set aside.
-        let reservedAttemptId = try SiloReservedStart.shared.take(contentID: detail.contentId, fileID: fileId)
+        // Live's preview can be starting one of its own as that comes in.
+        let reservedAttemptId = leavesNoTrace ? nil : try SiloReservedStart.shared.take(contentID: detail.contentId, fileID: fileId)
         let playbackAttemptId = reservedAttemptId ?? "apple:\(UUID().uuidString.lowercased())"
         let audio = audioIndex.flatMap { $0 < 0 ? nil : $0 }
         let request = PlaybackV3StartRequest(

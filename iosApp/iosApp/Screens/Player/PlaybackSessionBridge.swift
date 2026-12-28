@@ -172,6 +172,13 @@ actor PlaybackSessionBridge {
     /// really is, and Vivid itself marks a finished title watched: once,
     /// however many sessions the title takes.
     var leavesNoTrace = false
+    /// Set as a title begins on Live, so finishing the same one again counts
+    /// again. A recovery or quality change isn't a new viewing.
+    var startsNewViewing = false
+    /// The last session's stop, until it's through.
+    var stopping: Task<PlaybackProgressReportResult, Never>?
+    /// Whose Silo sessions these are.
+    var siloOwner: (server: String, profile: String?)?
 
     // Queued reports retain their own session's successes even when Stop
     // clears the session before draining the last writes.

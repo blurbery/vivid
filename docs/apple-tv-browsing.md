@@ -424,7 +424,7 @@ Cached startup is intended to reduce waiting, but no before/after device benchma
 The tab bar hangs from the top edge of the screen like a notch and contains Search, Home, Library, Live, Calendar and the profile/settings avatar as available.
 Library replaces the earlier Movies, Series and For You tabs.
 It is always shown and can't be hidden, because it is the only way to the libraries and the personal lists.
-Calendar has its own show/hide eye in Settings > General > Tab Bar, outside the reorderable destinations, and when shown always sits just after Library.
+Calendar has its own show/hide eye in Settings > General > Tab Bar, outside the reorderable destinations, and when shown always sits just after Library, or after Live when that's on too.
 It shares the profile setting with the iPhone and iPad Calendar tab.
 Live has its own eye in the same place, is off until it's turned on, shares its setting with iPhone and iPad in the same way, and sits between Library and Calendar.
 Its symbol is Apple's broadcast one, a dot with waves on both sides (`dot.radiowaves.left.and.right`), the same as on iPhone and iPad.

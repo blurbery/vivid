@@ -180,6 +180,29 @@ final class TVLiveGuideNavigationTests: XCTestCase {
         XCTAssertEqual(offset(.channel("a"), from: CGPoint(x: 686, y: 0)), .zero)
     }
 
+    /// Started a few seconds early, a title leads its row before its listed
+    /// time comes, and the box has to go with it.
+    func testATitleStartedEarlyIsOnNow() {
+        var guide = guide
+        let next = later("a", 1)
+        guide.rows[0].programmes.removeFirst()
+        XCTAssertGreaterThan(next.start, guide.now)
+        XCTAssertEqual(Navigation.settle(.programme(next.id), in: guide), .channel("a"))
+        XCTAssertEqual(Navigation.settle(.programme(later("a", 2).id), in: guide), .programme(later("a", 2).id))
+    }
+
+    /// The very last title, seven minutes long, with room for its words.
+    func testTheLastShortTitleComesIntoView() throws {
+        let metrics = LiveGuideMetrics.television, viewport = CGSize(width: 1860, height: 582)
+        let guide = Navigation.Guide(rows: [LiveGuideRow(id: "s", name: "S", status: .ready,
+                                                         programmes: programmes("s", Array(repeating: 7, count: 240), startedAgo: 1))],
+                                     canAdd: true, now: now)
+        let last = try XCTUnwrap(guide.rows[0].programmes.last { metrics.distance(from: now, to: $0.start) < metrics.timelineWidth })
+        let x = Navigation.offset(for: .programme(last.id), from: .zero, in: guide, metrics: metrics, viewport: viewport).x
+        let start = metrics.distance(from: now, to: last.start) - x
+        XCTAssertGreaterThanOrEqual(viewport.width - metrics.pinnedWidth - start, 200)
+    }
+
     // MARK: Arrow presses against swipes
 
     func testAnArrowPressStepsOnceHoweverLongItIsHeld() {

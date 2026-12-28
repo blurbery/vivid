@@ -208,7 +208,8 @@ struct LiveLine: Sendable {
             position.round = isSameKind ? last.round + 1 : 0
         }
         // What's on has had its turn, so it isn't next as well.
-        let onAirID = onAir.map { pool.variant.mode == .shuffled ? $0.contentID : $0.title.id } ?? old.titleID(of: last)
+        let onAirID = onAir.map { pool.variant.mode == .shuffled ? $0.contentID : $0.title.id }
+            ?? (pool.variant.mode == .shuffled ? last.item.contentID : old.pool.titles[last.item.title].id)
         if pool.singles.count + pool.strands.count > 1, let line = LiveLine(pool, position) {
             let next = line.slot(at: position.time)
             if line.titleID(of: next) == onAirID, let entry = line.entries(in: next.round).first(where: { $0.id == onAirID }) {
@@ -426,7 +427,9 @@ struct LiveTimeline: Sendable {
 
     private func pool(of slot: LiveLine.Slot) -> LiveLine? {
         guard let rotation = channel.rotation else { return lines[0] }
-        for number in Self.turns(channel, rotation, from: slot.start, to: slot.start + 1) {
+        // A title too long for its hand-over began in the turn before, which
+        // may not be here. The turn it runs on into knows it as well.
+        for number in Self.turns(channel, rotation, from: slot.start, to: max(slot.start + 1, slot.end)) {
             if let turn = turn(number, rotation), turn.line.pool.contentIDs.contains(slot.item.contentID) { return turn.line }
         }
         return nil
@@ -578,12 +581,19 @@ struct LiveTimeline: Sendable {
     func handingOver(to channel: LiveChannel, pools: [Int: LivePool], now: Int) -> LiveTimeline {
         var channel = channel
         channel.positions = [:]
-        let moment = Date(timeIntervalSince1970: TimeInterval(now)), last = Self.carryingOn(from: now, kept)
-        var kept = programmes(from: moment, to: Date(timeIntervalSince1970: TimeInterval(last + 1)))
+        let moment = Date(timeIntervalSince1970: TimeInterval(now))
+        let last = Self.carryingOn(from: now, self.kept.filter { $0.end > moment })
+        // The title after what's on belongs to the order that's going.
+        var playing = self.kept.filter { $0.end > moment }
+        let dropsNext = playing.count == 2 && playing[0].start <= moment
+        if dropsNext { playing.removeLast() }
+        let ends = Self.carryingOn(from: now, playing)
+        var kept = programmes(from: moment, to: Date(timeIntervalSince1970: TimeInterval(ends + 1)))
         if self.channel.rotation == nil, channel.rotation == nil, let line = lines[0], let pool = pools[0], !pool.isEmpty {
-            let next = LiveLine.position(continuing: line, with: pool, at: last, onAir: self.kept.last { $0.end > moment })
-            channel.positions[0] = next.position
-            kept = programmes(from: moment, to: Date(timeIntervalSince1970: TimeInterval(next.position.time)))
+            var next = LiveLine.position(continuing: line, with: pool, at: last, onAir: playing.last).position
+            if dropsNext { next.time = ends + 1 }
+            channel.positions[0] = next
+            kept = programmes(from: moment, to: Date(timeIntervalSince1970: TimeInterval(next.time)))
         } else {
             channel.anchor = channel.anchor(startingAt: kept.last?.end ?? moment)
         }

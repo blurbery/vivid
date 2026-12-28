@@ -27,6 +27,8 @@ final class LivePageStandIn {
     private var saved: Data?
     let lineup = LiveSample(films: 12, series: 3).lineup
     private(set) var store: LiveStore!
+    /// The picker's lists, which are empty and ask no server for anything.
+    private(set) var catalogue: LiveCatalogue!
 
     init() {
         let gate = gate
@@ -50,6 +52,9 @@ final class LivePageStandIn {
             series: { _, _, _, _ in .init(candidates: [], nextOffset: 0, hasMore: false) },
             people: { _, _ in [] }, own: { _ in .init() }, bestRated: { _ in [] }, leads: { _, _, _ in [] }, playlists: { _ in [] }
         )
+        catalogue = LiveCatalogue(server: server, shelf: .init(
+            collections: { ([], .ready) }, studios: { ([], .ready) }, studio: { _ in nil }, taste: { ([], []) },
+            titles: { _ in [] }, casts: { _ in [:] }, load: { _, _ in }, scope: { LiveScope(server: "server", profile: "one") }))
         let seeds = LiveSeeds()
         store = LiveStore(environment: LiveEnvironment(
             scope: { LiveScope(server: "server", profile: "one") }, seed: { seeds.next() }, server: server, disk: LiveDiskCache(folder: folder),

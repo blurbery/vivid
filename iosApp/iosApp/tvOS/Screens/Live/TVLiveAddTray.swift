@@ -234,6 +234,7 @@ struct TVLiveAddTray: View {
         let isLoading: Bool
         let ring: Color
         @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         private var kind: LiveSource.Kind { candidate.source.kind }
         private var width: CGFloat { kind == .studio ? 300 : 176 }
@@ -247,7 +248,7 @@ struct TVLiveAddTray: View {
                     .overlay {
                         if isLoading { ProgressView() }
                     }
-                    .scaleEffect(isFocused ? 1.05 : 1)
+                    .scaleEffect(isFocused && !reduceMotion ? 1.05 : 1)
                 // A studio's tile carries its own name.
                 if kind != .studio {
                     Text(verbatim: candidate.name)
@@ -267,7 +268,7 @@ struct TVLiveAddTray: View {
                 }
             }
             .frame(width: width, alignment: kind == .person ? .center : .leading)
-            .animation(.timingCurve(0.22, 0.8, 0.24, 1, duration: 0.3), value: isFocused)
+            .animation(reduceMotion ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: 0.3), value: isFocused)
         }
 
         @ViewBuilder
@@ -316,13 +317,14 @@ struct TVLiveGlassStyle<S: InsettableShape>: ButtonStyle {
         let shape: S
         let ring: Color
         @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
             label
                 .foregroundStyle(Color.vividTextPrimary)
                 .background { TVLiveGlass(shape: shape, ring: ring, isFocused: isFocused) }
-                .scaleEffect(isFocused ? 1.06 : 1)
-                .animation(.timingCurve(0.22, 0.8, 0.24, 1, duration: 0.28), value: isFocused)
+                .scaleEffect(isFocused && !reduceMotion ? 1.06 : 1)
+                .animation(reduceMotion ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: 0.28), value: isFocused)
         }
     }
 }

@@ -33,13 +33,14 @@ extension HTTPClient {
         query: [String: String] = [:],
         body: Data? = nil,
         quietStatuses: Set<Int> = [],
-        refreshesSession: Bool = false
+        refreshesSession: Bool = false,
+        expectedAuth: CapturedOrdinaryRequestAuth? = nil
     ) async throws -> OptionalSiloV2Response? {
         guard path.hasPrefix("/api/v2/") else { throw HTTPError.invalidURL(path) }
         let dispatchRevision = try captureRequestDispatchRevision()
-        guard let auth = await tokenStore.captureOrdinaryRequestAuth(), auth.accessToken != nil,
-              MediaServerProvider.forServerID(auth.account.serverId) == .silo
-        else { return nil }
+        let auth = await tokenStore.captureOrdinaryRequestAuth()
+        if let expectedAuth, auth?.isSameSignIn(as: expectedAuth) != true { throw HTTPError.requestIdentityChanged }
+        guard let auth, auth.accessToken != nil, MediaServerProvider.forServerID(auth.account.serverId) == .silo else { return nil }
         let serverURL = auth.account.serverURL
         // The same probe URL ordinary requests derive, so the cached answer
         // is shared. A probe that fails throws, so the caller can tell "no

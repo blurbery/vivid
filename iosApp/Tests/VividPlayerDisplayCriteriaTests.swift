@@ -1193,6 +1193,25 @@ final class VividPlayerDisplayCriteriaTests: XCTestCase {
         XCTAssertEqual(settled, 1)
     }
 
+    /// Back before the TV has begun a change it was asked for, when going
+    /// back asks for nothing more. The change still comes.
+    func testAnAskThatComesToNothingKeepsWaitingForTheOneBefore() async throws {
+        let center = NotificationCenter()
+        let change = DisplayModeChange(center: center) {}
+        change.willAsk()
+        try await Task.sleep(for: .milliseconds(100))
+        change.willAsk()
+        change.cancel()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(change.isSettling)
+        center.post(name: .AVDisplayManagerModeSwitchStart, object: nil)
+        let began = await change.begins(within: .milliseconds(200))
+        XCTAssertTrue(began)
+        center.post(name: .AVDisplayManagerModeSwitchEnd, object: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(change.isSettling)
+    }
+
     func testPreservingDisposeLeavesTheCriteria() throws {
         let window = tvWindow()
         let host = UIView(frame: window.bounds)
