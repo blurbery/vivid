@@ -17,13 +17,16 @@ enum DiagnosticsAttributeRegistry {
 
     static let keys: [DiagnosticsLogCategory: [String: Kind]] = [
         .playback: [
+            "decision_change": .text,
             "direct_decision": .text,
             "direct_evidence": .text,
             "direct_failure_class": .text,
             "failure_code": .integer,
             "play_method": .text,
             "position_ms": .integer,
+            "prepared": .text,
             "reason": .text,
+            "resolve_ms": .integer,
             "session_id": .text,
             "sink": .text,
         ],
