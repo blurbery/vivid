@@ -637,7 +637,8 @@ extension LivePlayback: PlayerProgramme {
     /// only here: it moves to the title listed nearest to now. That's never
     /// the title that has just ended.
     private func follower(of programme: LiveProgramme) -> LiveProgramme? {
-        guard let next = timetable.after(programme) ?? timetable.on(programme.channelID, .now) else { return nil }
+        guard timetable.channels().contains(programme.channelID),
+              let next = timetable.after(programme) ?? timetable.on(programme.channelID, .now) else { return nil }
         guard isWithTimetable, let end = airing?.end, end.timeIntervalSince(next.start) > Self.furthestBehind,
               let on = timetable.on(programme.channelID, end) else { return next }
         let near = [on, timetable.after(on)].compactMap { $0 }.filter { $0.contentID != programme.contentID }
@@ -645,8 +646,7 @@ extension LivePlayback: PlayerProgramme {
     }
 
     func playerMovedOn(to entry: ProgrammeEntry) {
-        guard let programme, let next = [offered, follower(of: programme)].compactMap({ $0 }).first(where: { $0.id == entry.slotID })
-        else { return }
+        guard programme != nil, let next = offered, ProgrammeEntry(next) == entry else { return }
         starts += 1
         let staysWith = isWithTimetable
         self.programme = next

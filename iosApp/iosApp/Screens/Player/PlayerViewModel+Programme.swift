@@ -92,7 +92,16 @@ extension PlayerViewModel {
 
     /// Next Up's Play Now or its countdown, with a programme.
     func playNextProgramme(startOrigin: PlaybackStartOrigin) {
-        guard let programme, let entry = nextProgramme, !isNextUpTransitioning else { return }
+        guard let programme, let offered = nextProgramme, !isNextUpTransitioning else { return }
+        // The channel can have been shuffled, edited or removed since this
+        // was offered, on another device too. What loads and what Live says
+        // is on both come from this one answer.
+        let entry = programme.following
+        if entry != offered { offerProgramme(entry) }
+        guard let entry else {
+            cancelNextUpCountdown()
+            return
+        }
         sleepTimerItemEnded()
         playProgramme(entry, at: 0, followingOn: true, origin: .autoplay, startOrigin: startOrigin)
         programme.playerMovedOn(to: entry)
