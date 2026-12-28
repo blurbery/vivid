@@ -322,6 +322,6 @@ private struct LiveArtworkImage: View {
         .onAppear {
             withAnimation(reduceMotion ? nil : .linear(duration: fade)) { isShown = true }
         }
-        .task(id: title.id) { url = await LiveStore.shared.backdrop(of: title) }
+        .task(id: title.id) { url = await LiveStore.shared.artwork(of: title).backdrop }
     }
 }

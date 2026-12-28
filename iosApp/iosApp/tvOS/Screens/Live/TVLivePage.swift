@@ -45,7 +45,7 @@ struct TVLivePage: View {
     }
 
     private static let screen = CGSize(width: 1920, height: 1080)
-    private static let previewRadius: CGFloat = 21.75
+    static let previewRadius: CGFloat = 21.75
 
     var body: some View {
         LivePlayerHost {
@@ -59,10 +59,12 @@ struct TVLivePage: View {
         return ZStack(alignment: .topLeading) {
             // Always black, whatever Theme Mode shows behind the other tabs.
             Color.black
-            TVLiveArtwork(title: model.settledTitle)
-            TVLiveInfoPanel(model: model)
+            TVLivePoster(model: model)
                 .padding(.leading, 90)
-                .padding(.top, 81)
+                .padding(.top, 80)
+            TVLiveInfoPanel(model: model)
+                .padding(.leading, 90 + TVLivePoster.size.width + 50)
+                .padding(.top, 80)
             preview
                 .padding(.leading, Self.screen.width - 90 - 720)
                 .padding(.top, 80)
@@ -82,7 +84,7 @@ struct TVLivePage: View {
             if let menu = model.menu {
                 let view = TVLiveChannelMenu(model: model, menu: menu, focus: $target)
                 view
-                    .padding(.leading, 326)
+                    .padding(.leading, 350)
                     .padding(.top, max(0, min(menu.rowTop, Self.screen.height - 40 - view.height)))
             }
         }

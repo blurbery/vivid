@@ -74,8 +74,13 @@ struct LiveServer: Sendable {
     /// they aren't asked for again.
     var leads: @Sendable ([LiveTaste.Pick], [String: [CastMember]], Auth?) async throws -> [LiveCandidate]
     var playlists: @Sendable (Auth?) async throws -> [LiveCandidate]
-    /// A title's background, big enough to fill a page.
-    var backdrop: @Sendable (LiveTitle, Auth?) async throws -> String? = { title, _ in title.backdropURL }
+    /// A title's poster and background, at the sizes its own page has.
+    struct Artwork: Equatable, Sendable {
+        var poster: String?
+        var backdrop: String?
+    }
+
+    var artwork: @Sendable (LiveTitle, Auth?) async throws -> Artwork = { title, _ in title.listedArtwork }
 
     static let live = LiveLibraryReader().server
 }
@@ -176,7 +181,7 @@ struct LiveLibraryReader: Sendable {
             bestRated: { try await bestRated(auth: $0) },
             leads: { try await leads(of: $0, casts: $1, auth: $2) },
             playlists: { try await playlists(auth: $0) },
-            backdrop: { try await backdrop(of: $0, auth: $1) }
+            artwork: { try await artwork(of: $0, auth: $1) }
         )
     }
 
@@ -270,13 +275,14 @@ struct LiveLibraryReader: Sendable {
         return LiveTitle(detail)
     }
 
-    /// Silo's lists carry a card's background, 300 pixels wide, unless they're
+    /// Silo's lists carry a card's artwork, 300 pixels wide, unless they're
     /// asked for large artwork as they are on Apple TV. The title's own page
-    /// has the full one. It doesn't wait behind line-ups being read, because
+    /// has it larger. It doesn't wait behind line-ups being read, because
     /// it's for the one title on screen.
-    func backdrop(of title: LiveTitle, auth: LiveServer.Auth?) async throws -> String? {
-        guard !Self.provider(auth).usesNativeUser, !ImageSizeCapability.platformPrefersLargeImages else { return title.backdropURL }
-        return try await api.itemDetail(contentId: title.id, expectedAuth: auth).backdropUrl ?? title.backdropURL
+    func artwork(of title: LiveTitle, auth: LiveServer.Auth?) async throws -> LiveServer.Artwork {
+        guard !Self.provider(auth).usesNativeUser, !ImageSizeCapability.platformPrefersLargeImages else { return title.listedArtwork }
+        let detail = try await api.itemDetail(contentId: title.id, expectedAuth: auth)
+        return .init(poster: detail.posterUrl ?? title.posterURL, backdrop: detail.backdropUrl ?? title.backdropURL)
     }
 
     // MARK: Episodes
@@ -615,6 +621,8 @@ extension LiveTitlePage.Row {
 }
 
 extension LiveTitle {
+    var listedArtwork: LiveServer.Artwork { .init(poster: posterURL, backdrop: backdropURL) }
+
     init?(_ item: BrowseItem) {
         guard let kind = Kind(rawValue: item.type.lowercased()) else { return nil }
         self.init(

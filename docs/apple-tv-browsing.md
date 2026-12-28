@@ -612,19 +612,21 @@ Live is an optional tab, off until it is switched on in Settings > General > Tab
 This section covers its Apple TV page; the channels, their timetables and the player are described with the code that owns them.
 
 The page reads left to right, as time does.
-The words for whatever has focus are top left: the channel's name, the title's logo, its episode or its year and genres, its times and time left, and two lines of overview.
+A poster stands top left, 270 by 405 points and as tall as the preview at the other end: the focused title's own, a movie's or a series'.
+The posters of what's on now are kept in memory, so moving between channels changes them at once; any other loads when the box has rested on its title.
+With no title to show, its place keeps the preview's thin edge, with a plus for Add Channel, so the words never move.
+Beside it are the words for whatever has focus, on the same centre line: the channel's name, the title's logo, its episode or its year and genres, its times and time left, and up to three lines of overview.
 A series channel that still has the series' own name leaves the name out, since the logo already says it.
 An unwatched episode's name and description are covered here, in the guide's rows and in the VoiceOver list wherever Hide Episode Spoilers covers them, and the page follows the setting when it changes.
 The preview sits top right, 720 by 405 points, black and empty until something is chosen.
-Behind both is the title's main backdrop, never an episode's still, the width of the screen with its subject between the words and the preview.
-The subject is found with the same face, person and saliency search the Spotlight uses, and the picture fades out under the words.
-It carries on down behind the clock and hours and fades to black inside the first row, so on Apple TV the guide is clear where the iPad and iPhone Duo one is black.
+There is no artwork behind them: the page is plain black.
 The guide fills the lower half.
 
 The guide is divided by the now line.
 Left of it, pinned, each channel has its name, what's on now at full size and the time left with a ring.
 Right of it is the rest of the evening to scale, 5.5 points a minute: each later title set on its channel's line at its start time, with its time above its name, and the bright part of the line is the wait until the next title starts.
-Everything in a row shares one centre line, so the focus box is the same size and height on a channel as on a later title.
+On a channel the focus box goes around what's on and its time left only, and the channel's name stands outside it as the row's heading, so the box always means what a press will play.
+Everything in a row shares one centre line, so the box is the same height on a channel as on a later title.
 An episode too short for its name goes by its number on its own series' channel, such as S1:E2, and any title too short for its time is only a line until the focus box is on it, which grows to hold its words.
 A title whose start has scrolled under the line keeps its words beside the line until its end carries them out.
 The clock stands over what's on now, and the hours run along the top; the first hour of another day carries the day's name.

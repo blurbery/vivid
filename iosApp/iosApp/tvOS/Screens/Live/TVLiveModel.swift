@@ -53,7 +53,7 @@ final class TVLiveModel {
 
     private(set) var zone: Zone = .guide
     private(set) var subject: Subject = .none
-    /// The title whose artwork is behind the words: the one the box has
+    /// The title whose poster and logo may load: the one the box has
     /// rested on for a moment, so passing over titles loads nothing.
     private(set) var settledTitle: LiveTitle?
     /// The focus ring's colour: white, or the settled title's own with
@@ -101,6 +101,10 @@ final class TVLiveModel {
     @ObservationIgnored private var anchor: Date?
     @ObservationIgnored private var guide = Navigation.Guide(rows: [], canAdd: true, now: .now)
     @ObservationIgnored private var clock: Timer?
+    /// The posters of what's on now, kept ready so moving between channels
+    /// never waits for one.
+    @ObservationIgnored private var warmed: [VividImageRequest] = []
+    @ObservationIgnored private let posters = VividImagePrefetcher(pipeline: .shared, destination: .memoryCache)
     @ObservationIgnored private var rest: Task<Void, Never>?
     /// Reading the titles of what was picked, or of the channel to edit.
     @ObservationIgnored private var reading: Task<Void, Never>?
@@ -150,6 +154,8 @@ final class TVLiveModel {
 
     func disappeared() {
         store.pageDisappeared()
+        posters.stopPrefetching()
+        warmed = []
         clock?.invalidate()
         clock = nil
         rest?.cancel()
@@ -261,6 +267,15 @@ final class TVLiveModel {
         canvas.apply(rows: rows, showsAdd: guide.canAdd, now: now, animated: animated)
         canvas.tunedChannelID = playback.channelID
         settleFocus(animated: true, was: row)
+        warmPosters()
+    }
+
+    private func warmPosters() {
+        let scale = UIScreen.main.scale
+        let wanted = guide.rows.compactMap { $0.current(at: guide.now)?.title }.compactMap { TVLivePoster.request(for: $0, scale: scale) }
+        guard wanted != warmed else { return }
+        warmed = wanted
+        posters.startPrefetching(with: wanted)
     }
 
     /// A channel's title ended and the next one took its place.
@@ -333,8 +348,8 @@ final class TVLiveModel {
         }
     }
 
-    /// What the words above the guide say, and after a rest the picture
-    /// behind them and the ring's colour. While the top bar has the remote
+    /// What the words above the guide say, and after a rest the poster
+    /// beside them and the ring's colour. While the top bar has the remote
     /// they stay on what the box was last on.
     private func refreshSubject() {
         guard zone == .guide || zone == .menu else { return }

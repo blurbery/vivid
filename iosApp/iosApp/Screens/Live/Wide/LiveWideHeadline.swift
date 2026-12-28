@@ -19,7 +19,7 @@ struct LiveWideSubject: Equatable {
     }
 }
 
-/// The words beside the preview: the channel's name, the title's logo, its
+/// The words between the poster and the preview: the channel's name, the title's logo, its
 /// episode or year line, its times and its overview. With no channels it
 /// says what Live is for.
 ///
@@ -58,7 +58,7 @@ struct LiveWideHeadline: View {
         let key = Key(subject: wanted, route: ServerRegistry.shared.activeServerRoute)
         // Always something to hang the loading on, even before the first
         // words are ready.
-        ZStack(alignment: .bottomLeading) {
+        ZStack(alignment: .leading) {
             Color.clear
             if !hasChannels {
                 emptyWords
@@ -66,7 +66,7 @@ struct LiveWideHeadline: View {
                 words(for: resolved)
             }
         }
-        .frame(width: layout.infoFrame.width, height: layout.infoFrame.height, alignment: .bottomLeading)
+        .frame(width: layout.infoFrame.width, height: layout.infoFrame.height, alignment: .leading)
         .task(id: key) { await resolve(wanted) }
     }
 
@@ -113,7 +113,8 @@ struct LiveWideHeadline: View {
         // Larger text drops the overview, then the channel's name, before
         // anything is cut off.
         ViewThatFits(in: .vertical) {
-            lines(resolved, overviewLines: compact ? 1 : 2, showsChannel: true)
+            lines(resolved, overviewLines: compact ? 2 : 3, showsChannel: true)
+            lines(resolved, overviewLines: 2, showsChannel: true)
             lines(resolved, overviewLines: 1, showsChannel: true)
             lines(resolved, overviewLines: 0, showsChannel: true)
             lines(resolved, overviewLines: 0, showsChannel: false)

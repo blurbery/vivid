@@ -528,11 +528,13 @@ Live is an optional tab, off by default, that turns a collection, a whole series
 A page at least 700 points wide, which is an iPad window of that width or the Duo's inner screen in landscape, gets the layout described here; anything narrower gets the iPhone one.
 The page's own width decides, so folding the Duo, Split View and resizing a Stage Manager window all follow one rule, and the preview keeps playing through the change.
 
-- **The top:** the preview is at the leading side, 36% of the page wide (41% under 1,000 points, which covers the open Duo) and black until a channel is chosen.
-  Beside it are the channel's name, the title's logo, its episode or year line, its times with how long is left, and its overview.
+- **The top:** as on Apple TV, a poster stands at the leading side, the preview at the trailing side and the words between them on their centre line.
+  The preview is 36% of the page wide (41% under 1,000 points, which covers the open Duo) and black until a channel is chosen.
+  The poster is the movie's or series' own and as tall as the preview.
+  The words are the channel's name, the title's logo, its episode or year line, its times with how long is left, and its overview.
   A series channel that still has its series' name leaves the channel's name out, because the logo already says it.
-  Behind the words is the title's main backdrop, never an episode's still, placed around its subject with the same face, person and saliency detection as Home's Spotlight and faded towards the words and the guide.
-  It's the full-size one from the title's own page: Silo's lists carry one 300 pixels wide unless asked for large artwork, which only Apple TV does.
+  There is no artwork behind them.
+  Silo's lists carry a poster 300 pixels wide unless asked for large artwork, which only Apple TV does, so the larger one is read from the title's own page.
   While nothing plays, the top describes what's on the first channel.
   With no channels it says "Nothing on yet" and what Live is for.
 - **The preview's buttons:** Start Over and AirPlay stand in one bottom corner and Full Screen in the other, only while something plays.

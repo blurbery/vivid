@@ -196,7 +196,7 @@ final class LiveGuideCell: UIView {
         let top = centre - line / 2
         let glyphSide = metrics.nameSize * 0.62
         let glyphGap = metrics.nameSize * 0.42
-        var nameRoom = metrics.nameWidth - metrics.nameSize * 0.7
+        var nameRoom = metrics.channelFocusStart - metrics.inset - metrics.endInset
         if isTuned { nameRoom -= glyphSide + glyphGap }
         let nameWidth = min(nameLabel.naturalWidth, max(0, nameRoom))
         nameLabel.place(x: metrics.inset, y: top, width: nameWidth, height: line)
@@ -373,11 +373,9 @@ final class LiveGuideBlock: UIView {
         let metaWidth = min(metaLabel.naturalWidth, room)
         metaLabel.place(x: 0, y: titleTop - metrics.smallLine, width: metaWidth, height: metrics.smallLine)
         titleLabel.place(x: 0, y: titleTop, width: titleWidth, height: metrics.titleLine)
-        // The line stops for whatever words it would run through. On Apple TV
-        // only the line itself is covered, so no dark patch shows where the
-        // artwork fades out behind the first row.
+        // The line stops for whatever words it would run through.
         cover.frame = metrics.titleDrop > 0
-            ? CGRect(x: 0, y: metrics.lineY - thickness / 2 - 1, width: max(titleWidth, metaWidth) + pad, height: thickness + 2)
+            ? CGRect(x: 0, y: titleTop - metrics.smallLine, width: max(titleWidth, metaWidth) + pad, height: metrics.smallLine + metrics.titleLine)
             : CGRect(x: 0, y: titleTop, width: titleWidth + pad, height: metrics.titleLine)
         // What's left of a short one's line would only be a speck.
         if isShort, length - cover.frame.width < metrics.gap * 1.5 { cover.frame.size.width = length }

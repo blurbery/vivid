@@ -18,12 +18,13 @@ struct LiveWidePage: View {
         let subject = (playing ?? onNow).map { LiveWideSubject($0, channel: store.channel($0.channelID)) }
         GeometryReader { proxy in
             let layout = LiveWideLayout(size: proxy.size, safeArea: proxy.safeAreaInsets)
-            // The artwork and the guide run on under the Duo's side strip.
+            // The guide runs on under the Duo's side strip.
             let bleed = proxy.safeAreaInsets.trailing
             ZStack(alignment: .topLeading) {
                 Color.black
-                LiveWideArtwork(title: subject?.programme.title, size: layout.artworkFrame.size, bleed: bleed)
-                    .padding(.leading, layout.artworkFrame.minX)
+                LiveWidePoster(title: subject?.programme.title, size: layout.posterFrame.size)
+                    .padding(.leading, layout.posterFrame.minX)
+                    .padding(.top, layout.posterFrame.minY)
                 LiveWideGuide(
                     content: .current(),
                     pageWidth: layout.size.width,

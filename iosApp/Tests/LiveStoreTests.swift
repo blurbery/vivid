@@ -701,27 +701,28 @@ final class LiveStoreTests: XCTestCase {
 
     /// Whatever a guide asks for has been worked out already, right up to the
     /// next time it's done.
-    /// The page's background is read once at full size, and the listed one
+    /// The page's artwork is read once at full size, and the listed one
     /// stands in for as long as it can't be.
-    func testABackgroundIsReadOnceAtFullSize() async throws {
+    func testArtworkIsReadOnceAtFullSize() async throws {
         let store = makeStore()
         var title = LiveTitle(id: "f0", kind: .movie, title: "Film")
-        let without = await store.backdrop(of: title)
-        XCTAssertNil(without)
+        let without = await store.artwork(of: title)
+        XCTAssertEqual(without, .init())
+        title.posterURL = "poster card"
         title.backdropURL = "card"
         server.failure = HTTPError.http(statusCode: 500, body: nil)
-        let standIn = await store.backdrop(of: title)
-        XCTAssertEqual(standIn, "card")
+        let standIn = await store.artwork(of: title)
+        XCTAssertEqual(standIn, .init(poster: "poster card", backdrop: "card"))
         server.failure = nil
         let before = server.requests
         for _ in 0..<3 {
-            let full = await store.backdrop(of: title)
-            XCTAssertEqual(full, "full-f0")
+            let full = await store.artwork(of: title)
+            XCTAssertEqual(full, .init(poster: "poster-f0", backdrop: "full-f0"))
         }
         XCTAssertEqual(server.requests, before + 1)
         scope = LiveScope(server: "server-b", profile: "one")
-        _ = await store.backdrop(of: title)
-        XCTAssertEqual(server.requests, before + 2, "Another server's background isn't this one's")
+        _ = await store.artwork(of: title)
+        XCTAssertEqual(server.requests, before + 2, "Another server's artwork isn't this one's")
     }
 
     func testEveryGuideReadsWhatsPreparedForIt() {
@@ -816,10 +817,10 @@ private final class StandInServer: @unchecked Sendable {
             }, look: { _, _ in .init() },
             series: { _, _, _, _ in .init(candidates: [], nextOffset: 0, hasMore: false) },
             people: { _, _ in [] }, own: { _ in .init() }, bestRated: { _ in [] }, leads: { _, _, _ in [] }, playlists: { _ in [] },
-            backdrop: { title, _ in
+            artwork: { title, _ in
                 self.lock.withLock { self._others += 1 }
                 _ = try await self.answer()
-                return "full-" + title.id
+                return .init(poster: "poster-" + title.id, backdrop: "full-" + title.id)
             }
         )
     }

@@ -9,7 +9,7 @@ struct LiveWideLayout: Equatable {
     /// Under this width the page uses the open Duo's sizes, on any device.
     static let compactWidth: CGFloat = 1000
     static let previewCornerRadius: CGFloat = 18
-    /// From the page's leading edge to the preview.
+    /// From the page's edges to the poster and the preview.
     static let margin: CGFloat = 32
     /// The preview's buttons stand this far inside its corners.
     static let buttonInset: CGFloat = 12
@@ -31,8 +31,16 @@ struct LiveWideLayout: Equatable {
         bottomClearance = safeArea.bottom + 34
     }
 
+    private var top: CGFloat { topShift + (isCompact ? 40 : 46) }
+
     var previewOrigin: CGPoint {
-        CGPoint(x: Self.margin, y: topShift + (isCompact ? 40 : 46))
+        CGPoint(x: size.width - Self.margin - previewSize.width, y: top)
+    }
+
+    /// As tall as the preview, at the other end of the page.
+    var posterFrame: CGRect {
+        let width = (previewSize.height * 2 / 3).rounded()
+        return CGRect(x: Self.margin, y: top, width: width, height: previewSize.height)
     }
 
     /// 16:9, on whole points so the video's edge never lands between pixels.
@@ -43,20 +51,11 @@ struct LiveWideLayout: Equatable {
 
     var previewBottom: CGFloat { previewOrigin.y + previewSize.height }
 
-    /// The words beside the preview. They sit on the bottom of this box.
+    /// The words between the poster and the preview, on their centre line.
     var infoFrame: CGRect {
-        CGRect(
-            x: Self.margin + previewSize.width + (isCompact ? 28 : 40),
-            y: topShift + 40,
-            width: (size.width * 0.38).rounded(),
-            height: previewSize.height + 6
-        )
-    }
-
-    /// The title's backdrop, behind the words and out to the far edge.
-    var artworkFrame: CGRect {
-        let x = (size.width * 0.46).rounded()
-        return CGRect(x: x, y: 0, width: size.width - x, height: topShift + previewSize.height + 84)
+        let gap: CGFloat = isCompact ? 22 : 32
+        let x = posterFrame.maxX + gap
+        return CGRect(x: x, y: top, width: max(0, previewOrigin.x - gap - x), height: previewSize.height)
     }
 
     var guideTop: CGFloat { previewBottom + 12 }

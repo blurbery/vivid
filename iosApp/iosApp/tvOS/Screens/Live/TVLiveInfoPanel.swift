@@ -1,7 +1,7 @@
 #if os(tvOS)
 import SwiftUI
 
-/// The words beside the preview: the channel's name over the focused
+/// The words between the poster and the preview: the channel's name over the focused
 /// title's logo, its episode or year, its times and its overview. For Add
 /// Channel and the picker it describes what's about to be added.
 struct TVLiveInfoPanel: View {
@@ -11,14 +11,14 @@ struct TVLiveInfoPanel: View {
     @State private var store = LiveStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let size = CGSize(width: 720, height: 404)
+    static let size = CGSize(width: 660, height: 405)
 
     var body: some View {
         let subject = model.subject
         VStack(alignment: .leading, spacing: 0) {
             content(subject)
         }
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .bottomLeading)
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .leading)
         // New words arrive dimmed and come up, as in the mock-up.
         .keyframeAnimator(initialValue: 1.0, trigger: reduceMotion ? "" : key(subject)) { view, opacity in
             view.opacity(opacity)
@@ -110,7 +110,8 @@ struct TVLiveInfoPanel: View {
         return "\(range) · \(tail)"
     }
 
-    /// The logo takes the same area whatever its shape, up to a width. It
+    /// The logo takes the same area whatever its shape, up to a width and a
+    /// height that leaves room for the words under it. It
     /// loads only once the box has rested on its title; one already in
     /// memory shows at once.
     @ViewBuilder
@@ -138,8 +139,8 @@ struct TVLiveInfoPanel: View {
         }
     }
 
-    static func logoSize(aspect: CGFloat, area: CGFloat = 40_000, maxWidth: CGFloat = 560) -> CGSize {
-        let width = min(maxWidth, (area * aspect).squareRoot())
+    static func logoSize(aspect: CGFloat, area: CGFloat = 40_000, maxWidth: CGFloat = 560, maxHeight: CGFloat = 130) -> CGSize {
+        let width = min(maxWidth, (area * aspect).squareRoot(), maxHeight * aspect)
         return CGSize(width: width, height: width / aspect)
     }
 
@@ -292,9 +293,9 @@ struct TVLiveInfoPanel: View {
             .font(.system(size: 26))
             .lineSpacing(4)
             .foregroundStyle(Color.vividTextBody)
-            .lineLimit(2)
+            .lineLimit(3)
             .multilineTextAlignment(.leading)
-            .frame(width: 590, alignment: .leading)
+            .frame(width: 640, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, topGap)
     }

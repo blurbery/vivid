@@ -76,10 +76,10 @@ struct LiveGuideMetrics: Equatable, Sendable {
     var blockFocusBottom: CGFloat
     /// The guide fades to black over this much at its bottom edge.
     var bottomFade: CGFloat
-    /// Whether what's behind the guide shows through it. On Apple TV the
-    /// artwork carries on down behind the hours, so later titles and hours
-    /// are clipped at the now line there instead of sliding under black.
-    var showsThrough: Bool = false
+    /// Where the focus box around what's on now begins. It leaves the
+    /// channel's name outside, as the heading of its row: the box is what a
+    /// press plays, as it is on a later title.
+    var channelFocusStart: CGFloat { nameWidth }
 
     /// How far ahead the guide goes: `LiveStore.hoursAhead`, repeated here
     /// so sizes can be worked out off the main actor.
@@ -88,7 +88,7 @@ struct LiveGuideMetrics: Equatable, Sendable {
     /// Apple TV, 1920 by 1080. Everything in a row shares one centre line, so
     /// every focus box sits at the same height and is as tall as the next.
     static let television = LiveGuideMetrics(
-        headerHeight: 58, rowHeight: 84, nameWidth: 232, pinnedWidth: 790, ringDiameter: 27,
+        headerHeight: 58, rowHeight: 84, nameWidth: 256, pinnedWidth: 814, ringDiameter: 27,
         inset: 30, endInset: 14, lineFromBottom: 42, titleDrop: 13, focusHeight: 86,
         waitThickness: 4, lineThickness: 2, spineWidth: 2,
         nameSize: 27, titleSize: 28, titleLine: 36, smallSize: 23, smallLine: 27, markSize: 23, clockSize: 34,
@@ -96,13 +96,13 @@ struct LiveGuideMetrics: Equatable, Sendable {
         crossDistance: 120, fadeWidth: 56, waitHeight: 380,
         pointsPerMinute: 5.5, gap: 12, tinyWidth: 110, fitsShortTitles: true,
         rowsTopInset: 9, rowsBottomInset: 28,
-        blockFocusTop: -1, blockFocusBottom: -1, bottomFade: 28, showsThrough: true
+        blockFocusTop: -1, blockFocusBottom: -1, bottomFade: 28
     )
 
     /// iPad, for a page this wide.
     static func pad(width: CGFloat) -> LiveGuideMetrics {
         LiveGuideMetrics(
-            headerHeight: 40, rowHeight: 68, nameWidth: 168, pinnedWidth: (width * 0.36 + 44).rounded(), ringDiameter: 18,
+            headerHeight: 40, rowHeight: 68, nameWidth: 168, pinnedWidth: max(480, (width * 0.36 + 44).rounded()), ringDiameter: 18,
             inset: 24, endInset: 12, lineFromBottom: 28, titleDrop: 0, focusHeight: 52,
             waitThickness: 3, lineThickness: 1.5, spineWidth: 1.5,
             nameSize: 17, titleSize: 18, titleLine: 24, smallSize: 14, smallLine: 18, markSize: 14, clockSize: 20,
@@ -118,8 +118,8 @@ struct LiveGuideMetrics: Equatable, Sendable {
     static func duo(width: CGFloat) -> LiveGuideMetrics {
         var metrics = pad(width: width)
         metrics.rowHeight = 60
-        metrics.nameWidth = 112
-        metrics.pinnedWidth = (width * 0.41 + 44).rounded()
+        metrics.nameWidth = 128
+        metrics.pinnedWidth = (width * 0.41 + 60).rounded()
         metrics.smallSize = 13
         metrics.smallLine = 17
         metrics.ringDiameter = 16
@@ -157,7 +157,7 @@ struct LiveGuideMetrics: Equatable, Sendable {
 
     /// The focus box around what's on now, in its row.
     var channelFocusFrame: CGRect {
-        CGRect(x: 0, y: lineY - focusHeight / 2, width: pinnedWidth - endInset, height: focusHeight)
+        CGRect(x: channelFocusStart, y: lineY - focusHeight / 2, width: pinnedWidth - endInset - channelFocusStart, height: focusHeight)
     }
 
     /// The focus box around Add Channel, in its row.

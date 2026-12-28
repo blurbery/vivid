@@ -2,51 +2,27 @@
 import XCTest
 @testable import VividTV
 
-/// The sums behind Live's page on Apple TV: where the backdrop sits, how big
-/// a logo is drawn and what the words say about a channel.
+/// The sums behind Live's page on Apple TV: whose poster shows, how big a
+/// logo is drawn and what the words say about a channel.
 @MainActor
 final class TVLiveLayoutTests: XCTestCase {
-    private let box = TVLiveArtwork.size
-    private let backdrop = CGSize(width: 1920, height: 1080)
-
-    func testTheBackdropPutsItsSubjectBetweenTheWordsAndThePreview() {
-        // The mock-up's own sums for a subject in the middle of the image.
-        let frame = TVLiveArtwork.frame(image: backdrop, subject: CGPoint(x: 0.5, y: 0.45), in: box)
-        XCTAssertEqual(frame.width, box.width, accuracy: 0.01)
-        XCTAssertEqual(frame.minX + 0.5 * frame.width, box.width * 0.455, accuracy: 0.01)
-        XCTAssertEqual(frame.minY + 0.45 * frame.height, box.height * 0.42, accuracy: 0.01)
-        // A subject near the top can't be brought down without leaving a
-        // gap above the image, so the image stays at the top.
-        let high = TVLiveArtwork.frame(image: backdrop, subject: CGPoint(x: 0.5, y: 0.2), in: box)
-        XCTAssertEqual(high.minY, 0)
-    }
-
-    /// Wherever its subject is, the picture reaches past it to the preview,
-    /// and never leaves a gap above or below.
-    func testTheBackdropReachesThePreviewAndCoversTheHeight() {
-        for x in stride(from: CGFloat(0), through: 1, by: 0.05) {
-            for y in stride(from: CGFloat(0), through: 1, by: 0.25) {
-                let frame = TVLiveArtwork.frame(image: backdrop, subject: CGPoint(x: x, y: y), in: box)
-                XCTAssertLessThanOrEqual(frame.minY, 0.01, "subject \(x), \(y)")
-                XCTAssertGreaterThanOrEqual(frame.maxY, box.height - 0.01)
-                XCTAssertGreaterThanOrEqual(frame.width, box.width)
-                XCTAssertLessThanOrEqual(frame.width, box.width * 1.16 + 0.01)
-                if x <= 0.8 { XCTAssertGreaterThan(frame.maxX, 1_110, "subject \(x)") }
-            }
-        }
-    }
-
-    func testABackdropOfAnotherShapeKeepsItsShape() {
-        let wide = CGSize(width: 2400, height: 1000)
-        let frame = TVLiveArtwork.frame(image: wide, subject: TVLiveArtwork.defaultSubject, in: box)
-        XCTAssertEqual(frame.width / frame.height, 2.4, accuracy: 0.001)
-        XCTAssertGreaterThanOrEqual(frame.height, box.height)
-        XCTAssertEqual(TVLiveArtwork.frame(image: .zero, subject: .zero, in: box), CGRect(origin: .zero, size: box))
+    /// Every title brings its own poster, and something to add its first
+    /// title's. The rest keep an empty place.
+    func testThePosterIsTheTitlesOwn() {
+        let film = LiveTitle(id: "f", kind: .movie, title: "Film", posterURL: "http://live.invalid/f.jpg", backdropURL: "http://live.invalid/b.jpg")
+        let programme = LiveProgramme(channelID: "c", start: .now, end: .now.addingTimeInterval(60), title: film, episode: nil)
+        XCTAssertEqual(TVLivePoster.title(for: .programme(programme)), film)
+        XCTAssertEqual(TVLivePoster.request(for: film, scale: 2)?.url.absoluteString, "http://live.invalid/f.jpg")
+        let candidate = LiveCandidate(source: .collection(id: "x", kind: .regular, libraryID: 1), name: "X", contents: .init([film], count: 1, isWhole: true))
+        XCTAssertEqual(TVLivePoster.title(for: .source(candidate)), film)
+        XCTAssertNil(TVLivePoster.title(for: .invite))
+        XCTAssertNil(TVLivePoster.request(for: LiveTitle(id: "n", kind: .movie, title: "None"), scale: 2))
     }
 
     func testALogoTakesTheSameAreaWhateverItsShape() {
+        // A tall one stops at the height that leaves room for the words.
         let square = TVLiveInfoPanel.logoSize(aspect: 1)
-        XCTAssertEqual(square.width * square.height, 40_000, accuracy: 1)
+        XCTAssertEqual(square, CGSize(width: 130, height: 130))
         let wide = TVLiveInfoPanel.logoSize(aspect: 4)
         XCTAssertEqual(wide.width * wide.height, 40_000, accuracy: 1)
         // A very long one stops at the column's width and gets shorter.
