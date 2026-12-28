@@ -95,7 +95,7 @@ private struct LiveToastPill: View {
 
     private func label(symbol: CGFloat, words: CGFloat, gap: CGFloat) -> some View {
         HStack(spacing: gap) {
-            Image(vividSymbol: VividSymbol.live)
+            Image(systemName: AppTab.live.icon)
                 .font(.system(size: symbol, weight: .semibold))
             Text(verbatim: text)
                 .vividFont(size: words, weight: .semibold)

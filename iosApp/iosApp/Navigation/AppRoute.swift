@@ -218,7 +218,7 @@ enum AppTab: String {
         case .recommendations: "sparkles"
         case .calendar: "calendar"
         case .downloads: "arrow.down.circle"
-        case .live: VividSymbol.live
+        case .live: "dot.radiowaves.left.and.right"
         case .settings: "gearshape"
         case .switchProfile: "person.crop.circle"
         case .switchServer: "server.rack"

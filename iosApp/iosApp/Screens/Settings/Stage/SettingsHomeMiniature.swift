@@ -499,14 +499,14 @@ struct SettingsHomeMiniature: View {
                 divider
                 ForEach(openTabs) { tab in
                     if tab.id == .app(.home) {
-                        Image(vividSymbol: tab.icon)
+                        Image(systemName: tab.icon)
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.black)
                             .frame(width: 35, height: 35)
                             .background(.white, in: Circle())
                             .frame(width: 44, height: 44)
                     } else {
-                        Image(vividSymbol: tab.icon)
+                        Image(systemName: tab.icon)
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.7))
                             .frame(width: 44, height: 44)

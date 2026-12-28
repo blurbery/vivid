@@ -27,11 +27,11 @@ enum LiveChannelMenu {
             }
         }
 
-        /// An SF Symbol, or one of Vivid's own (`Image(vividSymbol:)`).
+        /// An SF Symbol.
         var symbol: String {
             switch self {
             case .startOver: "backward.end.fill"
-            case .backToLive: VividSymbol.live
+            case .backToLive: AppTab.live.icon
             case .edit: "slider.horizontal.3"
             case .shuffleAgain: "shuffle"
             case .moveUp: "arrow.up"
@@ -96,7 +96,7 @@ enum LiveChannelMenu {
         let current = LiveStore.shared.channel(channel.id) ?? channel
         let groups = sections(for: current).map { section in
             UIMenu(options: .displayInline, children: section.map { action in
-                UIAction(title: action.title, image: UIImage(vividSymbol: action.symbol),
+                UIAction(title: action.title, image: UIImage(systemName: action.symbol),
                          attributes: action.isDestructive ? .destructive : []) { _ in
                     perform(action, on: current, onEdit: onEdit)
                 }
@@ -121,7 +121,7 @@ private struct LiveChannelMenuItems: View {
                     Button(role: action.isDestructive ? .destructive : nil) {
                         LiveChannelMenu.perform(action, on: current, onEdit: onEdit)
                     } label: {
-                        Label(verbatim: action.title, vividSymbol: action.symbol)
+                        Label(action.title, systemImage: action.symbol)
                     }
                 }
             }

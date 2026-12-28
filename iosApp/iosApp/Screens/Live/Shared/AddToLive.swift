@@ -72,9 +72,9 @@ struct AddToLiveMenuButton: View {
         // The row does what it says, even if another device has changed the
         // channels while the menu was open.
         if let channel = LiveStore.shared.channel(for: candidate.source) {
-            Button { AddToLive.remove(channel) } label: { Label("Remove from Live", vividSymbol: VividSymbol.live) }
+            Button { AddToLive.remove(channel) } label: { Label("Remove from Live", systemImage: AppTab.live.icon) }
         } else {
-            Button { AddToLive.add(candidate) } label: { Label("Add to Live", vividSymbol: VividSymbol.live) }
+            Button { AddToLive.add(candidate) } label: { Label("Add to Live", systemImage: AppTab.live.icon) }
         }
     }
 }

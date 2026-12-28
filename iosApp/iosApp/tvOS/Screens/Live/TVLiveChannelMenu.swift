@@ -90,8 +90,7 @@ struct TVLiveChannelMenu: View {
         @Environment(\.isFocused) private var isFocused
 
         var body: some View {
-            // Live's own symbol is Vivid's, not the system's.
-            Image(vividSymbol: name)
+            Image(systemName: name)
                 .font(.system(size: 26, weight: .medium))
                 .opacity(isFocused ? 1 : 0.72)
                 .accessibilityHidden(true)

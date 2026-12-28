@@ -238,9 +238,7 @@ Icons do not expand into text labels or scroll sideways.
 Search and the signed-in profile sit outside the main destinations, separated by dividers.
 The main destinations are Home and Library, then Live, Calendar and Downloads when they are on.
 Live is off by default; it shares one setting per profile with the Apple TV's Live tab.
-Its symbol is Vivid's own, three guide lines each broken once, since no SF Symbol says a channel guide.
-It's kept in the asset catalog as an SF Symbols template with three weights (`vivid.live`), so it takes a font's size and weight like the symbols beside it, in both tab bars, the iPhone Duo's strip, the settings previews and menus.
-`Image(vividSymbol:)` draws a symbol by name: Vivid's own when the name starts `vivid.`, an SF Symbol otherwise.
+Its symbol is Apple's broadcast one, a dot with waves on both sides (`dot.radiowaves.left.and.right`), in both tab bars, the iPhone Duo's strip, the settings previews and menus.
 Library replaces the earlier Movies, Series and For You tabs and is always shown.
 Settings > General > Customise Tab Bar arranges only Home and Library, which both always show and can't be hidden; Downloads, Calendar and Live keep their own show and hide controls.
 The saved menu keeps its Movies, Series and For You entries for other clients; moving Library before Home puts Home after all of them, and they keep their own order.

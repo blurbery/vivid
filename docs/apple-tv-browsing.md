@@ -427,7 +427,7 @@ It is always shown and can't be hidden, because it is the only way to the librar
 Calendar has its own show/hide eye in Settings > General > Tab Bar, outside the reorderable destinations, and when shown always sits just after Library.
 It shares the profile setting with the iPhone and iPad Calendar tab.
 Live has its own eye in the same place, is off until it's turned on, shares its setting with iPhone and iPad in the same way, and sits between Library and Calendar.
-Its symbol is Vivid's own, three guide lines each broken once (`vivid.live`, an SF Symbols template in the asset catalog), so it's drawn at the size and weight of the symbols beside it.
+Its symbol is Apple's broadcast one, a dot with waves on both sides (`dot.radiowaves.left.and.right`), the same as on iPhone and iPad.
 While Live is on, collection, series, studio and cast cards offer Add to Live when pressed and held; see [Add to Live](app-design.md#add-to-live).
 Dividers separate Search and Profile.
 While focus is below the bar it closes to Search, the selected tab's symbol in the highlight and the avatar.
