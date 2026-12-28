@@ -285,6 +285,12 @@ final class LivePlayback {
 
     private func currentPlayer() -> PlayerViewModel {
         if let player, !player.isDisposed { return player }
+        #if os(iOS)
+        // A video left in its own window ends, as it does for any new one.
+        // A player that opens full screen sees to that by taking the window
+        // over, which the preview never does.
+        PictureInPictureCoordinator.shared.endEngagedSession()
+        #endif
         let made = makePlayer()
         made.programme = self
         // The preview never changes the TV's mode.

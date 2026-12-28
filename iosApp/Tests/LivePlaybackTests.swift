@@ -444,6 +444,66 @@ final class LivePlaybackTests: XCTestCase {
         XCTAssertTrue(zip(started, started.dropFirst()).allSatisfy { $0.end <= $1.start })
     }
 
+    /// Another device shuffled, edited or removed the channel while Next Up
+    /// was offering its next title.
+    func testNextUpLoadsWhatTheChannelHasNowNotWhatItOffered() async throws {
+        for channelIsGone in [false, true] {
+            let room = Room(self, elapsed: 3_000)
+            room.playback.press(channel: "a")
+            room.showPicture()
+            try await open(room)
+            let model = room.player
+            model.loadNextUpCandidate(for: try XCTUnwrap(model.currentWatchDetail))
+            XCTAssertEqual(model.nextUpEpisode?.contentId, "a1")
+            let playing = try XCTUnwrap(room.playback.programme)
+            if channelIsGone {
+                room.plans["a"] = nil
+            } else {
+                // Another title in the very same place.
+                room.plans["a"]?[1] = LiveProgramme(
+                    channelID: "a", start: playing.end, end: playing.end.addingTimeInterval(1_800),
+                    title: LiveTitle(id: "other", kind: .movie, title: "Other"), episode: nil)
+            }
+            model.playNextEpisodeNow()
+            if channelIsGone {
+                XCTAssertEqual(room.starts.count, 1, "nothing loads")
+                XCTAssertNil(model.nextUpEpisode, "the offer is gone")
+                XCTAssertEqual(room.playback.programme, playing)
+            } else {
+                XCTAssertEqual(room.last?.contentID, "other")
+                XCTAssertEqual(room.playback.programme?.contentID, "other", "what loads is what Live says is on")
+                XCTAssertEqual(model.programmeEntry?.contentId, "other")
+            }
+        }
+    }
+
+    #if os(iOS)
+    /// A film left in its own window from its Picture in Picture button.
+    func testStartingThePreviewEndsAnotherVideosWindow() throws {
+        final class Film {}
+        let film = Film()
+        let engine = VividMPVPlayer()
+        var closed = 0
+        let window = PictureInPictureCoordinator.shared
+        window.bind(engine: engine, owner: film, onEngagementEnded: { closed += 1 })
+        window.engageForTesting()
+        XCTAssertTrue(window.ownsEngagedSession(film))
+        let room = Room(self)
+        room.playback.press(channel: "a")
+        XCTAssertFalse(window.isEngaged)
+        XCTAssertEqual(closed, 1, "its put-off cleanup runs, once")
+        XCTAssertFalse(engine.pictureInPictureActive)
+
+        // Live's own window stays up as one title follows another.
+        room.showPicture()
+        window.bind(engine: room.player.vividEngine, owner: room.player)
+        window.engageForTesting()
+        defer { window.endSession(owner: room.player) }
+        room.playback.playerReachedEnd(sleepTimerStopped: false)
+        XCTAssertTrue(window.ownsEngagedSession(room.player))
+    }
+    #endif
+
     func testAShuffledOrEditedChannelIsJoinedOnlyIfItsTitleMoved() throws {
         let room = Room(self, elapsed: 1_200)
         room.playback.press(channel: "a")

@@ -202,6 +202,19 @@ final class PictureInPictureCoordinator {
         endBoundSession(handingOverTo: nil)
     }
 
+    /// Ends a session that's in its window or on its way there, for a video
+    /// starting without taking the window over. Its put-off cleanup runs.
+    func endEngagedSession() {
+        guard pinnedOwner != nil else { return }
+        Self.log.info("Ending the PiP session for another video")
+        endBoundSession(handingOverTo: nil)
+    }
+
+    #if DEBUG
+    /// Tests can't have AVKit start a window.
+    func engageForTesting() { pictureWillStart() }
+    #endif
+
     /// For the shared sign-in code, which isn't on the main actor. Either
     /// order against the player's own disappearance is fine: whichever runs
     /// second finds nothing left to end.
