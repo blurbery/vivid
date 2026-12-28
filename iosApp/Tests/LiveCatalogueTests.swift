@@ -9,6 +9,20 @@ import XCTest
 /// The picker's lists and search, over a stand-in server.
 @MainActor
 final class LiveCatalogueTests: XCTestCase {
+    /// What was asked for, from any thread.
+    private final class Asked: Sendable {
+        private let counts = Mutex(Counts())
+        func withLock<Value: Sendable>(_ body: (inout Counts) -> Value) -> Value { counts.withLock { body(&$0) } }
+
+        func answer(_ change: (inout Counts) -> Void) throws {
+            let fails = withLock { counts in
+                change(&counts)
+                return counts.fails
+            }
+            if fails { throw URLError(.notConnectedToInternet) }
+        }
+    }
+
     private struct Counts {
         var series: [String] = []
         var people: [String] = []
@@ -18,44 +32,39 @@ final class LiveCatalogueTests: XCTestCase {
         var fails = false
     }
 
-    private let counts = Mutex(Counts())
+    private let counts = Asked()
     /// Its own scope, as stacks and people are kept for every picker.
     private let scope = LiveScope(server: "catalogue-" + UUID().uuidString, profile: "one")
 
-    private static func collection(_ name: String, _ kind: LibraryCollectionKind = .regular) -> LiveCandidate {
+    private nonisolated static func collection(_ name: String, _ kind: LibraryCollectionKind = .regular) -> LiveCandidate {
         LiveCandidate(source: .collection(id: name, kind: kind, libraryID: 1), name: name)
     }
 
     private func makeCatalogue() -> LiveCatalogue {
-        let answer: @Sendable (@Sendable (inout Counts) -> Void) throws -> Void = { change in
-            try self.counts.withLock { counts in
-                change(&counts)
-                if counts.fails { throw URLError(.notConnectedToInternet) }
-            }
-        }
+        let asked = counts
         let server = LiveServer(
             signIn: { nil }, listing: { _, _ in .init() }, episodes: { _, _, _ in .init(episodes: []) },
             title: { _, _ in throw CancellationError() }, season: { _, _ in nil },
             posters: { source, _ in
-                try answer { $0.posters += 1 }
+                try asked.answer { $0.posters += 1 }
                 return (0..<3).map { .init(url: "\(source.channelID)-\($0)") }
             },
             series: { query, offset, _, _ in
-                try answer { $0.series.append("\(query)@\(offset)") }
+                try asked.answer { $0.series.append("\(query)@\(offset)") }
                 let all = (0..<(query.isEmpty ? 150 : 2)).map { LiveCandidate(source: .series(id: "\(query)\($0)"), name: "\(query) Series \($0)") }
                 let end = min(offset + 60, all.count)
                 return .init(candidates: Array(all[offset..<end]), nextOffset: end, hasMore: end < all.count)
             },
             people: { query, _ in
-                try answer { $0.people.append(query) }
+                try asked.answer { $0.people.append(query) }
                 return [LiveCandidate(source: .person(id: 7, nativeID: nil), name: "\(query) Person")]
             },
             notablePeople: { _ in
-                try answer { $0.notable += 1 }
+                try asked.answer { $0.notable += 1 }
                 return [LiveCandidate(source: .person(id: 1, nativeID: nil), name: "Lead")]
             },
             playlists: { _ in
-                try answer { $0.playlists += 1 }
+                try asked.answer { $0.playlists += 1 }
                 return [Self.collection("Dark Playlist", .playlist)]
             }
         )

@@ -278,6 +278,9 @@ final class LiveStore {
             publishChannels()
             saveDocument()
             if let timeline = row.timeline?.renamed(channel) { show(timeline, in: row) }
+            // A read under way is for the channel as it was, and would move
+            // it to a place that's never saved.
+            if row.task != nil { refresh(id) }
             return
         }
         if let draft, draft.editing?.id == id, let line = draft.lineup {

@@ -244,7 +244,9 @@ final class LiveTimelineTests: XCTestCase {
                 let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: month, day: 1)))
                 let timeline = library.timeline(anchor: Int(start.timeIntervalSince1970) - Self.day)
                 let list = timeline.programmes(from: start, to: start.addingTimeInterval(TimeInterval(32 * Self.day)), calendar: calendar)
-                for (_, evening) in Dictionary(grouping: list, by: { calendar.startOfDay(for: $0.start) }).sorted(by: { $0.key < $1.key }).dropLast() {
+                // Whole days only: the first and last evenings are cut short.
+                let evenings = Dictionary(grouping: list) { calendar.startOfDay(for: $0.start) }.sorted { $0.key < $1.key }
+                for (_, evening) in evenings.dropFirst().dropLast() {
                     let films = evening.filter { programme in
                         let time = calendar.dateComponents([.hour, .minute], from: programme.start)
                         return programme.episode == nil && time.hour! * 60 + time.minute! >= 20 * 60 + 30

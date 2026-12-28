@@ -109,8 +109,15 @@ final class LiveCatalogue {
     /// server's, which Emby can take twenty seconds over.
     private func loadShelf(_ kind: LiveSource.Kind, _ token: Int, force: Bool) async {
         var playlists: [LiveCandidate] = []
+        var shown: (list: [LiveCandidate], playlists: Int)?
         func show() {
             let shelf = kind == .collection ? shelf.collections() : shelf.studios()
+            // Sorting hundreds of names is only worth it when they've changed.
+            guard shown.map({ $0.list != shelf.list || $0.playlists != playlists.count }) ?? true else {
+                if candidates.isEmpty { set(shelf.status) }
+                return
+            }
+            shown = (shelf.list, playlists.count)
             set(Self.merged(shelf.list, playlists: playlists))
             set(candidates.isEmpty ? shelf.status : .ready)
         }
