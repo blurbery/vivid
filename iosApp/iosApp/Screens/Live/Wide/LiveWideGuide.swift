@@ -27,6 +27,8 @@ struct LiveWideGuideContent: Equatable {
     var showsAdd = false
     /// The channel that's playing, which the one box on the page marks.
     var tunedChannelID: String?
+    /// The title on it, at the times it's really on.
+    var airing: LiveProgramme?
 
     @MainActor
     static func current() -> LiveWideGuideContent {
@@ -34,7 +36,8 @@ struct LiveWideGuideContent: Equatable {
         return LiveWideGuideContent(
             channels: store.channels.map { Channel(channel: $0, status: store.status($0.id), revision: store.revision($0.id)) },
             showsAdd: !store.isFull,
-            tunedChannelID: LivePlayback.shared.channelID
+            tunedChannelID: LivePlayback.shared.channelID,
+            airing: LivePlayback.shared.airing
         )
     }
 }
@@ -258,6 +261,8 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
                     canvas.play(.reshuffled(channel.channel.id))
                 }
             }
+        } else if next.airing != old.airing {
+            readRows()
         }
         if next.tunedChannelID != old.tunedChannelID { applyTuned(animated: true) }
         open()

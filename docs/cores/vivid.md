@@ -41,16 +41,18 @@ What follows a title comes from the channel through `PlayerProgramme` in place o
 In the preview the next title follows by itself, whatever Auto-play says, and automatic skips wait for full screen.
 Its artwork fades in over the last picture of the title before, which stays up until the fade is over.
 At full screen the normal Next Up offers the channel's next title.
-A viewer who has stayed with the timetable gets each title at its time.
-Up to 10 seconds either way is let go, so load times don't add up; up to two minutes late is made up at the start of the next title, and up to 45 seconds early is waited out.
-A file can be minutes shorter than its listed length, and then the next title starts at once, ahead of the timetable.
-The channel still counts as with the timetable, and a press, Back to Live, a failed title or coming back to the app never starts the title that ended again.
-Anyone who has paused, rewound or started over gets the next title from its beginning.
+In both places the next title starts at once and from its beginning, so nothing waits and no opening is missed.
+Files aren't as long as they're listed, so a channel left playing drifts from its timetable.
+Its viewer is still with it, and the page offers Start Over rather than Back to Live; only pausing, rewinding, skipping ahead or starting over leaves the channel.
+Running ahead is left alone.
+A channel more than 15 minutes behind as a title ends moves to the title listed nearest to now, never the one that has just ended, and plays that from its beginning.
+The pages describe what's really playing: `LivePlayback.airing` is that title at the times it's really on, and `asItAirs(_:on:)` puts it at the head of its channel's row, with the title after it starting when it can and the rest of the evening at its listed times.
+A press on that channel opens full screen, and nothing starts a title again that has already ended there.
 A title that can't play is reported to `LiveStore` and skipped, three times in a row at most; a server that can't be reached stops Live at once with its message.
 
 Live plays only while its page is open.
 Another tab, a page or a title's details over it, another player, and a change of server or profile all stop it.
-Leaving the app ends a title that's playing in the preview, and coming back joins the channel where it is now, or returns to the same place if the viewer had left the timetable.
+Leaving the app ends a title that's playing in the preview, and coming back joins the channel where it has got to, or returns to the same place if the viewer had left the channel.
 At full screen the normal player's rules apply, and a title that fell behind the timetable while Vivid was away is replaced by what's on now.
 A call or lost headphones pause it as any other player, until the viewer presses Play.
 Picture in Picture starts from full screen only, shows the page under it, and ends when Live stops.

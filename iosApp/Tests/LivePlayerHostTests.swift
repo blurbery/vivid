@@ -47,7 +47,7 @@ final class LivePlayerHostTests: XCTestCase {
             first = .now.addingTimeInterval(-elapsed)
             let timetable = LivePlayback.Timetable(
                 channels: { ["clips"] },
-                current: { [unowned self] _ in self.programme(Int(Date.now.timeIntervalSince(self.first) / self.listed)) },
+                on: { [unowned self] in self.programme(Int($1.timeIntervalSince(self.first) / self.listed)) },
                 after: { [unowned self] in self.programme(Int(($0.start.timeIntervalSince(self.first) / self.listed).rounded()) + 1) },
                 couldNotPlay: { XCTFail("\($0.contentID) should have played") }
             )
@@ -601,7 +601,7 @@ final class LivePlayerHostTests: XCTestCase {
         XCTAssertEqual(channel.players, 1, "one player for the whole run")
         XCTAssertEqual(surfaces(in: window).count, 1)
         XCTAssertNil(channel.playback.failure)
-        XCTAssertLessThan(worst, LivePlayback.timetableSlack + 10, "it keeps up with the timetable")
+        XCTAssertLessThan(worst, Double(count) * 2 + 10, "only what opening each title takes")
         let grown = Self.megabytes() - early
         try await wait("every core but the last two has gone") { channel.cores.dropLast(2).allSatisfy { $0.object == nil } }
         print("[LIVE] titles=\(seen) loads=\(channel.opened.count) worst drift=\(worst) s grown=\(grown) MB")

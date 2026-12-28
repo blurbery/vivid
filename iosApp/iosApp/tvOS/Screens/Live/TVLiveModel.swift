@@ -584,11 +584,7 @@ final class TVLiveModel {
                 focusClaim &+= 1
             }
             isLanding = false
-            // An edited channel that's playing may have a new title on now.
-            if draft.editing != nil, playback.channelID == id,
-               let current = store.programme(id), current.id != playback.programme?.id {
-                playback.backToLive(channel: id)
-            }
+            if draft.editing != nil { playback.timetableChanged(channel: id) }
         }
     }
 

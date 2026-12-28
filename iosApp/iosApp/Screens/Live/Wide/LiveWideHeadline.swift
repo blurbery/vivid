@@ -181,7 +181,7 @@ private struct LiveWideWhen: View {
         }
         if playback.isPaused { return String(localized: "Paused") }
         let left = LiveGuideText.left(minutes: playback.minutesLeft)
-        return playback.isWithTimetable ? "\(LiveGuideText.range(programme)) · \(left)" : left
+        return playback.isWithTimetable ? "\(LiveGuideText.range(playback.airing ?? programme)) · \(left)" : left
     }
 }
 

@@ -124,14 +124,24 @@ struct LiveProgramme: Identifiable, Hashable, Sendable {
     let title: LiveTitle
     let episode: LiveEpisode?
     var isTonightsFilm = false
+    /// Its start in the timetable, when it's really on at other times: the
+    /// title that's playing, on a channel that has drifted.
+    var listedStart: Date?
 
     /// A place in the timetable, so the same title later has another ID.
-    var id: String { "\(channelID)@\(Int(start.timeIntervalSince1970))" }
+    var id: String { "\(channelID)@\(Int((listedStart ?? start).timeIntervalSince1970))" }
     /// What the player loads.
     var contentID: String { episode?.id ?? title.id }
     var seconds: Double { end.timeIntervalSince(start) }
 
     func isOn(at date: Date) -> Bool { start <= date && date < end }
+
+    /// The same place in the timetable, at the times it's really on.
+    func airing(from start: Date, to end: Date) -> LiveProgramme {
+        LiveProgramme(channelID: channelID, start: start, end: end, title: title, episode: episode,
+                      isTonightsFilm: isTonightsFilm, listedStart: listedStart ?? self.start)
+    }
+
     func progress(at date: Date) -> Double {
         seconds > 0 ? min(1, max(0, date.timeIntervalSince(start) / seconds)) : 0
     }

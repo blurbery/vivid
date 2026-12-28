@@ -87,18 +87,12 @@ extension PlayerViewModel {
         return request
     }
 
-    /// Next Up's Play Now or its countdown, with a programme. A title that
-    /// ended before its time has Next Up count down to the next one's.
+    /// Next Up's Play Now or its countdown, with a programme.
     func playNextProgramme(startOrigin: PlaybackStartOrigin) {
         guard let programme, let entry = nextProgramme, !isNextUpTransitioning else { return }
-        let start = programme.startOfFollowing(automatically: startOrigin.isAutomatic)
-        if start.wait > 0 {
-            countDownToNextUp(from: Int(start.wait.rounded(.up)))
-            return
-        }
         sleepTimerItemEnded()
-        playProgramme(entry, at: start.position, followingOn: true, origin: .autoplay, startOrigin: startOrigin)
-        programme.playerMovedOn(to: entry, at: start.position, automatically: startOrigin.isAutomatic)
+        playProgramme(entry, at: 0, followingOn: true, origin: .autoplay, startOrigin: startOrigin)
+        programme.playerMovedOn(to: entry)
     }
 
     /// Reads what follows again. The channel can be shuffled or edited while

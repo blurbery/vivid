@@ -81,7 +81,9 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
 
     init(
         model: LivePhoneGuideModel, clock: @escaping () -> Date = { .now },
-        programmes: @escaping (String, Date, Date) -> [LiveProgramme] = { LiveStore.shared.programmes($0, from: $1, to: $2) }
+        programmes: @escaping (String, Date, Date) -> [LiveProgramme] = {
+            LivePlayback.shared.asItAirs(LiveStore.shared.programmes($0, from: $1, to: $2), on: $0)
+        }
     ) {
         self.model = model
         self.clock = clock
@@ -237,7 +239,7 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
                 let hadTitles = !row.timeline.programmes.isEmpty
                 let drop = row.frame.minY - frame.minY
                 row.frame = frame
-                if reloadsAll || old != state { load(row, state) }
+                if reloadsAll || (old != state && !follow(row, from: old, to: state)) { load(row, state) }
                 if moves, !isFirst, !reloadsAll, drop != 0 {
                     LivePhoneMotion.run(row.layer, "transform.translation.y", from: drop, to: 0, duration: 0.42, key: "move")
                 }
@@ -272,6 +274,15 @@ final class LivePhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenuInter
         let elements = input.rows.compactMap { rows[$0.id] as UIView? }
         list.accessibilityElements = isFull ? elements : elements + [addRow]
         pane.accessibilityElements = [header, list]
+    }
+
+    /// Only what's playing on the channel changed, and the row could take it
+    /// as it is.
+    private func follow(_ row: LivePhoneGuideRow, from old: LivePhoneGuideRowState, to state: LivePhoneGuideRowState) -> Bool {
+        var same = old
+        same.airing = state.airing
+        guard same == state else { return false }
+        return row.follow(programmes(state.id, now, now.addingTimeInterval(LivePhoneGuideMetrics.loadsAhead)), state: state)
     }
 
     private func load(_ row: LivePhoneGuideRow, _ state: LivePhoneGuideRowState) {

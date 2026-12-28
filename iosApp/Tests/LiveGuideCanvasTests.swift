@@ -136,6 +136,48 @@ final class LiveGuideCanvasTests: XCTestCase {
         }
     }
 
+    /// The channel that's playing runs at times of its own. Its next title
+    /// steps in once, the evening stands still, and the box can still go to
+    /// a title that has moved.
+    func testAPlayingChannelFollowsWhatIsReallyOn() throws {
+        let canvas = canvas(twoRows)
+        var handed: [String] = []
+        canvas.onHandover = { if $0 == "one" { handed.append($0) } }
+        let listed = twoRows[0].programmes
+        let drawn = canvas.row("one")?.blocks ?? [:]
+        func play(_ programmes: [LiveProgramme], at minutes: Double) {
+            var rows = twoRows
+            rows[0].programmes = programmes
+            canvas.apply(rows: rows, showsAdd: true, now: start.addingTimeInterval(minutes * 60))
+        }
+        func time(_ minutes: Double) -> Date { start.addingTimeInterval(minutes * 60) }
+
+        // Alpha's file is four minutes short, then beta follows early.
+        let alpha = listed[0].airing(from: listed[0].start, to: time(46))
+        play([alpha] + listed.dropFirst(), at: 1)
+        canvas.tick(time(46.1))
+        XCTAssertEqual(canvas.currentProgramme("one")?.title.id, "beta")
+        XCTAssertEqual(handed, ["one"])
+        play([listed[1].airing(from: time(46.05), to: time(136.05))] + listed.dropFirst(2), at: 46.2)
+        XCTAssertEqual(handed, ["one"], "the same title at other times is no new title")
+        for (key, block) in canvas.row("one")?.blocks ?? [:] where drawn[key] != nil {
+            XCTAssertTrue(drawn[key] === block, "A title that was drawn was drawn again")
+        }
+        XCTAssertNil(canvas.frame(of: .programme(listed[1].id)), "it's on now, not later as well")
+
+        // Beta runs late, and gamma waits for it.
+        let beta = listed[1].airing(from: time(46.05), to: time(150))
+        let gamma = listed[2].airing(from: time(150), to: listed[2].end)
+        play([beta, gamma, listed[3]], at: 145)
+        XCTAssertEqual(canvas.currentProgramme("one")?.title.id, "beta", "past its listed end, it's still on")
+        XCTAssertEqual(canvas.locate(gamma.id)?.index, 1)
+        XCTAssertNotNil(canvas.frame(of: .programme(gamma.id)))
+        XCTAssertEqual(handed, ["one"])
+        canvas.tick(time(150.1))
+        XCTAssertEqual(canvas.currentProgramme("one")?.title.id, "gamma")
+        XCTAssertEqual(handed, ["one", "one"])
+    }
+
     func testAComingBackHoursLaterShowsThePresent() {
         let canvas = canvas(twoRows)
         var handed: [String] = []

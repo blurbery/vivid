@@ -282,7 +282,6 @@ final class LiveTraceTests: XCTestCase {
 final class LiveProgrammeStub: PlayerProgramme {
     var isPreview: Bool
     var following: ProgrammeEntry?
-    var nextStart: (position: Double, wait: TimeInterval) = (0, 0)
     private(set) var movedOn: [String] = []
     private(set) var pictures = 0
     private(set) var ends: [Bool] = []
@@ -306,10 +305,7 @@ final class LiveProgrammeStub: PlayerProgramme {
         )
     }
 
-    func startOfFollowing(automatically: Bool) -> (position: Double, wait: TimeInterval) {
-        automatically ? nextStart : (0, 0)
-    }
-    func playerMovedOn(to entry: ProgrammeEntry, at position: Double, automatically: Bool) { movedOn.append(entry.slotID) }
+    func playerMovedOn(to entry: ProgrammeEntry) { movedOn.append(entry.slotID) }
     func playerShowedPicture() { pictures += 1 }
     func playerReached(_ position: Double, of duration: Double) {}
     func playerReachedEnd(sleepTimerStopped: Bool) { ends.append(sleepTimerStopped) }

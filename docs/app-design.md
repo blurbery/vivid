@@ -661,7 +661,7 @@ It's used in any window under 700 points wide: every iPhone, the iPhone Duo's co
 
 - **Preview:** 16:9 across the full width under the status bar, black between two hairlines until a channel is chosen.
   Once something plays, the channel's name, the title, its episode or year and genres, and its times stand under it, with Start Over and AirPlay as 44-point glass circles.
-  Behind the timetable, the two circles become one Back to Live pill and the times become the time left.
+  Once the viewer has paused, rewound, skipped or started over, the two circles become one Back to Live pill and the times become the time left.
   Before anything plays the guide sits 116 points higher, in the words' place, and moves down as the first channel starts.
 - **Short windows:** under 760 points tall, or where the preview would take more than 42% of the height, the preview stands over the start of time with the words and buttons to its left, and the words show what's on the first channel before anything plays.
   On the Duo's cover the preview ends 4 points from the status strip and the guide's lines run on under the strip to the screen's edge.

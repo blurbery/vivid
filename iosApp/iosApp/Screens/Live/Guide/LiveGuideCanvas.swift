@@ -75,8 +75,8 @@ final class LiveGuideCanvas: UIView {
         var index = 0
         /// What's on now, as an index into `data.programmes`.
         var currentIndex = 0
-        /// When the title the cell shows started, so a new one is noticed.
-        var currentStart: TimeInterval?
+        /// The title the cell shows, so a new one is noticed.
+        var currentID: String?
         let cell: LiveGuideCell
         let strip = UIView()
         /// The bright line from now to the next title.
@@ -265,7 +265,7 @@ final class LiveGuideCanvas: UIView {
                 row = known
                 let redraw = known.data.name != data.name || known.data.status != data.status
                     || known.data.revision != data.revision
-                    || !Self.isSameTimetable(known.data.programmes, data.programmes)
+                    || !Self.keepsEvening(of: known.data.programmes, in: data.programmes, at: now)
                 known.data = data
                 if redraw {
                     release(blocksOf: known, keepingFocused: false)
@@ -321,6 +321,17 @@ final class LiveGuideCanvas: UIView {
     /// and rows change to what's on without the hand-over animation.
     private static let longGap: TimeInterval = 5
 
+    /// Whether what `old` has drawn right of the line stands in `new`. A
+    /// title that's playing at times of its own can change without moving
+    /// anything there.
+    static func keepsEvening(of old: [LiveProgramme], in new: [LiveProgramme], at now: Date) -> Bool {
+        guard old.first?.listedStart != nil || new.first?.listedStart != nil else { return isSameTimetable(old, new) }
+        let current = new.first { $0.end > now }?.id
+        let before = old.drop { $0.end <= now }.dropFirst().filter { $0.id != current }
+        let after = new.drop { $0.end <= now }.dropFirst()
+        return zip(before, after).allSatisfy { $0.id == $1.id && $0.start == $1.start && $0.end == $1.end }
+    }
+
     /// Whether `new` is `old` moved on by the clock: wherever the two
     /// overlap they hold the same titles at the same times.
     static func isSameTimetable(_ old: [LiveProgramme], _ new: [LiveProgramme]) -> Bool {
@@ -353,7 +364,7 @@ final class LiveGuideCanvas: UIView {
 
     private func showCurrent(_ row: Row) {
         let current = row.current
-        row.currentStart = current?.start.timeIntervalSinceReferenceDate
+        row.currentID = current?.id
         row.cell.configure(name: row.data.name,
                            title: current.map(titleFor),
                            message: current == nil ? LiveGuideText.message(for: row.data.status) ?? "" : nil,
@@ -404,13 +415,12 @@ final class LiveGuideCanvas: UIView {
             let programmes = row.data.programmes
             row.currentIndex = programmes.firstIndex { $0.end > now } ?? programmes.count
             let current = row.current
-            let start = current?.start.timeIntervalSinceReferenceDate
-            if start != row.currentStart {
+            if current?.id != row.currentID {
                 // Its title ended. The next one leaves the evening for the
                 // left of the line.
-                if let start, let block = row.blocks[start] {
+                if let current, let (key, block) = row.blocks.first(where: { $0.value.programmeID == current.id }) {
                     if case .programme(let id)? = boxFocus, id == block.programmeID { hideBox(animated: false) }
-                    row.blocks[start] = nil
+                    row.blocks[key] = nil
                     recycle(block)
                 }
                 showCurrent(row)
@@ -664,7 +674,8 @@ final class LiveGuideCanvas: UIView {
         let programmes = row.data.programmes
         var index = row.currentIndex + 1
         while index < programmes.count {
-            let start = Int(programmes[index].start.timeIntervalSince1970)
+            let listed = programmes[index].listedStart ?? programmes[index].start
+            let start = Int(listed.timeIntervalSince1970)
             if start == seconds { return (row, index) }
             if start > seconds { return nil }
             index += 1

@@ -695,21 +695,15 @@ extension PlayerViewModel {
         guard !playbackHoldDefersNextUpAutoplay,
               !nextUpScreenVideoEnded || nextUpPostrollGeneration == VividPlaybackHold.shared.generation else { return }
 
-        countDownToNextUp(from: Self.nextUpCountdownDefaultSeconds)
-    }
-
-    /// The timed count, over credits or after the end.
-    func countDownToNextUp(from seconds: Int) {
-        nextUpCountdownTask?.cancel()
-        nextUpCountdownTotalSeconds = seconds
-        nextUpCountdownSeconds = seconds
+        nextUpCountdownTotalSeconds = Self.nextUpCountdownDefaultSeconds
+        nextUpCountdownSeconds = Self.nextUpCountdownDefaultSeconds
         // A hold that begins and ends between two seconds of the count
         // still stops it: any hold since the count began moves this on.
         let holdGeneration = VividPlaybackHold.shared.generation
         nextUpCountdownTask = Task { @MainActor [weak self] in
             // The model is only held between sleeps, so the count can't keep
             // a closed player alive now that it also runs during credits.
-            var remaining = seconds
+            var remaining = PlayerViewModel.nextUpCountdownDefaultSeconds
             while remaining > 0 {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard let self, !Task.isCancelled, !self.isDisposed else { return }
