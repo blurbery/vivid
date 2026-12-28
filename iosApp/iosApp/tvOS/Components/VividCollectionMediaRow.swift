@@ -87,6 +87,9 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
     @Environment(\.tvHomeFocusOwnership) private var ownership
     @Environment(\.tvHomeScrollDiagnostics) private var diagnostics
     @Environment(\.showsHomeSeriesBackdrops) private var showsHomeSeriesBackdrops
+    /// Passed on to the cards, which are hosted outside this view's
+    /// environment, so a series poster can offer Add to Live.
+    @Environment(\.liveIsOn) private var liveIsOn
     @StateObject private var proxy = CollectionHStackProxy()
     @StateObject private var focus = CollectionRowFocus()
     @State private var appliedEntry = 0
@@ -214,6 +217,7 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
             .environment(\.tvHomeRowHasEpisodes, section.tvHomeHasEpisodes)
             .environment(\.tvArtworkLoadingEnabled, artworkLoadingEnabled)
             .environment(\.tvHomeRowArtworkGate, artworkGate)
+            .environment(\.liveIsOn, liveIsOn)
     }
 
     private func hostedCell(_ slot: TVHomeRowCard) -> some View {
@@ -256,7 +260,7 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
             posterWidth: posterWidth, seriesBackdrops: usesSeriesBackdrops,
             canRemove: onRemove != nil, artworkEnabled: artworkLoadingEnabled,
             gate: artworkGate.map(ObjectIdentifier.init), overlays: ObjectIdentifier(overlayStore),
-            coordinator: ObjectIdentifier(focus)
+            coordinator: ObjectIdentifier(focus), liveIsOn: liveIsOn
         )
     }
 
@@ -423,6 +427,8 @@ private struct CollectionCardKey: Equatable {
     let gate: ObjectIdentifier?
     let overlays: ObjectIdentifier
     let coordinator: ObjectIdentifier
+    /// Turning the Live tab on or off changes a series poster's menu.
+    let liveIsOn: Bool
 }
 
 private struct CollectionCardID: Hashable {

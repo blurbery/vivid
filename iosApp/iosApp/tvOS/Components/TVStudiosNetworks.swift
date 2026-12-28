@@ -155,6 +155,9 @@ private struct TVStudioNetworkPageContent: View, Equatable {
 
     @Environment(AppRouter.self) private var router
     @EnvironmentObject private var overlayStore: OverlayPrefsStore
+    /// Passed on to the rail's cards, which are hosted outside this view's
+    /// environment, so a series poster can offer Add to Live.
+    @Environment(\.liveIsOn) private var liveIsOn
     @State private var filter = StudioNetworkLibraryFilter()
 
     private static let inset: CGFloat = 80
@@ -276,6 +279,7 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                     contentId: item.contentId
                 )
                 .environmentObject(overlayStore)
+                .environment(\.liveIsOn, liveIsOn)
             }
             .clipsToBounds(false)
             .insets(horizontal: Self.inset, vertical: 30)
