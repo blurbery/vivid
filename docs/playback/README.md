@@ -828,6 +828,7 @@ Circular clockwise/counterclockwise seeking has been removed so it does not comp
 
 Apple TV requests the source frame rate and dynamic range through Apple’s display manager.
 Enable Match Frame Rate and Match Dynamic Range in the Apple TV system settings to allow the TV to switch modes.
+The preview on the Live page never asks for a switch: matching waits until its picture fills the screen, as the [player bridge specification](player-bridge-spec.md#817-a-picture-that-doesnt-fill-the-screen-live) describes.
 Closing playback releases Vivid’s preferred display criteria.
 The first start keeps a small decoded buffer ready; it does not wait for the full read-ahead target.
 
