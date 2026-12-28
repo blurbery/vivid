@@ -44,6 +44,18 @@ struct LiveDiskCache: Sendable {
         Self.queue.async { try? FileManager.default.removeItem(at: file) }
     }
 
+    /// Clears every line-up but these channels'.
+    func removeAll(_ scope: LiveScope, except channelIDs: [String]) {
+        guard let folder = folder(scope) else { return }
+        let kept = Set(channelIDs.compactMap { file($0, scope)?.lastPathComponent })
+        Self.queue.async(qos: .utility) {
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            for file in files where file.lastPathComponent.hasPrefix("lineup-") && !kept.contains(file.lastPathComponent) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
     func removeAll(_ scope: LiveScope) {
         guard let folder = folder(scope) else { return }
         Self.queue.async { try? FileManager.default.removeItem(at: folder) }

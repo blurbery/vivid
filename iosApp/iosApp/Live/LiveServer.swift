@@ -75,6 +75,29 @@ struct LiveServer: Sendable {
     static let live = LiveLibraryReader().server
 }
 
+extension LiveServer {
+    /// The sign-in, only while it's still this scope's. What's read is kept
+    /// under the scope, so another profile's answer must never reach it.
+    func signIn(for scope: LiveScope?) async throws -> Auth? {
+        let auth = try await signIn()
+        if let auth, let scope, auth.account.serverId != scope.server || auth.profileId != scope.profile {
+            throw HTTPError.requestIdentityChanged
+        }
+        return auth
+    }
+}
+
+extension LiveServer {
+    func isStill(_ scope: LiveScope?) async -> Bool {
+        do {
+            _ = try await signIn(for: scope)
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
 /// A page of titles in Live's own shape. It keeps the logo, exact length and
 /// series that `BrowseItem` drops.
 struct LiveTitlePage: Decodable, Sendable {
@@ -261,17 +284,19 @@ struct LiveLibraryReader: Sendable {
         let list = try await gate.run { [api] in try await api.seasons(seriesId: seriesID, expectedAuth: auth) }
         let seasons = list.seasons.filter { !($0.isSpecials ?? false) && $0.seasonNumber > 0 }.map(LiveSeasonMark.init)
         let kept = Dictionary(grouping: previous?.episodes ?? [], by: \.season)
-        let known = Set(previous?.seasons.map(\.number) ?? [])
+        var marks: [LiveSeasonMark] = []
         var bySeason: [Int: [LiveEpisode]] = [:]
         // Any season that fails fails the series, so one is never quietly
         // left out.
         try await withThrowingTaskGroup(of: (Int, [LiveEpisode]).self) { group in
             for season in seasons {
-                if known.contains(season.number), previous?.seasons.contains(season) == true,
+                if let mark = previous?.seasons.first(where: { $0.stillDescribes(season) }),
                    let episodes = kept[season.number], episodes.count == season.episodeCount {
                     bySeason[season.number] = episodes
+                    marks.append(mark)
                     continue
                 }
+                marks.append(season)
                 group.addTask { [api, gate] in
                     let answer = try await gate.run {
                         try await api.episodes(seriesId: seriesID, seasonNumber: season.number, expectedAuth: auth)
@@ -281,7 +306,7 @@ struct LiveLibraryReader: Sendable {
             }
             for try await (number, episodes) in group { bySeason[number] = episodes }
         }
-        return .init(episodes: seasons.flatMap { bySeason[$0.number] ?? [] }, seasons: seasons)
+        return .init(episodes: seasons.flatMap { bySeason[$0.number] ?? [] }, seasons: marks)
     }
 
     static func live(_ episodes: [EpisodeListItem], seriesID: String, isNative: Bool, now: Date = Date()) -> [LiveEpisode] {
@@ -591,7 +616,7 @@ extension LiveTitle {
 extension LiveSeasonMark {
     init(_ season: Season) {
         self.init(number: season.seasonNumber, episodeCount: season.episodeCount, played: season.userData?.played ?? false,
-                  watchedCount: season.userData?.watchedCount)
+                  watchedCount: season.userData?.watchedCount, readAt: Date())
     }
 }
 

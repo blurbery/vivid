@@ -105,10 +105,51 @@ final class LiveTimelineTests: XCTestCase {
         }
     }
 
+    /// Two sets are read at once, so neither may hold more than half of what
+    /// Live reads.
+    func testNoSetIsTooBig() throws {
+        for series in [25, 26, 30, 36, 60, 97, 121, 400] {
+            let titles = LiveSample(films: 8, series: series, episodes: 1).lineup.titles
+            let rotation = try XCTUnwrap(LiveRotation(titles))
+            for seed in 0..<100 {
+                let sets = rotation.sets(for: titles, seed: UInt64(seed))
+                let sizes = Dictionary(grouping: titles.filter { $0.kind == .series }) { sets[$0.id] ?? -1 }.mapValues(\.count)
+                XCTAssertTrue(sizes.allSatisfy { (0..<rotation.sets).contains($0.key) && $0.value <= 12 }, "\(series) series, seed \(seed): \(sizes)")
+                XCTAssertEqual(sets, rotation.sets(for: titles.reversed(), seed: UInt64(seed)), "However the server sorts them")
+            }
+        }
+    }
+
+    /// Episodes too long for one turn to end where the next could begin.
+    func testTurnsNeverOverlap() {
+        for (series, length) in [(30, 11 * 3600), (30, 7 * 3600), (44, 5 * 3600), (26, 13 * 3600)] {
+            var library = LiveSample(films: 0, series: series, episodes: 6)
+            for id in library.lineup.episodes.keys {
+                for index in library.lineup.episodes[id]!.indices { library.lineup.episodes[id]![index].seconds = Double(length) }
+            }
+            for seed in 0..<60 {
+                let timeline = library.timeline(seed: UInt64(seed), anchor: Self.now), turn = timeline.channel.rotation!.turn
+                let start = timeline.channel.start - Self.now
+                let label = "\(series) series of \(length / 3600) hours, seed \(seed)"
+                let list = timeline.programmes(from: Self.date(start), to: Self.date(start + 7 * turn))
+                XCTAssertTrue(zip(list, list.dropFirst()).allSatisfy { $0.end == $1.start }, label)
+                for number in 1..<6 {
+                    for hour in stride(from: -3, through: 14, by: 1) {
+                        let moment = Self.date(start + number * turn + hour * 3600)
+                        let alone = timeline.programme(at: moment)
+                        XCTAssertNotNil(alone, label)
+                        XCTAssertEqual(alone, list.first { $0.isOn(at: moment) }, "\(label), turn \(number), hour \(hour)")
+                    }
+                }
+            }
+        }
+    }
+
     func testASetWithNothingToPlayGivesUpItsTurn() throws {
         var library = LiveSample(films: 0, series: 30)
         let rotation = try XCTUnwrap(LiveRotation(library.lineup.titles))
-        for title in library.lineup.titles where rotation.set(of: title.id, seed: 7) == 1 { library.lineup.episodes[title.id] = [] }
+        let sets = rotation.sets(for: library.lineup.titles, seed: 7)
+        for title in library.lineup.titles where sets[title.id] == 1 { library.lineup.episodes[title.id] = [] }
         let timeline = library.timeline(seed: 7, anchor: Self.now)
         let list = timeline.programmes(from: Self.date(rotation.turn + rotation.turn / 4), to: Self.date(rotation.turn * 3 / 2))
         XCTAssertFalse(list.isEmpty)
@@ -138,10 +179,128 @@ final class LiveTimelineTests: XCTestCase {
                     func episodes(_ timeline: LiveTimeline) -> [String] {
                         timeline.programmes(from: Self.date(moment), to: Self.date(moment + 20 * Self.day)).filter { $0.title.id == id }.map(\.contentID)
                     }
-                    let next = episodes(new)[1]
-                    XCTAssertTrue(next == episodes(old)[1] || next == "\(id)x99x1", "\(label): \(id)")
+                    // The same episodes in the same order, with the new one
+                    // where the series ends.
+                    let next = episodes(new)
+                    XCTAssertEqual(Array(next.filter { $0 != "\(id)x99x1" }.prefix(5)), Array(episodes(old).prefix(5)), "\(label): \(id)")
+                    if let added = next.firstIndex(of: "\(id)x99x1"), next.indices.contains(added + 1) {
+                        XCTAssertEqual(next[added + 1], library.lineup.episodes[id]![0].id, "\(label): \(id)")
+                    }
                 }
             }
+        }
+    }
+
+    /// What's on plays out on every device and after a restart, though only
+    /// the channel is saved.
+    func testAShuffleSurvivesARestart() throws {
+        let films = (0..<3).map { LiveSample.film("f\($0)", seconds: 7200) }
+        for seed in 0..<40 {
+            for next in 0..<40 where next != seed {
+                var library = LiveSample(films: 3, series: 0)
+                library.lineup.titles = films
+                let old = library.timeline(seed: UInt64(seed), anchor: Self.now)
+                var channel = old.channel
+                channel.seed = UInt64(next)
+                let here = old.following(channel, pools: library.pools(for: channel), now: Self.now)
+                let saved = try JSONDecoder().decode(LiveChannel.self, from: JSONEncoder().encode(here.channel))
+                let there = LiveTimeline(saved, pools: library.pools(for: saved))
+                XCTAssertEqual(there.programme(at: Self.date(0)), old.programme(at: Self.date(0)), "Seed \(seed) to \(next)")
+                XCTAssertEqual(there.programmes(from: Self.date(0), to: Self.date(Self.day)),
+                               here.programmes(from: Self.date(0), to: Self.date(Self.day)))
+            }
+        }
+    }
+
+    /// The film that's on leaves the collection, or is watched on a channel
+    /// that leaves those out. It still plays out after a restart.
+    func testATitleThatLeavesWhileItsOnSurvivesARestart() throws {
+        let library = LiveSample(films: 8, series: 2), old = library.timeline(anchor: Self.now - 30 * Self.day)
+        let onNow = try XCTUnwrap(old.programme(at: Self.date(0)))
+        var smaller = library
+        smaller.lineup.titles.removeAll { $0.id == onNow.title.id }
+        let here = old.changing(to: smaller.pools(for: old.channel), now: Self.now)
+        let there = LiveTimeline(here.channel, pools: smaller.pools(for: here.channel),
+                                 remembering: library.lineup.programmes(in: here.channel.handover, channelID: here.channel.id))
+        XCTAssertEqual(there.programmes(from: Self.date(0), to: Self.date(Self.day)), here.programmes(from: Self.date(0), to: Self.date(Self.day)))
+        XCTAssertEqual(there.programme(at: Self.date(0)), onNow)
+    }
+
+    /// New titles could move a hand-over that's under way to before or after
+    /// what's on, and a set with nothing left gives up its turn.
+    func testAChangeDuringAHandOverLeavesNoGap() throws {
+        let library = LiveSample(films: 9, series: 30, episodes: 8)
+        for seed in 0..<60 {
+            let old = library.timeline(seed: UInt64(seed), options: LiveOptions(unwatchedOnly: true), anchor: Self.now)
+            let rotation = try XCTUnwrap(old.channel.rotation), turn = old.channel.start + 2 * rotation.turn
+            for part in 0..<10 {
+                let now = turn + part * rotation.handover / 9 - 60, date = Date(timeIntervalSince1970: TimeInterval(now))
+                let onNow = try XCTUnwrap(old.programme(at: date))
+                var changed = library
+                if part.isMultiple(of: 2) {
+                    let id = "s\((seed + part) % 30)"
+                    changed.lineup.episodes[id]!.append(LiveSample.episode(id, season: 9, number: 1))
+                } else {
+                    // Everything in one set has now been watched.
+                    let sets = rotation.sets(for: library.lineup.titles, seed: UInt64(seed))
+                    for title in library.lineup.titles where sets[title.id] == part % rotation.sets { _ = changed.lineup.setWatched(title.id, true) }
+                }
+                let new = old.changing(to: changed.pools(for: old.channel), now: now)
+                let end = date.addingTimeInterval(TimeInterval(3 * Self.day)), label = "Seed \(seed), part \(part)"
+                let list = new.programmes(from: date, to: end)
+                XCTAssertEqual(list.first?.id, onNow.id, label)
+                XCTAssertEqual(list.first?.contentID, onNow.contentID, label)
+                XCTAssertTrue(zip(list, list.dropFirst()).allSatisfy { $0.end == $1.start }, label)
+                let again = LiveTimeline(new.channel, pools: changed.pools(for: new.channel),
+                                         remembering: changed.lineup.programmes(in: new.channel.handover, channelID: new.channel.id))
+                XCTAssertEqual(again.programmes(from: date, to: end).map(\.id), list.map(\.id), label)
+                XCTAssertEqual(again.programmes(from: date, to: end).map(\.contentID), list.map(\.contentID), label)
+            }
+        }
+    }
+
+    /// Added while the last one is on, it's next, and not a whole series away.
+    func testAnEpisodeAddedDuringTheLastOneFollowsIt() {
+        for count in [1, 2, 7, 24] {
+            var library = LiveSample(films: 0, series: 1, episodes: count)
+            let old = library.timeline(options: LiveOptions(playsInOrder: true), anchor: Self.now, isSeries: true)
+            let last = old.programmes(from: Self.date(0), to: Self.date(2 * Self.day)).first { $0.contentID == library.lineup.episodes["s0"]!.last!.id }!
+            library.lineup.episodes["s0"]!.append(LiveSample.episode("s0", season: 9, number: 1))
+            let new = old.changing(to: library.pools(for: old.channel), now: Int(last.start.timeIntervalSince1970) + 60)
+            let list = new.programmes(from: last.start, to: last.start.addingTimeInterval(TimeInterval(2 * Self.day)))
+            XCTAssertEqual(list.prefix(3).map(\.contentID), [last.contentID, "s0x9x1", "s0x1x1"], "\(count) episodes")
+        }
+    }
+
+    /// Only what's on is kept when a shuffled series goes in order. Seed 67
+    /// swaps its first two to keep one from playing twice.
+    func testInOrderBeginsRightAfterWhatsOn() {
+        let library = LiveSample(films: 0, series: 1)
+        for seed in 0..<200 {
+            let old = library.timeline(seed: UInt64(seed), anchor: Self.now, isSeries: true)
+            for moment in [0, 9 * 3600, 40 * 3600] {
+                var channel = old.channel
+                channel.options.playsInOrder = true
+                let new = old.following(channel, pools: library.pools(for: channel), now: Self.now + moment)
+                let list = new.programmes(from: Self.date(moment), to: Self.date(moment + Self.day))
+                XCTAssertEqual(list[0], old.programme(at: Self.date(moment)), "Seed \(seed)")
+                XCTAssertEqual(list.dropFirst().prefix(3).map(\.contentID), ["s0x1x1", "s0x1x2", "s0x1x3"], "Seed \(seed) at \(moment)")
+            }
+        }
+    }
+
+    /// Logos fill in what's shown without working any of it out again.
+    func testLogosFillInPlace() {
+        for library in [LiveSample(films: 14, series: 5), LiveSample(films: 9, series: 40)] {
+            var timeline = library.timeline(anchor: Self.now)
+            let before = timeline.programmes(from: Self.date(0), to: Self.date(2 * Self.day))
+            let found = [before[0].title.id: LiveTitleDetail(seconds: nil, logoURL: "logo", readAt: Date()),
+                         before[1].title.id: LiveTitleDetail(seconds: nil, logoURL: nil, readAt: Date())]
+            timeline.apply(found)
+            let after = before.map { $0.filled(from: found) }
+            XCTAssertEqual(after[0].title.logoURL, "logo")
+            XCTAssertEqual(after, timeline.programmes(from: Self.date(0), to: Self.date(2 * Self.day)))
+            XCTAssertEqual(after, timeline.renamed(timeline.channel).programmes(from: Self.date(0), to: Self.date(2 * Self.day)))
         }
     }
 

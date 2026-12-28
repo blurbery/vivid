@@ -132,6 +132,51 @@ final class LiveChannelsSyncTests: XCTestCase {
         XCTAssertNil(VividCloudPreferencePolicy.merge([Self.name: old], [Self.name: removal])[Self.name]?.value)
     }
 
+    /// Removed on one device, signed in to again and given another channel,
+    /// all while a second device was away with the old list.
+    func testWhatWentWithAProfileStaysGone() throws {
+        let away = Self.document("x", "z")
+        var here = LiveChannelsDocument.cleared(at: Self.at(100))
+        XCTAssertEqual(merged(away, here).ordered, [])
+        // Its clock is behind, and it still counts.
+        here.set(Self.channel("y"), now: Self.at(50))
+        XCTAssertEqual(Self.names(merged(away, here)), ["y"])
+        // The vault has the away device's list as the later one.
+        let result = VividCloudPreferencePolicy.merge([Self.name: try entry(away, 500, writer: "away")],
+                                                      [Self.name: try entry(here, 200, writer: "here")], now: Self.at(600))
+        let list = try XCTUnwrap(LiveChannelsSync.document(in: result[Self.name]?.value))
+        XCTAssertEqual(Self.names(list), ["y"])
+        // Added on the other device after the profile went, so it stays.
+        var later = away
+        later.set(Self.channel("w"), now: Self.at(300))
+        XCTAssertEqual(Set(Self.names(merged(later, here))), ["w", "y"])
+        // And one it had before can be added again.
+        here.set(Self.channel("x"), now: Self.at(700))
+        XCTAssertEqual(Self.names(merged(away, here)), ["y", "x"])
+    }
+
+    /// Removing a profile leaves a list that says when.
+    func testRemovingAProfileClearsItsList() throws {
+        let keychain = SharedKeychain(service: "live-channels-\(UUID().uuidString)", accessGroup: nil)
+        let server = "server-" + UUID().uuidString, key = LiveChannelsSync.key(server: server, profile: "profile-a")
+        defer {
+            keychain.delete("vivid.cloud.preferences.ledger.v1")
+            SharedDefaults.shared.removeObject(forKey: key)
+        }
+        let account = TVSavedAccount(id: "a", serverID: server, userID: "a", username: "a",
+                                     profile: UserProfile(id: "profile-a", name: "viewer", avatarEmoji: nil, hasPin: false, isChild: false,
+                                                          isPrimary: true), requiresLogin: false)
+        SharedDefaults.shared.set(try XCTUnwrap(Self.document("x").encoded), forKey: key)
+        let preferences = VividCloudPreferences(keychain: keychain)
+        _ = try preferences.capture(accounts: [account])
+        try preferences.removeAccountPreferences(account, deletedAt: Self.at(100))
+        let stored = try XCTUnwrap(SharedDefaults.shared.data(forKey: key).flatMap(LiveChannelsDocument.decoded))
+        XCTAssertEqual(stored, .cleared(at: Self.at(100)))
+        // A capture finds what the vault was given, and nothing to change.
+        let entry = try preferences.capture(accounts: [account]).entries["defaults|" + key]
+        XCTAssertEqual(LiveChannelsSync.document(in: entry?.value), stored)
+    }
+
     func testAMissingListIsntReadAsCleared() throws {
         let old = try entry(Self.document("a"), 10, writer: "here"), key = String(Self.name.dropFirst("defaults|".count))
         let captured = VividCloudPreferencePolicy.Capture(entries: [Self.name: old], keys: [key])

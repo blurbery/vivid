@@ -148,7 +148,7 @@ final class LiveCatalogue {
     private func loadOpeningSeries(_ token: Int) async {
         let scope = shelf.scope(), server = server, shelf = shelf
         let known = opening?.scope == scope ? opening?.series : nil
-        async let page = try? server.series("", 0, nil, server.signIn())
+        async let page = try? server.series("", 0, nil, server.signIn(for: scope))
         async let first = known == nil ? Self.kept.taste(scope: scope, server: server, shelf: shelf).series.map(LiveCandidate.init(series:)) : known ?? []
         let (ahead, rest) = await (first, page)
         guard token == self.token, !Task.isCancelled else { return }
@@ -208,12 +208,13 @@ final class LiveCatalogue {
     // MARK: Series pages
 
     private func loadSeries(_ query: String, from place: (offset: Int, snapshot: String?), after list: [LiveCandidate], _ token: Int) async {
+        let scope = shelf.scope()
         do {
             var place = place
             // A page can hold only series that were put first. Nothing new
             // would appear to scroll to, so the next one follows at once.
             for _ in 0..<5 {
-                let page = try await server.series(query, place.offset, place.snapshot, server.signIn())
+                let page = try await server.series(query, place.offset, place.snapshot, server.signIn(for: scope))
                 guard token == self.token else { return }
                 next = page.hasMore ? (page.nextOffset, page.snapshot) : nil
                 let all = Self.unique(list + page.candidates)
@@ -254,8 +255,8 @@ final class LiveCatalogue {
         // Typing sends one search, not one a letter.
         guard (try? await Task.sleep(for: .milliseconds(300))) != nil, token == self.token else { return }
         let server = server, scope = shelf.scope()
-        async let series = Self.answer { try await server.series(query, 0, nil, server.signIn()).candidates }
-        async let people = Self.answer { try await server.people(query, server.signIn()) }
+        async let series = Self.answer { try await server.series(query, 0, nil, server.signIn(for: scope)).candidates }
+        async let people = Self.answer { try await server.people(query, server.signIn(for: scope)) }
         async let playlists = Self.answer { try await Self.kept.playlists(scope: scope, server: server).filter { $0.name.localizedStandardContains(query) } }
         let answers = await (series, people, playlists)
         guard token == self.token, !Task.isCancelled else { return }
@@ -320,7 +321,7 @@ final class LiveCatalogue {
             if let kept = looks[key], Self.isGood(kept.readAt, for: 30 * 60, kept.value.posters.map(\.url) + (kept.value.contents?.links ?? [])) {
                 return kept.value
             }
-            let look = try await server.look(source, server.signIn())
+            let look = try await server.look(source, server.signIn(for: scope))
             looks[key] = (look, .now)
             return look
         }
@@ -336,11 +337,13 @@ final class LiveCatalogue {
                 return kept.value
             }
             let device = await shelf.taste()
-            var own = (try? await server.own(server.signIn())) ?? .init()
+            var own = (try? await server.own(server.signIn(for: scope))) ?? .init()
             own.watching = device.watching
             var taste = LiveTaste(own: own, known: device.known)
             let library = await shelf.titles(Array(Set(taste.titles.map(\.id))))
             taste.fill(from: Dictionary(library.map { ($0.id, $0) }) { first, _ in first })
+            // Home's rows and the library are whoever's is in use by now.
+            guard await server.isStill(scope) else { return LiveTaste(own: .init(), known: []) }
             if !taste.isEmpty, !Task.isCancelled { tastes[key] = (taste, .now) }
             return taste
         }
@@ -351,14 +354,14 @@ final class LiveCatalogue {
             try await list("people", for: 24 * 3600, scope) {
                 var taste = await taste(scope: scope, server: server, shelf: shelf)
                 // Home's studio index may not have been made yet.
-                if taste.known.isEmpty { taste = LiveTaste(own: taste.own, known: (try? await server.bestRated(server.signIn())) ?? []) }
+                if taste.known.isEmpty { taste = LiveTaste(own: taste.own, known: (try? await server.bestRated(server.signIn(for: scope))) ?? []) }
                 let picks = taste.picks()
-                return try await server.leads(picks, shelf.casts(picks.map(\.title.id)), server.signIn())
+                return try await server.leads(picks, shelf.casts(picks.map(\.title.id)), server.signIn(for: scope))
             }
         }
 
         func playlists(scope: LiveScope?, server: LiveServer) async throws -> [LiveCandidate] {
-            try await list("playlists", for: 5 * 60, scope) { try await server.playlists(server.signIn()) }
+            try await list("playlists", for: 5 * 60, scope) { try await server.playlists(server.signIn(for: scope)) }
         }
 
         private func list(_ name: String, for age: TimeInterval, _ scope: LiveScope?,

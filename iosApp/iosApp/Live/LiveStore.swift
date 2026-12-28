@@ -91,23 +91,56 @@ struct LiveDraft: Identifiable, Sendable {
     var editing: LiveChannel?
     /// When the set-up opened. A series put in order starts from here.
     var openedAt = Date()
-    /// Set when it has more series than it can play at once.
-    var rotation: LiveRotation?
-    /// What the channel plays, ready for each choice of options.
+    /// Whose set-up this is. It can only be saved for them.
+    var scope: LiveScope?
+    /// What the channel plays.
     var lineup: LiveLineup?
-    var pools: [LiveVariant: [Int: LivePool]] = [:]
+    /// The channel each choice of options would make, worked out while the
+    /// set-up loads, so changing one waits for nothing.
+    var plans: [LiveVariant: Plan] = [:]
+
+    struct Plan: Sendable {
+        let timeline: LiveTimeline
+        fileprivate let window: LiveWindow
+        /// The first titles from now, for the line-up. A few more than it
+        /// asks for, as some end while the set-up is open.
+        fileprivate let programmes: [LiveProgramme]
+
+        /// Made with Tonight's Film marked, which is taken off when it isn't
+        /// wanted.
+        init(_ timeline: LiveTimeline, now: Date) {
+            self.timeline = timeline
+            window = LiveWindow(timeline, now: now)
+            var list: [LiveProgramme] = [], hours = 48.0
+            while !timeline.isEmpty {
+                list = timeline.programmes(from: now, to: now.addingTimeInterval(hours * 3600))
+                if list.count >= 70 || hours >= 64 * 48 || timeline.channel.rotation != nil { break }
+                hours *= 2
+            }
+            programmes = Array(list.prefix(70))
+        }
+    }
 
     var id: String { candidate.id }
     var hasFilms: Bool { titles.contains { $0.kind == .movie } }
+}
 
-    func pools(for options: LiveOptions) -> [Int: LivePool] {
-        pools[LiveVariant(isSeries: candidate.source.kind == .series, options: options)] ?? [:]
+private extension Array where Element == LiveProgramme {
+    func marked(_ marksFilm: Bool) -> [LiveProgramme] {
+        marksFilm ? self : map { programme in
+            guard programme.isTonightsFilm else { return programme }
+            var programme = programme
+            programme.isTonightsFilm = false
+            return programme
+        }
     }
 }
 
 /// Where Live gets everything outside itself.
 struct LiveEnvironment: Sendable {
     var scope: @MainActor @Sendable () -> LiveScope?
+    /// Whether the Live tab is on.
+    var isOn: @MainActor @Sendable () -> Bool = { true }
     var server: LiveServer
     var disk: LiveDiskCache
     /// The synced channel list.
@@ -115,7 +148,8 @@ struct LiveEnvironment: Sendable {
     var save: @MainActor @Sendable (Data, LiveScope) -> Void
 
     static let live = LiveEnvironment(
-        scope: { LiveScope.current }, server: .live, disk: .shared,
+        scope: { LiveScope.current },
+        isOn: { UserDefaults.standard.bool(forKey: MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab")) }, server: .live, disk: .shared,
         load: { SharedDefaults.shared.data(forKey: LiveChannelsSync.key(server: $0.server, profile: $0.profile)) },
         save: { SharedDefaults.shared.set($0, forKey: LiveChannelsSync.key(server: $1.server, profile: $1.profile)) }
     )
@@ -128,9 +162,9 @@ struct LiveEnvironment: Sendable {
 /// it, the clock and each channel's line-up (`LiveTimeline`), so a channel
 /// runs whether or not anyone is watching and no timetable is ever saved.
 /// Line-ups are read from the server once a day and kept in Caches. Nothing
-/// is read until the page opens or a menu asks about a channel, and nothing
-/// runs on a timer: a stretch of timetable that's running short or a line-up
-/// that has gone old is noticed as the guide reads it.
+/// is read until the page opens or a menu asks about a channel. While the
+/// page is up a look once a minute notices a line-up that has gone old or a
+/// timetable running short, and while the tab is off nothing is asked at all.
 @MainActor
 @Observable
 final class LiveStore {
@@ -146,6 +180,9 @@ final class LiveStore {
     static let maxChannels = 10
     /// How far ahead the guide goes.
     nonisolated static let hoursAhead = 28
+    /// The furthest any guide asks for: the iPhone's keeps a few hours more
+    /// than it turns to.
+    nonisolated static let hoursAsked = 31
 
     enum Status: Equatable {
         case loading
@@ -190,11 +227,12 @@ final class LiveStore {
     @ObservationIgnored private var document = LiveChannelsDocument()
     @ObservationIgnored private var worker: LiveWorker?
     @ObservationIgnored private var rows: [String: Row] = [:]
-    /// The set-up on screen, and what each choice of options would play, so
-    /// saving it gives exactly what its line-up showed.
+    /// The set-up on screen, so saving it gives exactly what it showed.
     @ObservationIgnored private var draft: LiveDraft?
-    @ObservationIgnored private var proposals: [LiveVariant: LiveTimeline] = [:]
     @ObservationIgnored private var isOpen = false
+    /// Something changed while the tab was off, when nothing is read.
+    @ObservationIgnored private var missedChanges = false
+    @ObservationIgnored private var minder: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init(environment: LiveEnvironment = .live) {
@@ -209,8 +247,24 @@ final class LiveStore {
 
     func channel(_ id: String) -> LiveChannel? { channels.first { $0.id == id } }
 
-    func contains(_ source: LiveSource) -> Bool {
-        channel(source.channelID) != nil || channel(resolved(source).channelID) != nil
+    func contains(_ source: LiveSource) -> Bool { channel(for: source) != nil }
+
+    /// The channel something already is. A person's channel may carry the
+    /// server's own ID for them, which a cast card doesn't have and this
+    /// device may have forgotten, so people are matched by number as well.
+    func channel(for source: LiveSource) -> LiveChannel? {
+        if let channel = channel(source.channelID) ?? channel(resolved(source).channelID) { return channel }
+        guard case .person(let wanted, _) = source else { return nil }
+        return channels.first { channel in
+            if case .person(let id, _) = channel.source { id == wanted } else { false }
+        }
+    }
+
+    /// Whose channels these are, for work that has to be sure they still are
+    /// once it's done.
+    var owner: LiveScope? {
+        followScope()
+        return scope
     }
 
     func status(_ id: String) -> Status { row(id).status }
@@ -242,25 +296,64 @@ final class LiveStore {
     /// and never the same title over again while there's another.
     func programme(after programme: LiveProgramme) -> LiveProgramme? {
         let id = programme.channelID
-        var next = self.programme(id, at: programme.end)
-        for _ in 0..<3 {
-            guard let same = next, same.contentID == programme.contentID else { break }
-            guard let other = self.programme(id, at: same.end) else { break }
-            next = other
-        }
         // A studio's turn from days ago isn't kept, so it rejoins the clock.
-        return next ?? self.programme(id)
+        guard let next = self.programme(id, at: programme.end) else { return self.programme(id) }
+        var other = next
+        for _ in 0..<3 where other.contentID == programme.contentID {
+            other = self.programme(id, at: other.end) ?? next
+        }
+        // With one title there's nothing else to find: it follows itself.
+        return other.contentID == programme.contentID ? next : other
     }
 
     /// The channel's row, noticing when it needs looking at.
     private func tended(_ id: String, now: Date = .now) -> Row {
         let row = row(id)
-        let isOutside = row.timeline != nil && (now < row.start || now > row.end)
-        if isOpen, row.task == nil, now >= row.checkAt || (isOutside && row.checkAt.timeIntervalSince(now) > 60) {
+        if isOpen, isDue(row, now) {
             row.checkAt = now.addingTimeInterval(60)
-            Task { refresh(id) }
+            Task { if isAtWork { refresh(id) } }
         }
         return row
+    }
+
+    private func isDue(_ row: Row, _ now: Date) -> Bool {
+        let isOutside = row.timeline != nil && (now < row.start || now > row.end)
+        return row.task == nil && (now >= row.checkAt || (isOutside && row.checkAt.timeIntervalSince(now) > 60))
+    }
+
+    /// Whether Live may read anything: the page has been opened and the tab
+    /// is still on. Turned off, it stops where it is.
+    private var isAtWork: Bool {
+        guard isOpen else { return false }
+        if environment.isOn() { return true }
+        isOpen = false
+        missedChanges = true
+        minder?.cancel()
+        for row in rows.values {
+            cancel(row)
+            row.checkAt = .distantPast
+        }
+        return false
+    }
+
+    /// Looks at every channel once a minute while the page is up. A row with
+    /// nothing to show is never asked for its titles, so nothing else would
+    /// notice when it's time to try it again.
+    private func mind() {
+        minder?.cancel()
+        minder = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled, isAtWork else { return }
+                refreshDue(at: .now)
+            }
+        }
+    }
+
+    func refreshDue(at now: Date, force: Bool = false) {
+        followScope()
+        guard isAtWork else { return }
+        for channel in shown where force || isDue(row(channel.id), now) { refresh(channel.id, force: force) }
     }
 
     /// Loads what the guide needs. Saved line-ups show straight away.
@@ -268,8 +361,16 @@ final class LiveStore {
         isOpen = true
         observe()
         followScope()
-        for channel in shown where row(channel.id).task == nil && row(channel.id).checkAt <= .now { refresh(channel.id) }
+        refreshDue(at: .now, force: missedChanges)
+        missedChanges = false
+        let channels = document.ordered.map(\.id)
+        if let worker { Task { await worker.prune(keeping: channels) } }
+        mind()
     }
+
+    /// The page has gone. What's shown is kept, and looked at again when it's
+    /// back.
+    func pageDisappeared() { minder?.cancel() }
 
     func retry(_ id: String) {
         let row = row(id)
@@ -281,6 +382,7 @@ final class LiveStore {
     /// Something else of about its length takes its place, which keeps the
     /// rest of the channel where it is on every other device.
     func couldNotPlay(_ programme: LiveProgramme) {
+        followScope()
         for channel in shown {
             guard let row = rows[channel.id], var timeline = row.timeline,
                   timeline.pools.values.contains(where: { $0.contentIDs.contains(programme.contentID) }) else { continue }
@@ -295,25 +397,29 @@ final class LiveStore {
     @discardableResult
     func add(_ draft: LiveDraft, options: LiveOptions) -> LiveChannel? {
         followScope()
-        guard let worker, document.ordered.count < Self.maxChannels, !contains(draft.candidate.source) else { return nil }
-        var timeline = proposal(draft, options)
+        guard let worker, draft.scope == scope, document.ordered.count < Self.maxChannels,
+              !contains(draft.candidate.source) else { return nil }
+        guard let plan = plan(draft, options) else { return nil }
+        var timeline = renamed(plan.timeline, options), window: LiveWindow? = plan.window
         // A set-up left open for a while still starts a series in order from
         // its first episode.
         if LiveVariant(timeline.channel).mode == .inOrder, Date.now.timeIntervalSince(draft.openedAt) > 5 * 60 {
             var channel = timeline.channel
             channel.anchor = Self.wholeSecond()
             timeline = timeline.renamed(channel)
+            window = nil
         }
         let channel = timeline.channel, row = row(channel.id)
         cancel(row)
-        show(timeline, in: row, emptyStatus: draft.lineup?.isPlayable == true ? .allWatched : .empty)
+        show(timeline, window, in: row, emptyStatus: draft.lineup?.isPlayable == true ? .allWatched : .empty)
         document.set(channel)
         publishChannels()
         saveDocument()
         let line = draft.lineup
         endDraft()
         Task {
-            if let line { await worker.keep(line, for: channel.id) }
+            if let line { await worker.adopt(line, for: channel.id) }
+            followScope()
             if self.worker === worker { refresh(channel.id) }
         }
         return channel
@@ -344,17 +450,18 @@ final class LiveStore {
             if row.task != nil { refresh(id) }
             return
         }
-        if let draft, draft.editing?.id == id, let line = draft.lineup {
-            let timeline = proposal(draft, options), isPlayable = line.isPlayable
+        if let draft, draft.editing?.id == id, let line = draft.lineup, let plan = plan(draft, options) {
+            let timeline = renamed(plan.timeline, options), isPlayable = line.isPlayable
             cancel(row)
-            show(timeline, in: row, emptyStatus: isPlayable ? .allWatched : .empty)
+            show(timeline, plan.window, in: row, emptyStatus: isPlayable ? .allWatched : .empty)
             document.set(timeline.channel)
             publishChannels()
             saveDocument()
             endDraft()
             guard let worker else { return }
             Task {
-                await worker.keep(line, for: id)
+                await worker.adopt(line, for: id)
+                followScope()
                 if self.worker === worker { refresh(id) }
             }
         } else {
@@ -372,6 +479,7 @@ final class LiveStore {
     }
 
     func move(_ id: String, by offset: Int) {
+        followScope()
         var order = document.ordered.map(\.id)
         guard let index = shown.firstIndex(where: { $0.id == id }), shown.indices.contains(index + offset) else { return }
         order.insert(order.remove(at: index), at: index + offset)
@@ -417,12 +525,12 @@ final class LiveStore {
             do {
                 reading = try await worker.changed(old, to: channel, showing: row.timeline)
             } catch {
-                guard row.token == token else { return }
+                guard isCurrent(row, token) else { return }
                 let force = row.refreshNext ?? false
                 cancel(row)
                 return refresh(old.id, force: force)
             }
-            guard row.token == token else { return }
+            guard isCurrent(row, token) else { return }
             let force = row.refreshNext
             cancel(row)
             document.set(reading?.timeline?.channel ?? channel)
@@ -451,50 +559,40 @@ final class LiveStore {
     private func draft(_ candidate: LiveCandidate, _ channel: LiveChannel, isNew: Bool) async throws -> LiveDraft {
         followScope()
         guard let worker else { throw HTTPError.requestIdentityChanged }
-        let draft = try await worker.draft(candidate, channel: channel, isNew: isNew, now: Self.wholeSecond())
+        let showing = isNew ? nil : rows[channel.id]?.timeline
+        var draft = try await worker.draft(candidate, channel: channel, isNew: isNew, showing: showing, now: Self.wholeSecond())
         try Task.checkCancellation()
+        followScope()
         guard self.worker === worker else { throw HTTPError.requestIdentityChanged }
+        draft.scope = worker.scope
         endDraft()
         self.draft = draft
         return draft
     }
 
-    private func endDraft() {
-        draft = nil
-        proposals = [:]
-    }
+    private func endDraft() { draft = nil }
 
     /// What a draft would play from now with these options, for the line-up.
     /// Saving it gives the same titles the same times. Empty when Unwatched
     /// Only leaves nothing.
     func preview(_ draft: LiveDraft, options: LiveOptions, limit: Int = 60) -> [LiveProgramme] {
-        let timeline = proposal(draft, options), now = Date.now
-        guard !timeline.isEmpty else { return [] }
-        // Two days, then twice as far until there's enough.
-        var hours = 48.0
-        while true {
-            let programmes = timeline.programmes(from: now, to: now.addingTimeInterval(hours * 3600))
-            if programmes.count >= limit || hours >= 64 * 48 || timeline.channel.rotation != nil { return Array(programmes.prefix(limit)) }
-            hours *= 2
-        }
+        let now = Date.now
+        return Array((plan(draft, options)?.programmes ?? []).drop { $0.end <= now }.prefix(limit)).marked(options.tonightsFilm)
     }
 
-    /// The channel these options would make. Kept while the set-up is open,
-    /// so what follows what's on now doesn't change under the line-up.
-    private func proposal(_ draft: LiveDraft, _ options: LiveOptions) -> LiveTimeline {
-        guard let editing = draft.editing else {
-            let channel = LiveChannel(source: draft.candidate.source, sourceName: draft.candidate.name, options: options,
-                                      seed: draft.seed, anchor: draft.anchor, rotation: draft.rotation)
-            return LiveTimeline(channel, pools: draft.pools(for: options))
-        }
-        var channel = editing
-        channel.options = options
-        let variant = LiveVariant(channel)
-        if let known = proposals[variant], known.kept.last.map({ $0.end > .now }) ?? true { return renamed(known, options) }
-        let showing = rows[editing.id]?.timeline ?? LiveTimeline(editing, pools: draft.pools(for: editing.options))
-        let made = variant == LiveVariant(editing) ? showing : showing.following(channel, pools: draft.pools(for: options), now: Self.seconds())
-        if self.draft?.id == draft.id { proposals[variant] = made }
-        return renamed(made, options)
+    /// The channel these options would make. An edited one follows what's on,
+    /// so once that has ended it's worked out again from what's on now.
+    private func plan(_ draft: LiveDraft, _ options: LiveOptions) -> LiveDraft.Plan? {
+        let variant = LiveVariant(isSeries: draft.candidate.source.kind == .series, options: options)
+        let latest = self.draft.flatMap { $0.id == draft.id && $0.openedAt == draft.openedAt ? $0 : nil } ?? draft
+        guard let known = latest.plans[variant] else { return nil }
+        guard let editing = draft.editing, variant != LiveVariant(editing), let ends = known.timeline.kept.last?.end, ends <= .now,
+              let showing = rows[editing.id]?.timeline else { return known }
+        var channel = showing.channel
+        channel.options = known.timeline.channel.options
+        let plan = LiveDraft.Plan(showing.following(channel, pools: known.timeline.pools, now: Self.seconds()), now: .now)
+        self.draft?.plans[variant] = plan
+        return plan
     }
 
     private func renamed(_ timeline: LiveTimeline, _ options: LiveOptions) -> LiveTimeline {
@@ -517,7 +615,6 @@ final class LiveStore {
         scope = current
         worker = current.map { LiveWorker(scope: $0, server: environment.server, disk: environment.disk) }
         readDocument()
-        if isOpen { for channel in shown { refresh(channel.id) } }
     }
 
     private func readDocument() {
@@ -528,6 +625,9 @@ final class LiveStore {
     private func publishChannels() {
         let list = Array(document.ordered.prefix(Self.maxChannels))
         if list != shown { shown = list }
+        // New here, or waiting behind the first ten until now.
+        let new = list.filter { rows[$0.id] == nil }
+        if !new.isEmpty, isAtWork { for channel in new { refresh(channel.id) } }
     }
 
     private func saveDocument() {
@@ -544,19 +644,17 @@ final class LiveStore {
 
     func reloadChannels() {
         followScope()
-        let before = Dictionary(uniqueKeysWithValues: shown.map { ($0.id, $0) })
+        let before = Dictionary(uniqueKeysWithValues: shown.map { ($0.id, $0) }), known = Set(document.ordered.map(\.id))
         readDocument()
         let kept = Set(document.ordered.map(\.id))
         for (id, row) in rows where !kept.contains(id) {
             cancel(row)
             rows[id] = nil
         }
+        // Removed on another device, whether or not they had a row here.
+        for id in known.subtracting(kept) { if let worker { Task { await worker.forget(id) } } }
         for channel in shown {
-            guard let old = before[channel.id] else {
-                if isOpen { refresh(channel.id) }
-                continue
-            }
-            guard old != channel, let row = rows[channel.id] else { continue }
+            guard let old = before[channel.id], old != channel, let row = rows[channel.id] else { continue }
             if old.seed == channel.seed, LiveVariant(old) == LiveVariant(channel), old.rotation == channel.rotation,
                let timeline = row.timeline?.renamed(channel) {
                 // Another device's place takes over at once, so both show the
@@ -567,7 +665,7 @@ final class LiveStore {
             }
             cancel(row)
             row.checkAt = .distantPast
-            if isOpen { refresh(channel.id) }
+            if isAtWork { refresh(channel.id) }
         }
     }
 
@@ -597,6 +695,13 @@ final class LiveStore {
         row.refreshNext = nil
     }
 
+    /// Whether work that has just come back is still wanted. A profile switch
+    /// is only noticed when someone looks, so this looks.
+    private func isCurrent(_ row: Row, _ token: Int) -> Bool {
+        followScope()
+        return row.token == token
+    }
+
     private func refresh(_ id: String, force: Bool = false) {
         guard let channel = channel(id), let worker else { return }
         let row = row(id)
@@ -610,11 +715,11 @@ final class LiveStore {
         let movedAt = Date(timeIntervalSince1970: Double(document.channels[id]?.movedAt ?? 0) / 1000)
         row.task = Task {
             if row.timeline == nil, let saved = await worker.saved(channel) {
-                guard row.token == token else { return }
+                guard isCurrent(row, token) else { return }
                 show(saved, in: row)
             }
             let reading = await worker.refresh(channel, showing: row.timeline, movedAt: movedAt, force: force)
-            guard row.token == token else { return }
+            guard isCurrent(row, token) else { return }
             guard let reading else {
                 row.task = nil
                 return
@@ -628,7 +733,7 @@ final class LiveStore {
             }
             show(reading, in: row)
             await showLogos(for: channel, in: row, token: token, worker: worker)
-            if row.token == token { row.task = nil }
+            if isCurrent(row, token) { row.task = nil }
         }
     }
 
@@ -644,6 +749,16 @@ final class LiveStore {
             row.revision += 1
         }
         if row.status != reading.status { row.status = reading.status }
+    }
+
+    /// `window` is one worked out already, with Tonight's Film marked.
+    private func show(_ timeline: LiveTimeline, _ window: LiveWindow? = nil, in row: Row, emptyStatus: Status) {
+        if var window, !timeline.isEmpty {
+            window.programmes = window.programmes.marked(timeline.channel.options.tonightsFilm)
+            show(timeline, window, in: row)
+        } else {
+            show(timeline, in: row, emptyStatus: emptyStatus)
+        }
     }
 
     private func show(_ timeline: LiveTimeline, in row: Row, emptyStatus: Status = .empty) {
@@ -672,13 +787,17 @@ final class LiveStore {
     private func showLogos(for channel: LiveChannel, in row: Row, token: Int, worker: LiveWorker) async {
         var waiting = await worker.titlesNeedingLogos(channel, row.programmes)[...]
         var size = 2
-        while !waiting.isEmpty, row.token == token {
+        while !waiting.isEmpty, isCurrent(row, token) {
             let found = await worker.readLogos(Array(waiting.prefix(size)), for: channel.id)
             waiting = waiting.dropFirst(size)
             size = 8
-            guard row.token == token, var timeline = row.timeline, !found.isEmpty else { return }
-            timeline.apply(found)
-            show(timeline, in: row)
+            guard isCurrent(row, token), !found.isEmpty else { return }
+            // Only what a logo was found for, and only in place: the
+            // timetable itself hasn't changed.
+            let logos = found.filter { $0.value.logoURL != nil }
+            guard !logos.isEmpty else { continue }
+            row.timeline?.apply(logos)
+            row.programmes = row.programmes.map { $0.filled(from: logos) }
         }
     }
 
@@ -695,10 +814,9 @@ final class LiveStore {
             })
         }
         observe(.watchedMarkDidChange) { store, notification in
-            if let mark = notification.object as? WatchedMarkChange { store.setWatched([mark.contentId], mark.played) }
-        }
-        observe(.playbackProgressDidCommit) { store, notification in
-            if let event = notification.object as? PlaybackProgressCommittedEvent { store.setWatched(Array(event.completions.keys), true) }
+            // A mark that can't say whose it is could be another profile's.
+            guard let mark = notification.object as? WatchedMarkChange, let server = mark.serverId, let profile = mark.profileId else { return }
+            store.setWatched(mark.contentId, mark.played, by: LiveScope(server: server, profile: profile))
         }
         // Tonight's Film goes by the device's own evening, and a new time puts
         // the channel somewhere else.
@@ -707,19 +825,24 @@ final class LiveStore {
         }
     }
 
-    private func setWatched(_ contentIDs: [String], _ watched: Bool) {
-        guard !contentIDs.isEmpty, let worker else { return }
+    private func setWatched(_ contentID: String, _ watched: Bool, by owner: LiveScope) {
+        followScope()
+        // Someone else's title, though this profile may have it too.
+        guard owner == scope, isAtWork, let worker else { return }
         let channels = shown
         Task {
-            var changed = Set<String>()
-            for id in contentIDs { changed.formUnion(await worker.setWatched(id, watched, in: channels)) }
+            let changed = await worker.setWatched(contentID, watched, in: channels)
+            followScope()
             guard self.worker === worker else { return }
-            for id in changed where channel(id)?.options.unwatchedOnly == true { refresh(id) }
+            // Not only the ones it leaves: an episode that's no longer
+            // watched may have to hide its words again.
+            for id in changed { refresh(id) }
         }
     }
 
     private func clockChanged() {
         followScope()
+        guard isAtWork else { return }
         for channel in shown {
             let row = row(channel.id)
             if let timeline = row.timeline { show(timeline, in: row) }
@@ -742,6 +865,7 @@ private extension Array where Element == LiveProgramme {
         return !mine.isEmpty && mine.count == theirs.count && zip(mine, theirs).allSatisfy { lhs, rhs in
             lhs.start == rhs.start && lhs.end == rhs.end && lhs.contentID == rhs.contentID && lhs.isTonightsFilm == rhs.isTonightsFilm
                 && lhs.title.title == rhs.title.title && lhs.episode?.title == rhs.episode?.title
+                && lhs.title.isWatched == rhs.title.isWatched && lhs.episode?.isWatched == rhs.episode?.isWatched
         }
     }
 
