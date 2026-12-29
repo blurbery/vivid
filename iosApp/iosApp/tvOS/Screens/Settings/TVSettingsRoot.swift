@@ -62,7 +62,7 @@ extension TVSettingsCategory {
     /// What the pane beside the list says while this page's row has focus.
     fileprivate var paneDescription: String {
         switch self {
-        case .general: String(localized: "Language, posters and the tab bar.")
+        case .general: String(localized: "Language, appearance, posters and the tab bar.")
         case .home: String(localized: "Spotlight, Home sections, studios and collections.")
         case .playback: String(localized: "Quality, audio, theme music and episodes.")
         case .subtitles: String(localized: "Subtitle language and how subtitles look.")

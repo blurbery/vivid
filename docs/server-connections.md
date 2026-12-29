@@ -832,9 +832,9 @@ On iPhone, iPad and Apple TV, choose **Filter → Save to Home** in a library to
 On iPhone and iPad, drag the glass sheet up for more room or tap the X to cancel.
 On Apple TV, use the remote to change the settings in the glass panel and press Back to cancel.
 The temporary A–Z jump is left out.
-The row's **Filter** choices add rules that library pages don't offer: Runtime (up to 30, 60, 90 or 120 minutes), Date Added (the last 7, 14, 30 or 90 days) and TMDb Score (5+ to 8+), one value of each at a time.
+The row's **Filter** choices add rules that library pages don't offer: Runtime (up to 30, 60, 90 or 120 minutes), Date Added (the last 7, 14, 30 or 90 days) and TMDb Rating (5+ to 8+), one value of each at a time.
 Silo offers all three, sent as `runtime` `lte`, `added_at` `in_last` and `rating_tmdb` `gte` rules.
-Emby and Jellyfin offer TMDb Score alone, sent as `MinCommunityRating`, because neither can filter by length or by when a title was added.
+Emby and Jellyfin offer TMDb Rating alone, sent as `MinCommunityRating`, because neither can filter by length or by when a title was added.
 Silo servers from before 8 October 2026 refuse the runtime and score rules, so Vivid offers those two only when `GET /api/v2/catalog/search/capabilities` reports `extended_query_rules`.
 A rule already chosen stays in the list so it can be cleared.
 If a server refuses a row's rules, the row shows nothing and Home Sections says the server can't use its filters.
@@ -848,7 +848,7 @@ When Home is full, hide a row before adding or showing another.
 Spotlight, Studios & Networks and Collections stay separate.
 
 The profile’s existing Home layout stores the row ID, name, library, filters and sort order and syncs through private iCloud preferences.
-Rows with a Runtime, Date Added or TMDb Score rule are stored and synced in a list of their own (`tvos.homeSectionsRules.v1`), beside the layout (`tvos.homeSections.v2`).
+Rows with a Runtime, Date Added or TMDb Rating rule are stored and synced in a list of their own (`tvos.homeSectionsRules.v1`), beside the layout (`tvos.homeSections.v2`).
 Versions of Vivid from before the rules write the whole layout back without filters they don't know, which would turn such a row into the whole library on every device.
 They never read or change the separate list, so those rows don't appear there, and the rest of the layout keeps its format.
 The list also holds each row's place and whether it is hidden.
@@ -1340,7 +1340,7 @@ Saved-account storage alone does not establish provider compatibility.
 
 Live turns a collection or playlist, a whole series, a studio or network, or a person into a channel that runs by the clock.
 The tab is off by default; turn it on in Settings > General > Customise Tab Bar.
-Nothing below happens until its page is opened or Add to Live is used.
+Nothing below happens until its page is opened or Add to Live is used, except that while the tab is on, Vivid already saves the watched marks made anywhere in it.
 Turning the tab off again stops all of it at once, reads under way included: Live asks the server for nothing, whatever is watched or synced meanwhile, and catches up when its page is next opened.
 
 #### What syncs
@@ -1395,7 +1395,8 @@ Requests are pinned to the server, sign-in and profile they began under, and Liv
 | Logos the list leaves out | The title's own page, once a week, for titles the guide shows | Studios only |
 
 A line-up is read again once a day, or every two hours with Unwatched Only on, sooner when Silo's signed artwork links are about to expire, and when another device has moved the channel for titles this one hasn't seen.
-Home's studio index is read only once a day, so while Live is on Vivid keeps the watched marks made in it for three days, in Caches on the device, and a studio's channel goes by whichever is newer.
+Home's studio index is read only once a day, so while Live is on Vivid keeps the watched marks made in it in Caches on the device, and a studio's channel goes by whichever is newer.
+Marks three days old or more are cleared when the next one is saved.
 A failed read keeps the saved line-up and tries again after five minutes.
 While Live's page is up every channel is checked once a minute, on the device, for whether it's time to read it again.
 Line-ups are kept compressed in the device's caches, apart for each server and profile, and are read again if the system clears them.

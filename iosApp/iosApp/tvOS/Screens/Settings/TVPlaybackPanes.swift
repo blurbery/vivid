@@ -127,7 +127,7 @@ extension TVSettingsView {
                 TVSettingsSectionHeader("SKIP TIMES")
                 TVSettingsGroup {
                     TVSettingsToggleRow(title: "Intro & Credit Skipper", isOn: player.introDBEnabled,
-                                        detail: "Look up skip timestamps on TheIntroDB and IntroDB. When it’s off, your server’s own markers are used.") {
+                                        detail: "Look up skip timestamps on TheIntroDB and IntroDB. When it’s off, only your server’s own markers are used.") {
                         player.introDBEnabled.toggle()
                     }
                 }

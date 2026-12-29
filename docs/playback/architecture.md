@@ -544,7 +544,7 @@ The player view reads the playback position only inside the views that display i
 ## Song identification
 
 The player can say what song is playing, using Apple's ShazamKit and Shazam's catalogue.
-On Apple TV it is the Song tab of the panel that Down opens, and on iPhone and iPad a round music-note button beside Subtitles opens it as a popover and starts listening straight away.
+On Apple TV it is the Song tab of the panel that Down opens, and on iPhone and iPad a round music-note button beside Subtitles opens it as a popover and starts identifying the song straight away.
 Nothing is read or sent until the viewer asks, and there is no setting.
 No microphone is used: Vivid reads the sound from the file itself, so it works on Apple TV, through headphones and with the sound turned down.
 

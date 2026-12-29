@@ -186,7 +186,7 @@ If the system interrupts a scrub (an alert, a system gesture or the iPhone Duo f
 The time button below the bar is drawn over the added area and keeps its own taps.
 Paused playback keeps controls visible until the viewer dismisses them.
 Six separate round glass buttons open scrollable anchored Quality, Audio, Subtitles, Song, Chapters and More popovers.
-Song starts listening as it opens and shows the song Shazam finds, with Save to Shazam and Apple Music; see [Song identification](architecture.md#song-identification).
+Song starts identifying as it opens and shows the song Shazam finds, with Save to Shazam and Apple Music; see [Song identification](architecture.md#song-identification).
 Quality shows the selected mode and compact one-line descriptions; choosing another mode uses the existing quality-change path and preserves position.
 The host stays mounted during buffering and reloads, and open popovers pin the controls.
 Chapters show names and start times; selection seeks and closes the popover, with no timeline chapter ticks.

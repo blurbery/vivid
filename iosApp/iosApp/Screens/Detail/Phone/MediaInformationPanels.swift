@@ -222,10 +222,10 @@ enum DetailMediaFacts {
         if let depth = track?.bitDepth, depth > 0 {
             add("Bit depth", String(localized: "Bit depth"), String(localized: "\(depth) bit"))
         }
-        add("Color range", String(localized: "Color range"), track?.colorRange)
-        add("Color primaries", String(localized: "Color primaries"), track?.colorPrimaries)
-        add("Color space", String(localized: "Color space"), track?.colorSpace)
-        add("Color transfer", String(localized: "Color transfer"), track?.colorTransfer)
+        add("Color range", String(localized: "Colour range"), track?.colorRange)
+        add("Color primaries", String(localized: "Colour primaries"), track?.colorPrimaries)
+        add("Color space", String(localized: "Colour space"), track?.colorSpace)
+        add("Color transfer", String(localized: "Colour transfer"), track?.colorTransfer)
         return fields
     }
 

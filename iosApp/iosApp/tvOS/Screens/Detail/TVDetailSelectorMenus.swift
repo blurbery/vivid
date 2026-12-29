@@ -492,9 +492,9 @@ enum TVDetailMoreMenuRows {
     static func favorite(isFavorite: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             if isFavorite {
-                Label("Remove from Favorites", systemImage: "heart.fill")
+                Label("Remove from Favourites", systemImage: "heart.fill")
             } else {
-                Label("Add to Favorites", systemImage: "heart")
+                Label("Add to Favourites", systemImage: "heart")
             }
         }
     }

@@ -109,7 +109,7 @@ struct SavedTitlesList: View {
         } else {
             EmptyStateView(
                 icon: "heart",
-                title: "No favorites",
+                title: "No favourites",
                 subtitle: "Tap the heart icon on any item to add it here"
             )
         }

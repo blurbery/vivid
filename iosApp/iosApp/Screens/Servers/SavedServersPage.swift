@@ -322,8 +322,8 @@ struct ServerListView: View {
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityHint(
                 active
-                    ? Text("Current server. Server names are managed by the server administrator")
-                    : Text("Switch to this server. Server names are managed by the server administrator")
+                    ? Text("Current server")
+                    : Text("Switches to this server")
             )
 
             Button {

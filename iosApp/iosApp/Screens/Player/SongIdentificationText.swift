@@ -13,12 +13,12 @@ enum SongIdentificationText {
     }
 
     static var help: String {
-        String(localized: "Vivid listens to a few seconds of this scene and asks Shazam what's playing.",
+        String(localized: "Vivid checks a few seconds of this scene's sound with Shazam. It doesn't use the microphone.",
                comment: "Player song identification: what Identify song does")
     }
 
     static var listening: String {
-        String(localized: "Listening…", comment: "Player song identification: identifying the song playing")
+        String(localized: "Identifying…", comment: "Player song identification: identifying the song playing")
     }
 
     static var stop: String {
