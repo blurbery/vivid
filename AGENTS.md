@@ -161,7 +161,8 @@ Follow [SECURITY.md](SECURITY.md) for vulnerabilities and keep sensitive details
 
 Every GitHub pull request review, automatic or requested, must include one report as a P1 finding, even when nothing else is wrong.
 GitHub reviews post only findings, so a report left out of them is never seen, and a pull request without one counts as not reviewed.
-Title it `Merge risk: <level>`, anchor it to the first changed line of the diff, and cover:
+Title it `Merge risk: <level>`, anchor it to the first changed line of the diff, and use the layout below.
+It covers:
 
 - **Merge risk:** low, moderate, high or critical, with the reasons and what would lower it.
   Low is text, docs, tests or a small contained change; moderate is shared logic, a confirmed minor problem or a gap in testing; high is playback, sign-in, sync, downloads, saved data, privacy or the engine changed on weak evidence, or a confirmed major problem; critical is a crash, data loss, a security or privacy leak, or broken sign-in or playback.
@@ -170,6 +171,63 @@ Title it `Merge risk: <level>`, anchor it to the first changed line of the diff,
   List each line that is now wrong or missing, with its file and what it should say.
 - **Other checks:** pass or fail for design approval, private details, and whether the description matches the code.
 - **Earlier findings:** on a later push, which ones are fixed and which still stand.
+
+Write the report in this layout, in GitHub Markdown, keeping the emoji, the table and the drop-downs.
+Use 🟢 for low, 🟡 for moderate, 🟠 for high and 🔴 for critical, leave out a drop-down that would be empty, and keep a blank line after each `<summary>` line so its contents render.
+
+```md
+## 🟡 Merge risk: Moderate
+
+**What it does:** one or two plain sentences.
+
+**Why this risk:** the one reason that matters most.
+
+| Check | Result |
+| --- | --- |
+| 📚 Docs | ✅ Up to date, or ❌ 3 lines to update |
+| 🎨 Design approval | ✅ Pass, ❌ Fail or ➖ Not needed |
+| 🔒 Private details | ✅ None found |
+| 📝 Description matches the code | ✅ Pass |
+| 🧪 Testing | ✅ Enough, or ⚠️ what's missing |
+
+<details>
+<summary>⚖️ Risk in detail, and what would lower it</summary>
+
+- Each reason, with the file it comes from
+- What would lower it
+
+</details>
+
+<details>
+<summary>📚 Docs to update (3)</summary>
+
+- `docs/example.md:12` says "the old behaviour"; it should say "the new behaviour"
+
+</details>
+
+<details>
+<summary>🗂️ Changes by area</summary>
+
+| Area | What changed |
+| --- | --- |
+| Playback | One line for each area |
+
+</details>
+
+<details>
+<summary>🔁 Earlier findings</summary>
+
+- ✅ Fixed, or ❌ still there, one line each
+
+</details>
+
+<details>
+<summary>👀 Not checked</summary>
+
+- Anything the review couldn't confirm
+
+</details>
+```
 
 Post real defects as their own findings, not only in the report.
 Treat a statement the change leaves untrue in the privacy policy, the app's text or a guide as P1 too.
