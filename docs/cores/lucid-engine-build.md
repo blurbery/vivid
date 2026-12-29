@@ -10,10 +10,10 @@ In this guide "today's engine", "today's binaries" and the "Today" column mean t
 Nothing comes from a third-party build repository: the scripts, pins and patches all live in [`engine/`](../../engine). The only prebuilt code in the engine is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives (see [libdovi](#libdovi)).
 
 > [!IMPORTANT]
-> Both platform specs pin release [`0.5.2`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.2) of the Swift package, built from upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)).
+> Both platform specs pin release [`0.5.3`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.3) of the Swift package, built from upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)).
 > The [workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline on pushes to `main`, `experiment/lucid-engine-build` and the engine implementers' `experiment/lucid-engine-*` branches that change `engine/` or the workflow, and builds on a pull request that changes them or that it can't compare with its base commit (see [Running it](#running-it)).
 > Upstream mpv has no `avfoundation` video output.
-> Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0019`), the audio clock (mpv `0050`), the decoded PCM output's restart (mpv `0051`) and clock (mpv `0053`), damaged passthrough packets (mpv `0052`), the video output (mpv `0020` to `0027`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache and memory fixes (libass `0001`, `0002`, `0010` and `0011`).
+> Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0019`), the audio clock (mpv `0050`), the decoded PCM output's restart (mpv `0051`) and clock (mpv `0053`), damaged passthrough packets (mpv `0052`), the video output (mpv `0020` to `0027`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache, memory fixes and font weights (libass `0001`, `0002`, `0010`, `0011` and `0012`).
 > They pass the host tests here, but the device checks of the patch specification (9.5, 12.7 and 13.7) have not been run yet.
 > Release `0.4.0` adds mpv patches `0017` to `0019` for passthrough recovery, diagnostics and changes to `audio-spdif` (see [Publishing the package](#publishing-the-package)).
 > Release `0.4.1` adds mpv `0050` to correct the audio clock after a speed change.
@@ -21,6 +21,7 @@ Nothing comes from a third-party build repository: the scripts, pins and patches
 > Release `0.5.0` adds mpv `0026`, which can darken subtitles.
 > FFmpeg n8.0.4 (with `0003` and `0004`), FreeType 2.14.3, mpv `0027`, `0051` and `0052` and libass `0011` first ship in release `0.5.1`.
 > Release `0.5.2` adds mpv `0053`, which keeps decoded audio in sync over tvOS AirPlay.
+> Release `0.5.3` adds FreeType 2.15.0 with its HVF driver and patches `0001` to `0015` and `0020`, and libass `0012`, which draw Chinese subtitles in PingFang.
 > FFmpeg n8.0.4 refuses an HLS master playlist that has media playlist tags, such as `#EXT-X-TARGETDURATION`, before its variants (the fix for an endless loop), and an HEVC stream whose cropping is larger than its picture; n8.0.1 played both.
 
 ## What it builds
@@ -32,7 +33,7 @@ Nothing comes from a third-party build repository: the scripts, pins and patches
 | libass | 0.17.5 (`4a05d812`) | upstream archive | ISC | [`engine/patches/libass`](../../engine/patches/libass/series) |
 | dav1d | 1.5.3 (`b546257f`) | upstream archive | BSD-2-Clause | none |
 | libdovi (the `dolby_vision` crate's C API) | 3.3.2 (`4fd2b223`) | upstream archive, Rust 1.98.0 and cargo-c 0.10.25 | MIT | [`engine/patches/libdovi`](../../engine/patches/libdovi/series) |
-| FreeType | 2.14.3 (`0a0221a1`) | upstream archive (GitHub mirror, tag `VER-2-14-3`) | FTL | none |
+| FreeType | 2.15.0 (`37515cf5`) | upstream archive (GitHub mirror, tag `VER-2-15-0`) | FTL | `0001` to `0015`, `0020` |
 | FriBidi | 1.0.12 (`6428d846`) | upstream archive | LGPL-2.1-or-later | none |
 | HarfBuzz | 8.1.1 (`1d665c2b`) | upstream archive | MIT | none |
 | libunibreak | 6.1 (`304585d8`) | upstream release tarball | Zlib | none |
@@ -166,10 +167,13 @@ Each library has `engine/patches/<library>/series`, listing its patches in order
 | libass | `0002-render-cache-rendered-events.patch` | Upstream libass pull request #951 ("render: cache rendered events", by kasper93), at its head commit `f96a521a`, unchanged, with its upstream attribution. The pull request was open when it was taken. Caches the finished images of events that do not depend on the time (no `\move`, `\fad`, `\t`, karaoke or scrolling effect), keyed by text, style, margins and a snapshot of every setting and track state the output depends on, within a 32 MiB budget. An unchanged sign with a vector clip, or a line with a background box, is then reported unchanged instead of changed on every frame. ISC. |
 | libass | `0010-render-keep-unresolved-glyphs-per-event.patch` | Vivid's own patch on top of `0002`; see [libass](#libass). Keeps output with glyphs that no font could provide to the event that rendered it, which looks its own entry up first, keeps every entry a frame uses until the next frame has been rendered, so an event on screen reuses its entry however full the cache is, even when it draws nothing visible, renders such events once more after any font gains a fallback face, adds the event's Effect to the cache key, releases the cache whenever the state snapshot changes, and gives image clones their image's type. ISC. |
 | libass | `0011-render-own-the-override-name-and-allocate-bracket-types.patch` | Two memory fixes for cases Vivid doesn't reach but other users of the package can: the override style keeps no pointer to the caller's name, and turning bracket matching on after text has been shaped no longer writes through NULL. ISC. |
+| libass | `0012-font-open-the-named-instance-a-provider-asks-for.patch` | Opens the named instance of a variable font that Core Text asks for, and gives it that instance's weight, so PingFang is drawn in Regular where Regular was asked for and not always in Medium (see [Chinese subtitles](#chinese-subtitles)). ISC. |
+| FreeType | `0001-truetype-use-the-blend-axis-count-for-private-varc-axes.patch` to `0015-truetype-fix-the-metrics-of-varc-glyphs.patch` | Fifteen upstream fixes made after 2.15.0, unchanged but for the line numbers of `0012` to `0015`, with their upstream attribution. `0002` to `0011` are for the HVF driver: a memory leak, errors from damaged glyphs and tables, named instances and weights that were set but not drawn, a font that must be in memory, and the availability check for tvOS. The others stop crashes, runaway work and wrong metrics in the variable font code that a damaged or hostile font in a video could reach. FTL, like FreeType. |
+| FreeType | `0020-truetype-use-the-first-of-two-mappings-for-the-end-of-an-axis.patch` | Vivid's own. PingFang's `avar` table maps the end of its weight axis twice, and FreeType used neither, so Semibold came out half as thick again as Apple draws it. Uses the first, as Core Text and HarfBuzz do. FTL, like FreeType. |
 | libdovi | `0001-capi-return-an-error-instead-of-aborting-on-any-input.patch` | Makes every C API function return its normal error result instead of aborting the process, for any input (see [libdovi](#libdovi)). Valid input gives the same results. MIT, like libdovi. |
 | uavs3d | `0001-version-describe-tag-1.2-without-git-history.patch` | uavs3d's `version.sh` derives the build number and commit id from Git, which an archive build has not got. The patch fixes them for tag 1.2, so `version.h` holds today's `VER_BUILD 1`, `VERSION_STR "1.2.1"` and `VERSION_TYPE "release"`, the pkg-config version stays 1.2.1, and `VERSION_SHA1`, which `uavs3d_create` prints, is uavs3d's own commit for the tag (`0e20d2c2…`) instead of today's third-party build identifier. BSD-3-Clause, like uavs3d. |
 
-FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo and uchardet are built unpatched, like dav1d: their series files are empty. None needs a change to build with Xcode 26.6. Today's libplacebo carried upstream commit `a22f0dff` (a Python 3.14 fix for its Vulkan code generator, with no effect on the generated code); it is not needed here, because meson runs under Xcode's Python 3.9 and libplacebo is built without Vulkan.
+FriBidi, HarfBuzz, libunibreak, libplacebo and uchardet are built unpatched, like dav1d: their series files are empty. None needs a change to build with Xcode 26.6. Today's libplacebo carried upstream commit `a22f0dff` (a Python 3.14 fix for its Vulkan code generator, with no effect on the generated code); it is not needed here, because meson runs under Xcode's Python 3.9 and libplacebo is built without Vulkan.
 Release `0.4.0` drops Little CMS, shaderc, MoltenVK and libbluray, along with libbluray's patch (see [What the engine no longer builds](#what-the-engine-no-longer-builds)).
 
 The audio output patches add one module each, with the pure C decisions first and the Objective-C bindings last (`0016`), and each adds its own files to `meson.build`, so every stage of the series builds.
@@ -254,11 +258,11 @@ The test fails on any abort, crash or hang (20 s per case) of the patched build,
 
 ## Dependencies
 
-The seven libraries FFmpeg, libass and libmpv depend on are built from upstream source with each project's own build system, at the versions, options, flags, assertions, optimisation and deployment targets of today's binaries (apart from FreeType, now 2.14.3), as the [library build facts](lucid-engine-libs-build-facts.md) record them. Each is installed on its own (`<work>/<slice>/deps/<name>`), keeps only its headers, its static library and the pkg-config file consumers use, and its pkg-config file is then made visible to the libraries built after it.
+The seven libraries FFmpeg, libass and libmpv depend on are built from upstream source with each project's own build system, at the versions, options, flags, assertions, optimisation and deployment targets of today's binaries (apart from FreeType, now 2.15.0 with its HVF driver and `mmap` on), as the [library build facts](lucid-engine-libs-build-facts.md) record them. Each is installed on its own (`<work>/<slice>/deps/<name>`), keeps only its headers, its static library and the pkg-config file consumers use, and its pkg-config file is then made visible to the libraries built after it.
 
 | Library | Build | Options (`engine/config/`) | Deployment target | Assertions |
 | --- | --- | --- | --- | --- |
-| FreeType 2.14.3 | meson, `release` | `freetype-meson.txt`: brotli, bzip2, HarfBuzz, mmap and PNG off; `zlib=system` | 13.0 | none in the code |
+| FreeType 2.15.0 | meson, `release` | `freetype-meson.txt`: brotli, bzip2, HarfBuzz and PNG off; HVF and mmap on; `zlib=system` | 13.0 | none in the code |
 | FriBidi 1.0.12 | meson, `release` | `fribidi-meson.txt`: no binaries, deprecated API, docs or tests | 13.0 | none in the code |
 | HarfBuzz 8.1.1 | meson, `release` | `harfbuzz-meson.txt`: today's four options, plus every optional backend (GLib, GObject, cairo, ICU, chafa, introspection, Graphite, CoreText) disabled explicitly instead of left to detection on the build host | 13.0 | on |
 | libunibreak 6.1 | upstream's `configure` and make | `unibreak-configure.txt`: static only; `CFLAGS` are the cross flags alone, so it is unoptimised, as today | 13.0 | on |
@@ -326,7 +330,7 @@ Timings on the `macos-26` runners (run 38425539055), when the pipeline still bui
 
 ## libass
 
-libass 0.17.5 is built for every slice with four patches, listed in [Patch series](#patch-series), against the FreeType, FriBidi, HarfBuzz and libunibreak built here (see [Dependencies](#dependencies)). Unpatched upstream draws subtitles with the same pixels as today's engine, but a parity check found it costs more on every frame:
+libass 0.17.5 is built for every slice with five patches, listed in [Patch series](#patch-series), against the FreeType, FriBidi, HarfBuzz and libunibreak built here (see [Dependencies](#dependencies)). Unpatched upstream draws subtitles with the same pixels as today's engine, but a parity check found it costs more on every frame:
 
 - an unchanged sign with a vector clip, and an unchanged SubRip line drawn with a background box (`BorderStyle` 4), are rebuilt into new image buffers on every frame, and libass compares images by buffer, so it reports a change on every frame and the video output re-renders and re-enqueues the same subtitles;
 - for a static event with a character that no font can provide (no font covers it, or the suggested font file cannot be opened), font fallback is searched again on every frame;
@@ -346,9 +350,26 @@ A review of upstream libass found that upstream commit `057a5334` (patch `0001`)
 - **Memory is released on every state change.** `0002` bounds the cache at 32 MiB, evicting the least recently used entries, and empties it when the renderer is reconfigured (frame or storage size, margins, aspect ratio, font scale, hinting, line position, style overrides, and `ass_set_fonts`), and when the renderer is freed. `0010` also empties it whenever the snapshot of settings and track state changes, since entries of an older snapshot can never match again: after the shaper, line spacing or margin use changes, or the track's styles or header change.
 - **Image clones keep their type.** `0002` hands out copies of cached images without setting their `type`; `0010` copies it.
 
+### Chinese subtitles
+
+Core Text's fallback for a Chinese character is PingFang, the only font on iOS and tvOS with every Simplified Chinese character.
+Since iOS and tvOS 18 and macOS 15 that file is a collection of variable fonts whose outlines are in Apple's `hvgl` table, which FreeType could not read.
+libass then drew a box for each character that no Japanese or Korean font has, and searched for it again and again.
+
+- **FreeType's HVF driver** reads these fonts through Apple's `libhvf`.
+  The library is new in iOS and tvOS 18.4 and is linked weakly, so Vivid still opens on iOS 18.0 to 18.3, where the characters stay boxes.
+- **`mmap`** is on because the driver takes only fonts that are in memory.
+  Reading the file instead would copy its 60 MB each time it is opened.
+- **libass patch `0012`** opens the weight that was asked for.
+  Core Text lists each named instance as a font, but only Medium is a face of its own in the file.
+  It also leaves out such a font when a video brings it along, because libass opens those as a stream, which the driver refuses; the system's copy is used instead.
+
+- **FreeType patch `0020`** draws Semibold as heavy as Apple does.
+  [`pingfang.c`](../../engine/tests/libass/pingfang.c), which `lucid.py test-libass` runs, compares the bounds and widths of eight characters in every weight and region with Core Text's, to within 0.1 pixels at 200 pixels to the em.
+
 ### Host tests
 
-`lucid.py test-libass` (the libass host test job) builds FreeType, FriBidi and HarfBuzz for the runner from the slices' own `[source:*]` archives and patch series, with only what libass needs (HarfBuzz is built with `-Dsincosf=__sincosf`, because its configure finds `sincosf` in macOS's libm, which declares it only under that name). It then builds libass for the runner from the pinned 0.17.5 archive five times, with the options in `libass-meson.txt` except `-Dlibunibreak=disabled` (libunibreak is not built for the runner; it only changes where lines wrap):
+`lucid.py test-libass` (the libass host test job) builds FreeType, FriBidi and HarfBuzz for the runner from the slices' own `[source:*]` archives and patch series, with only what libass needs (FreeType with the HVF driver and `mmap`, as in the slices; HarfBuzz with `-Dsincosf=__sincosf`, because its configure finds `sincosf` in macOS's libm, which declares it only under that name). It then builds libass for the runner from the pinned 0.17.5 archive five times, with the options in `libass-meson.txt` except `-Dlibunibreak=disabled` (libunibreak is not built for the runner; it only changes where lines wrap):
 
 | Build | Patches |
 | --- | --- |
@@ -366,12 +387,13 @@ A review of upstream libass found that upstream commit `057a5334` (patch `0001`)
 | Dynamic | `\move`, `\fad` and `\fade`, `\t`, karaoke (`\k`, `\kf`, `\ko`, `\K`), animated rectangle and inverse clips, animated box colours (`BorderStyle` 3 and 4), collision shifts, events appearing and leaving, Banner and Scroll effects | report upstream's change value on every frame |
 | Mixed | static boxes and clipped signs beside moving, fading and karaoke events, and colliding boxed lines | report a change whenever the frame looks different; its values may be lower than upstream's where upstream rebuilt an unchanged image |
 | Pixels | styles, override tags, clips and drawings, 3D transforms, vertical Japanese (`@` font), Arabic and Hebrew, emoji, wrapping styles, recurring lines, the same text with different effects, a code point no font has (through Core Text), layers and collisions, at 1080p and 2160p | draw what upstream draws on every frame |
-| Symbol fonts | Webdings, Wingdings, Wingdings 2 and 3, and Symbol, with Latin, Cyrillic, Greek, CJK and Arabic text | draw what the `symbol-font` build draws, so any difference from upstream comes from `0001` |
+| Chinese | Simplified and Traditional lines, regular, semibold and bold, in a font without Chinese, in PingFang by name and in a symbol font, through Core Text | find every character in fonts that open, load every glyph, and choose PingFang Regular and Semibold where those are asked for, where `upstream` draws Medium; a script that brings PingFang along draws the system's |
+| Symbol fonts | Webdings, Wingdings, Wingdings 2 and 3, and Symbol, with Latin, Cyrillic, Greek, Japanese kana and Arabic text | draw what the `symbol-font` build draws, so any difference from upstream comes from `0001` |
 | Fallback | the harness's own fonts: Thai that cannot be resolved (its suggested font file cannot be opened) and Devanagari whose font also covers Thai; a static line and a boxed sign, a face added later in the same render, by a later and by an earlier event, recurring lines with and without a face added between them, and a font file that appears while a line is shown | draw what upstream draws on every frame, except while a newly appeared font file has not yet been added as a face; search for an unresolved glyph once; report one extra change per added face and none after; render a recurring line's own text |
 | Memory | 400 distinct boxed lines at 2160p; resets and settings changes | keep the event render cache between 24 and 40 MiB at its peak (32 MiB budget, plus the entries the current frame holds) with its extra memory over upstream bounded and not growing; empty the cache after `ass_set_fonts` and after changing the frame size, storage size, shaper, line spacing, margin use or a style |
 | Pressure | 120 frames at 2160p and 24 frames a second of four static full-frame drawings (alpha `E0`, no border or shadow), alone and with a large static line whose glyphs no font provides: an unassigned code point (U+0378), the same beside a Devanagari letter whose fallback face is added on the first frame, a CJK line whose style's family has a CJK font that cannot be opened (the harness's own fonts) and an emoji line (Core Text). The drawings alone take 33.3 MB, just under the 32 MiB budget, and the line (size 120) takes the images on screen over it, so every frame's cut drops each entry no image holds. Then lines that draw nothing visible, so no image on screen holds their entry: the unassigned code point fully transparent (`\alpha&HFF&`), off screen (`\pos(-3000,-3000)`) and clipped to nothing (`\clip(0,0,0,0)`), and the CJK line fully transparent. An off-screen or clipped line adds nothing to the cache, so three static boxed signs (Arial 90, `BorderStyle` 4) join the drawings and the visible output alone keeps the cache at about 36.6 MB, which is checked too | keep the cache over its budget on every frame; give no fallback messages, no render of the line and no change after frame 2, and search, render the line or report a change on frame 2 only when frame 1 added a fallback face. With the harness's own fonts, upstream must search on every frame. The median time per frame after frame 2 is recorded beside the drawings alone, not checked: shared runners are noisy, and with the harness's fast fonts the unassigned line rendered again on every frame cost only about 0.007 ms more than the drawings alone, so a bound of 0.01 ms would not have caught it, while the counts do |
 
-In every scenario, every build must finish; the AddressSanitizer build must give exactly the patched build's results; a frame that looks different from the previous one must report a change; a frame that reports no change must repeat the previous frame's images; and, where no background box is drawn, every image must have a valid type. Wherever no fallback search failed and apart from the scenario with different effects, the patched build must report the same change values and images as the `event-cache` build, so `0010` changes nothing else. The `event-cache` build must show each gap `0010` closes: it keeps the missing glyph after a face is added, reuses the first line's missing glyph, and does not search again for a recurring line.
+In every scenario, every build must finish; the AddressSanitizer build must give exactly the patched build's results; a frame that looks different from the previous one must report a change; a frame that reports no change must repeat the previous frame's images; and, where no background box is drawn, every image must have a valid type. Wherever no fallback search failed and apart from the scenario with different effects and the Chinese ones that ask for Regular or Semibold, the patched build must report the same change values and images as the `event-cache` build, so `0010` changes nothing else. The `event-cache` build must show each gap `0010` closes: it keeps the missing glyph after a face is added, reuses the first line's missing glyph, and does not search again for a recurring line.
 
 Results at `fcb6782` (run 38458337996, `macos-26`, about six minutes), the pipeline release `0.1.0` was built from: 82 scenarios through the five builds, 10,062 frames each (50,310 in all), and 10,862 scenario checks and 4 of 4 test checks, all passed. The first cache-pressure fix of `0010`, which only looked an event's own entry up first, passed its own 77 scenarios at `037ee4e` (run 38446693401: 9,462 frames each, 10,201 scenario checks and 4 test checks), but fails 12 checks of the five scenarios added since. On static output, upstream reported a change on all 239 frames after the first for the background box, both vector clips and the combined scenario, at both sizes, and on none for the other steady scenarios; the patched build reported none. The patched build searched for an unresolved glyph once where upstream searched on all 100 frames, and twice where upstream searched 21 to 40 times in the other fallback scenarios. The `event-cache` build drew something different from upstream (from the `symbol-font` build for symbol fonts) in 13 scenarios: the same text with different effects (33 frames), all five symbol font scenarios (19 frames each: CJK characters whose suggested font could not be opened, which a face added for a later character covers) and seven fallback scenarios; the patched build differed only where a font file appeared, within the allowed window. Patch `0001` changed all 20 frames of the Webdings and Wingdings scenarios and none of Symbol's. The event render cache peaked at 37.3 MB over the long run, the patched build used 11.7 to 13.2 MB more memory than upstream at each checkpoint without growing, and the cache was empty after every reset and settings change, while the `event-cache` build kept entries after the shaper, line spacing, margin use and style changes. Under cache pressure the cache held 34.3 to 34.9 MB with each of the four visible lines (33.3 MB with the drawings alone), every line reached glyphs no font provides (the emoji line included, through Core Text on the runner), and the patched build gave no fallback message, no render of the line and no change after frame 2; only the line whose fallback face was added on frame 1 searched once more on frame 2. Upstream searched on every frame (2, 2, 6 and 26 messages a frame for the unassigned, face-added, emoji and CJK lines). With the drawings and the three boxed signs (36.6 MB on their own), the cache held 36.6 to 38.2 MB with each line that draws nothing visible, and each was searched once, on frame 1 (2 messages for the unassigned code point, 26 for the CJK line), and not rendered again, where the `event-cache` build and upstream searched on every frame. The median time per frame after frame 2 was 0.009 to 0.010 ms for the patched build with the visible lines and about 0.012 ms with the invisible ones, against 0.092 to 0.130 ms for the `event-cache` build with the invisible lines and 0.080 to 2.27 ms for upstream (recorded, not checked).
 
@@ -386,7 +408,7 @@ This section covers how it is pinned, built, checked and tested.
 > [!IMPORTANT]
 > `VDC` ships as a separate package product, `SiloDirect`, which an app loads on demand with `dlopen` and never links.
 > A Go library starts the Go runtime and installs signal handlers the moment it is loaded, so it must never be linked into the app or into `LucidEngine`.
-> Release `0.2.0` of the package is the first that contains it, and both apps embed it from the pinned release, now `0.5.2`, without linking it.
+> Release `0.2.0` of the package is the first that contains it, and both apps embed it from the pinned release, now `0.5.3`, without linking it.
 
 ### Source
 
@@ -585,7 +607,7 @@ Compilers come from the selected Xcode (`/usr/bin/clang`). Every library gets th
 | Slices | arm64 plus arm64e (tvOS device) and x86_64 (simulators); also Catalyst, macOS and visionOS | arm64 only, iOS and tvOS | Vivid links only arm64 on iPhone, iPad and Apple TV |
 | mpv licence | `-Dgpl=true` | `-Dgpl=false` | Decided: LGPL-2.1-or-later libmpv |
 | mpv options | `-Dmoltenvk=enabled -Dvo-avfoundation=enabled` | `-Dvo-avfoundation=enabled` only | `moltenvk` exists only with a third-party mpv patch, and upstream meson rejects it; `vo-avfoundation` comes from Vivid's own patch `0025` |
-| mpv C plugins | `cplugins` on (mpv's default), linked with `-rdynamic` | `-Dcplugins=disabled`: no C plugin loader and no `-rdynamic` | Decided (blurbery, 5 November 2026): with Lua and JavaScript already off, mpv has no plugin or script loader (no C plugins, Lua or JavaScript), which keeps App Review guideline 2.5.2 simple. libplacebo can still `dlopen` its own optional system libraries (recorded in `engine/config/expected-libs/`), none of which ship in the app. mpv then also drops its five script options (`script`, `script-opt`, `scripts`, `script-opts` and `load-scripts`), so the app accepts a missing `load-scripts` (patch specification 1.7). Release `0.2.0` is the first built this way, and the app's pinned release `0.5.2` keeps that change; release `0.1.0` still had the loader, which the app kept unused with `config=no` and `load-scripts=no` |
+| mpv C plugins | `cplugins` on (mpv's default), linked with `-rdynamic` | `-Dcplugins=disabled`: no C plugin loader and no `-rdynamic` | Decided (blurbery, 5 November 2026): with Lua and JavaScript already off, mpv has no plugin or script loader (no C plugins, Lua or JavaScript), which keeps App Review guideline 2.5.2 simple. libplacebo can still `dlopen` its own optional system libraries (recorded in `engine/config/expected-libs/`), none of which ship in the app. mpv then also drops its five script options (`script`, `script-opt`, `scripts`, `script-opts` and `load-scripts`), so the app accepts a missing `load-scripts` (patch specification 1.7). Release `0.2.0` is the first built this way, and the app's pinned release `0.5.3` keeps that change; release `0.1.0` still had the loader, which the app kept unused with `config=no` and `load-scripts=no` |
 | mpv features | include `cplugins`, `gpl`, `lcms2`, `libbluray`, `moltenvk`, `videotoolbox-pl`, `vo-avfoundation` and `vulkan` | without `cplugins`, `gpl`, `lcms2`, `libbluray`, `moltenvk`, `videotoolbox-pl` and `vulkan`; `libdl` stays | Follows from the rows above and below. mpv's meson reports `libdl` whenever it finds the `dl` dependency, which is part of Apple's libSystem, and has no option to turn it off; with `cplugins` off nothing in mpv's own code calls `dlopen` |
 | FFmpeg licence | `--enable-gpl --enable-version3` (GPL version 3 or later) | neither (LGPL version 2.1 or later) | Decided |
 | FFmpeg TLS | OpenSSL 3.3.5 | Secure Transport, with the patch above | Decided |
@@ -594,7 +616,7 @@ Compilers come from the selected Xcode (`/usr/bin/clang`). Every library gets th
 | Vulkan, MoltenVK, shaderc and Little CMS | MoltenVK, shaderc and Little CMS linked; Vulkan enabled in FFmpeg, libplacebo and mpv | none of them built; Vulkan disabled everywhere | Vivid's only video output, `avfoundation`, uses no Vulkan |
 | libbluray | linked, with `-Dlibbluray=enabled` in mpv | not built; `-Dlibbluray=disabled` | Vivid plays no Blu-ray discs, folders or images |
 | FFmpeg and libdovi | `-I` and `-L ... -ldovi` for a Dolby Vision patch | the same, from the `dovi.pc` of the libdovi built here, through `CFLAGS` and `LDFLAGS` only | Vivid's Dolby Vision patch (`0011`) calls libdovi; FFmpeg's configure has no libdovi switch, so the configure line is unchanged |
-| libass | three performance patches | upstream commit `057a5334`, upstream pull request #951 and Vivid's patches `0010` and `0011` | Upstream changes and Vivid's own patches instead of third-party ones, for today's change reports, pixels and fonts (see [libass](#libass)) |
+| libass | three performance patches | upstream commit `057a5334`, upstream pull request #951 and Vivid's patches `0010`, `0011` and `0012` | Upstream changes and Vivid's own patches instead of third-party ones, for today's change reports, pixels and fonts (see [libass](#libass)) |
 | dav1d | third-party prebuilt | built from source, same options | Part of this pipeline |
 | libdovi | third-party prebuilt: a Rust nightly of December 2025 with `-Zbuild-std`, `-Cpanic=abort`, cargo-c unpinned, crates not locked | built from source: Rust 1.98.0 stable with its prebuilt standard library, cargo-c 0.10.25, locked and vendored crates, `-Cpanic=unwind` and Vivid's patch | Pinned and reproducible; a malformed RPU no longer ends the app (specification 5.13) |
 | libdovi slices | arm64e (tvOS device) and x86_64 (simulators) as well | arm64 only | As for the other libraries |
@@ -606,9 +628,9 @@ Compilers come from the selected Xcode (`/usr/bin/clang`). Every library gets th
 | FFmpeg version string | `n8.0.1` | `8.0.4` | A release archive has no Git tag; changing it would need a source edit |
 | mpv version string | `v0.41.0-dirty` | `v0.41.0` | Built from the release archive |
 | Minimum OS | 14.0 for these four libraries; libdovi 10.0 (devices) and 14.0 (arm64 simulators) | 14.0; libdovi's crate objects 14.0, its Rust standard library objects as today | Unchanged |
-| The dependencies | eleven third-party prebuilt binaries | seven built from upstream source here, at the same versions, options, assertions, optimisation and deployment targets, apart from FreeType's version (2.14.3 since release `0.5.1`) and libplacebo's Vulkan, shaderc and Little CMS options | Part of this pipeline; checked against today's in `check` |
-| Dependencies' compiler | Xcode 15.4, SDK 17.5 | Xcode 26.6 and its SDKs | The pipeline's toolchain. No dependency archive references the compiler's run-time OS-version check. Floating-point results (libplacebo's colour maths) can differ in the last bit between compiler versions |
-| Dependencies' imports | as today's binaries | the same, except: HarfBuzz also calls `wcslen`, and uavs3d `strlen` | Xcode 26.6's compiler and SDK; all are libSystem or libc++ functions the app links anyway. `check` requires exactly these differences (`[imports-toolchain-*]` in `engine/config/expected-libs/`) |
+| The dependencies | eleven third-party prebuilt binaries | seven built from upstream source here, at the same versions, options, assertions, optimisation and deployment targets, apart from FreeType (2.14.3 since release `0.5.1`, and 2.15.0 with its HVF driver and `mmap` since `0.5.3`) and libplacebo's Vulkan, shaderc and Little CMS options | Part of this pipeline; checked against today's in `check` |
+| Dependencies' compiler | Xcode 15.4, SDK 17.5 | Xcode 26.6 and its SDKs | The pipeline's toolchain. Only FreeType, for `libhvf`, references the compiler's run-time OS-version check (`___isPlatformVersionAtLeast`). Floating-point results (libplacebo's colour maths) can differ in the last bit between compiler versions |
+| Dependencies' imports | as today's binaries | the same, except: HarfBuzz also calls `wcslen`, uavs3d `strlen`, and FreeType `libhvf`'s functions, the OS-version check and `mmap` and its file calls instead of stdio | Xcode 26.6's compiler and SDK for HarfBuzz and uavs3d, whose functions are libSystem or libc++ ones the app links anyway; FreeType's come from 2.15.0's HVF driver and `mmap`. `check` requires exactly these (`[imports-toolchain-*]`, and FreeType's own `[imports-*]`, in `engine/config/expected-libs/`) |
 | Dependencies' weak definitions | Xcode 15.4's | Xcode 26.6's: the same for five libraries; HarfBuzz 967 weak hidden (today 961), libplacebo 34 weak hidden (today 32) | Which inline functions and template instances a compiler emits as weak copies, including libc++'s versioned names, differs between compilers; every other defined symbol is as today's. `check` requires the recorded Xcode 26.6 sets |
 | HarfBuzz's `sincosf` check | not found (Xcode 15.4) | forced to not found (`has_function_sincosf = false` in `engine/config/harfbuzz-cross.txt`) | Xcode 26.6's clang has a `__builtin_sincosf`, which meson takes as `sincosf` being present, but the SDK declares none and HarfBuzz would not compile; this keeps today's result and code |
 | libunibreak's `--host` | `arm64-ios-darwin`, `arm64-tvos-darwin` | `aarch64-ios-darwin`, `aarch64-tvos-darwin` | The release tarball's `config.sub` (2018) does not know `arm64`; `aarch64` is its canonical name for the same host, and libunibreak's `configure` uses the host only to look for tools |
@@ -809,7 +831,7 @@ blurbery then used the same build on an iPhone Duo and an Apple TV 4K (3rd gener
 
 [Release 0.5.2](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.2) was built on 26 December 2026 by [run 51874389643](https://github.com/blurbery/vivid/actions/runs/51874389643), from a push to `experiment/lucid-engine-airplay-pcm-clock`.
 The Vivid tag `lucid-engine-0.5.2-source` marks `554402301db2c1086da6646b457e85abbf95fe89`.
-Both apps pin package commit `1d67495bda98025dc345ef11c45f68b2ccc633aa` (tag `v0.5.2`).
+Both apps pinned package commit `1d67495bda98025dc345ef11c45f68b2ccc633aa` (tag `v0.5.2`) until 0.5.3.
 
 Its one change is mpv `0053`, so only `Libmpv` differs (SwiftPM checksum `ea7ca9afe4ad898955bb1ce846155af1c9938efa2a5510315725e4a811b8cb21`).
 The other 18 zips match 0.5.1 byte for byte.
@@ -818,6 +840,23 @@ The release was uploaded as a draft and every asset's digest compared with the l
 A small package then resolved version 0.5.2 and all 19 binary targets from GitHub.
 
 Before publishing, a test app with the run's `tvos-arm64` slice played AAC and DTS on an Apple TV 4K (3rd generation) with a HomePod stereo pair, timed with a microphone ([audio support](player-engine.md#audio-support)).
+
+### Release 0.5.3
+
+[Release 0.5.3](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.3) was built on 29 December 2026 by [run 52511707670](https://github.com/blurbery/vivid/actions/runs/52511707670), from a push to `experiment/lucid-engine-chinese-subtitles`.
+The Vivid tag `lucid-engine-0.5.3-source` marks `0820d24fddd4f5f861d5c688bb137095e951c9c5`.
+Both apps pin package commit `0a47391a316be1d3ddfd4764cec1a24e97968ebd` (tag `v0.5.3`).
+
+It moves FreeType from 2.14.3 to 2.15.0 with its HVF driver and sixteen patches, and adds libass `0012`, so [Chinese subtitles](#chinese-subtitles) are drawn in PingFang.
+Only `Libfreetype` (SwiftPM checksum `00e0d1cf540bc758d0f945c042ccbaae1408a556d4291ec18ce54308b08916e4`) and `Libass` (`8369a15cdef1ca88be7818f6289da590d1ffaefaecd895893ff937bd3df0ee46`) differ.
+The other 17 zips match 0.5.2 byte for byte.
+The `LucidEngine` product also links `libhvf`, which is new in iOS and tvOS 18.4, so an app that runs on anything earlier needs `-weak-lhvf`.
+The 37 assets are the same set as 0.5.2's, with `source-lucid-engine-0.5.3-pipeline.tar.gz` made from the 0.5.3 source tag.
+The release was uploaded as a draft and every asset's digest compared with the local file before it was published.
+A small package then resolved version 0.5.3 and all 19 binary targets from GitHub.
+
+Before publishing, both apps were built against a local copy of the same package and played a video with embedded SubRip and ASS subtitles in Chinese, Japanese, Korean and English on the iPhone 18 Pro and Apple TV 4K (4th generation) simulators (iOS and tvOS 27.2).
+No physical device had been checked.
 
 ## Provenance and checks
 
@@ -833,7 +872,7 @@ Before publishing, a test app with the run's `tvos-arm64` slice played AAC and D
   - The imports (symbols the archive needs from outside itself), exactly as today's apart from the few each library's `[imports-toolchain-*]` sections record (below), which also shows that nothing pulls in a library today's build did not (PNG, brotli, GLib, ICU, DiskArbitration, `vfork`, `execl` and so on), and whether assertions are compiled in (`___assert_rtn`).
   - The pkg-config file consumers use, field by field and variable by variable, and that it resolves with all its `Requires` through the slice's pkg-config path.
   - The configuration read back: every meson option as passed, with `buildtype=release`, `optimization=3`, `debug=false`, `b_ndebug=false`, `b_lto=false` and `default_library=static`; every CMake option as passed, with `-O3 -DNDEBUG` release flags; libunibreak's `CFLAGS` with no `-O`.
-  - Per library: FreeType's `ftoption.h` (system zlib on; PNG, brotli, bzip2 and HarfBuzz off); FriBidi's version, interface version and Unicode version (14.0.0); HarfBuzz's version and no `HB_HAS_*` backend; libunibreak's version; libplacebo's `PL_HAVE_*` set (Dolby Vision, libdovi, OpenGL and the OpenGL loader, without Vulkan, shaderc or Little CMS), API version 351 and version string `v7.351.0`; uavs3d's `version.h`, the version line's strings in the binary, `COMPILE_10BIT=1` and its ten NEON assembly objects; uchardet's header.
+  - Per library: FreeType's `ftoption.h` (system zlib on; PNG, brotli, bzip2 and HarfBuzz off; the HVF driver on); FriBidi's version, interface version and Unicode version (14.0.0); HarfBuzz's version and no `HB_HAS_*` backend; libunibreak's version; libplacebo's `PL_HAVE_*` set (Dolby Vision, libdovi, OpenGL and the OpenGL loader, without Vulkan, shaderc or Little CMS), API version 351 and version string `v7.351.0`; uavs3d's `version.h`, the version line's strings in the binary, `COMPILE_10BIT=1` and its ten NEON assembly objects; uchardet's header.
 - **FFmpeg:**
   - The configuration in `config.h` and the string `avformat_configuration()` returns (read from the `Libavformat` object that defines it) both equal the configured arguments.
   - The configuration contains `--enable-securetransport` and none of `--enable-gpl`, `--enable-version3`, `--enable-openssl` or `delogo`.
@@ -864,7 +903,7 @@ Before publishing, a test app with the run's `tvos-arm64` slice played AAC and D
 - **Form:** every framework binary is arm64 only, built for the slice's platform with minimum OS 14.0 (libdovi: the crate's objects 14.0, every member for the slice's platform and no newer than 14.0; the dependencies: their own, above). Info.plist values and module maps match, and the FFmpeg header counts match today's (26, 3, 5, 6, 109, 3 and 3).
 - **Linkability:**
   - Symbol closure: every undefined symbol in every archive built here is defined by another archive in the link set, by the compiler runtime, or by a public `.tbd` stub in the SDK. Only `___dso_handle` and the Objective-C selector stubs (`_objc_msgSend$<selector>`), which the linker synthesises, are exempt. Every SDK symbol must come from a framework or library in `app-link.txt`, following re-exports, or from libSystem or libobjc.
-  - Test link: a small C program that calls `mpv_create`, `mpv_initialize`, `mpv_terminate_destroy`, `avformat_configuration`, `dovi_parse_unspec62_nalu` and `dovi_rpu_free` links, dead-stripped and without forced whole-archive loading, against the 18 frameworks and `app-link.txt`, at Vivid's own deployment targets (iOS 18.0, tvOS 26.0).
+  - Test link: a small C program that calls `mpv_create`, `mpv_initialize`, `mpv_terminate_destroy`, `avformat_configuration`, `dovi_parse_unspec62_nalu` and `dovi_rpu_free` links, dead-stripped and without forced whole-archive loading, against the 18 frameworks and `app-link.txt`, at Vivid's own deployment targets (iOS 18.0, tvOS 26.0). The program must load `libhvf` weakly.
   - `Libmpv` keeps the AVFoundation output's `notification name:` log line, which Vivid's adapter reads.
 - **Audio output:**
   - `Libmpv` contains all 28 frozen log formats of the audio output that the pipeline checks (25 up to release `0.3.0`, the two stall lines of mpv `0017` and the time-control line of mpv `0018`), each with its trailing newline, and the standalone `falling back to PCM` with a NUL straight before it.
@@ -926,6 +965,16 @@ Run 51874389643 (`macos-26`, Xcode 26.6) at `55440230`, the run release `0.5.2` 
 | Silo direct engine | `pipeline_tests.py` 40 tests; `test-silodirect` 64 of 64 checks, 51 of them end to end; `build-silodirect` 102 of 102 checks, every slice importing exactly the recorded symbols |
 | Packaging | 19 xcframework zips, `VDC` among them, identical when packaged twice |
 
+Run 52511707670 (`macos-26`, Xcode 26.6) at `0820d24f`, the run release `0.5.3` was published from, passed every job:
+
+| Job | Result |
+| --- | --- |
+| Each of the four slices | 545 of 545 checks |
+| libdovi C API test | 19,381 cases; 14 of 14 checks |
+| libass host tests | 90 scenarios through the five builds; 11,057 scenario checks and 6 of 6 test checks; eight PingFang characters in six weights and four regions, 192 comparisons, with no bounds or width off by more than 0.1 pixels from Core Text's |
+| Silo direct engine | `test-silodirect` 64 of 64 checks, 51 of them end to end; `build-silodirect` 102 of 102 checks |
+| Packaging | 19 xcframework zips, `VDC` among them |
+
 ### Silo direct engine results
 
 CI builds and tests `VDC` in the Silo direct engine job.
@@ -981,7 +1030,7 @@ The app bundle's file list otherwise matched a build against release `0.1.0`.
   Streaming from a real Silo server over the direct path has been checked only on the iPhone and Apple TV simulators ([Silo](silo.md#what-is-and-isnt-verified)).
 
 - The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`, `0051` to `0053`), the video output (mpv `0020` to `0027`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`).
-  The patches pass the host tests and ship in release `0.4.0`, apart from mpv `0026`, which ships in `0.5.0`, and mpv `0027`, `0051` and `0052`, FFmpeg `0003` and `0004` and libass `0011`, which ship in `0.5.1`, and mpv `0053`, which ships in `0.5.2`.
+  The patches pass the host tests and ship in release `0.4.0`, apart from mpv `0026`, which ships in `0.5.0`, and mpv `0027`, `0051` and `0052`, FFmpeg `0003` and `0004` and libass `0011`, which ship in `0.5.1`, mpv `0053`, which ships in `0.5.2`, and libass `0012` and the FreeType series, which ship in `0.5.3`.
 - mpv `0017` ships in `0.4.0` and passes 243 of that release's 255 host vectors, including all 140 from `0.3.0`.
   Its device checks are 76 to 88 (engine 14.2): a whole film on iPhone, interruptions, route loss, slow route changes, HDMI changes, a parked clock on a route that is not changing, AirPlay unchanged, background and Picture in Picture (telling a latched system pause, where the watch does nothing, from an unlatched park, where it asks for rate 1), the end of a title, the interruption notification on iOS and tvOS 27, a clock that jumps, whether a time-jumped notification follows the watch's own rate-1 request, and a route change followed by ordinary playback.
   The fallback after engagement needs positive evidence from a player the sink has seen play since the last event (every clock that can be read still for a stall time after the request, and a player that does not report playing), and a tail parked at the end of a stream gets one request and is never reloaded or read for mpv.

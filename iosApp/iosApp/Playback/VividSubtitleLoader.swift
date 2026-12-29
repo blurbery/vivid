@@ -34,13 +34,12 @@ enum VividSubtitleLoader {
     @TaskLocal static var debugParsingStarted: (@Sendable () -> Void)?
     #endif
 
-    /// The file's text, as downloaded or read, in UTF-8 or UTF-16.
+    /// The file's text, as downloaded or read.
     static func text(of track: ExternalSubtitleTrack) async throws -> String {
         let data = track.url.isFileURL
             ? try Data(contentsOf: track.url, options: .mappedIfSafe)
             : try await download(track)
-        guard data.count <= maximumBytes,
-              let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) else {
+        guard data.count <= maximumBytes, let text = VividSubtitleText.decode(data, language: track.language) else {
             throw URLError(.cannotDecodeContentData)
         }
         return text

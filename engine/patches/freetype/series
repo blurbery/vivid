@@ -1,2 +1,21 @@
-# FreeType 2.14.3 patch series: empty. FreeType is built from upstream, unpatched.
-# Format: <SHA-256>  <patch file>, applied in order to the pristine source.
+# FreeType 2.15.0 patch series, applied in order to the pristine source.
+# 0001 to 0015 are upstream fixes made after 2.15.0, unchanged but for the line
+# numbers of 0012 to 0015: the HVF driver, and crashes and runaway work in the
+# variable font code, which damaged fonts can reach. 0020 is Vivid's own.
+# Format: <SHA-256>  <patch file>. lucid.py refuses a patch whose hash differs.
+e4e3516c12a91e2e20d92138b0881e8d2c44b7ab7f10698a6e0af6d21d5cf2d2  0001-truetype-use-the-blend-axis-count-for-private-varc-axes.patch
+7264c7fa021c055971cd629581da38813780288bcba4b3fac93b7c7aa1adff86  0002-hvf-fix-memory-leak-of-blend-data.patch
+386338d539840e44e552750f3d1b7026f7a21b76a0416c98e78b84765ab97b59  0003-hvf-require-the-truetype-module.patch
+6c4d864296a05287b17d1fe53d001309ebebcf197fef97acf5691e92f6268be0  0004-hvf-report-glyph-loader-errors.patch
+d09fa903df73994c3c30653f5b6f4005b2a0cd27196ebf6bde69981469ce6920  0005-hvf-pass-on-errors-from-loading-the-hvgl-and-hvpm-tables.patch
+64a4c232e1e75161ed901b0d49e8a827e39af5287fd9a0d446063365c294ad6b  0006-hvf-require-a-memory-based-stream.patch
+5a9215915cf231465bebee2346a03e097a8fadf2fa023b4677f8f7073cce9c63  0007-hvf-apply-blend-coordinates-to-glyph-outlines.patch
+aa4623f4434c6f501fa0986a7353157b27739e07e0afd84103e396a1cd7f201c  0008-hvf-pass-on-no-change-from-the-variation-setters.patch
+52b83065dc4df8f57c057a003d2c0efc09e8f761bfc0c78d79d422e5ce424799  0009-hvf-apply-the-named-instance-selected-by-the-face-index.patch
+6fe925accaa2f54602e738acfa3958c9fcbd96334df3fb00813e41dbcaaaf5b6  0010-hvf-report-broken-glyph-data-as-invalid-outline.patch
+411e255bf070089d8442c31cc685170e86426f6e28d04217b2e87bacab34a472  0011-hvf-add-tvos-watchos-and-visionos-to-availability-check.patch
+7bcd3e40cf4542cbb306dce00f2b355783ced193376324844273b361512917b0  0012-truetype-limit-varc-component-and-condition-visits-per-glyph.patch
+2d8911123d13a4ab6ef652cbc9f8dfbf0057239591b79d371008c3bd98d15b9a  0013-truetype-discard-the-blend-if-tt-get-mm-var-fails-to-set-it-up.patch
+4163cd699e7454d85bb4a793dc71845fb90052a724f92951717ed12384c932c5  0014-truetype-dont-leave-a-half-loaded-delta-set-index-map-behind.patch
+4ee1c0df3706159901280b4dca65d4a488131a4bdb10b95be4955d1319065210  0015-truetype-fix-the-metrics-of-varc-glyphs.patch
+289c69bf8226306c9b2828fae66a447f081f6179026aebb43c4fd6ff7bc282b1  0020-truetype-use-the-first-of-two-mappings-for-the-end-of-an-axis.patch

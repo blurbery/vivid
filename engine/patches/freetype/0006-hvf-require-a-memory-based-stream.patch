@@ -1,0 +1,36 @@
+From d07f8b2b5553473310eefe626cb3e1aede922526 Mon Sep 17 00:00:00 2001
+From: Debbie Goldsmith <goldsmit@apple.com>
+Date: Thu, 29 Oct 2026 15:02:06 -0700
+Subject: [PATCH] [hvf] Require a memory-based stream.
+
+With a read-based stream, `FT_FRAME_EXTRACT` would copy the whole
+'hvgl' table for every face.
+
+* src/hvf/hvfobjs.c (hvf_face_init): Reject streams with a `read`
+  function.
+---
+ src/hvf/hvfobjs.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/src/hvf/hvfobjs.c b/src/hvf/hvfobjs.c
+index 7d5367952..0ea9deba5 100644
+--- a/src/hvf/hvfobjs.c
++++ b/src/hvf/hvfobjs.c
+@@ -392,6 +392,17 @@
+       goto Exit;
+     }
+ 
++    /* Require a memory-based stream; with a read-based stream,  */
++    /* `FT_FRAME_EXTRACT` would copy the entire 'hvgl' table for */
++    /* every face.                                               */
++    if ( stream->read )
++    {
++      FT_TRACE1(( "hvf_face_init:"
++                  " HVF fonts require a memory-based stream\n" ));
++      error = FT_THROW( Unknown_File_Format );
++      goto Exit;
++    }
++
+     /* Mark face as scalable. */
+     face->face_flags |= FT_FACE_FLAG_SCALABLE;
+ 

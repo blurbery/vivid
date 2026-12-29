@@ -25,6 +25,8 @@ SUPPLEMENTAL = SYSTEM_FONTS / "Supplemental"
 FONT_FILES = {
     "times": SUPPLEMENTAL / "Times New Roman.ttf",
     "arial-unicode": SUPPLEMENTAL / "Arial Unicode.ttf",
+    "pingfang": Path("/System/Library/PrivateFrameworks/FontServices.framework/Resources/"
+                     "Reserved/PingFangUI.ttc"),
 }
 # Families the corpus asks Core Text for, with a file that must exist.
 FAMILIES = {
@@ -47,9 +49,9 @@ FAMILIES = {
 
 # Builds, in the order lucid.py makes them: name -> number of series patches.
 # The series is upstream's symbol font commit (0001), upstream's event cache
-# pull request (0002) and Vivid's patches (0010 and 0011).
-SERIES_PREFIXES = ("0001-", "0002-", "0010-", "0011-")
-VARIANTS = {"upstream": 0, "symbol-font": 1, "event-cache": 2, "patched": 4, "patched-asan": 4}
+# pull request (0002) and Vivid's patches (0010, 0011 and 0012).
+SERIES_PREFIXES = ("0001-", "0002-", "0010-", "0011-", "0012-")
+VARIANTS = {"upstream": 0, "symbol-font": 1, "event-cache": 2, "patched": 5, "patched-asan": 5}
 PROBED = ("event-cache", "patched", "patched-asan")   # builds that have the cache
 # The memory cases of lifetime.c, each run in its own process.
 LIFETIME_CASES = ("override-style", "bracket-matching")
@@ -115,7 +117,7 @@ SRT_TEXT = r"{\i1}Hello{\i0} there, this is a\Nstatic SubRip line."
 @dataclass
 class Scenario:
     name: str
-    group: str            # steady, dynamic, mixed, pixels, symbol, fallback, memory
+    group: str            # steady, dynamic, mixed, pixels, symbol, chinese, fallback, memory
     ass: str
     size: tuple = HD
     init: str = "coretext Arial -"
@@ -125,6 +127,8 @@ class Scenario:
     allowed_window: tuple | None = None   # (from, to) ms where missing glyphs may lag
     cleanup: list = field(default_factory=list)    # files to remove before a run
     baseline: str = ""    # pressure: the same scenario without the line under test
+    pingfang: str = ""    # chinese: the PingFang weight that must be chosen
+    fonts: list = field(default_factory=list)      # font files the script brings along
     over_budget: bool = False   # pressure: the visible output alone exceeds the budget
 
 
@@ -335,7 +339,8 @@ def pixel_scenarios() -> list[Scenario]:
 
 
 def symbol_scenarios() -> list[Scenario]:
-    texts = ["Latin abc XYZ 123", "Привет мир", "Γειά σου", "漢字かな", "مرحبا"]
+    # Kana, not Chinese characters: patch 0012 changes the weight of those.
+    texts = ["Latin abc XYZ 123", "Привет мир", "Γειά σου", "カタカナかな", "مرحبا"]
     out = []
     for font in ("Webdings", "Wingdings", "Wingdings 2", "Wingdings 3", "Symbol"):
         sty = [style("Sym", font=font, size=60, align=5)]
@@ -441,6 +446,32 @@ def memory_scenarios() -> list[Scenario]:
             Scenario("reset-and-settings", "memory", script(sty, reset_evs), commands=reset)]
 
 
+def chinese_scenarios() -> list[Scenario]:
+    """Chinese lines in a font without Chinese, as Vivid's default subtitle
+    font is, and in PingFang by name. Core Text's fallback is PingFang, a
+    collection of variable fonts in Apple's 'hvgl' format: FreeType's HVF
+    driver reads it, and patch 0012 opens the weight that was asked for. A
+    script that brings PingFang along gets the system's copy."""
+    simplified = "你好,世界。我们走吧!这是我一生中最美好的时刻"
+    traditional = "你好,世界。我們走吧!這是我一生中最美好的時刻"
+    sty = [style("Line"), style("Bold", bold=-1), style("PingFang", font="PingFang TC"),
+           style("Webdings", font="Webdings")]
+    # name: style, text, the PostScript names the Chinese may be drawn in, or
+    # none where libass's own choice for bold (Medium, made bolder) stands.
+    lines = {"simplified-regular": ("Line", simplified, "Regular"),
+             "simplified-semibold": ("Line", r"{\b600}" + simplified, "Semibold"),
+             "simplified-bold": ("Bold", simplified, ""),
+             "traditional-regular": ("Line", traditional, "Regular"),
+             "traditional-bold": ("Bold", traditional, ""),
+             "pingfang-tc-regular": ("PingFang", traditional, "Regular"),
+             "symbol-font-regular": ("Webdings", "漢字かな", "Regular"),
+             "attached-regular": ("Line", simplified, "Regular")}
+    return [Scenario(name, "chinese", script(sty, [event(0, 60000, sty_name, text)]),
+                     commands=[frames(1000, 10)], pingfang=weight,
+                     fonts=[FONT_FILES["pingfang"]] if name.startswith("attached") else [])
+            for name, (sty_name, text, weight) in lines.items()]
+
+
 PRESSURE_FRAMES = 120              # five seconds at 24 frames a second
 
 
@@ -530,7 +561,7 @@ def build_corpus(work: Path) -> list[Scenario]:
     if missing:
         raise RuntimeError("system fonts the corpus needs are missing: " + "; ".join(missing))
     return (steady_scenarios() + dynamic_scenarios() + mixed_scenarios() + pixel_scenarios()
-            + symbol_scenarios() + fallback_scenarios(work) + memory_scenarios()
+            + symbol_scenarios() + chinese_scenarios() + fallback_scenarios(work) + memory_scenarios()
             + pressure_scenarios(work))
 
 
@@ -538,7 +569,8 @@ def write_inputs(s: Scenario, corpus: Path) -> Path:
     """The scenario's script and harness commands; returns the command file."""
     ass = corpus / f"{s.name}.ass"
     ass.write_text(s.ass, encoding="utf-8")
-    lines = [f"init {s.size[0]} {s.size[1]} {s.init}", *s.setup, f"track {enc(str(ass))}",
+    lines = [*(f"font {enc(f.name)} {enc(str(f))}" for f in s.fonts),
+             f"init {s.size[0]} {s.size[1]} {s.init}", *s.setup, f"track {enc(str(ass))}",
              *s.commands]
     cmd = corpus / f"{s.name}.cmd"
     cmd.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -565,7 +597,7 @@ class Frame:
 
 
 def parse_output(text: str) -> dict:
-    frames_, probes, heaps, done = [], {}, {}, False
+    frames_, probes, heaps, selected, done = [], {}, {}, [], False
     for line in text.splitlines():
         p = line.split()
         if not p:
@@ -576,11 +608,14 @@ def parse_output(text: str) -> dict:
                                  int(p[14]), int(p[15])))
         elif p[0] == "probe":
             probes[p[1]] = int(p[2])
+        elif p[0] == "selected":
+            selected.append(p[1])
         elif p[0] == "heap":
             heaps[p[1]] = int(p[2])
         elif p[0] == "done":
             done = True
-    return {"frames": frames_, "probes": probes, "heaps": heaps, "done": done}
+    return {"frames": frames_, "probes": probes, "heaps": heaps, "selected": selected,
+            "done": done}
 
 
 class Verdict:
@@ -657,7 +692,10 @@ def evaluate(scenarios: list[Scenario], results: dict) -> dict:
         # behaves exactly as the upstream event cache (0001 and 0002) does.
         if unresolved(P):
             totals["unresolved_scenarios"].append(s.name)
-        if s.name not in EVENT_CACHE_DELTAS and s.group != "memory" and not unresolved(P):
+        # Patch 0012 changes the weight of these Chinese lines on purpose.
+        reweighted = bool(s.pingfang)
+        if s.name not in EVENT_CACHE_DELTAS and s.group != "memory" and not unresolved(P) \
+                and not reweighted:
             E = ec[s.name]["frames"]
             diff = [i for i, (a, b) in enumerate(zip(P, E))
                     if (a.change, a.images) != (b.change, b.images)]
@@ -668,6 +706,10 @@ def evaluate(scenarios: list[Scenario], results: dict) -> dict:
         lo, hi = s.allowed_window or (None, None)
         diffs = [i for i, (a, b) in enumerate(zip(P, R)) if a.composite != b.composite]
         bad = [i for i in diffs if lo is None or not (lo <= P[i].t <= hi)]
+        if s.group == "chinese":
+            evaluate_chinese(v, s, pa[s.name], U)
+        if reweighted:
+            bad = []
         v.check(not bad, f"{name}: composite differs from {'the symbol font build' if ref is sym else 'upstream'} "
                 f"at frames {bad[:8]}")
         if s.group == "symbol":
@@ -705,6 +747,21 @@ def evaluate(scenarios: list[Scenario], results: dict) -> dict:
                 totals["event_cache_gaps"].append(f"{s.name} ({len(gaps)} frames)")
         g["checks"] += v.checks - before
     return {"failures": v.failures, "checks": v.checks, "groups": v.groups, "totals": totals}
+
+
+def evaluate_chinese(v: Verdict, s: Scenario, pa: dict, U) -> None:
+    name, P = f"chinese/{s.name}", pa["frames"]
+    chosen = sorted({n for n in pa["selected"] if n.startswith("PingFang")})
+    v.check(bool(chosen), f"{name}: the Chinese is drawn in PingFang ({pa['selected']})")
+    v.check(all(f.count for f in P), f"{name}: every frame draws something")
+    v.check(not unresolved(P) and not any(f.unresolved for f in P),
+            f"{name}: every character is found and loads, in fonts that open")
+    v.check(not any(f.change for f in P[2:]), f"{name}: no change after the second frame")
+    if s.pingfang:
+        v.check(all(n.endswith("-" + s.pingfang) for n in chosen),
+                f"{name}: PingFang {s.pingfang} is chosen ({chosen})")
+        v.check(all(a.composite != b.composite for a, b in zip(P, U)),
+                f"{name}: drawn in that weight, not the default instance's Medium")
 
 
 def evaluate_fallback(v: Verdict, s: Scenario, totals: dict, P, U, E) -> None:

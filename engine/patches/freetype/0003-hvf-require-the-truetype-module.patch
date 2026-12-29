@@ -1,0 +1,75 @@
+From cd2e31a792b164df043f3a2cafe4b1d60a42694e Mon Sep 17 00:00:00 2001
+From: Debbie Goldsmith <goldsmit@apple.com>
+Date: Wed, 28 Oct 2026 16:51:17 -0700
+Subject: [PATCH] [hvf] Require the 'truetype' module.
+
+The HVF driver delegates its MM and metrics variations services to the
+'truetype' module; without it, opening a variable HVF font crashed in
+`hvf_get_mm_var`.
+
+* src/hvf/hvfdrv.c (hvf_driver_init): New function.
+  (hvf_driver_class): Use it.
+
+* modules.cfg: Document the dependency.
+---
+ modules.cfg      |  3 ++-
+ src/hvf/hvfdrv.c | 25 ++++++++++++++++++++++++-
+ 2 files changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/modules.cfg b/modules.cfg
+index b9b4718f1..b33831cfa 100644
+--- a/modules.cfg
++++ b/modules.cfg
+@@ -51,7 +51,8 @@ FONT_MODULES += cid
+ 
+ # Apple Hierarchical Variable Font (HVF) driver.
+ #
+-# This driver needs the `sfnt' module and Apple's HVF library.
++# This driver needs the `sfnt' and `truetype' modules and Apple's HVF
++# library.
+ # Controlled by FT_CONFIG_OPTION_HVF in ftoption.h.
+ FONT_MODULES += hvf
+ 
+diff --git a/src/hvf/hvfdrv.c b/src/hvf/hvfdrv.c
+index b59cb55c9..347714d52 100644
+--- a/src/hvf/hvfdrv.c
++++ b/src/hvf/hvfdrv.c
+@@ -623,6 +623,28 @@
+ #endif
+ 
+ 
++  /**************************************************************************
++   *
++   * @Function:
++   *   hvf_driver_init
++   *
++   * @Description:
++   *   Initialize the HVF driver.  Variation support is delegated to
++   *   services of the 'truetype' module, so refuse to load without it.
++   */
++  FT_CALLBACK_DEF( FT_Error )
++  hvf_driver_init( FT_Module  module )      /* HVF_Driver */
++  {
++    if ( !FT_Get_Module( module->library, "truetype" ) )
++    {
++      FT_ERROR(( "hvf_driver_init: cannot access 'truetype' module\n" ));
++      return FT_THROW( Missing_Module );
++    }
++
++    return FT_Err_Ok;
++  }
++
++
+   FT_CALLBACK_DEF( FT_Module_Interface )
+   hvf_get_interface( FT_Module    driver,    /* HVF_Driver */
+                      const char*  hvf_interface )
+@@ -691,7 +713,8 @@
+ 
+       NULL,    /* module-specific interface */
+ 
+-      NULL,                        /* FT_Module_Constructor  module_init   */
++      PUT_HVF_MODULE( hvf_driver_init ),
++                                   /* FT_Module_Constructor  module_init   */
+       NULL,                        /* FT_Module_Destructor   module_done   */
+       PUT_HVF_MODULE( hvf_get_interface ),
+                                    /* FT_Module_Requester    get_interface */

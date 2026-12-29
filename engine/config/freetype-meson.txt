@@ -1,12 +1,19 @@
-# FreeType 2.14.3 meson options (facts 3.1 and D2). zlib=system is the value
+# FreeType 2.15.0 meson options (facts 3.1 and D2). zlib=system is the value
 # that gives today's ftoption.h (FT_CONFIG_OPTION_USE_ZLIB and
 # FT_CONFIG_OPTION_SYSTEM_ZLIB) and fails rather than building the bundled
 # zlib subproject; today's `enabled` (an alias of `auto`) resolved to the
 # system zlib the same way. tests stays at its default, disabled.
+#
+# hvf reads Apple's 'hvgl' fonts with the system's libhvf (iOS and tvOS 18.4
+# and later). PingFang is one, and it is the only system font with every
+# Simplified Chinese character. The driver needs the font in memory (patch
+# 0006), so files are opened with mmap; without it every open would read the
+# whole 60 MB file.
 
 -Dbrotli=disabled
 -Dbzip2=disabled
 -Dharfbuzz=disabled
--Dmmap=disabled
+-Dhvf=enabled
+-Dmmap=enabled
 -Dpng=disabled
 -Dzlib=system

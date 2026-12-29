@@ -6,7 +6,7 @@ packages:
   # Its README and NOTICE list what the release contains.
   LucidEngine:
     url: https://github.com/blurbery/lucid-engine
-    revision: 1d67495bda98025dc345ef11c45f68b2ccc633aa
+    revision: 0a47391a316be1d3ddfd4764cec1a24e97968ebd
 
 targets:
   Vivid:
@@ -43,6 +43,10 @@ targets:
         # Embeds VDC.framework (Silo direct connections) through the
         # "Embed Silo direct engine (not linked)" phase below.
         SILO_DIRECT_ENGINE: "YES"
+        # Lucid Engine's FreeType reads PingFang, Apple's Chinese font, with
+        # libhvf, which iOS has from 18.4. A strong link would stop the app
+        # from opening on 18.0 to 18.3, so it is always weak here.
+        OTHER_LDFLAGS: "$(inherited) -weak-lhvf"
         INFOPLIST_FILE: iosApp/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

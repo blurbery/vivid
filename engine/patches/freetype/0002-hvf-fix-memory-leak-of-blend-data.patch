@@ -1,0 +1,44 @@
+From a73c8709c85034a1030fad42181dc32b9f3df406 Mon Sep 17 00:00:00 2001
+From: Debbie Goldsmith <goldsmit@apple.com>
+Date: Wed, 28 Oct 2026 16:40:40 -0700
+Subject: [PATCH] [hvf] Fix memory leak of blend data.
+
+`hvf_face_done` didn't free `face->blend`, which the TrueType MM service
+allocates for variable fonts; `sfnt_done_face` doesn't free it either.
+
+* src/hvf/hvfobjs.c (hvf_face_done): Call the MM service's `done_blend`.
+
+Fixes #1480.
+---
+ src/hvf/hvfobjs.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/src/hvf/hvfobjs.c b/src/hvf/hvfobjs.c
+index 96536b8ef..61a18e6c2 100644
+--- a/src/hvf/hvfobjs.c
++++ b/src/hvf/hvfobjs.c
+@@ -23,6 +23,10 @@
+ #include <freetype/tttags.h>
+ #include <freetype/ftmm.h>
+ 
++#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
++#include <freetype/internal/services/svmm.h>
++#endif
++
+ #include "hvfobjs.h"
+ #include "hvferror.h"
+ 
+@@ -484,6 +488,13 @@
+     /* Clean up SFNT (this will clean up the TT_Face base class). */
+     if ( sfnt )
+       sfnt->done_face( tt_face );
++
++#ifdef TT_CONFIG_OPTION_GX_VAR_SUPPORT
++    /* Release `face->blend`, allocated by the TrueType MM service; */
++    /* `sfnt_done_face` does not free it.                            */
++    if ( tt_face->mm )
++      ( (FT_Service_MultiMasters)tt_face->mm )->done_blend( face );
++#endif
+   }
+ 
+ #else /* !FT_CONFIG_OPTION_HVF */

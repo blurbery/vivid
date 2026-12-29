@@ -1,0 +1,36 @@
+From aaf44b7978f03bae5c5ccf4c98726d2fd5e994ea Mon Sep 17 00:00:00 2001
+From: Debbie Goldsmith <goldsmit@apple.com>
+Date: Fri, 30 Oct 2026 13:37:57 -0700
+Subject: [PATCH] [hvf] Report broken glyph data as `Invalid_Outline`.
+
+`Invalid_Glyph_Index` is for out-of-range indices; for damaged glyph
+data, use the same error as the TrueType driver.
+
+* src/hvf/hvfload.c (hvf_slot_load_glyph): Return `Invalid_Outline` for
+  errors from libhvf.
+---
+ src/hvf/hvfload.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/hvf/hvfload.c b/src/hvf/hvfload.c
+index 3eec5f91e..68bae79cc 100644
+--- a/src/hvf/hvfload.c
++++ b/src/hvf/hvfload.c
+@@ -421,7 +421,7 @@
+         FT_TRACE1(( "hvf_slot_load_glyph:"
+                     " HVF_set_render_part failed (error %d)\n",
+                     hvf_result ));
+-        return FT_THROW( Invalid_Glyph_Index );
++        return FT_THROW( Invalid_Outline );
+       }
+ 
+       /* Set variation axis values for this glyph */
+@@ -446,7 +446,7 @@
+         FT_TRACE1(( "hvf_slot_load_glyph:"
+                     " HVF_render_current_part failed (%d)\n", hvf_result ));
+         return context.error ? context.error
+-                             : FT_THROW( Invalid_Glyph_Index );
++                             : FT_THROW( Invalid_Outline );
+       }
+     }
+     else

@@ -129,7 +129,7 @@ final class OpenSubtitlesClient: @unchecked Sendable {
         }
         // Deliberately separate from API requests: no API key or server credentials.
         let data = try await fetch(URLRequest(url: url), limit: 5 * 1024 * 1024)
-        guard Self.isSubtitle(data) else { throw OpenSubtitlesError.file }
+        guard Self.isSubtitle(data, language: result.language) else { throw OpenSubtitlesError.file }
         return data
     }
 
@@ -153,22 +153,31 @@ final class OpenSubtitlesClient: @unchecked Sendable {
         return ["opensubtitles.com", "opensubtitles.org"].contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
-    static func isSubtitle(_ data: Data) -> Bool {
-        guard !data.isEmpty, data.count <= 5 * 1024 * 1024,
-              let text = String(data: data, encoding: .utf8), !text.contains("\0") else { return false }
-        return text.contains("-->") && !text.lowercased().contains("<html")
+    static func isSubtitle(_ data: Data, language: String? = nil) -> Bool {
+        subtitleText(data, language: language) != nil
     }
 
     /// Whether the file holds at least one subtitle Vivid can show.
-    static func isReadable(_ data: Data) -> Bool {
-        guard isSubtitle(data), let text = String(data: data, encoding: .utf8) else { return false }
+    static func isReadable(_ data: Data, language: String? = nil) -> Bool {
+        guard let text = subtitleText(data, language: language) else { return false }
         return !VividSubtitleLoader.parse(text).isEmpty
+    }
+
+    /// The file's text, read as the player will read it, or nil for a file
+    /// that isn't a subtitle.
+    private static func subtitleText(_ data: Data, language: String?) -> String? {
+        guard !data.isEmpty, data.count <= 5 * 1024 * 1024,
+              let text = VividSubtitleText.decode(data, language: language), !text.contains("\0"),
+              text.contains("-->"), !text.lowercased().contains("<html") else { return nil }
+        return text
     }
 
     /// `isReadable` for a file just chosen. A long film's file takes a while
     /// to parse, so this isn't isolated: called from the main actor, it runs
     /// off it.
-    static func checkReadable(_ data: Data) async -> Bool { isReadable(data) }
+    static func checkReadable(_ data: Data, language: String? = nil) async -> Bool {
+        isReadable(data, language: language)
+    }
 
     private func request(_ path: String, key: String, query: [String: String] = [:], body: [String: Any]? = nil) async throws -> [String: Any] {
         guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw OpenSubtitlesError.notConfigured }

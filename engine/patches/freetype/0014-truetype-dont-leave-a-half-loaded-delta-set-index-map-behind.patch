@@ -1,0 +1,64 @@
+From 73f1d0f51e215671b23e7f5c6d79d4d764fb0c7f Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Behdad=20Esfahbod=20=28=D8=A8=D9=87=D8=AF=D8=A7=D8=AF=20?=
+ =?UTF-8?q?=D8=A7=D8=B3=D9=81=D9=87=D8=A8=D8=AF=29?= <behdad@behdad.org>
+Date: Sat, 26 Dec 2026 02:03:04 -0600
+Subject: [PATCH] [truetype] Don't leave a half-loaded delta-set index map
+ behind.
+
+If `tt_var_load_delta_set_index_mapping` failed after it had allocated
+`innerIndex`, the map kept that array and its `mapCount`.  `outerIndex`
+was missing if its allocation had failed, and the entries after an
+index that is out of range were not filled in.
+
+`ft_var_load_avar` ignores the error, and `ft_var_to_normalized` uses
+the map if `innerIndex` is set, so it read `outerIndex[idx]` through a
+null pointer after such an allocation failure.
+
+The two checks for an index that is out of range also left the
+function without exiting the frame.
+
+Free both arrays and reset `mapCount` on any error, and exit the frame
+before leaving the loop.
+
+* src/truetype/ttgxvar.c (tt_var_load_delta_set_index_mapping): Do it.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ src/truetype/ttgxvar.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/truetype/ttgxvar.c b/src/truetype/ttgxvar.c
+index fb24b81..5cceb8a 100644
+--- a/src/truetype/ttgxvar.c
++++ b/src/truetype/ttgxvar.c
+@@ -856,6 +856,7 @@
+         FT_TRACE2(( "outerIndex[%lu] == %u out of range\n",
+                     i,
+                     outerIndex ));
++        FT_FRAME_EXIT();
+         error = FT_THROW( Invalid_Table );
+         goto Exit;
+       }
+@@ -869,6 +870,7 @@
+         FT_TRACE2(( "innerIndex[%lu] == %u out of range\n",
+                     i,
+                     innerIndex ));
++        FT_FRAME_EXIT();
+         error = FT_THROW( Invalid_Table );
+           goto Exit;
+       }
+@@ -879,6 +881,14 @@
+     FT_FRAME_EXIT();
+ 
+   Exit:
++    /* don't leave a partially loaded map behind */
++    if ( error )
++    {
++      FT_FREE( map->innerIndex );
++      FT_FREE( map->outerIndex );
++      map->mapCount = 0;
++    }
++
+     return error;
+   }
+ 

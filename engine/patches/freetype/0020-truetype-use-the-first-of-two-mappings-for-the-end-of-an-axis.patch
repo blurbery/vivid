@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:00:00 +0000
+Subject: [PATCH] truetype: use the first of two mappings for the end of an axis
+
+Applies to FreeType 2.15.0 after patches 0001 to 0015.
+
+The 'avar' table of Apple's PingFang maps the end of the weight axis twice:
+1.0 to 0.2, the axis's real end, and then 1.0 to 1.0, which the
+specification requires. ft_var_to_normalized() looks for a mapping above
+the coordinate, finds none for 1.0 and leaves it alone, so Semibold was
+drawn with strokes half as thick again as CoreText's.
+
+Use the first of the two, as CoreText does and as HarfBuzz does for this
+font (SegmentMaps::map_float). A font with one mapping for the end of an
+axis is read as before.
+
+Copyright (C) 2026 blurbery
+SPDX-License-Identifier: FTL
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for
+FreeType. It is available under FreeType's own licence, FTL.
+
+---
+diff --git a/src/truetype/ttgxvar.c b/src/truetype/ttgxvar.c
+index 5cceb8a..5c502c3 100644
+--- a/src/truetype/ttgxvar.c
++++ b/src/truetype/ttgxvar.c
+@@ -2473,6 +2473,19 @@
+ 
+         for ( i = 0; i < mmvar->num_axis; i++, av++ )
+         {
++          /* Apple's PingFang maps the end of its weight axis twice, to its */
++          /* real value and then to 1 as the specification asks.  Like      */
++          /* CoreText and HarfBuzz, use the first.                          */
++          if ( normalized[i] == 0x10000L                                 &&
++               av->pairCount > 2                                         &&
++               av->correspondence[av->pairCount - 1].fromCoord == 0x10000L &&
++               av->correspondence[av->pairCount - 1].toCoord == 0x10000L   &&
++               av->correspondence[av->pairCount - 2].fromCoord == 0x10000L )
++          {
++            normalized[i] = av->correspondence[av->pairCount - 2].toCoord;
++            continue;
++          }
++
+           for ( j = 1; j < (FT_UInt)av->pairCount; j++ )
+           {
+             if ( normalized[i] < av->correspondence[j].fromCoord )
