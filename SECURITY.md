@@ -25,7 +25,7 @@ Leave out real server addresses, usernames, passwords, access tokens and anythin
 
 ## What happens next
 
-blurbery confirms whether the report is a vulnerability and, where needed, works on a fix in the advisory's temporary private fork. App fixes reach testers in a later TestFlight build; relay and website fixes apply once they're deployed. blurbery may then publish the advisory, crediting you unless you'd rather not be named. Vivid is maintained by one person in their own time, so there is no fixed response time.
+blurbery confirms whether the report is a vulnerability and, where needed, works on a fix in the advisory's temporary private fork. App fixes reach testers in a later TestFlight build and everyone else in a later App Store version; relay and website fixes apply once they're deployed. blurbery may then publish the advisory, crediting you unless you'd rather not be named. Vivid is maintained by one person in their own time, so there is no fixed response time.
 
 ## Scope
 
@@ -36,7 +36,7 @@ In scope:
 - Lucid Engine's build pipeline and Vivid's patches in `engine/`, including the Silo direct engine in `engine/silodirect` and its loopback gateway;
 - how Vivid stores credentials and settings on the device and in iCloud;
 - what Vivid sends to media servers and to the third-party services described in the [privacy policy](https://vividapp.co/privacy);
-- the diagnostics relay in `diagnostics-relay/`, the website in `website/` and the release and CI tooling in this repository.
+- the diagnostics relay in `diagnostics-relay/`, the TMDb relay in `tmdb-relay/`, the translation site in `translate/`, the website in `website/` and the release and CI tooling in this repository.
 
 Out of scope:
 
@@ -47,4 +47,4 @@ Out of scope:
 
 ## Supported versions
 
-Fixes go into the latest source on `main` and a later TestFlight build. Older builds are not patched; update to the latest build first and check the problem is still there.
+Fixes go into the latest source on `main`, then a later TestFlight build and App Store version. Older versions are not patched; update to the latest one you can get first and check the problem is still there.

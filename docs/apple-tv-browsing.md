@@ -9,7 +9,7 @@
 ---
 
 Vivid's Apple TV Home uses a discovery spotlight above collection-based media rows on the black canvas described in [App Design](app-design.md#appearance); with Theme Mode set to Spotlight Only and a spotlight on Home, Home's first screen sits on a backdrop in the current slide's colour and the black canvas returns below it.
-With Adaptive, every root page, and the library, collection and studio or network pages pushed over them, sits on a backdrop in the colour of whatever last had focus.
+With Adaptive, every root page except Live, and the See All, library, collection and studio or network pages pushed over them, sits on a backdrop in the colour of whatever last had focus.
 The Library tab holds every library with Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists, and each library opens on its own page.
 With a movie, series or mixed library, Choose for me opens a single suggestion from Library.
 While loading the first suggestion or finding another, it shows the same full-size loading dots as Home.
@@ -130,12 +130,12 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   While the carousel slides, the logo travels 30% further than its picture, the details line 23% and the overview 17%, the logo's shadow 10%, and a picture that is off-centre is drawn up to 8% smaller, so the text reads as nearer than the pictures.
   Nothing is moved at rest, and Reduce Motion turns this off.
   On Apple TV the spotlight artwork keeps to the image's middle band, moved only as far as keeping the subject's top in view needs, so the zoom into the full-screen detail backdrop barely moves the image.
-- With Theme Mode set to Adaptive (Apple TV only), one full-screen backdrop sits behind every root page (Home, Library and Calendar) in the colour of whatever last had focus, with the same shading and grain as Spotlight Only, whose Home backdrop is then off.
+- With Theme Mode set to Adaptive (Apple TV only), one full-screen backdrop sits behind Home, Library and Calendar (Live stays black) in the colour of whatever last had focus, with the same shading and grain as Spotlight Only, whose Home backdrop is then off.
   While the Spotlight has focus it takes the slide's saved tint and follows the slides as they turn; a poster, a Continue Watching or Next Up card (also when they're combined into one row) or a collection takes the main colour of the artwork the card shows, a landscape card's series backdrop or thumbnail included.
   Studios & Networks tiles and the tab bar don't change it, so moving from the Spotlight to Studios & Networks keeps the Spotlight's colour.
   The backdrop sits outside the pages, so changing tabs keeps the last colour until something new takes focus, and cards on detail pages and Search don't change it.
   The focused card's ring takes the same colour, brightened so it stands off the backdrop, and a detail page's episode cards, cast photos and trailers keep the colour the page was opened in (see [Apple TV Focus](apple-tv-focus.md)).
-  The pushed browsing pages are the exception: a library page, a collection's page and a studio's or network's page each open already in the colour on show instead of fading in from the black canvas, and their posters drive the colour while they are the page on show.
+  The pushed browsing pages are the exception: a row's See All page, a library page, a collection's page and a studio's or network's page each open already in the colour on show instead of fading in from the black canvas, and their posters drive the colour while they are the page on show.
   When Home shows and nothing has set a colour yet, such as just after Adaptive is turned on, it starts on the current slide's colour.
   Focus has to rest on a card for 200 ms before its colour is looked up, so moving quickly along a row does no colour work for the cards it passes; the look-up reads the bytes the card already downloaded, makes a 48-pixel thumbnail off the main thread, keeps nothing in the shared decoded-image cache, and is remembered for the session.
   Cards report focus with a plain call and only the backdrop observes the colour, so a focus move never rebuilds a page, row or card, and with Off or Spotlight Only the call returns before doing any work.
@@ -209,9 +209,7 @@ iPhone and iPad don't have the setting.
   BritBox mostly streams BBC and ITV series, and TMDb credits it with only a handful of its own, so its series come from its streaming list as well, and so do Crunchyroll's, as TMDb credits it with only a handful of the anime it streams.
   A service with several plans counts all of them (Peacock Premium and Premium Plus; Paramount+ Essential and Premium), BritBox and AMC+ count their Amazon, Apple TV and Roku channels where TMDb lists them, Crunchyroll and Hallmark+ count their other channels TMDb lists, and AMC also counts its own app.
   Hallmark's series come from Hallmark Channel and its films from Hallmark+.
-  Sony includes its Columbia Pictures, Sony Pictures Animation and TriStar labels, Walt Disney Pictures includes Walt Disney Animation Studios, DreamWorks includes DreamWorks Pictures, Warner Bros. includes Warner Bros.
-  Animation and Warner Bros.
-  Television, DC includes DC Films and DC Entertainment, and 20th Century Studios includes 20th Century Fox.
+  Sony includes its Columbia Pictures, Sony Pictures Animation and TriStar labels, Walt Disney Pictures includes Walt Disney Animation Studios, DreamWorks includes DreamWorks Pictures, Warner Bros. includes Warner Bros. Animation and Warner Bros. Television, DC includes DC Films and DC Entertainment, and 20th Century Studios includes 20th Century Fox.
   Only titles in the library are kept, matched by TMDb ID when the server lists one and otherwise by exact title and year; Silo list results don't currently include TMDb IDs.
   A brand needs six matches to appear.
 - All in Your Library has no cap.
@@ -424,7 +422,7 @@ Cached startup is intended to reduce waiting, but no before/after device benchma
 The tab bar hangs from the top edge of the screen like a notch and contains Search, Home, Library, Live, Calendar and the profile/settings avatar as available.
 Library replaces the earlier Movies, Series and For You tabs.
 It is always shown and can't be hidden, because it is the only way to the libraries and the personal lists.
-Calendar has its own show/hide eye in Settings > General > Tab Bar, outside the reorderable destinations, and when shown always sits just after Library, or after Live when that's on too.
+Calendar has its own show/hide eye in Settings > General > Customise Tab Bar, outside the reorderable destinations, and when shown always sits just after Library, or after Live when that's on too.
 It shares the profile setting with the iPhone and iPad Calendar tab.
 Live has its own eye in the same place, is off until it's turned on, shares its setting with iPhone and iPad in the same way, and sits between Library and Calendar.
 Its symbol is Apple's broadcast one, a dot with waves on both sides (`dot.radiowaves.left.and.right`), the same as on iPhone and iPad.
@@ -575,13 +573,14 @@ A request with no words is ignored, so it can't close a video or the screens you
 
 Use a short tap.
 A hold is handled by tvOS, which starts Siri; Vivid doesn't receive it.
-There are no spoken phrases: an earlier build registered "Search Vivid" as an App Shortcut, but saying it to Siri on an Apple TV did nothing, so it was removed.
+There are no spoken phrases on Apple TV: an earlier build registered "Search Vivid" as an App Shortcut, but saying it to Siri on an Apple TV did nothing, so it was removed.
 
 Validation so far: on 15 October 2026 the owner confirmed on an Apple TV 4K (3rd generation), tvOS 27.0, running a signed Release build of `83d8417`, that a short Siri press in Vivid brought up Apple's prompt and the spoken title opened Search with its results, and that "Search Vivid" spoken to Siri did nothing.
 The tap still worked on a Release build of `6fa8bd8`, after the phrases were removed.
 The `vivid://search` routing was also checked in the Apple TV 4K (3rd generation) simulator from Home, from an open Search, from a detail page, during playback and from a cold launch.
 The prompt and speech recognition are Apple's, and depend on Siri and Dictation being available for the Apple TV's language and region and on Settings → General → Dictation.
-Vivid receives only the resulting text. iPhone and iPad don't register the intent.
+Vivid receives only the resulting text.
+On iPhone and iPad the same intent is offered to Siri, Spotlight and the Shortcuts app instead (see [Widgets, Siri and Spotlight](app-design.md#widgets-siri-and-spotlight)).
 
 Library requests load seventy items at a time.
 Artwork retention uses a moving eight-row window that follows visible rows, falling back to current focus before visibility is known.
@@ -609,7 +608,7 @@ This does not modify any media-server backend.
 ## Live
 
 Live is an optional tab, off until it is switched on in Settings > General > Customise Tab Bar, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
-This section covers its Apple TV page; the channels, their timetables and the player are described with the code that owns them.
+This section covers its Apple TV page; the channels and their timetables are described in [Live channels](server-connections.md#live-channels), and the player in [Live's player](cores/vivid.md#lives-player).
 
 The page reads left to right, as time does.
 A poster stands top left, 270 by 405 points and as tall as the preview at the other end: the focused title's own, a movie's or a series'.
@@ -655,17 +654,17 @@ A press reads the channel from the server and opens its set-up in the same place
 Add to Live brings the guide back with the new row focused, its line drawn out of the now line as the line-up's cards land on it.
 Back returns from the set-up to the picker and from the picker to the guide.
 
-A channel with nothing to show still has its row and can take focus, with a few words in place of a title: Loading…, Couldn’t Load, Unavailable, Everything Watched or Nothing to Play.
+A channel with nothing to show still has its row and can take focus, with a few words in place of a title: Loading…, Couldn’t Load, Unavailable, All Watched or Nothing to Play.
 The words above the guide then explain, and a press on a channel that couldn't load tries again.
 With no channels the page says Nothing on yet, the now line fades out below the header and Add Channel has focus.
 
 The page is always black, whatever Theme Mode shows behind the other tabs, and Live never changes that backdrop's colour.
 The one focus box is dark glass with a 4-point rim: white, or with Theme Mode Adaptive the focused title's own colour, looked up from its poster through `TVAdaptiveAmbience.ringColour` and faded in over 0.9 seconds.
 The picker's tiles and the set-up's rows use the same colour.
-The box has to rest for 200 milliseconds before its title's backdrop, logo and colour are asked for, as on Home, so passing over titles starts no request; a logo already in memory shows at once.
+The box has to rest for 200 milliseconds before its title's poster, logo and colour are asked for, as on Home, so passing over titles starts no request; a poster or logo already in memory shows at once.
 
 Moving through the guide costs no layout.
-The guide is one UIKit view shared with iPad and the open iPhone Duo (`LiveGuideCanvas`) that draws only the titles on screen and half a screen either side, from a pool of labels that are drawn once and afterwards only moved.
+The guide is one UIKit view shared with iPad and the open iPhone Duo (`LiveGuideCanvas`) that draws only the titles on screen and up to a whole screen either side, from a pool of labels that are drawn once and afterwards only moved.
 Every word is white and takes its shade from its layer's opacity, so a focus change fades shades on the render server and draws no text.
 A step is one glide handed to the render server whole.
 Once a second the guide compares a few numbers; its words change once a minute, the now line's place every few seconds, and a row is touched when its title ends.
@@ -695,7 +694,7 @@ A symbol or a page without a pane leaves the room black, as do Off and Spotlight
 Wide pages such as Manage Servers and Addresses use a centred column.
 Home Cache is under Home and Settings has no search field on Apple TV.
 
-Diagnostics lists the reports kept on the Apple TV.
+Diagnostics opens with Latest Playback, the details of the last thing played, then lists the reports kept on the Apple TV.
 Send to Vivid sends them to the diagnostics relay, with a QR code as the fallback for emailing a summary; see [Diagnostics reports](app-design.md#diagnostics-reports).
 About contains the app version and build, the source commit, privacy, licences, Acknowledgements and Contact.
 TMDb attribution is in Acknowledgements, without a duplicate About-page block.
@@ -714,18 +713,20 @@ What to Hide and Hide Episode Titles Too sit under it, and dim and skip focus wh
 Hide on Home Too comes last, and dims and skips focus unless the menu is on All Unwatched.
 Skip Times holds Intro & Credit Skipper, which applies to every profile on this Apple TV.
 Subtitles includes Show Subtitles and opens Appearance on a separate page with a live sample.
+Appearance has SDR, HDR and Dolby Vision Brightness, then Font, Size, Colour, Outline and Outline Colour, the background's Style, Opacity and Colour, and Position.
+Everything but the brightness rows needs Custom Appearance on, and Outline Colour also needs Outline on (see [Settings and startup](app-design.md#settings-and-startup)).
 Playback and Subtitles read local preferences without loading server-managed player settings.
 
 Settings > Profiles ticks the signed-in account.
 On Who’s watching, the white ring marks the centre profile that has focus.
 General's Customise Tab Bar editor saves changes automatically and arranges only Home and Library with readable move controls, without a Pin Libraries section or Done button.
-Home and Library always show and can't be hidden; Calendar keeps its own show and hide control below them.
+Home and Library always show and can't be hidden; Live and Calendar keep their own show and hide controls below them.
 The saved menu still keeps its Movies, Series and For You entries for other clients: moving Library before Home puts Home after all of them, and they keep their own order.
 Its preview includes Search and Profile, which can swap ends without joining the main tab order, and Live and Calendar in their fixed places.
 The preview stays expanded above the controls and shows the first tab selected.
 It uses the same labels, dividers and notch as the main tab bar.
-Below the destinations, a Calendar section has its own eye, since Calendar isn't reordered with them; the crossed-out eye means Calendar is hidden.
-A Live section follows with an eye of its own, and hiding Live keeps its channels.
+Below the destinations, a Live section and then a Calendar section each have their own eye, since neither tab is reordered with them; the crossed-out eye means the tab is hidden.
+Hiding Live keeps its channels.
 Crash and problem reports are covered in Diagnostics.
 Home timing/geometry capture is opt-in through a developer launch argument, as described in the focus guide; local player stats remain available.
 The shared footer reads “© 2026 Vivid™”.
@@ -958,9 +959,9 @@ ATMOS appears only when the source default audio metadata identifies it, and CC 
 There are no Apple TV, Dolby or Atmos logos, SDH badges or AD badges.
 These hero changes apply only to tvOS.
 
-On both iOS and tvOS Home, episode thumbnails combine the watched tick and runtime in a bottom-left capsule, with resume progress alongside it, matching episode detail cards.
+On both iOS and tvOS Home, episode thumbnails carry the same status row as the episode detail cards: one pill in the bottom-right corner with the minutes left (the full runtime before the episode is started) or the watched tick alone, and the resume bar along the bottom edge.
 The iOS Home feed applies this through HomeStillCard, including Continue Watching and Next Up.
-Main poster cards and movie thumbnails retain their existing watched indicator without a runtime capsule.
+Poster cards keep their watched tick without a runtime, and a movie's landscape card carries the status row only in Continue Watching.
 
 A single-season series retains the released episode count, excluding future air dates; undated entries count only when a file is available.
 Movie and series skeletons share the loaded title, heading, synopsis, Starring and technical-row geometry.
@@ -1017,8 +1018,8 @@ Moving focus off the poster, opening something, pressing Back, leaving Vivid or 
 When nothing can play or the server doesn't answer, the series page opens instead.
 Play/Pause on films and episodes starts them as before.
 
-Poster, collection, episode, trailer and cast cards use native `.card` focus without custom scaling or focus borders.
-Trailer and cast captions sit outside the artwork buttons; cast portraits retain circular button borders.
+Poster, collection, episode, trailer and cast cards use native `.card` focus without custom scaling; the only border is the focus ring described in [Apple TV Focus](apple-tv-focus.md#current-tab-and-settings-ownership).
+Trailer and cast captions sit outside the artwork buttons, and cast portraits are 180 by 270 points.
 Resume progress is part of the native artwork label and moves with it.
 Marking a movie or episode watched hides the resume bar and removes Resume and Start Over, including when the action covers the episode’s season or series.
 If the server refuses the change, the page shows the progress from a refresh that arrived during the write when there is one, otherwise the progress from before the change.
@@ -1117,6 +1118,8 @@ These are a Mac's numbers, with nothing decoding video above the guide, and say 
 Read [focus ownership rules](apple-tv-focus.md) before changing navigation.
 Preserve series season/episode focus, context-menu restoration, and cancellation of obsolete artwork work.
 
+## People, sections and series menus
+
 Cast and crew filmography uses the same seven-across grid as the other catalogue grids, with shared title/year captions.
 The portrait at the top of a person's page is 200 by 300 points.
 Watchlist and Favourites no longer show Movie or Series pills on iOS or tvOS; the Filter menu's Show choice separates them instead.
@@ -1124,11 +1127,12 @@ Library’s secondary tabs scroll with Watchlist, Favourites and Collections.
 Person details reuse the active profile’s response cache while refreshing in the background; filmography and filter availability load alongside the person request.
 Missing biographies and photos still depend on server enrichment.
 
-Movie and series detail pages order the supporting sections as Trailers, Cast & Crew, More Like This and Media Information, omitting unavailable sections.
+Movie and series detail pages order the supporting sections as Trailers, Cast & Crew, More Like This, the movie's collection and Media Information, omitting unavailable sections; a series puts its episodes first.
 Their text is sized for the couch too: cast names are 24 points with 21-point roles and group labels, trailer titles are 25 points over a 21-point second line, and Media Information uses 30-point panel titles, 20-point labels, 26-point values and track titles and a 22-point file name.
 
 The season selector's menu ends with Mark Season Watched or Unwatched for the shown season.
-The series More menu has Shuffle after Start Over, and orders watched actions as Episode, Season, then Series, targeting the Play/Resume episode.
+The series More menu starts with Version, Start Over and the playback queue rows, then has Shuffle with Detail Pages on Original (Centre Stage has a button for it instead), the favourite action and, while the Live tab is on, Add to Live.
+Its watched actions are ordered Episode, Season, then Series, targeting the Play/Resume episode.
 It ends with Request More Seasons when the account's request source still takes a request for one of the series' seasons (see [Silo's own requests](server-connections.md#silos-own-requests-on-apple-tv-iphone-and-ipad)).
 Its season action changes that episode's season even while another season is selected; with no Play target it changes the selected season.
 Saving a favourite, watchlist or watched change reloads the page without changing its season.

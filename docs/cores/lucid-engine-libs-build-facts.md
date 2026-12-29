@@ -14,6 +14,8 @@ It extends [`lucid-engine-build-facts.md`](lucid-engine-build-facts.md), section
 >
 > **Status, 16 December 2026:** the pipeline no longer builds Little CMS, MoltenVK, shaderc or libbluray, and builds libplacebo without Vulkan, shaderc and Little CMS, because the engine's only video output needs no Vulkan ([Lucid Engine build](lucid-engine-build.md#what-the-engine-no-longer-builds)).
 > Their facts below stay as a record; `lucid.py check` no longer compares anything with them, and it compares libplacebo with its facts less what it no longer defines or imports.
+>
+> **Status, 23 December 2026:** the pipeline builds FreeType 2.14.3 since release `0.5.1`, so the FreeType 2.12.1 facts below are a record too; `engine/config/expected-libs/freetype.txt` holds what the newer version ships.
 
 ## 0. Evidence and conventions
 

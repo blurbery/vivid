@@ -28,17 +28,53 @@
 
 ---
 
-I’m building Vivid as an open-source media app for iPhone, iPad and Apple TV.
-Connect your own media server and browse and watch your library across your Apple devices.
+<p align="center">
+  <a href="https://vividapp.co"><img src="docs/images/vivid-devices.webp" width="860" alt="Vivid's Spotlight on Apple TV, iPad and iPhone"></a>
+</p>
+
+Vivid turns the movies and series on your own Silo, Emby or Jellyfin server into an app that feels at home on your Apple devices.
+It's free, open source and built natively in SwiftUI, with its own player.
+
+**[Get Vivid free on the App Store](https://apps.apple.com/app/id6809770754)** for iPhone, iPad and Apple TV.
+If you like it, a star on GitHub helps other people find it.
 
 > [!NOTE]
-> Vivid is free on the [App Store](https://apps.apple.com/app/id6809770754) for iPhone, iPad and Apple TV.
-> It's still in active development and the source is public.
-> TestFlight beta builds are now only available to [GitHub Sponsors](https://github.com/sponsors/blurbery).
+> You need your own Silo, Emby or Jellyfin server, and a device on iOS 18, iPadOS 18 or tvOS 26, or later.
+> Vivid doesn't sell or supply anything to watch.
+
+## What you get
+
+<table width="100%">
+  <thead>
+    <tr><th align="left">Feature</th><th align="left" width="10000">What it does</th></tr>
+  </thead>
+  <tbody>
+    <tr><td nowrap><strong>A Home that's yours</strong></td><td>A full-screen Spotlight, Continue Watching and Next Up, with rows you choose and put in order</td></tr>
+    <tr><td nowrap><strong>Its own player</strong></td><td><a href="docs/playback/README.md">Lucid Engine</a> plays 4K, HDR10 and Dolby Vision, styled and image subtitles, chapters and multichannel audio, with Dolby Atmos from Dolby Digital Plus on equipment that supports it</td></tr>
+    <tr><td nowrap><strong>Skip the intro</strong></td><td>Optional skips for intros, recaps and credits, then a countdown to the next episode</td></tr>
+    <tr><td nowrap><strong>Downloads</strong></td><td>Save movies and episodes to your iPhone or iPad to watch offline, when your server allows it</td></tr>
+    <tr><td nowrap><strong>Watch together</strong></td><td><a href="docs/playback/README.md#prism">Prism</a> keeps you in step with friends over SharePlay, even when they use a different server</td></tr>
+    <tr><td nowrap><strong>Trailers and tracking</strong></td><td>Trailers and TMDb ratings are built in, and you can connect <a href="docs/plugins.md">MDBList, Simkl, Trakt and OpenSubtitles</a></td></tr>
+    <tr><td nowrap><strong>Calendar and requests</strong></td><td>See when the next episode of your shows is out, and request what's missing through Seerr or Silo</td></tr>
+    <tr><td nowrap><strong>Made for each device</strong></td><td>Voice search and Top Shelf on Apple TV, widgets and Picture in Picture on iPhone and iPad, and a layout for <a href="docs/app-design.md#iphone-duo">iPhone Duo</a></td></tr>
+    <tr><td nowrap><strong>Set up once</strong></td><td>Your accounts, profiles and Home sync through your <a href="docs/server-connections.md#private-icloud-account-sync">private iCloud</a>, with optional PINs</td></tr>
+  </tbody>
+</table>
+
+### In the beta now
+
+These are finished in the source and TestFlight builds, and will reach the App Store with a later version:
+
+- **Live**, an experimental tab that turns your collections, series, studios and people into channels that are always on.
+- **Centre Stage**, a new look for the Spotlight and detail pages on Apple TV.
+- **Episode lists**, with trailers, cast and details in tabs.
+- **Share links** that open a movie or series on whichever server the other person uses.
+- **One-tap sign-in** to Silo over Tailscale, when your server offers it.
+- **Dutch**, Vivid's seventh language.
 
 ## Server support
 
-Vivid connects to your existing media server for your library, artwork and playback.
+Vivid connects to the server you already use for your library, artwork and playback.
 
 <table width="100%">
   <thead>
@@ -51,59 +87,33 @@ Vivid connects to your existing media server for your library, artwork and playb
   </tbody>
 </table>
 
-Vivid's encrypted private iCloud vault can sync saved server accounts, login sessions, optional Vivid PINs, profile order, shared preferences and saved Home rows across iPhone, iPad and Apple TV.
-It also syncs Emby and Jellyfin watchlists and the Seerr, MDBList and OpenSubtitles credentials Vivid manages for each account and profile.
-Deleting a saved account records that deletion so an older device cannot add it back.
-Downloads, artwork caches, playback and subtitle preferences stay on the device; watched and resume state remains owned by the connected media server.
-[Silo can sync MDBList, Simkl and Trakt](docs/plugins.md#when-your-silo-server-syncs-them) across all the apps and devices that use the same viewing profile.
-When Vivid handles the connection itself, Simkl and Trakt sign-ins stay on each device.
+A few features depend on the server; see [what works with each one](docs/server-connections.md#current-support).
 
-## Apple TV
+## Get started
 
-I’ve built the TV experience around a configurable Home spotlight, local Home metadata caching, a Library tab for your libraries and saved lists, and saved server accounts with optional profile PINs.
-Search uses seven posters across the available width, and a short press of the Siri button anywhere in the app searches by voice.
-TV cards share consistent title and year captions.
-Detail pages include TMDb trailers and ratings, server-only More Like This, compact playback selections and a Start Over menu when you long-press Resume.
-The [Apple TV guide](docs/apple-tv-browsing.md) covers the current behaviour and validation status.
+1. Install Vivid from the [App Store](https://apps.apple.com/app/id6809770754).
+2. Choose Silo, Emby or Jellyfin and enter your server's address.
+3. Sign in with your password, or use Emby Connect, Jellyfin's Quick Connect or Silo's Device Sign-In.
 
-## iPhone and iPad
-
-The mobile app uses a configurable glass tab bar, a looping Home spotlight and local Home metadata caching.
-The Library tab holds a row of your libraries, which you can rearrange, above Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists, and Calendar shows upcoming episodes of your shows and what's coming soon.
-Live is an optional tab, off until you turn it on in Settings > General > Customise Tab Bar.
-It turns your collections, series, studios and people into channels that are always on, with a guide and a preview, on iPhone, iPad and Apple TV.
-Search and Settings are full-screen pages with slide-up/down transitions, portrait on iPhone and rotatable on iPad and the iPhone Duo's inner screen.
-Movie, series and actor details open full-screen on iPhone and iPad, staying above Search during playback. iPhone details use interactive zoom transitions, with X to close and Back from actor pages.
-Movie and series pages show aligned video/file and audio information.
-The player offers five quality choices with a one-time lower-bitrate reload for the capped modes.
-On iPhone Duo, Vivid uses both screens, the side status bar and the half-folded position; see [iPhone Duo](docs/app-design.md#iphone-duo).
-The [app design guide](docs/app-design.md#iphone-and-ipad-layout) covers the layout and device-testing limits.
-
-## Playback
-
-Playback on Apple TV, iPhone and iPad is powered by **Lucid Engine**.
-Vivid keeps its own controls, episode countdown, subtitles and optional intro, recap and credits skips.
-Detail pages quietly play a title's theme song from your server, which you can turn off or turn down in Settings.
-See the [playback guide](docs/playback/README.md) for audio preferences and current device coverage.
+Stuck? The [support page](https://vividapp.co/support) has quick answers, and the [Vivid Discord](https://discord.gg/3jcxk3vJ4X) is the best place to ask.
+The [documentation](docs/README.md) covers every feature in detail.
 
 ## Languages
 
-Vivid follows your device's language, or you can pick one for Vivid in Settings > General > Language.
-See the [supported languages](docs/localisation.md#supported-languages) and how they work with your server's own text.
+Vivid follows your device's language, or you can pick one in Settings > General > Language.
+See the [supported languages](docs/localisation.md#supported-languages).
 
 **[Help translate Vivid](https://translate.vividapp.co)**: sign in with GitHub, look through Vivid's screens in your language and fix anything that sounds wrong.
 The translations were made with AI help and haven't been reviewed by native speakers yet, so corrections are very welcome.
 You can request a new language there too.
 
-## Plugins
+## Get involved
 
-TMDb is built in and brings trailers, ratings, Studios & Networks and collection rows, with nothing to set up.
-You can sync your watchlist both ways with MDBList, Simkl's Plan to Watch or Trakt.
-Vivid's own sync sends movies and episodes you finish or mark as watched once your server confirms them.
-It doesn't import watched history or resume points.
-When Silo handles sync, your server settings decide what it shares.
-OpenSubtitles finds and downloads subtitles from a movie or episode page, or while you watch.
-The [plugins guide](docs/plugins.md) shows how to set each one up and what you get.
+You don't need to write code to help:
+
+- **Found a bug or have an idea?** [Open an issue](https://github.com/blurbery/vivid/issues/new/choose).
+- **Want to build it or send a fix?** The [contributing guide](CONTRIBUTING.md) takes you from a clone to a running app.
+- **Want to see what's changed?** Every version is listed under [Releases](https://github.com/blurbery/vivid/releases).
 
 > [!IMPORTANT]
 > **Yes, Vivid is built with AI.**
@@ -112,20 +122,13 @@ The [plugins guide](docs/plugins.md) shows how to set each one up and what you g
 > I read over some of the code but not every line, so the checks matter.
 > Pull requests run automated tests and usually get a CodeRabbit review, and each one says which AI tool was used.
 
-## Updates
-
-App changes released from `main` get a semantic version.
-Documentation-only and housekeeping updates do not create releases.
-Release titles are just the version number, with dot points underneath saying what changed.
-The full rules are in the [release docs](docs/release/versioning.md).
-
 ## Support
 
 Join the [Vivid Discord](https://discord.gg/3jcxk3vJ4X) to get help, share feedback and follow the project.
 Feel free to invite anyone who might enjoy Vivid.
 
 If you'd like to support Vivid's development, you can sponsor me on [GitHub Sponsors](https://github.com/sponsors/blurbery).
-Sponsors also get access to TestFlight beta builds.
+Sponsors on $10 a month or more also get TestFlight beta builds.
 Testing the app, reporting issues and spreading the word helps a lot too.
 
 ## Sponsors

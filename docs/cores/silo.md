@@ -601,7 +601,7 @@ On 9 December 2026 Vivid with Lucid Engine `0.2.0` streamed over the direct path
 The engine loaded, enrolment was accepted, Silo's plans came back `direct` and played (a server remux on iPhone, the original file on Apple TV), a seek on iPhone stayed on the direct path, and Silo's Network Access page listed each simulator under Connected devices.
 Turning the switch off withdrew the enrolment, the next title played over the regular path, and Silo then listed no device.
 An Emby account on the same simulator made no direct-connection request and recorded nothing.
-Not yet verified: any physical device, other NAT types and other Silo servers, a signed build with the framework embedded, App Store Connect's acceptance of the framework's privacy manifest and its `_execve` import, memory use beside Lucid's buffer on an Apple TV HD or an older iPhone, and whether the engine's probes of the server's own LAN addresses bring up the Local Network prompt.
+Not yet verified: any physical device, other NAT types and other Silo servers, memory use beside Lucid's buffer on an Apple TV HD or an older iPhone, and whether the engine's probes of the server's own LAN addresses bring up the Local Network prompt.
 
 ## Prism
 
@@ -641,6 +641,8 @@ A series with an empty or unknown status shows no label.
 
 Silo's own media requests need a v2 Silo server with requests turned on; see [Silo's own requests](../server-connections.md#silos-own-requests-on-apple-tv-iphone-and-ipad).
 
+When a shared link opens a title on iPhone or iPad, Silo also lets it start on an Apple TV that has Vivid open; see [Where to Watch](../server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad).
+
 Theme music on detail pages needs a v2 Silo server; on a v1 server pages stay silent.
 [SiloThemeMusic](../../iosApp/iosApp/Networking/SiloThemeMusic.swift) reads `themes` from the page's own v2 item detail, where Silo has already applied inheritance (season, then series), and picks the first song.
 It plays only when the theme capabilities say `available` and don't refuse the profile, an answer kept for five minutes per account and profile.
@@ -659,7 +661,7 @@ The source names above are retained implementation identifiers.
 Defining the core in documentation does not rename or refactor these files.
 
 The iPhone/iPad saved-account flow now uses the same Silo session-restoration path as TV.
-Saved Silo accounts and sessions can move through Vivid’s private iCloud vault, along with profile order, shared preferences and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
+Saved Silo accounts and sessions can move through Vivid’s private iCloud vault, along with profile order, shared preferences, Live's channels and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
 Media-server passwords, playback/subtitle preferences, downloaded media and metadata caches stay out of it.
 Silo v2 can [manage MDBList, Simkl and Trakt connections](../server-connections.md#trackers-a-silo-server-syncs-itself) for each viewing profile.
 Those connections stay on Silo and apply across apps.

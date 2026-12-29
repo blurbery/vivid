@@ -5,7 +5,9 @@
 
 ---
 
-Vivid's own build pipeline for Lucid Engine's media libraries. It builds every library the engine links, from libmpv and FFmpeg down to FreeType and uchardet, from their upstream sources with Vivid's patch series, and checks every result against the recorded configuration of today's binaries. Nothing comes from a third-party build repository: the scripts, pins and patches all live in [`engine/`](../../engine). The only prebuilt code in the engine is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives (see [libdovi](#libdovi)).
+Vivid's own build pipeline for Lucid Engine's media libraries. It builds every library the engine links, from libmpv and FFmpeg down to FreeType and uchardet, from their upstream sources with Vivid's patch series, and checks every result against the recorded configuration of the previous engine's binaries.
+In this guide "today's engine", "today's binaries" and the "Today" column mean that previous engine, which Vivid linked before release `0.1.0`.
+Nothing comes from a third-party build repository: the scripts, pins and patches all live in [`engine/`](../../engine). The only prebuilt code in the engine is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives (see [libdovi](#libdovi)).
 
 > [!IMPORTANT]
 > Both platform specs pin release [`0.5.2`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.2) of the Swift package, built from upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)).
@@ -193,8 +195,9 @@ cc -std=c11 -Wall -Wextra -Werror -I "$MPV/include" engine/tests/audio_speed_vec
 
 The video output patches add their modules first (`0020` to `0024`, which `meson.build` does not build yet) and the output itself last (`0025`), which adds them all to `meson.build`.
 Later changes to the output follow it, the subtitle brightness (`0026`) and the single subtitle flush at a reset (`0027`).
-Vivid's own patches for the AVFoundation video and audio outputs, Dolby Vision and the other kept behaviour are written from the [patch specification](../playback/lucid-engine-patch-spec.md), in these number ranges: audio output mpv 0010 to 0019 (all ten, including the E-AC-3 carrier rate, the output-chain wake and the `audio-spdif` write that leaves the decoder as it is), video output mpv 0020 to 0039 (0020 to 0027 so far), decoder work mpv 0040 to 0049 (0040 so far) and FFmpeg 0010 to 0029 (0010 to 0012 so far), and the audio clock in mpv 0050.
+Vivid's own patches for the AVFoundation video and audio outputs, Dolby Vision and the other kept behaviour are written from the [patch specification](../playback/lucid-engine-patch-spec.md), in these number ranges: audio output mpv 0010 to 0019 (all ten, including the E-AC-3 carrier rate, the output-chain wake and the `audio-spdif` write that leaves the decoder as it is), video output mpv 0020 to 0039 (0020 to 0027 so far), decoder work mpv 0040 to 0049 (0040 so far) and FFmpeg 0010 to 0029 (0010 to 0012 so far), and later audio fixes from mpv 0050 (0050 to 0053 so far).
 libass takes upstream changes as `0001` to `0009` and Vivid's own from `0010`.
+FFmpeg's two upstream fixes are `0003` and `0004`.
 
 Each part was written on its own implementer branch, against the pristine source with the patches already on the pipeline branch, and the three were then merged into one series per library. Only one hunk needed regenerating: the `meson.build` hunk of `0025`, which follows the audio output's `meson.build` additions in the merged series and so moved from line 1525 to line 1532. Its content is unchanged, and the merged tree is identical to applying the original `0025` after the audio output patches. Every prefix of every series applies to the pristine source with `patch -p1 -F0` without offsets, fuzz or leftover files, and changes exactly the files its patches name.
 
@@ -323,7 +326,7 @@ Timings on the `macos-26` runners (run 38425539055), when the pipeline still bui
 
 ## libass
 
-libass 0.17.5 is built for every slice with four patches, against the FreeType, FriBidi, HarfBuzz and libunibreak built here (see [Dependencies](#dependencies)). Unpatched upstream draws subtitles with the same pixels as today's engine, but a parity check found it costs more on every frame:
+libass 0.17.5 is built for every slice with four patches, listed in [Patch series](#patch-series), against the FreeType, FriBidi, HarfBuzz and libunibreak built here (see [Dependencies](#dependencies)). Unpatched upstream draws subtitles with the same pixels as today's engine, but a parity check found it costs more on every frame:
 
 - an unchanged sign with a vector clip, and an unchanged SubRip line drawn with a background box (`BorderStyle` 4), are rebuilt into new image buffers on every frame, and libass compares images by buffer, so it reports a change on every frame and the video output re-renders and re-enqueues the same subtitles;
 - for a static event with a character that no font can provide (no font covers it, or the suggested font file cannot be opened), font fallback is searched again on every frame;
@@ -591,7 +594,7 @@ Compilers come from the selected Xcode (`/usr/bin/clang`). Every library gets th
 | Vulkan, MoltenVK, shaderc and Little CMS | MoltenVK, shaderc and Little CMS linked; Vulkan enabled in FFmpeg, libplacebo and mpv | none of them built; Vulkan disabled everywhere | Vivid's only video output, `avfoundation`, uses no Vulkan |
 | libbluray | linked, with `-Dlibbluray=enabled` in mpv | not built; `-Dlibbluray=disabled` | Vivid plays no Blu-ray discs, folders or images |
 | FFmpeg and libdovi | `-I` and `-L ... -ldovi` for a Dolby Vision patch | the same, from the `dovi.pc` of the libdovi built here, through `CFLAGS` and `LDFLAGS` only | Vivid's Dolby Vision patch (`0011`) calls libdovi; FFmpeg's configure has no libdovi switch, so the configure line is unchanged |
-| libass | three performance patches | upstream commit `057a5334`, upstream pull request #951 and Vivid's patch `0010` | Upstream changes and Vivid's own patch instead of third-party ones, for today's change reports, pixels and fonts (see [libass](#libass)) |
+| libass | three performance patches | upstream commit `057a5334`, upstream pull request #951 and Vivid's patches `0010` and `0011` | Upstream changes and Vivid's own patches instead of third-party ones, for today's change reports, pixels and fonts (see [libass](#libass)) |
 | dav1d | third-party prebuilt | built from source, same options | Part of this pipeline |
 | libdovi | third-party prebuilt: a Rust nightly of December 2025 with `-Zbuild-std`, `-Cpanic=abort`, cargo-c unpinned, crates not locked | built from source: Rust 1.98.0 stable with its prebuilt standard library, cargo-c 0.10.25, locked and vendored crates, `-Cpanic=unwind` and Vivid's patch | Pinned and reproducible; a malformed RPU no longer ends the app (specification 5.13) |
 | libdovi slices | arm64e (tvOS device) and x86_64 (simulators) as well | arm64 only | As for the other libraries |
@@ -866,7 +869,7 @@ Before publishing, a test app with the run's `tvos-arm64` slice played AAC and D
 - **Audio output:**
   - `Libmpv` contains all 28 frozen log formats of the audio output that the pipeline checks (25 up to release `0.3.0`, the two stall lines of mpv `0017` and the time-control line of mpv `0018`), each with its trailing newline, and the standalone `falling back to PCM` with a NUL straight before it.
     The check also runs on a copy of `Libmpv` without that NUL and must reject it.
-    Not every one of the 28 is a line Vivid reads: the stall warning and the time-control line are not consumed today (engine 2.9).
+    Not every one of the 28 is a line Vivid reads: the stall warning is not consumed today (engine 2.9).
   - The option names `manage-audio-session`, `compressed-anchor-start` and `compressed-hold` (each followed by a NUL) and `compressed-lead`, and Vivid's markers `first start recovery after` and `trace edge %s`.
     `max-lookahead` (followed by a NUL) is in both tvOS slices and absent from both iOS slices.
   - `Libmpv` references `_AVSampleBufferAudioRendererOutputConfigurationDidChangeNotification` and contains the selectors `setDelaysRateChangeUntilHasSufficientMediaData:` and `setSupportsMultichannelContent:error:`.
@@ -911,6 +914,17 @@ It packaged 23 zips, those 22 and `VDC.xcframework.zip`, identical when packaged
 Run 49038915059 (`macos-26`, Xcode 26.6) at `54c023b`, the merge of pull request #408 that added FFmpeg's `alimiter` and `acompressor` filters, failed its first attempt only because the libass host test job could not upload its report (`Failed to CreateArtifact: Unable to make request: ENOTFOUND`) after its scenarios had passed, so packaging was skipped.
 Its second attempt, a re-run of every job on 15 December 2026 (UTC), passed every job, and release `0.3.0` was published from it.
 Each slice passed 685 of 685 checks and the same decoder test counts as above, and it packaged 23 zips, identical when packaged twice.
+
+Run 51874389643 (`macos-26`, Xcode 26.6) at `55440230`, the run release `0.5.2` was published from, passed every job:
+
+| Job | Result |
+| --- | --- |
+| Each of the four slices | 542 of 542 checks (fewer than above since the [smaller build](#what-the-engine-no-longer-builds)); 264 audio output vectors, none failed; decoder tests: 534, 199,060 and 8,463 checks (2,034 of them in the 13.2 scenarios), none failed |
+| Video output tests (`ios-arm64-simulator`) | 1,958 cases, all passed |
+| libdovi C API test | 19,381 cases; 14 of 14 checks |
+| libass host tests | 82 scenarios through the five builds; 10,862 scenario checks and 5 of 5 test checks |
+| Silo direct engine | `pipeline_tests.py` 40 tests; `test-silodirect` 64 of 64 checks, 51 of them end to end; `build-silodirect` 102 of 102 checks, every slice importing exactly the recorded symbols |
+| Packaging | 19 xcframework zips, `VDC` among them, identical when packaged twice |
 
 ### Silo direct engine results
 
@@ -962,12 +976,13 @@ The app bundle's file list otherwise matched a build against release `0.1.0`.
 
 ## Still to do
 
-- `VDC` on a device and through other NATs, and a signed archive of Vivid with the framework and its App Store Connect upload, which is what shows whether Apple accepts the privacy manifest's reasons and the `_execve` import.
-  None of these has been done; streaming from a real Silo server over the direct path has been checked on the iPhone and Apple TV simulators ([Silo](silo.md#what-is-and-isnt-verified)).
+- A recorded result for `VDC` on a device and through other NATs.
+  Signed builds with the framework are on the App Store and TestFlight, so Apple accepts its privacy manifest's reasons and the `_execve` import.
+  Streaming from a real Silo server over the direct path has been checked only on the iPhone and Apple TV simulators ([Silo](silo.md#what-is-and-isnt-verified)).
 
-- The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0026`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`).
+- The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`, `0051` to `0053`), the video output (mpv `0020` to `0027`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`).
   The patches pass the host tests and ship in release `0.4.0`, apart from mpv `0026`, which ships in `0.5.0`, and mpv `0027`, `0051` and `0052`, FFmpeg `0003` and `0004` and libass `0011`, which ship in `0.5.1`, and mpv `0053`, which ships in `0.5.2`.
-- mpv `0017` ships in `0.4.0` and passes 243 of the 255 host vectors, including all 140 from `0.3.0`.
+- mpv `0017` ships in `0.4.0` and passes 243 of that release's 255 host vectors, including all 140 from `0.3.0`.
   Its device checks are 76 to 88 (engine 14.2): a whole film on iPhone, interruptions, route loss, slow route changes, HDMI changes, a parked clock on a route that is not changing, AirPlay unchanged, background and Picture in Picture (telling a latched system pause, where the watch does nothing, from an unlatched park, where it asks for rate 1), the end of a title, the interruption notification on iOS and tvOS 27, a clock that jumps, whether a time-jumped notification follows the watch's own rate-1 request, and a route change followed by ordinary playback.
   The fallback after engagement needs positive evidence from a player the sink has seen play since the last event (every clock that can be read still for a stall time after the request, and a player that does not report playing), and a tail parked at the end of a stream gets one request and is never reloaded or read for mpv.
   The device checks need the app's separate playback hold for interruptions and lost personal outputs.
@@ -978,7 +993,7 @@ The app bundle's file list otherwise matched a build against release `0.1.0`.
   Across 1,500 generated host scenarios the sink's player calls and log lines are the same as with `0017` alone, apart from the new line.
   Its line count comes from the build host only: six lines for a title with a pause, a seek and its end, through a host libmpv and the real `AVPlayer` on macOS (engine 3.4.15).
   Its device check is 89 (engine 14.2).
-  The app does not read the line yet.
+  The app reads the line for the latest-playback report only.
 - mpv `0019` ships in `0.4.0`.
   On a macOS host build of libmpv, the picture's hold after an `audio-spdif` write on an AAC title fell from 3.8 s to the 0.05 to 0.2 s seen without a write.
   AC-3 and E-AC-3 titles behaved the same with and without the patch.

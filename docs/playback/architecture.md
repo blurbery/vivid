@@ -68,6 +68,8 @@ Search checks the root router’s sign-in state and presents the player through 
 A SharePlay load releases any pending local selection, even when the group starts the same title.
 A failed Silo route replacement releases the reservation on terminal failure, and Retry uses the queued title’s own resume point.
 
+A [Live channel](../cores/vivid.md#lives-player) takes the place of the queue, Shuffle and the series order: `PlayerProgramme` tells the same player what follows, and the queue waits.
+
 ## Loads and lifecycle
 
 A streamed start from a Home card begins where the server's fresh answer for the item says, even when the card shows an older or newer position.
@@ -283,7 +285,7 @@ Background refreshes trigger no haptics.
 
 Mobile controls remain Vivid-owned.
 Quality, Audio, Subtitles, Song, Chapters and More use scrollable anchored popovers.
-More holds Speed, Sleep Timer and Stats, and the Subtitles popover holds Subtitle Delay while a subtitle is on; see [iPhone and iPad controls](README.md#iphone-and-ipad-controls).
+More holds Speed, Queue, Sleep Timer, Continue on another device, Watch with Prism and Stats, and the Subtitles popover holds Subtitle Delay while a subtitle is on; see [iPhone and iPad controls](README.md#iphone-and-ipad-controls).
 An open popover pins the controls; their presentation host remains mounted during buffering and quality reloads so taps, scrolling and sheets retain a live owner.
 Rotate, Lock, PiP and AirPlay each keep a round glass button; the iPhone Duo has no Rotate button.
 On the iPhone Duo's cover screen the controls layer, the Skip Intro and Skip Credits buttons and the loading dots run under the side status strip; the top row always stays beside the strip, and the bottom rows do when the camera is at their end of it; see [iPhone Duo](../app-design.md#iphone-duo).
@@ -750,6 +752,7 @@ If the device is streaming from the same server at that moment, the server's now
 Completion is separate for every movie and episode: reaching 90% of the duration, reaching a valid credits marker, or a verified natural end marks the item watched however little of it was watched.
 A credits marker only counts when it starts in the second half of the file.
 Seeking does not add a from-start requirement.
+A title on a Live channel also needs at least half of it to have played at full screen (`PlayerViewModel.hasWatchedHalfAtFullScreen`), and its position is never sent.
 Completion latches for the current item without stopping playback or triggering Next Up.
 Selected-file credits are preferred; the loaded credits Skip Credits uses apply when the file has none or its own can't count.
 Missing or invalid markers fall back to the percentage rule.

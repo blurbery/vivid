@@ -115,7 +115,7 @@ Decide which focus model the control should use, then remove the other one.
 
 ## Current tab and Settings ownership
 
-Home, Library and Calendar are direct root tabs.
+Home, Library, Live and Calendar are direct root tabs; Live and Calendar show only while they're turned on.
 Library has a row of library cards above its Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, and Calendar exposes Upcoming and Trending.
 Choose for me is a native button beside the Library filters, leaving the path from the library cards up to the top menu clear.
 On the Library root page, Choose for me, Filter and A–Z show the same focus outline as the sub-tabs without growing or moving.
@@ -170,7 +170,7 @@ Media cards across Home, Search, Library, library pages and detail pages use Swi
 The system owns their focus lift, shadow and animation; cards add no custom focus scale or shadow, and the only border is the focus ring described below.
 The library cards in Library's row and in its arrange grid are the exception: they draw their own focus, growing and lifting on a shadow with no system card platter, so only the focus ring shows around a card while it rocks in the grid.
 A picked-up card grows a little more.
-Some cards also draw a 4-point focus ring inside their button label, so it moves with the lift: every card in Home's rows (Continue Watching and Next Up included), Home's Collections row and the Collections grid, the Studios & Networks tiles, Library's library cards, the posters on the Library tab's own grid and on a library, collection, studio or network page, and on detail pages the episode cards, cast photos, trailers, More Like This and a movie's collection rail.
+Some cards also draw a 4-point focus ring inside their button label, so it moves with the lift: every card in Home's rows (Continue Watching and Next Up included), Home's Collections row and the Collections grid, the Studios & Networks tiles, Library's library cards, the posters on the Library tab's own grid and on a See All, library, collection, studio or network page, and on detail pages the episode cards, cast photos, trailers, More Like This and a movie's collection rail.
 On a native card the ring has the system card's 16-point continuous corners, since the `.card` style clips its label to them and would shave a ring drawn at the artwork's 12 points.
 Trailer cards set an 18-point border shape, so their ring uses 18; library cards have no system platter, so theirs keeps the artwork's corners.
 The ring is white on the black canvas, and while Theme Mode Adaptive shows a colour it takes that colour's hue at full brightness with the saturation held back, so it stands off the dark backdrop of the same hue.
@@ -224,7 +224,7 @@ The countdown pauses until the selected card actually reaches the centre.
 
 The top menu remains a native upward destination while browsing the spotlight, then resumes its row-boundary suppression when entering lower rows.
 Spotlight Up uses native movement without an additional manual menu-focus request.
-The whole top bar declares the selected page tab as its default focus destination for user-initiated entry, so Up returns to Home, Library or Calendar rather than whichever utility is closest.
+The whole top bar declares the selected page tab as its default focus destination for user-initiated entry, so Up returns to Home, Library, Live or Calendar rather than whichever utility is closest.
 Until focus has rested in the bar for about a quarter of a second, the selected tab is also the bar's only focusable item, so a touch surface swipe up lands on it exactly as a click does and cannot angle or carry across to Search or Settings.
 When a root page is scrolled more than about 60 points from its top and the bar has no focus and no tab opening, the notch tucks down to the current tab's symbol.
 It opens again when the bar takes focus (for example on Menu) or the page returns to its top, so tucking needs no focus handling of its own (see [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages)).
@@ -327,8 +327,8 @@ tvOS Home hydrates its snapshot immediately.
 [Home refresh](server-connections.md#home-refresh) defines entry, provider-specific timers and deferred updates while Home is hidden.
 Unchanged rows and snapshots are not republished or rewritten.
 The unused row warmer and unreachable personal-root shell have been removed.
-The tvOS bar supports Search, Home, Library, Calendar and Settings/Profile only.
-Library is always shown and can't be hidden.
+The tvOS bar supports Search, Home, Library, Live, Calendar and Settings/Profile only.
+Library is always shown and can't be hidden; Live is off until it's turned on.
 Music, library shortcuts, Recommended library landings and their dropdown focus machinery are removed, including their tvOS customisation options.
 Shared saved menu data remains compatible with other clients.
 The saved menu keeps its Movies, Series and For You entries, and the first of them marks where Library sits in the bar.
@@ -342,7 +342,7 @@ Display-link timing measures app callbacks, not GPU presentation time.
 Without the launch argument, the diagnostic observers remain inactive.
 
 Vivid's page canvas is solid black on iPhone, iPad and Apple TV, as described in [App Design](app-design.md#appearance).
-On Apple TV, Theme Mode can cover the black canvas with a colour backdrop: Spotlight Only covers Home's first screen in the spotlight's colour when Home has a spotlight, and Adaptive covers every root page, and the library, collection and studio or network pages pushed over them, in the colour of whatever last had focus (see [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight)).
+On Apple TV, Theme Mode can cover the black canvas with a colour backdrop: Spotlight Only covers Home's first screen in the spotlight's colour when Home has a spotlight, and Adaptive covers every root page except Live, and the See All, library, collection and studio or network pages pushed over them, in the colour of whatever last had focus (see [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight)).
 Neither takes focus, and Adaptive's colour follows focus without changing it.
 The shared canvas sits behind `ContentView`, outside the routed subtree and tab transitions, and is available before profile selection.
 Theme Mode changes preserve native focus targets, artwork effects and the 200 ms tab content crossfade.
@@ -426,7 +426,7 @@ During a selection one click of Left or Right can reach the timeline as a window
 A move command with no press behind it, as a swipe sends, counts on its own.
 Keep both handlers and send any new selection step through the filter.
 
-Settings' Reopen Vivid and Reset Custom Appearance? alerts use `tvSystemAlert`, which presents a `UIAlertController` directly.
+Settings' Reopen Vivid, Reset Custom Appearance?, Delete All Reports? and Remove this address? alerts use `tvSystemAlert`, which presents a `UIAlertController` directly.
 In Settings on tvOS 27, SwiftUI's `.alert` left the focused button's label white on its white platter, and changing the alert's UIKit tint or forcing a dark appearance didn't fix it.
 UIKit's own alert looks the same and turns the focused label dark itself.
 My Requests' Cancel Request? confirmation and the incoming playback handoff prompt on Home use `tvSystemAlert` on Apple TV for the same reason.
@@ -544,6 +544,8 @@ Swipes on the clickpad, a physical Siri Remote and Apple TV, VoiceOver itself, a
 - Focus Cookbook sample (WWDC23, "The SwiftUI cookbook for focus"):
   https://developer.apple.com/documentation/swiftui/focus-cookbook-sample
 
+## Series episodes
+
 Episode cards bind the rail’s existing `FocusState` directly to their native button.
 The button also owns its accessibility description and context menu; separate captions do not hide or replace its activation action.
 
@@ -563,6 +565,8 @@ The separate season and episode pages' Try Again hands focus to the rail's first
 Once any of these buttons has had focus, Play no longer claims focus when its episode arrives, so the page stays on the shelf.
 The owner checked these hand-overs on the Apple TV simulator, before a failed season's button changed from Load Season to Try Again under a message.
 
+## Settings and setup pages
+
 Settings has one profile panel above four category groups.
 The same white highlight marks the focused row in each group.
 On split pages the list on the right is 1,015 points wide.
@@ -577,7 +581,7 @@ A dependent control such as Boost Level stays visible but skips focus while disa
 In an inline field, the native text field takes focus and carries the row’s accessibility label and hint.
 On a split page, focusing the field updates the pane.
 
-Spotlight, Home Sections and Tab Bar editors push onto the existing navigation stack.
+The Spotlight, Home Sections and Customise Tab Bar editors push onto the existing navigation stack.
 Each has one white page heading; Spotlight and Home Sections retain their Done buttons and saved-value actions.
 [Saved library rows](server-connections.md#saved-library-rows) open in a glass panel from the library filter menu or the pencil in Home Sections.
 The Filter menu keeps **Save to Home** available while filter options load and offers **Retry filters** if they fail.
@@ -624,7 +628,7 @@ In the Settings Add Server and Add Profile form, the submit row keeps focus whil
 Restore from iCloud starts on Back, the only control while it checks; pressing Try Again moves focus to Back before Try Again goes, for the same reason.
 On the server choice page Restore from iCloud sits under the provider cards in a full-width focus section, so Down from any card reaches it without a programmatic move.
 
-### Home navigation reference
+## Home navigation reference
 
 The Home row container and refresh lifecycle follow [Swiftfin's PosterHStack](https://github.com/jellyfin/swiftfin/blob/bcb58ff59b41cac4aee043bc595883a785c77713/Shared/Components/PosterHStack.swift) and [ContentGroupViewModel](https://github.com/jellyfin/swiftfin/blob/bcb58ff59b41cac4aee043bc595883a785c77713/Shared/ViewModels/ContentGroupViewModel/ContentGroupViewModel.swift).
 Vivid keeps its own card views, actions, account-scoped metadata snapshot and artwork cache.
@@ -656,6 +660,9 @@ Those local diagnostic build numbers are independent of TestFlight counters, and
 
 ### Longer Home feeds on Apple TV
 
+The local build numbers below follow the trial in order, so an earlier build's behaviour may have been replaced by a later one.
+The current code is the layout described from build 69 on.
+
 On a physical Apple TV, blurbery reported severe lag moving down between rows in local build 37, before repeated horizontal traversal.
 That twelve-row trial kept all the horizontal collections mounted and changed when distant artwork was retired.
 No trace isolated the cause.
@@ -679,9 +686,9 @@ The card can return at a different horizontal position.
 In a 90-second build 41 recording, six collections stayed mounted throughout 144 slot changes.
 After the first sustained horizontal run, the median wait from vertical focus change to the next display callback was 98.3 ms for 121 moves with a slot change and 15.3 ms for 96 moves without one.
 This measures a different interval from the build 39 comparison.
-Local build 42 skips repositioning when the collection confirms the target ID at the expected index and the card fits fully within the horizontal viewport.
-If the collection is unavailable, still scrolling by drag or deceleration, or has pending updates, the previous positioning path remains available.
-Scroll diagnostics record `rail.position.skip` for a visible target and `rail.position.begin` and `rail.position.end` around the synchronous scroll call.
+Local build 42 skipped repositioning when the collection confirmed the target ID at the expected index and the card fitted fully within the horizontal viewport.
+If the collection was unavailable, still scrolling by drag or deceleration, or had pending updates, it used the previous positioning path.
+Its `rail.position.skip`, `rail.position.begin` and `rail.position.end` events are no longer recorded.
 Check that the remembered card stays visible and opens the right item after moving six rows away and back.
 Studios & Networks and Collections remain separate.
 
