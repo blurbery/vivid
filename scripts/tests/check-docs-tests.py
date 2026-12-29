@@ -194,6 +194,47 @@ class ChangeTests(unittest.TestCase):
         self.assertTrue(any("iosApp/iosApp/Plugins/" in problem[2] for problem in problems))
 
 
+class FeatureTests(unittest.TestCase):
+    def test_a_feature_needs_a_guide(self):
+        app = {"iosApp/iosApp/Live/LiveStore.swift": "A"}
+        for title in ("feat: add Live", "feat(tv): add Live", "feat!: add Live", " feat: add Live"):
+            self.assertEqual(len(check_docs.check_feature(title, app, set())), 1, title)
+        # Neither the index, the README nor a removed guide describes it.
+        for path, status in (("docs/README.md", "M"), ("README.md", "M"), ("docs/plugins.md", "D")):
+            self.assertEqual(len(check_docs.check_feature("feat: add Live", {**app, path: status}, set())), 1, path)
+        for path, status in (("docs/app-design.md", "M"), ("docs/cores/live.md", "A")):
+            self.assertEqual(check_docs.check_feature("feat: add Live", {**app, path: status}, set()), [], path)
+
+    def test_other_titles_and_the_label_pass(self):
+        app = {"iosApp/iosApp/Live/LiveStore.swift": "M"}
+        for title in ("fix: keep Live's place", "feature: add Live", "docs: describe the feat: rule", ""):
+            self.assertEqual(check_docs.check_feature(title, app, set()), [], title)
+        self.assertEqual(check_docs.check_feature("feat: add Live", app, {"docs-not-needed"}), [])
+
+
+class IndexTests(unittest.TestCase):
+    def missing(self, index):
+        files, _, read = tree({"docs/README.md": index, "docs/plugins.md": "", "docs/cores/my live.md": "",
+                               "README.md": "[Live](docs/cores/my%20live.md)\n"}, others={"docs/images/a.png"})
+        return [doc for doc, _, _ in check_docs.check_index(files, read)]
+
+    def test_guides_must_be_in_the_index(self):
+        self.assertEqual(self.missing("[Plugins](plugins.md)\n"), ["docs/cores/my live.md"])
+        self.assertEqual(self.missing('<a href="plugins.md#trakt">P</a> [Live](/docs/cores/my%20live.md)\n'), [])
+        # Neither a code sample nor another site's page is a link to the guide.
+        self.assertEqual(self.missing("`[P](plugins.md)` [Live](https://example.com/docs/cores/my%20live.md)\n"),
+                         ["docs/cores/my live.md", "docs/plugins.md"])
+        # Nor is a page on a host called docs, or a definition no link uses.
+        self.assertEqual(self.missing("[Live](cores/my%20live.md) [P](//docs/plugins.md)\n[plugins]: plugins.md\n"),
+                         ["docs/plugins.md"])
+
+    def test_a_missing_index_is_reported(self):
+        files, _, read = tree({"docs/plugins.md": "", "README.md": ""})
+        self.assertEqual(len(check_docs.check_index(files, read)), 1)
+        files, _, read = tree({"README.md": ""})
+        self.assertEqual(check_docs.check_index(files, read), [])
+
+
 class RepositoryTests(unittest.TestCase):
     """Run the diff helpers against a scratch repository."""
 
@@ -280,7 +321,7 @@ class RepositoryTests(unittest.TestCase):
     def test_links_broken_on_the_base_dont_fail_the_change(self):
         self.write("README.md", "[Old](gone.md)\n")
         base = self.commit()
-        self.write("docs/new.md", "Fine.\n")
+        self.write("notes/new.md", "Fine.\n")
         head = self.commit()
         code, output = self.run_main("--base", base, "--head", head, "--labels", "[]")
         self.assertEqual(code, 0, output)
@@ -291,14 +332,32 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(code, 1, output)
         self.assertIn("README.md:2:", output)
         self.write("README.md", "[Old](gone.md)\n")
-        self.write("docs/new.md", "[New](missing.md)\n")
+        self.write("notes/new.md", "[New](missing.md)\n")
         head = self.commit()
         code, output = self.run_main("--base", base, "--head", head, "--labels", "[]")
         self.assertEqual(code, 1, output)
-        self.assertIn("docs/new.md:1", output)
+        self.assertIn("notes/new.md:1", output)
         # Reported only as an indented note, not as a problem.
         self.assertFalse(any(line.startswith("README.md:1:") for line in output.splitlines()), output)
         self.assertIn("  README.md:1:", output)
+
+    def test_main_checks_features_and_the_index(self):
+        self.write("docs/README.md", "[Plugins](plugins.md)\n")
+        self.write("docs/plugins.md", "Text\n")
+        base = self.commit()
+        self.write("iosApp/New.swift", "code\n")
+        head = self.commit()
+        args = ("--base", base, "--head", head, "--labels", "[]")
+        self.assertEqual(self.run_main(*args, "--title", "fix: x")[0], 0)
+        code, output = self.run_main(*args, "--title", "feat: x")
+        self.assertEqual(code, 1, output)
+        self.assertIn("New feature:", output)
+        self.write("docs/new.md", "Text\n")
+        head = self.commit()
+        code, output = self.run_main("--base", base, "--head", head, "--labels", '["docs-not-needed"]', "--title", "feat: x")
+        self.assertEqual(code, 1, output)
+        self.assertIn("docs/new.md:1:", output)
+        self.assertNotIn("New feature:", output)
 
 
 if __name__ == "__main__":

@@ -132,7 +132,7 @@ They use Node's built-in test runner and need no installed packages; the reposit
 npm run test:relay
 ```
 
-The PR checks workflow runs these tests on every pull request that changes `diagnostics-relay/`, and its Docs check fails one that changes the relay, apart from its tests and fixtures, unless it also updates this guide (and, when `worker.mjs` changes, the privacy policy and the in-app privacy text that follows it), or blurbery adds the `docs-not-needed` label, which skips only those doc-map rules.
+The PR checks workflow runs these tests on every pull request that changes `diagnostics-relay/`, and its Docs check fails one that changes the relay, apart from its tests and fixtures, unless it also updates this guide (and, when `worker.mjs` changes, the privacy policy and the in-app privacy text that follows it), or blurbery adds the `docs-not-needed` label, which skips the doc map and feature rules but none of that job's other checks.
 No workflow deploys the relay, so run them by hand again before each `npx wrangler deploy`.
 The tests use the sample reports in `diagnostics-relay/fixtures/` and cover acceptance, validation, size limits, rate and daily limits, partial failures, reference format, subject safety, the accepted report kinds, and the note's limits, body placement and indentation.
 `npx wrangler deploy --dry-run` checks the configuration without deploying.

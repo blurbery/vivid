@@ -292,11 +292,15 @@ Keep relevant existing docs accurate when behaviour, setup or release processes 
 > List the docs you updated under **Documentation impact**, or write “No documentation changes” with the reason.
 > A PR that leaves docs saying something the code no longer does is not ready to merge.
 
+- Before opening a PR for a feature or fix, follow [Covering a change in the docs](CONTRIBUTING.md#covering-a-change-in-the-docs): list what changed, search every doc for each item, describe anything new in its guide and record the result under **Documentation impact**.
+- Before a merge, fix or answer every point in CodeRabbit's "Docs up to date" check, even though it's only a warning.
+  If CodeRabbit didn't review the PR, or a later push changed how something behaves, repeat the search on the final diff.
+  Tell blurbery about any point still open when asking to merge.
 - Review factual claims, validation evidence, links, Australian English and the existing document structure.
 - In Markdown docs, put each sentence on its own line.
   GitHub renders them the same, and it lets several PRs edit the same paragraph without conflicting.
-- The `Docs` job in [PR checks](docs/release/versioning.md#validation) fails a PR that breaks a relative link or anchor, leaves a doc naming in inline code a path it removed or renamed, names a missing path in inline code on a line it adds (only paths inside a top-level folder are checked), adds an em dash to a Markdown or HTML file or an issue template, or changes a mapped area without its doc.
-  If a mapped change needs no doc update, say why under **Documentation impact** and ask blurbery to add the `docs-not-needed` label.
+- The `Docs` job in [PR checks](docs/release/versioning.md#validation) fails a PR that breaks a relative link or anchor, leaves a doc naming in inline code a path it removed or renamed, names a missing path in inline code on a line it adds (only paths inside a top-level folder are checked), adds an em dash to a Markdown or HTML file or an issue template, changes a mapped area without its doc, adds a feature (`feat`) without changing a guide, or leaves a guide out of `docs/README.md`.
+  If a mapped change or a feature needs no doc update, say why under **Documentation impact** and ask blurbery to add the `docs-not-needed` label.
 - Keep updates within the task scope and preserve applicable copyright and licence notices.
 - Design and publishing permissions still apply to their respective operations.
 

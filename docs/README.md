@@ -24,6 +24,7 @@ The [mobile layout guide](app-design.md#iphone-and-ipad-layout) covers the curre
     <tr><td><a href="apple-tv-browsing.md">Apple TV browsing</a></td><td>Discovery spotlight, native catalogue menus, detail pages, trailers, similarity, Settings and startup</td></tr>
     <tr><td><a href="apple-tv-focus.md">Apple TV focus</a></td><td>Focus ownership and navigation rules</td></tr>
     <tr><td><a href="playback/README.md">Playback</a></td><td>Lucid Engine on Apple TV, iPhone and iPad, compatible audio, embedded and OpenSubtitles tracks, chapters, controls, downloads, resume updates and verification</td></tr>
+    <tr><td><a href="playback/architecture.md">Playback architecture</a></td><td>How the player, Lucid Engine and each server core share playback: ownership, sessions, media state and the Apple TV, iPhone and iPad pipelines</td></tr>
     <tr><td><a href="branding/README.md">Branding</a></td><td>Vivid&#x27;s silver logo, documentation headers and Apple app icons</td></tr>
     <tr><td><a href="translation-site.md">Translation site</a></td><td>translate.vividapp.co, where people read Vivid's translations and suggest fixes, with setup, limits and tests</td></tr>
     <tr><td><a href="tmdb-relay.md">TMDb relay</a></td><td>The Cloudflare Worker that answers Vivid's TMDb lookups with Vivid's own TMDb key, with setup, limits and tests</td></tr>
