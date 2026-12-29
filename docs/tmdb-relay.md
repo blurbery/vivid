@@ -57,7 +57,7 @@ Answers go back with only a content type and cache header, never TMDb's own head
 | `502` | TMDb couldn't be reached, answered with an error or sent something too large | Treats it as unavailable |
 | `503` | The token is missing or TMDb rejected it | Treats it as unavailable. It never reports a key problem, because there's no key in the app |
 
-Studios & Networks is the busiest caller: a full refresh reads up to five pages of four lists for each of 24 brands, ten of each network's film list and the 20 blocks of each weekly trending list, about 600 requests, once a day per device and profile.
+Studios & Networks is the busiest caller: a full refresh reads up to five pages of four lists for each of 26 brands, ten of each network's film list and the 20 blocks of each weekly trending list, about 600 requests, once a day per device and profile.
 If a trending list doesn't load whole, only the trending blocks are read again, when Home or a brand page next loads an hour or more later and at most once an hour after that: about 40 requests, or up to four when the relay can't answer.
 Studios & Networks keeps at most 12 TMDb requests and four trending blocks in flight, and the per-address limit leaves room for two devices refreshing at once.
 The Calendar's filtered Trending reads have their own limit, described [below](#the-trending-filter).

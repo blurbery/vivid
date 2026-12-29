@@ -17,8 +17,8 @@ This guide is the reference for the app side: how the framework is loaded, the C
 > It has been tested on a Mac, and Vivid with Lucid Engine `0.2.0`'s VDC, before the shunpike update, streamed from a real Silo server over the direct path on the iPhone and Apple TV simulators ([what is verified](silo.md#what-is-and-isnt-verified)).
 > That test hasn't been repeated with `0.4.0`'s, `0.4.1`'s, `0.5.0`'s or `0.5.1`'s VDC.
 > Release `0.5.2` carries `0.5.1`'s VDC unchanged.
-> It has not run on a device, through another NAT than that server's, or against another Silo server.
-> No signed archive with it has been made, and none has been uploaded to App Store Connect.
+> TestFlight builds for iPhone, iPad and Apple TV have carried it since December 2026, and App Store Connect accepted those uploads.
+> No result is recorded yet from a device, through another NAT than that server's, or against another Silo server.
 
 ## What it does
 

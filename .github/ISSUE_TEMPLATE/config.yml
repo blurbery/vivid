@@ -4,3 +4,6 @@ contact_links:
   - name: Get help or share feedback on Discord
     url: https://discord.gg/3jcxk3vJ4X
     about: Questions about setting up Vivid or your server are quickest there.
+  - name: Fix a translation or ask for a language
+    url: https://translate.vividapp.co
+    about: Suggest better wording in Vivid's languages, or request one it doesn't have yet.

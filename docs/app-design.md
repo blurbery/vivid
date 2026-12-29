@@ -60,7 +60,7 @@ Renaming code symbols is separate implementation work.
   Artwork and playback controls remain visible; playback retains its black canvas. iOS detail pages retain their original artwork-colour and glass surfaces.
   Earlier builds offered Graphite, Black and Native under Settings → General → Themes and saved the choice on the device under `vivid.appearance.theme.v1`.
   Vivid no longer reads that key and doesn't remove it, so a saved choice is left as it was.
-  Apple TV's Theme Mode is separate and fades between colours over the black canvas: Spotlight Only follows the Home spotlight's slides, and Adaptive follows whatever has focus on the root pages and on the library, collection and studio or network pages pushed over them.
+  Apple TV's Theme Mode is separate and fades between colours over the black canvas: Spotlight Only follows the Home spotlight's slides, and Adaptive follows whatever has focus on every root page except Live and on the See All, library, collection and studio or network pages pushed over them.
   On Apple TV, General's Appearance group holds Theme Mode, which offers Off, Spotlight Only and Adaptive, described in [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight), Spotlight Layout, which offers Centre Stage and Original, described [there too](apple-tv-browsing.md#spotlight-layout), Detail Pages, which offers Centre Stage and Original, described in [its section](apple-tv-browsing.md#centre-stage), and Episodes & Extras, which offers Shelves and List, described in [its section](apple-tv-browsing.md#list).
   In Settings, the pane explains the selected mode and the footer says it applies to every profile on this Apple TV.
   Only Adaptive colours the room behind Settings, using the picture in the pane.
@@ -84,7 +84,7 @@ Ordinary media cards retain native `.card` focus.
 The library cards in Library's row draw their own focus instead, growing and lifting on a shadow.
 Most Apple TV cards also draw a focus ring: white on the black canvas, and in the focused artwork's colour while Theme Mode is Adaptive (see [Apple TV Focus](apple-tv-focus.md)).
 Server artwork uses subject-aware cropping; Spotlight makes no TMDb requests.
-Root pages share the black canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers See All, library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
+Root pages share the black canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page except Live with Theme Mode on Adaptive (which also covers See All, library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
 
 When a Home row has more titles to show, a **See All** control follows the last card: a round glass button with a chevron, styled like the detail page's circles, with "See All" directly under it and the pair centred on the artwork. It gains the bright rim and lifts on focus.
 It opens a page with the row's title and a grid of seven posters or four landscape cards across.
@@ -118,6 +118,7 @@ Cast & Crew photos are 180 by 270 points.
 Detail pages keep their credit, playback-readout and action rows at fixed baselines through loading and episode changes.
 Long-pressing Play or Resume opens a native context menu: Start Over when there's something to resume, and Shuffle on a series page.
 This works on iPhone, iPad, the Duo and Apple TV.
+On iPhone and iPad the menu ends with the [playback queue](playback/README.md#playback-queue) controls when the title can be queued.
 Resume on a movie, episode, series or season page starts from the saved position without asking first.
 On iPhone, the Duo and narrow iPad windows, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and More as 52-point circles over a hairline, in that order.
 The circles have no captions, as in the iPad hero (blurbery's decision, 24 December 2026); VoiceOver still reads each action's name, state and hint.
@@ -132,19 +133,19 @@ Download is not in the row: it stands in the page's top chrome, opposite the X o
 On movie and series pages Share stands there with it, the two on one piece of glass with no divider (blurbery's decision, 27 December 2026).
 Share has the end by the screen's edge, or the end by the X on the Duo, so it stays put whatever Download shows; in the Duo's side strip the pill stands upright with Share on top.
 A title with no TMDb or IMDb ID can't be shared, and its page shows Download alone.
-A title opened from a shared link can offer Where to Watch, a glass panel over its artwork: this device first, then each Apple TV by name, dimmed while it plays something, laid out as the Download Options sheet is, with its glass X, grouped card and round tick (blurbery's decision, 27 December 2026).
-The panel is the whole width at the bottom on iPhone and on the Duo's closed screen, where it sits below the side strip's controls, and a centred card where there's more room.
-A title started from a phone shows a small glass "From your iPhone" capsule in the Apple TV player's top corner for six seconds.
-On iPhone and iPad, full width or narrow, that is the top trailing corner, as far in from its edge as the X or Back button is from the other.
-On the Duo it takes the place Search gives its My Requests shortcut: under the X or Back button in the side strip, moving down with it when widgets make the status area longer, and beside it in portrait on the inner screen, where the status icons have the far corner.
-It is the X or Back button's glass at the same size, 44 points and 50 on the Duo, and on iPhone its glass fades out with that button's as the title bar fades in.
-It shows only once the page has its details, and the X or Back button doesn't move for it.
-The button is a circle: an arrow to download, a turning arc while a download is being prepared or is waiting, a green tick when it is saved, and an orange warning when it failed.
+On iPhone and iPad, full width or narrow, Share and Download stand in the top trailing corner, as far in from the edge as the X or Back button is from the other.
+On the Duo they take the place Search gives its My Requests shortcut: under the X or Back button in the side strip, moving down with it when widgets make the status area longer, and beside it in portrait on the inner screen, where the status icons have the far corner.
+They use the X or Back button's glass at the same size, 44 points and 50 on the Duo, and on iPhone their glass fades out with that button's as the title bar fades in.
+They show only once the page has its details, and the X or Back button doesn't move for them.
+The Download button is a circle: an arrow to download, a turning arc while a download is being prepared or is waiting, a green tick when it is saved, and an orange warning when it failed.
 When downloads are off for the account there is no Download button, and Share alone is the circle; a movie downloaded before they were turned off keeps its button, so it can still be deleted, and a series keeps its own while one of its episodes is downloading.
 While a transfer runs or is paused, it widens into a small capsule with a progress ring and the percentage, and the title in the iPhone bar keeps clear of it; beside Share, and in the Duo's side strip, which is barely wider than the circle, it stays a circle with the ring alone.
 A series, season or series episode page shows the arrow, a filled arrow circle while the series is monitored and the arc while any of its episodes are downloading.
 Tapping, the long press for Download Options, the menus for a running, saved or failed download and the series sheet all work as they did in the row.
 "Download started" and "Couldn't start download" show under the button for two seconds.
+On Silo, a title opened from a shared link can offer Where to Watch, a glass panel over its artwork: this device first, then each Apple TV by name, dimmed while it plays something, laid out as the Download Options sheet is, with its glass X, grouped card and round tick (blurbery's decision, 27 December 2026).
+The panel is the whole width at the bottom on iPhone and on the Duo's closed screen, where it sits below the side strip's controls, and a centred card where there's more room.
+A title started from a phone shows a small glass "From your iPhone" capsule in the Apple TV player's top corner for six seconds.
 Episode resume progress sits inside the native artwork button and moves with its focus effect.
 The button owns its focus binding, accessibility description and context actions.
 Media cards use native `.card` styling; playback readouts retain their existing equal-width icon layout.
@@ -237,14 +238,14 @@ This is the iPhone Duo's tab bar, on the same rimless glass; beside the Duo's si
 Icons do not expand into text labels or scroll sideways.
 Search and the signed-in profile sit outside the main destinations, separated by dividers.
 The main destinations are Home and Library, then Live, Calendar and Downloads when they are on.
-Live is off by default; it shares one setting per profile with the Apple TV's Live tab.
+Live is off by default and is turned on in Settings > General > Customise Tab Bar; it shares one setting per profile with the Apple TV's Live tab.
 Its symbol is Apple's broadcast one, a dot with waves on both sides (`dot.radiowaves.left.and.right`), in both tab bars, the iPhone Duo's strip, the settings previews and menus.
 Library replaces the earlier Movies, Series and For You tabs and is always shown.
 Settings > General > Customise Tab Bar arranges only Home and Library, which both always show and can't be hidden; Downloads, Calendar and Live keep their own show and hide controls.
 The saved menu keeps its Movies, Series and For You entries for other clients; moving Library before Home puts Home after all of them, and they keep their own order.
 The stage in Customise Tab Bar shows the expanded bar on a miniature of Home.
 It reflects the visible tabs, their order and the position of Search and Profile.
-With the utilities swapped, the profile leads the open bar and Search ends it, and Search still shows minimised.
+After Swap Search and Profile in the same editor, the profile leads the open bar and Search ends it, and Search still shows minimised.
 Downloads appears immediately when enabled, without waiting for a server capability response.
 Download permissions still apply when the page opens.
 Calendar is on by default and always sits just before Downloads.
@@ -291,6 +292,7 @@ When the account has a request source (Silo's own requests or Seerr), a My Reque
 Playback opens immediately; closing playback leaves the detail page and previous search results in place without dismissing and reopening Search.
 Settings retains its own navigation stack.
 Accounts use manual server setup and username/password sign-in, [Quick Connect](cores/jellyfin.md#quick-connect) on Jellyfin servers that have it turned on, [Emby Connect](cores/emby.md#emby-connect) on Emby, or [Device Sign-In](cores/silo.md#device-sign-in) on Silo servers that have it set up.
+On a Silo server reached through its private network, such as Tailscale, the sign-in page can lead with a one-tap [network sign-in](cores/silo.md#network-sign-in) instead.
 
 Library opens on a row of library cards above the Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists page tabs and their Filter menu.
 The row has a Libraries heading above it in the style of Home's row titles, which VoiceOver reads as a heading; it shows only while the row does.
@@ -524,7 +526,7 @@ None of it has been checked on a physical iPhone or iPad, and iCloud sync of the
 
 ### Live on iPad and the open iPhone Duo
 
-Live is an optional tab, off by default, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
+Live is an optional tab, off until it is switched on in Settings > General > Customise Tab Bar, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
 A page at least 700 points wide, which is an iPad window of that width or the Duo's inner screen in landscape, gets the layout described here; anything narrower gets the iPhone one.
 The page's own width decides, so folding the Duo, Split View and resizing a Stage Manager window all follow one rule, and the preview keeps playing through the change.
 
@@ -562,6 +564,11 @@ The page's own width decides, so folding the Duo, Split View and resizing a Stag
   Swiping up or down moves through its titles, and the guide with them: every channel then reads its title and start at that moment, a double tap opens a later title's sheet, and the guide stays at that moment until it has passed.
   Its actions are the channel menu's: Start Over, Back to Live, Edit Channel, Shuffle Again, Move Up, Move Down and Remove.
   Scrolling with three fingers moves a screen at a time and reads the time now beside the now line, which is the moment the channels then read, and while the guide is scrolled on, a Now button returns it.
+- **Adding a channel:** Add Channel, the guide's last row, opens a sheet with a search field and four kinds: Collections, TV Series, Studios & Networks and People.
+  Choosing one opens its set-up, with its line-up, Name, Shuffle or In Order for a series, Unwatched Only and, when it holds films, Tonight's Film.
+  Something that is already a channel is marked In Live and opens as Edit Channel does.
+  Live holds at most ten channels, and Add Channel goes once it has them.
+  The iPhone page uses the same sheets.
 - **Folding and resizing:** the page's width picks this layout or the iPhone's, and the player and the open sheet belong to the page above both.
   Folding the Duo or resizing a window changes the guide under a sheet and keeps a half-finished set-up, with its name and options, as it was.
 - **A set-up that can't be saved:** when another device has taken the last place meanwhile, the sheet stays open with everything that was chosen and says why under its main button.
@@ -612,7 +619,6 @@ On Silo, an [upcoming episode](cores/silo.md#upcoming-episodes-in-a-season) on t
 Cards with no date line, such as the Apple TV season page's, put the day in the pill, as in `Upcoming · 5 Jan`.
 On iPhone and iPad Home, a downloaded title's mark moves to the bottom-left corner of a card with the status row, leaving the right corner to the pill.
 Wide stills on Home that aren't episodes or Continue Watching movies keep green circles with white ticks.
-The Movie and Series pills on Favourites and Watchlist use the same borderless translucent capsule, tinted blue or purple.
 Home's episode cards name the episode beneath the series title.
 On a card with the status row that line is the unpadded season and episode number, a middle dot and the episode's title, as in `S3 E7 · Episode title`; an episode with no title of its own shows `S3 E7`.
 An episode missing its season or episode number keeps whichever it has, as in `S3 · Episode title` or `E7 · Episode title`.
@@ -665,12 +671,12 @@ It's used in any window under 700 points wide: every iPhone, the iPhone Duo's co
 `LivePhoneLayout` places everything, and the guide is one UIKit view, `LivePhoneGuideView`.
 
 - **Preview:** 16:9 across the full width under the status bar, black between two hairlines until a channel is chosen.
-  Once something plays, the channel's name, the title, its episode or year and genres, and its times stand under it, with Start Over and AirPlay as 44-point glass circles.
+  Once something plays, the channel's name, the title, its episode or year and genres, and its times stand under it, with Start Over and AirPlay as 44-point glass circles, and Full Screen stands in the preview's bottom corner.
   Once the viewer has paused, rewound, skipped or started over, the two circles become one Back to Live pill and the times become the time left.
   Before anything plays the guide sits 116 points higher, in the words' place, and moves down as the first channel starts.
 - **Short windows:** under 760 points tall, or where the preview would take more than 42% of the height, the preview stands over the start of time with the words and buttons to its left, and the words show what's on the first channel before anything plays.
   On the Duo's cover the preview ends 4 points from the status strip and the guide's lines run on under the strip to the screen's edge.
-- **Guide:** each 62-point row (60 in a short window) has the channel's name over what's on, the time left over its ring, and from 190 points in, a line for as long as the title has left at 2.5 points a minute.
+- **Guide:** each 62-point row (60 in a short window) has the channel's name over what's on, the time left over its ring, and from 190 points in (206 in a short window that isn't beside the Duo's strip), a line for as long as the title has left at 2.5 points a minute.
   Later titles stand on that line at their real start.
   There's no artwork and there are no channel numbers.
   The channel in the preview has the white capsule and a white line.
@@ -714,9 +720,10 @@ Cards learn whether Live is on from one value the shell sets (`liveIsOn`), and t
 ### Mobile player
 
 Quality, Audio, Subtitles, Song, Chapters and More each have a separate round glass button above the playback bar and open scrollable anchored popovers.
-More, the ellipsis button at the end of the row, lists Speed and Sleep Timer as rows with their current value, then Watch with Prism and Stats; a row opens its choices in the same popover with a back button, and the choices are ticked rows like Quality's.
+More, the ellipsis button at the end of the row, lists Speed and Sleep Timer as rows with their current value, then [Continue on another device](playback/README.md#continue-on-another-device) when the title can transfer, Watch with Prism and Stats.
+Queue sits between Speed and Sleep Timer when this playback can use the queue, and opens the queue in place of the popover; Speed, Sleep Timer and Stats each open a page in the same popover with a back button, and their choices are ticked rows like Quality's.
 Watch with Prism uses the `shareplay` symbol and reads Leave Prism during a session.
-During an active Prism session, a Version row appears above it when the current title has multiple switchable versions.
+During an active Prism session, a Version row appears after Sleep Timer when the current title has multiple switchable versions.
 Prism hides this row for a time-limited movie or episode from Choose for me to keep the selected file.
 The "Prism · N watching" chip uses the sleep timer chip's style and sits beside it in the time row.
 Sleep Timer offers After 2 Episodes and After 3 Episodes after End of Episode, and its chip then shows how many episodes are left, on every device.
@@ -868,9 +875,10 @@ The time is left out when the length of a ready, unfinished title isn't known, a
 The failed count shows only when something failed, downloads in progress keep their own line below, and with nothing ready and nothing failed the card looks as it did before.
 With larger text the line wraps between its parts in languages that put spaces between words.
 With two or more failed downloads, Needs Attention offers Retry All where In Progress offers Cancel All.
-Retry All does what each row's own Retry does, once each, so the queue starts them oldest first, a few at a time, under Download over Wi-Fi only and each series' storage limit.
+Retry All does what each row's own Retry does, once each, so the queue starts them oldest first, a few at a time, under Download over Wi-Fi Only and each series' storage limit.
 
 Download settings stay on the device.
+Settings > Downloads starts with Download over Wi-Fi Only.
 New Series Downloads sets the defaults for future series, including Delete Watched Episodes and Storage Limit.
 Emby and Jellyfin also offer Episodes to Keep.
 Under Clean-Up, Keep Watched Downloads controls whether the Downloads tab suggests removing finished items.
@@ -879,9 +887,9 @@ Used counts only the active profile’s downloads from the current server.
 On a Silo profile, Requests starts with a Silo Requests row, above My Requests: a green light and Configured when the server takes requests for the profile, a red light and Not configured when it doesn't, Checking… while Vivid asks, and Couldn’t check, with no light, when the check fails.
 Requests shows a My Requests row whenever the account has a request source, including a Silo account whose server handles requests itself, then the Seerr connection.
 On a Silo profile whose server takes requests itself, a line under the Seerr connection says requests go to that server and Seerr is used only when Vivid can’t confirm that the server takes requests; on a profile the server refuses, it says the server doesn't let this profile make requests.
-General contains Language, Posters, Detail Pages and Tab Bar.
-On iPhone and iPad, Detail Pages holds Episodes & Extras.
-Apple TV adds Appearance with Theme Mode, Spotlight Layout, Detail Pages and Episodes & Extras after Language.
+General contains Language, Posters and Tab Bar.
+On iPhone and iPad, a Detail Pages group between Posters and Tab Bar holds Episodes & Extras.
+Apple TV has Appearance with Theme Mode, Spotlight Layout, Detail Pages and Episodes & Extras after Language.
 On iPhone and iPad, General also has a Notifications group with New Episode Alerts and Request Alerts, followed by iPhone Search or iPad Search.
 Home contains Spotlight, Home Sections, Studios & Networks, Collections and Combine Next Up with Continue Watching, then a Storage group with Home Cache.
 Combine Next Up with Continue Watching shows as on and locked, with a note, when the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home); otherwise it's Vivid's own switch for that server and profile.
@@ -936,7 +944,7 @@ Theme Music has a Play Theme Music switch and a Volume control from 5% to 100% i
 The slider on iPhone and iPad saves on release, and Apple TV uses a menu.
 Volume stays disabled while Play Theme Music is off (see [Detail pages and validation](#detail-pages-and-validation)).
 
-Episodes has Auto-Play Next Episode, the Show Next Up menu, Auto-Skip Intros & Recaps, Auto-Skip Credits, the [Hide Episode Spoilers](playback/README.md) menu (Off, Later Episodes or All Unwatched), What to Hide, Hide Episode Titles Too and Hide on Home Too.
+Episodes has Auto-Play Next Episode, the Show Next Up menu, Auto-Skip Intros & Recaps, Auto-Skip Credits, the [Hide Episode Spoilers](playback/README.md) menu (Off, Later Episodes or All Unwatched), What to Hide (Images and Descriptions, Images Only or Descriptions Only), Hide Episode Titles Too and Hide on Home Too.
 The line under Hide Episode Spoilers says what the current choice covers.
 What to Hide and Hide Episode Titles Too dim while it is off, and Hide on Home Too dims unless it is All Unwatched.
 Skip Times contains Intro & Credit Skipper, which looks up times on TheIntroDB and IntroDB.
@@ -958,9 +966,9 @@ Choosing the backup's language as the main language clears the backup.
 Appearance shows Device, Default or Custom and opens a separate page with a sample that stays visible while the controls scroll.
 Use Device Settings follows the language and style in Accessibility and disables the local overrides.
 With it off, Custom Appearance lets the current profile change the font, text size and colour, outline, background and position on this device.
-On Apple TV, Font, Outline and Outline Colour are the same saved choices as the player's Appearance dialog, so a change in either place shows in the other (approved by blurbery on 29 December 2026).
+On Apple TV, Font, Outline and Outline Colour are set here, on the same saved choices the player reads (approved by blurbery on 29 December 2026); the player itself has no appearance controls.
 Outline Colour is dimmed while Outline is off.
-SDR, HDR and Dolby Vision Brightness, near the top of Appearance and of the Apple TV player's Appearance dialog, dim every subtitle Vivid draws, image-based and ASS included, from 100% (the default) to 40% over each kind of video.
+SDR, HDR and Dolby Vision Brightness, near the top of Appearance, dim every subtitle Vivid draws, image-based and ASS included, from 100% (the default) to 40% over each kind of video.
 They suit the screen rather than the style, so they stay available with Custom Appearance off or Use Device Settings on.
 Changing them, or the style, in Settings while Picture in Picture plays applies straight away.
 The sample line shows HDR Brightness to begin with, then whichever of the three was used last.
@@ -968,7 +976,7 @@ The optional OpenSubtitles plugin adds manual search and download from the playe
 Downloaded tracks remain temporary and use the existing subtitle renderer.
 On a Silo server that translates subtitles, the same picker offers Translate Subtitles: a sheet on iPhone and iPad and a menu on Apple TV, each with the language first and then the tracks, and the translated track's row shows its progress (approved by blurbery on 16 December 2026).
 Servers contains registered connections, the server's [Addresses](server-connections.md#extra-server-addresses) and Manage Servers; Sign Out remains in account settings.
-About sits directly below Diagnostics in the main Settings selection on mobile and TV, and opens its own page with the circled-info SVG, Vivid mark (on Apple TV, in the Settings pane beside the page), version/build, the source commit it was built from (on iPhone and iPad, a link to its source downloads on vividapp.co), Acknowledgements, Open Source Licences, Privacy Policy and Contact.
+About sits directly below Diagnostics in the main Settings selection on mobile and TV, and opens its own page with the circled-info SVG, Vivid mark (on Apple TV, in the Settings pane beside the page), version/build, the source commit it was built from (on iPhone and iPad, a link to its source downloads on vividapp.co), Open Source Licences, Acknowledgements, Privacy Policy and Contact, with Website after Contact on iPhone and iPad.
 Open Source Licences is a list: "Source for this build" with that commit's source link, "Overview and provenance", then each library with its version and licence, and a Licence texts section with each shared licence text once.
 Each row opens its own page with the entry's notice and its full licence text; on Apple TV the text is split into blocks the remote scrolls through. iPhone and iPad also link to the same texts at vividapp.co/licences.
 TMDb attribution appears in Acknowledgements and on the TMDb plugin page, without a duplicate About-page block.
@@ -1028,7 +1036,7 @@ Both surfaces use the same saved order, which syncs through iCloud.
 Deletion removes the saved connection across iCloud devices and removes its saved server only when no other profile uses it.
 It leaves the media-server account, library and any tracker connections on Silo in place.
 
-Saved profile order, Home sections, the Library row's order, the Calendar's Trending filter, spotlight choices, Studios & Networks choices, Collections choices, card captions and sizes, navigation and metadata preferences, and the Seerr, MDBList and OpenSubtitles credentials Vivid manages travel through the encrypted private vault.
+Saved profile order, Home sections, the Library row's order, the Tab Bar switches, [Live's channels](server-connections.md#live-channels), the Calendar's Trending filter, spotlight choices, Studios & Networks choices, Collections choices, card captions and sizes, navigation and metadata preferences, and the Seerr, MDBList and OpenSubtitles credentials Vivid manages travel through the encrypted private vault.
 On Emby and Jellyfin, Vivid's own watchlist (title IDs with dated additions and removals) travels the same way for the matching server user.
 On Silo, the top menu, card captions and sizes, library page state and the other interface preferences belong to Vivid: they are never read from or saved to the Silo server, so a menu or card size saved in Silo's own apps doesn't change Vivid, and Vivid's choices don't change those apps.
 Other synced values are saved on the server; if it permanently rejects one, the device keeps the server's value instead of sending it again on every launch.
@@ -1103,10 +1111,10 @@ Movie and series detail pages place TMDb Trailers before Cast & Crew, followed b
 With Episodes & Extras set to List, the same sections are tabs instead of rows, and Media Information is part of Details (see [List](apple-tv-browsing.md#list) on Apple TV and [Episodes & Extras on iPhone and iPad](#episodes--extras-on-iphone-and-ipad)).
 On Apple TV the Trailers row also lists the title's own trailers and extras from the server after the YouTube ones (see [Apple TV Browsing](apple-tv-browsing.md#trailers-and-more-like-this)); iPhone and iPad show the YouTube trailers only.
 Movie pages add a row for the movie's TMDb collection (for example Scream Collection) between More Like This and Media Information.
-Movie and series pages also show the TMDb user score after the quality badges on Apple TV, beside the age rating under the metadata pills on iPhone, and at the end of the technical row after the quality badges on iPad, as TMDb's Primary Short logo followed by the score to one decimal; it is hidden without a signed-in account and profile, without a TMDb match, or when nobody has rated the title.
-It needs a signed-in account and profile, lists only titles in the library in release order, includes the current movie, and is hidden when the movie has no collection or is the only one from it in the library.
+The row needs a signed-in account and profile, lists only titles in the library in release order, includes the current movie, and is hidden when the movie has no collection or is the only one from it in the library.
 Titles are matched against the library list Studios & Networks saves each day, so the row never searches the server, stays hidden until that list exists and picks up newly added films after the next daily refresh.
 Selecting the current movie's card keeps the page in place.
+Movie and series pages also show the TMDb user score after the quality badges on Apple TV, beside the age rating under the metadata pills on iPhone, and at the end of the technical row after the quality badges on iPad, as TMDb's Primary Short logo followed by the score to one decimal; it is hidden without a signed-in account and profile, without a TMDb match, or when nobody has rated the title.
 Cast & Crew uses portrait posters at the same size as More Like This on iPhone and iPad, and 180 by 270 point photos on Apple TV, or 76 by 104 points in the list.
 Directors come first, then writers and creators (anyone already shown as director is left out), then the cast in the server's billing order, each later group after a thin divider with a rotated WRITERS or CAST label.
 Emby and Jellyfin list guest stars after the regular cast, keeping each group in billing order and showing character names when supplied.
@@ -1145,7 +1153,7 @@ Home retains its separate parallax.
 Playback readouts remain compact equal-width glass pills.
 Long descriptions open separately.
 On iPhone and iPad, More on a movie or episode offers Play Next, Add to Queue and View Queue.
-On series and season pages, the queue actions apply to the episode on Play.
+On series and season pages the queue actions apply to the episode on Play, and are in Play's long-press menu, and in More on a full-width iPad.
 On iPhone and iPad, Vivid remembers a press of Play while episodes load and disables Play if none are available once loading finishes.
 A remembered press only starts the episode it was for.
 If the season list or the chosen season's episodes can't be read, “Couldn’t load episodes. Try again” takes the place of the episode cards, like the Trailers row's retry, and Play works again once they load.
@@ -1215,10 +1223,12 @@ Names that still don't fit scroll inside the bar.
   On an iPad window 1,000 points or wider the title's logo appears beside the X once they pin, when the tabs leave room for it.
 - Changing tab never moves the opening screen.
   Once the tabs have pinned, a new tab or season starts at its own top, and tapping the current tab goes back to it.
+- A button above the episodes names the season and opens a menu of the others.
 - An episode's row has its number, title and length, and a tick or a ring when it's watched or part-way through.
   An episode still to air shows its date and can't be chosen.
 - Tapping a row chooses that episode without playing it, as tapping a shelf card does, so Play, its selectors and Details follow it.
   Its picture has a Play button, and Watched and More sit under it.
+  More has Start Over when there's something to resume, the queue controls, Favourite and, while the episode's title is hidden, Reveal.
   Touch and hold on a row has the shelf card's menu.
 - On iPhone, the Duo's cover and iPad windows under 700 points, the chosen row opens in place, and tapping it again closes it.
   The tapped row holds its place on screen, and moves only as far as it must to show all of itself.
@@ -1325,7 +1335,7 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   If the selected tab isn't in the bar, the first tab's symbol stands in without the highlight, so the bar can always be opened.
   Tapping that symbol opens the bar to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again.
   The bar grows upward from its bottom end, so Search slides up as it opens.
-  With the menu utilities swapped in Settings, the profile leads the open bar and Search ends it, and Search still shows minimised.
+  With Search and Profile swapped in Settings, the profile leads the open bar and Search ends it, and Search still shows minimised.
   Library, Search and Calendar move their page tabs to the bottom; Library's row of libraries stays at the top.
   Beside the strip the tabs' pill is capped to the open tab bar's length (308 points with four tabs), so the two pills are the same size while the bar is open.
   The tabs float over the page there, so the whole of each tab takes a tap and the gaps between them pass nothing to the posters behind.
@@ -1712,9 +1722,9 @@ Sharp artwork stays fixed on screen while the page scrolls over it.
 In landscape the hero fills the screen; in portrait it ends about three quarters down so the seasons and the first row show.
 The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, the shown edition when there's more than one, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
 For an episode, the technical row shows the abbreviated air date in place of the year when available.
-Below them, a glass Play sits beside icon-only glass circles for Audio and Subtitles (plus Version when there's a choice), Watchlist and More.
+Below them, a glass Play sits beside icon-only glass circles for Audio and Subtitles (plus Version when there's a choice, and Edition when there's more than one), Watchlist and More.
 Share and Download are in the top trailing corner, opposite the X or Back button, as on iPhone.
-More holds Start Over first when there's something to resume, then the playback queue controls, Shuffle on a series, Favourite and the Watched actions.
+More holds Start Over first when there's something to resume, then the playback queue controls, Shuffle on a series, Favourite, Add to Live on a series while Live is on, the Watched actions and Request More Seasons when the series has seasons to request.
 A blurred, darkened copy of the same fixed artwork eases in from just above the seasons, or the first supporting row, and is opaque just below them.
 It slides up over the sharp artwork as the page scrolls and covers the whole screen once its soft edge has passed the top.
 The contrast shade behind the hero text fades out under that edge at the same darkness, so only sharpness changes across it.

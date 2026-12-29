@@ -191,9 +191,9 @@ Vivid plays that burn-in only when the transcode URL confirms it (`SubtitleMetho
 If Jellyfin answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
 If the burn-in request fails (a dropped connection, a timeout or an HTTP error), or the stream fails for a network, sign-in or rate-limit reason, only that attempt is affected.
 Subtitle style and delay don't change a burned-in track, and direct play is unchanged.
+The burn-in is covered by request tests only and hasn't been checked against a live Jellyfin server.
 While Jellyfin transcodes, Stats gives a short reason read from `TranscodeReasons` in its transcode URL and the limits Vivid asked for; see [Why the server converts](../playback/README.md#why-the-server-converts).
 This is covered by request tests and hasn't been checked against a live Jellyfin server.
-This is covered by request tests only and hasn't been checked against a live Jellyfin server.
 The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts, on a transcode too.
 A new item (or a Start Over) that never reaches its first frame is retired with Jellyfin's `Failed` stop flag so it does not reset resume progress or mark a title watched.
 Recovery reloads, retries, seeks that reload the stream and quality or track changes of an item that has already started keep reporting its real position.
@@ -378,8 +378,9 @@ Home's time to load hasn't been measured with and without it.
 The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
 
 Home supports a Jellyfin-specific option to combine Continue Watching and Next Up.
-The shared Apple TV 12-row cap applies after combining rows.
-Spotlight presents the combined Continue Watching choice too, interleaving resume and Next Up items within its ten-slide limit. iPhone, iPad and Apple TV support eight saved server-account cards.
+The shared 12-row Home limit applies after combining rows.
+Spotlight presents the combined Continue Watching choice too, interleaving resume and Next Up items within its ten-slide limit.
+iPhone, iPad and Apple TV support eight saved server-account cards.
 Person IDs map to Vivid navigation IDs within the Jellyfin account, including crew.
 More Like This uses Jellyfin’s similar-items endpoint on iOS and tvOS.
 

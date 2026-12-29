@@ -20,7 +20,7 @@ The [Lucid Engine patch specification](lucid-engine-patch-spec.md) does the same
 
 Vivid supplies the player UI for every playback path.
 On Apple TV, the bar uses a slim timeline, with a subtitle shortcut beside a round sliders control above its right end.
-The sliders control opens a compact panel with Home-style tabs for Info, Stats, Video, Audio, Song and Chapters when applicable.
+The sliders control opens a compact panel with Home-style tabs for Info, Stats, Video, Audio, Song, Chapters and [Queue](#playback-queue) when applicable.
 The Audio tab lists the tracks beside an Options column, which shows the track's Channels and Codec and holds Delay, Volume Boost, Boost Level, Enhanced Dialogue and, when the engine has a compressor, Night Mode.
 The column scrolls as focus moves down its rows, and Boost Level is dimmed and disabled while Volume Boost is off.
 This layout is as implemented and awaits blurbery's design sign-off.
@@ -43,7 +43,7 @@ Automatic credit skipping doesn't act on these credits.
 A movie or last episode with a queued successor also opens Next Up when these credits begin.
 Credits shorter than the Show Next Up setting still open it only when they begin, never over the scene before them.
 Without a queued successor, movies and last episodes keep Skip Credits and automatic skipping, as do credits that stop earlier.
-An episode with no marker has no Skip Credits and shows Next Up before the end according to the Show Next Up setting.
+An episode with no marker has no Skip Credits and shows Next Up before the end according to the Show Next Up setting: at the end, or 10 seconds, 30 seconds (the default), 1 minute or 2 minutes before it.
 For streaming playback in episode order, Next Up checks the rest of the current season before requesting later seasons.
 Next Up and Play on series and season pages can start an episode as soon as the server lists a file for it, even before its air date.
 They skip episodes with an empty file list and check the air date only when the server omits the list.
@@ -120,7 +120,7 @@ iPhone and iPad publish no subtitle options, and audio tracks aren't published o
 ## Playback queue
 
 Open More on a movie or episode, or press and hold an episode card.
-On a series or season page, the queue actions in More apply to the episode shown on Play.
+On a series or season page, the queue actions apply to the episode shown on Play: they are in More on Apple TV and a full-width iPad, and in Play's press-and-hold menu on iPhone and iPad.
 On iPhone and iPad you can also press and hold Play.
 Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
@@ -134,7 +134,7 @@ If a refresh removes the selected edition before you queue it, the queue uses th
 If an edition disappears during playback preparation, Vivid drops its audio and subtitle indexes before asking the server to start the replacement file.
 The player carries your quality setting across queued titles, unless [Mobile Data](#mobile-data) decides the next one.
 
-Choose View Queue there, or open Queue from More in the mobile player or the Info panel on Apple TV.
+Choose View Queue there, or open Queue from More in the mobile player or the Queue tab in Apple TV's options panel.
 On iPhone and iPad, use Edit to drag titles into order or swipe to remove one.
 On Apple TV, select a title and choose Move Up, Move Down or Remove.
 Play Now starts that selection and leaves the others in order.
@@ -190,7 +190,7 @@ Song starts listening as it opens and shows the song Shazam finds, with Save to 
 Quality shows the selected mode and compact one-line descriptions; choosing another mode uses the existing quality-change path and preserves position.
 The host stays mounted during buffering and reloads, and open popovers pin the controls.
 Chapters show names and start times; selection seeks and closes the popover, with no timeline chapter ticks.
-More opens a short list: Speed, Sleep Timer, Watch with Prism and Stats; see [Prism](#prism).
+More opens a short list: Speed, [Queue](#playback-queue), Sleep Timer, [Continue on another device](#continue-on-another-device), [Watch with Prism](#prism) and Stats, each shown when it applies to what's playing.
 Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the current speed when it is another value, and is remembered as [Playback speed](#playback-speed) describes.
 Holding the video still plays at 2× until released and then returns to the chosen speed, except during a Prism session.
 On iPhone, a double-tap skip on the video and the start of that 2× hold each give a light haptic.
@@ -220,7 +220,7 @@ It opens a sheet with the language (Translate to, which starts as the Subtitles 
 The translated track appears as its own ticked row, named by its language, with "Translating… 42%" under the name until the server finishes, and a notice says that lines near where you're watching appear first.
 Playback carries on meanwhile, and the lines use the same subtitle style, position and delay as any other text subtitle.
 If the server turns the request down or the translation fails, a notice says why, and the subtitle that was showing before comes back unless you've picked another one, or Off, since.
-Apple TV has the same entry as a menu in the Subtitles pane and the Subtitles shortcut menu, with a Language submenu above the tracks.
+Apple TV has the same entry as a menu in the Subtitles shortcut menu, with a Language submenu above the tracks.
 Emby and Jellyfin sessions, downloads and an AirPlay hand-off don't have it; see [Silo](../cores/silo.md) for how it works.
 Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has no Rotate button.
 AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the controls then drive it; see [AirPlay video](architecture.md#airplay-video).
@@ -470,7 +470,7 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   See [Interruptions and lost headphones](../cores/player-engine.md#interruptions-and-lost-headphones).
   Someone whose reply to a late joiner went astray answers the joiner's older state with the current one, so nobody is left playing on their own.
 - Only the viewer's own actions are sent: on-screen controls, the remote and keyboard, the system's media controls, Picture in Picture's buttons and Silo's remote commands, though not an administrator's, which stay with this device's server session.
-  Auto-Skip Intro and Auto-Skip Credits count as the viewer's own seeks, so the group skips with them; skipped only on one device, drift correction would pull it straight back.
+  Auto-Skip Intros & Recaps and Auto-Skip Credits count as the viewer's own seeks, so the group skips with them; skipped only on one device, drift correction would pull it straight back.
   A pause or a speed change made while the group's next title is still loading keeps the group's position, and a seek in the old title isn't sent.
   Actions in something that isn't the group's title, with nothing of the group's on its way, aren't sent at all.
   Every load and reload in the player (a seek outside the loaded stream, a quality or track change) takes up the group's state again once it has started.
@@ -607,12 +607,13 @@ While any of these enhancements is on, AC-3 and E-AC-3 are decoded at every spee
 Changes apply straight away, including to a video that is playing.
 Audio Delay, from −2000 to +2000 ms in 50 ms steps, is set only in the player and saved like the other playback settings; see [Audio Delay](../cores/player-engine.md#audio-delay).
 Settings > Playback > Theme Music, right after Audio, holds Play Theme Music, on by default, and its Volume, from 5% to 100% with 30% as the default.
-iPhone and iPad set the volume with a slider in 5% steps, and Apple TV with a menu of 10% steps that shows the nearest step for any other saved value.
+iPhone and iPad set the volume with a slider in 5% steps, and Apple TV with a menu of the same steps, which also lists any other saved value.
 Both are saved per device and profile like the other playback preferences, and Reset Playback Settings on iPhone and iPad turns Theme Music back on at 30%.
 Vivid reads the playback preferences again as soon as the server or profile changes, on iPhone, iPad and Apple TV, so a details page, the theme music and the next video follow the new viewer's quality, theme music and spoiler choices without Settings or the player being opened first.
 If you delete the saved profile and add it again, Vivid reloads its settings even if nobody else signed in between.
 While it is on, a movie, series, season or episode page plays the title's theme song from the server (Silo, Emby or Jellyfin) quietly in the background, as described in [Detail pages and validation](../app-design.md#detail-pages-and-validation).
-The Intro & Credit Skipper toggle controls the public TheIntroDB and IntroDB lookups, with separate automatic intro/credit skip switches that stay available while it is off.
+The Intro & Credit Skipper toggle controls the public TheIntroDB and IntroDB lookups.
+Auto-Skip Intros & Recaps and Auto-Skip Credits are separate switches, both off by default, and stay available while it is off.
 Hide Episode Spoilers is a menu, off by default, that blurs the preview and scrambles the description of episodes the viewer hasn't watched, keeping the episode title readable, in the series, season and episode page lists on iPhone, iPad and Apple TV, for Silo, Emby and Jellyfin alike.
 Later Episodes covers the episodes after the viewer’s current position, and is what the switch in earlier versions did, so anyone who had it on keeps it.
 All Unwatched covers every episode not marked watched: the one the viewer is up to, part-watched ones, upcoming ones and Specials too.
@@ -636,6 +637,7 @@ While titles are hidden, a covered episode's menu has Reveal, which shows its ti
 An upcoming episode has no menu, so it has no Reveal.
 A hidden episode added to the queue, from its card or from Play or More on its series or season page, is listed there by season and number only.
 These choices are saved on the device for the server and profile and don't sync through iCloud, and Reset Playback Settings puts them back to their defaults.
+[Live](../apple-tv-browsing.md#live) follows them too, and covers every unwatched episode with either choice, because a timetable doesn't say how far the viewer is.
 The softened preview is the still decoded at 64 by 36 points (multiplied by the screen scale) and blurred once in the image pipeline, then cached like any other decoded image, so no blur filter runs per frame and the full-size decode is skipped; if the blur cannot be produced the card shows its placeholder rather than the sharp still.
 Search, the player, Top Shelf and the widgets are unchanged by any of these settings, and so is Home unless Hide on Home Too is on.
 
@@ -778,6 +780,7 @@ A title left paused when Vivid leaves the screen is saved once, so coming back o
 On iPhone, iPad and Apple TV, series and season pages offer Resume and Start Over only after 30 seconds and with more than five seconds left when the duration is known.
 On iPhone and iPad the same rule applies to the downloaded series button, the downloaded episode or movie page and offline playback.
 Completion is separate: 90%, a valid credits marker or verified natural end can mark even short content watched.
+A Live channel saves no position, and marks a title watched only once at least half of it has played at full screen; see [Live's player](../cores/vivid.md#lives-player).
 See [reporting and completion](architecture.md#downloads-and-external-playback) for provider and offline behaviour.
 
 When playback that has reached its first frame (or, for audio-only playback, started playing) closes, Vivid sends the final resume position before the remaining session teardown.
@@ -841,7 +844,7 @@ While the toggle is on, every streamed episode with season and episode numbers a
 While it is off, no public lookup is made and only the server's markers are used.
 Silo supplies the selected file's intro, credits and recap, Jellyfin its media segments (intro, credits and recap) and Emby its chapter markers (intro and credits).
 Separate automatic-skip settings control automatic skipping whichever source supplied the markers, and valid ranges supply manual prompts, except for credits that open Next Up (see above), which get neither an automatic skip nor, on Apple TV, a Skip Credits prompt.
-No automatic skip happens while the viewer has paused, is scrubbing, is choosing a time on Apple TV or is holding to seek.
+No automatic skip happens while the viewer has paused, is scrubbing, is choosing a time on Apple TV or is holding to seek, or in the preview on the [Live page](../cores/vivid.md#lives-player).
 The intro and recap countdown stops then, leaving the manual Skip button, and starts again from five once playback carries on inside the marker; a pause or scrub shorter than a second may leave it counting.
 On iOS, prompts stay hidden while playback is loading or buffering.
 
@@ -869,8 +872,10 @@ If the server can't deliver one, subtitles go off with a notice and it can be ch
 The file's PGS, VobSub and DVB tracks aren't listed while Silo transcodes or remuxes, so one chosen while the file played directly is dropped when playback moves to such a stream.
 Settings → Subtitles owns subtitle language, behaviour and appearance; the menus omit settings shortcuts.
 Its Appearance page has every style choice on iPhone, iPad and Apple TV, including the font and the text outline with its colour.
+They apply while Custom Appearance is on and Use Device Settings is off; otherwise subtitles use Vivid's default style or the device's.
+The outline is off by default, and its colour can be changed only while it's on.
 The outline's thickness follows the text size and has no setting of its own.
-With Auto, the full subtitles in the chosen language play when the audio is in another language, or when its language can't be told.
+With Auto (the default for Show Subtitles), the full subtitles in the chosen language play when the audio is in another language, or when its language can't be told.
 When the audio is already in that language, only that language's forced track plays (if Show Forced Subtitles is on), so subtitles appear just for foreign dialogue and signs.
 A track counts as forced when the file flags it as forced, when the server marks its subtitle file as forced, or when its name says Forced.
 The name can say it in another common track language, such as Français (Forcés), Español (Forzados) or 中文（强制）.
@@ -899,8 +904,8 @@ A saved series subtitle choice takes priority over these settings unless you cho
 Vivid ignores each server's own remembered subtitle mode and track.
 Before anything is picked, the detail page's Subtitles control shows what playback will choose, worked out by the player's own rules with the audio the player will start: for example "Auto: English (Forced)" or "Auto: Off" with Auto, the track with Always, and "Off" with Off.
 The control shows for every file, including one without subtitles, where it reads "Auto: Off" (or "Off") and still offers OpenSubtitles search.
-On every device, Show Forced Subtitles is greyed out while Behaviour is Off.
-With Use Device Settings on, the subtitle style comes from Accessibility, including the caption font chosen there (Apple's default system caption font uses Vivid's sans-serif), and the Apple TV player's Appearance dialog keeps its style rows greyed out until Use Device Settings is turned off.
+On every device, Show Forced Subtitles is greyed out while Show Subtitles is Off or Use Device Settings is on.
+With Use Device Settings on, the subtitle style comes from Accessibility, including the caption font chosen there (Apple's default system caption font uses Vivid's sans-serif), and the Appearance page keeps its style choices greyed out until Use Device Settings is turned off.
 SDR, HDR and Dolby Vision Brightness (Settings → Subtitles → Appearance, all 100% by default) dim subtitles for screens where their white glares beside a dark picture.
 HDR covers HDR10, HDR10+ and HLG, and a Dolby Vision file uses the Dolby Vision level even on a screen that shows it as HDR10.
 They darken the colours without making the text see-through, and are saved per profile on the device.

@@ -39,7 +39,7 @@ Start with [the documentation index](docs/README.md).
 Lucid Engine's build pipeline, its upstream pins and Vivid's engine patches live in `engine/`, built and checked by `.github/workflows/lucid-engine.yml`; read the [Lucid Engine build guide](docs/cores/lucid-engine-build.md), the [Lucid Engine architecture](docs/cores/lucid-engine-architecture.md) and the [patch specification](docs/playback/lucid-engine-patch-spec.md) before changing them.
 GitHub release automation lives in `.github/workflows/release.yml` and `scripts/release/`; the other CI workflows are described in [Versioning & Releases](docs/release/versioning.md#validation), with their helper checks in `scripts/ci/`.
 `.github/dependabot.yml` configures Dependabot and `.github/ISSUE_TEMPLATE/` holds the issue forms.
-The website source is in `website/` and the diagnostics relay Worker is in `diagnostics-relay/`.
+The website source is in `website/`, the diagnostics relay Worker is in `diagnostics-relay/` and the TMDb relay Worker is in `tmdb-relay/`.
 The [translation site](docs/translation-site.md) Worker is in `translate/`.
 App Store Connect is configured for iOS and tvOS TestFlight, but Apple signing and upload credentials remain local and no upload automation is committed.
 

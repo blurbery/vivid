@@ -177,7 +177,8 @@ Track switches use the media inventory; server-packaged streams depend on their 
 
 Stats retain the selected source codec, bitrate and channel description, with the output format shown separately.
 The compressed carrier’s two channels are not labelled as stereo.
-An Atmos badge requires Apple’s reported Dolby Atmos rendering mode; an E-AC-3 source alone does not establish Atmos output.
+Stats names Atmos in the output only while compressed E-AC-3 or AC-3 is playing and Apple reports its Dolby Atmos rendering mode, on iOS and tvOS 26 and later; an E-AC-3 source alone does not establish Atmos output.
+The ATMOS badge on Apple TV's detail pages describes the file, not what is playing.
 
 ### Slow AirPlay starts
 

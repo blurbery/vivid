@@ -144,7 +144,6 @@ Startup animation rendering and physical-device appearance remain unverified.
 Provider selection uses the Silo, Emby and Jellyfin logos to identify the supported server types.
 Vivid keeps its own app icon, startup artwork and branding.
 All three provider cards open native setup on mobile and Apple TV; Jellyfin uses the same server/login panel with its own authentication core.
-App Store submission remains a separate integration step.
 
 ## Asset provenance
 

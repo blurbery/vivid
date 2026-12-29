@@ -60,6 +60,7 @@ The committed Apple marketing version in `iosApp/project-common.yml` is `1.1`, a
 `1.0` was the first App Store version: blurbery approved the move from `0.14.3` on 7 November 2026, Apple approved iOS `1.0` (110) the same day, and tvOS `1.0` (102) was still in review on 8 November.
 Apple accepts no more uploads with a version once it approves that version for the App Store, so blurbery moved TestFlight to `1.1` on 8 November 2026, starting again at build 1 on both platforms.
 App Store releases keep their own `1.0.x` versions (blurbery's decision, 10 November 2026): iOS and tvOS `1.0.1` (1) went to App Review from the same commit as TestFlight `1.1` (3), so App Store approvals don't close `1.1` for TestFlight.
+`1.0.2` and `1.0.3` followed in December 2026.
 Any further change needs blurbery's explicit approval before archiving or uploading, and if Apple ever approves `1.1` for the App Store the next upload needs a higher version.
 Each authorised update uses that platform's latest uploaded App Store Connect build number for the current version plus exactly 1. iOS/iPadOS and tvOS advance independently, including paired uploads; never skip numbers just to make them match.
 App Store Connect is the current upload history.
@@ -238,7 +239,7 @@ Each iOS test run also checks the adapter's track ID translation and teardown (`
 Each iOS job, except a `baseline_ref` comparison run, also checks that both apps pin the Lucid Engine package (`scripts/ci/check-engine-package-pin.py`) and that no tracked file names the previous third-party player code or engine package (`scripts/ci/check-no-previous-player-code.py`).
 Each iOS and tvOS test job, except in a `baseline_ref` comparison run, also reads its build log with `scripts/ci/check-swift6-warnings.py`, which fails when the app or an extension has a warning that Swift 6 would treat as an error, usually a data race.
 It runs after the tests, so a new warning doesn't hide their results, and it leaves out test code, packages, other concurrency warnings and code these Debug simulator builds don't compile (device-only and Release-only code).
-Player regression's iOS test runs also run `scripts/ci/check-introdb-client.sh`, `scripts/ci/check-mdblist-sync.sh`, `scripts/ci/check-simkl-sync.sh` (a simulated Simkl and media server that the real Simkl client and sync store sign in to and sync with) and `scripts/ci/check-trakt-sync.sh` (the same for Trakt watchlist drops and clears), and Claude Code Review runs `scripts/ci/claude-review.py`.
+Player regression's iOS test runs also run `scripts/ci/check-introdb-client.sh`, `scripts/ci/check-mdblist-sync.sh`, `scripts/ci/check-simkl-sync.sh` (a simulated Simkl and media server that the real Simkl client and sync store sign in to and sync with) and `scripts/ci/check-trakt-sync.sh` (the same for Trakt watchlist drops and clears), and Claude Code Review, which is [turned off for now](#claude-code-review), runs `scripts/ci/claude-review.py`.
 No workflow runs `scripts/ci/check-seerr-client.sh`, `scripts/ci/check-tmdb-client.sh` or `scripts/ci/check-tv-remote-wheel.sh`.
 Player code checks also runs `scripts/ci/check-silo-direct.sh` on the source: it checks that the project specs never link or auto-embed the Silo direct-connection engine and that both apps carry the build phase that embeds it by hand, that only its loader opens it and nothing unloads it, and that the code which must never use the direct path (downloads, Emby, Jellyfin, the AirPlay receiver, the subtitle probe and the extensions) doesn't mention it.
 Player regression runs the same script with `--app` on each app it builds (the iOS and tvOS simulator builds and the unsigned device builds, except in a `baseline_ref` comparison run), which also fails if any binary in the app links the engine's framework, if an app whose spec sets `SILO_DIRECT_ENGINE` lacks `Frameworks/VDC.framework` with its privacy manifest or carries its headers, if any other app carries it, if the package's own `SiloDirect` framework is embedded, or if an extension carries the engine.
@@ -261,7 +262,8 @@ Its `Silo direct engine` job tests the Silo direct-connection engine (`engine/si
 It publishes nothing.
 A Lucid Engine package release (`blurbery/lucid-engine`) is a separate, explicitly authorised step: `engine/publish_package.py` prepares it from one green run, and the app's pin in both project specs and `Package.resolved` then moves in its own change ([Publishing the package](../cores/lucid-engine-build.md#publishing-the-package)).
 Engine releases have their own version numbers and do not follow the app's semantic-release versions or TestFlight build numbers.
-Claude Code Review (`claude-code-review.yml`) comments on pull requests from branches in this repository, skipping drafts and bot pull requests, and does nothing without its API key.
+<a id="claude-code-review"></a>Claude Code Review (`claude-code-review.yml`) has been turned off in the repository's Actions settings since December 2026, so no pull request gets a Claude review at the moment, and it isn't a required check.
+When it is on, it comments on pull requests from branches in this repository, skipping drafts and bot pull requests, and does nothing without its API key.
 A full review runs two passes, one for bugs in the code and one checking what the description, docs and comments claim against the code.
 A review of new commits runs the claims pass only when they touch Markdown or code comments.
 When the changes being reviewed touch only Markdown files (the whole pull request, or a push of new commits), the bug pass is skipped and the claims pass gets the whole cost limit; other documentation, such as `website/public/privacy.html`, still gets both passes.
@@ -362,7 +364,8 @@ Only people with triage access or above can add labels; Dependabot's pull reques
 </table>
 
 The repository and its source releases are public.
-Apple beta distribution remains separate and available through TestFlight invitations or the public beta link, subject to places, eligibility and review.
+The app is free on the [App Store](https://apps.apple.com/app/id6809770754).
+TestFlight betas are separate and are now only available to [GitHub Sponsors](https://github.com/sponsors/blurbery).
 
 Each newly published source release also posts its version and update bullets to the Vivid Discord server's GitHub channel.
 The notification uses Vivid's silver-grey embed colour and ends with a direct link to the corresponding GitHub release.

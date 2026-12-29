@@ -19,7 +19,7 @@ This guide walks through setting each one up and what you get once it's connecte
     <tr><th align="left">Plugin</th><th align="left" width="10000">What you get</th><th align="left">What you need</th></tr>
   </thead>
   <tbody>
-    <tr><td><a href="#tmdb"><strong>TMDb</strong></a></td><td>Trailers, TMDb ratings, Studios &amp; Networks on Home, movie collection rows and the logo on a requestable title's page</td><td>Nothing. It's built in</td></tr>
+    <tr><td><a href="#tmdb"><strong>TMDb</strong></a></td><td>Trailers, TMDb ratings, Studios &amp; Networks on Home, movie collection rows, the Calendar's Trending titles and the logo on a requestable title's page</td><td>Nothing. It's built in</td></tr>
     <tr><td><a href="#mdblist"><strong>MDBList</strong></a></td><td>Finished movies and episodes sent to MDBList, and your watchlist kept in sync both ways</td><td>A free MDBList account and API key for a new connection</td></tr>
     <tr><td><a href="#simkl"><strong>Simkl</strong></a></td><td>Finished movies and episodes sent to Simkl, and your watchlist kept in step with Simkl's Plan to Watch</td><td>A free Simkl account</td></tr>
     <tr><td><a href="#trakt"><strong>Trakt</strong></a></td><td>Finished movies and episodes sent to Trakt, and your watchlist kept in step with Trakt's watchlist</td><td>A free Trakt account</td></tr>
@@ -63,6 +63,7 @@ It checks again when you switch profiles, connect a tracker or receive an MDBLis
 
 ## When your Silo server syncs them
 
+This section is only for Silo; on Emby and Jellyfin, Vivid always syncs the trackers itself.
 A Silo server can sync MDBList, Simkl and Trakt separately for each viewing profile.
 Check the note at the bottom of the plugin page to see whether your server keeps the connection.
 One connection on the server works across all the apps and devices that use that profile.
@@ -97,8 +98,9 @@ Deleting a saved profile in Vivid leaves the server connection in place.
 
 ## TMDb
 
-TMDb (The Movie Database) adds trailers, ratings, Studios & Networks and collection rows to Vivid.
-There's nothing to set up: Vivid's TMDb lookups go through Vivid's [TMDb relay](tmdb-relay.md), which uses Vivid's own TMDb key. **Settings > Plugins > TMDb** shows Status **Connected** with a green dot, and TMDb's logo and attribution.
+TMDb (The Movie Database) adds trailers, ratings, Studios & Networks, collection rows and the Calendar's Trending titles to Vivid.
+There's nothing to set up: Vivid's TMDb lookups go through Vivid's [TMDb relay](tmdb-relay.md), which uses Vivid's own TMDb key.
+**Settings > Plugins > TMDb** shows Status **Connected** with a green dot, and TMDb's logo and attribution.
 Vivid deletes any personal TMDb key an earlier version saved, for every saved profile on the device, and the deletion syncs to your other devices.
 
 ### What you get
@@ -112,6 +114,7 @@ Vivid deletes any personal TMDb key an earlier version saved, for every saved pr
     <tr><td><strong>TMDb rating</strong></td><td>TMDb's user score on movie and series pages, next to the other badges. It only appears when TMDb has votes for the title.</td></tr>
     <tr><td><strong>Studios &amp; Networks</strong></td><td>A row of up to 20 studio and network logos pinned under the Spotlight on Home. Each one opens a page for that studio or network with Popular TV Shows and Popular Movies (led by what's trending on TMDb this week and filled from its popular titles, without talk shows or anime except on Crunchyroll and Studio Ghibli; each row shows once at least six of your titles match), plus All in Your Library: every title in your library from that studio or network, with a filter.</td></tr>
     <tr><td><strong>Collections</strong></td><td>On a movie that's part of a collection, a row such as "Scream Collection" with the films from it that are in your library, in release order. It appears when you have at least two of them.</td></tr>
+    <tr><td><strong>Calendar</strong></td><td>The movies and series under Trending, and the air dates under Upcoming that TVmaze doesn't have.</td></tr>
     <tr><td><strong>Request page logos</strong></td><td>The title logo on the page of a movie or series you can request, which Silo and Seerr don't send.
     A title TMDb has no logo for shows its name as text.</td></tr>
   </tbody>
@@ -130,7 +133,8 @@ Vivid deletes any personal TMDb key an earlier version saved, for every saved pr
   </tbody>
 </table>
 
-On Apple TV, the TMDb rating sits after the quality badges, trailers sit just above Cast & Crew, and Studios & Networks runs across Home under the Spotlight, six tiles at a time, scrolling sideways to the rest.
+On Apple TV, the TMDb rating sits after the quality badges, trailers sit just above Cast & Crew, followed by any trailers and extras your server has for the title, and Studios & Networks runs across Home under the Spotlight, six tiles at a time, scrolling sideways to the rest.
+With **Episodes & Extras** set to List in Settings > General, on any device, Trailers and Collection are tabs under the title instead of rows.
 
 <table width="100%">
   <thead>

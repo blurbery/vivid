@@ -18,15 +18,38 @@ Each media server supplies authentication, library data, playback sources and us
     <tr><th align="left">Provider</th><th align="left" width="10000">Status</th></tr>
   </thead>
   <tbody>
-    <tr><td>Silo</td><td>Implemented in the current client</td></tr>
-    <tr><td>Emby</td><td>Available on iPhone, iPad and Apple TV; documented feature limits apply</td></tr>
-    <tr><td>Jellyfin</td><td>Native core implemented; see <a href="cores/jellyfin.md#verification">verification and limits</a></td></tr>
+    <tr><td>Silo</td><td>Available on iPhone, iPad and Apple TV; see the <a href="cores/silo.md">Silo core</a></td></tr>
+    <tr><td>Emby</td><td>Available on iPhone, iPad and Apple TV; see the <a href="cores/emby.md">Emby core</a> for its limits</td></tr>
+    <tr><td>Jellyfin</td><td>Available on iPhone, iPad and Apple TV; see the <a href="cores/jellyfin.md#verification">Jellyfin core</a> for its limits</td></tr>
+  </tbody>
+</table>
+
+Browsing, search, favourites, collections, playback, Live, Prism and plugins work with all three.
+These are the main differences:
+
+<table width="100%">
+  <thead>
+    <tr><th align="left">Feature</th><th align="left">Silo</th><th align="left">Emby</th><th align="left">Jellyfin</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Signing in</td><td>Password, <a href="cores/silo.md#device-sign-in">Device Sign-In</a>, or <a href="cores/silo.md#network-sign-in">one tap over Tailscale</a> when the server offers it</td><td>Password or <a href="cores/emby.md#emby-connect">Emby Connect</a></td><td>Password or <a href="cores/jellyfin.md#quick-connect">Quick Connect</a></td></tr>
+    <tr><td>Household profiles</td><td><a href="#silo-household-profiles">A card for each profile</a> on one account</td><td>A separate account for each person</td><td>A separate account for each person</td></tr>
+    <tr><td>Watchlist</td><td>Kept on the server</td><td><a href="#emby-and-jellyfin-watchlists">Kept by Vivid</a> and synced through iCloud</td><td><a href="#emby-and-jellyfin-watchlists">Kept by Vivid</a> and synced through iCloud</td></tr>
+    <tr><td><a href="#playlists">Video playlists</a></td><td>No</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>Downloads on iPhone and iPad</td><td>Original or smaller, as the server and account allow</td><td>Original or smaller, as the account allows</td><td>Original or smaller, as the account allows</td></tr>
+    <tr><td>Requests</td><td><a href="#silos-own-requests-on-apple-tv-iphone-and-ipad">Silo's own</a>, or <a href="#optional-seerr-requests-on-apple-tv-iphone-and-ipad">Seerr</a> when they're off</td><td><a href="#optional-seerr-requests-on-apple-tv-iphone-and-ipad">Seerr</a></td><td><a href="#optional-seerr-requests-on-apple-tv-iphone-and-ipad">Seerr</a></td></tr>
+    <tr><td>MDBList, Simkl and Trakt</td><td>Synced by <a href="#trackers-a-silo-server-syncs-itself">the server</a> or <a href="#trackers-vivid-syncs-itself">Vivid</a></td><td>Synced by <a href="#trackers-vivid-syncs-itself">Vivid</a></td><td>Synced by <a href="#trackers-vivid-syncs-itself">Vivid</a></td></tr>
+    <tr><td>Skip markers from the server</td><td>Intro, credits and recap</td><td>Intro and credits</td><td>Intro, credits and recap</td></tr>
+    <tr><td>Remove from Continue Watching</td><td>Yes</td><td>Titles you've started</td><td>No</td></tr>
+    <tr><td><a href="playback/README.md#cinema-intros">Cinema intros</a></td><td>No</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>Starting a shared title on Apple TV (<a href="#widgets-siri-and-spotlight-on-iphone-and-ipad">Where to Watch</a>)</td><td>When the server supports it</td><td>No</td><td>No</td></tr>
+    <tr><td><a href="cores/silo.md#direct-connections">Direct connections</a></td><td>When the server offers them</td><td>No</td><td>No</td></tr>
+    <tr><td><a href="cores/silo.md#shared-player-boundary">Subtitle translation</a> in the player</td><td>When it's turned on for the server</td><td>No</td><td>No</td></tr>
   </tbody>
 </table>
 
 > [!NOTE]
-> Silo, Emby and Jellyfin are implemented.
-> See the [Emby core](cores/emby.md) and [Jellyfin core](cores/jellyfin.md) for supported behaviour and verification gaps.
+> The core guides also list what hasn't been checked against a live server yet.
 > Keep each provider’s requests and credentials separate.
 
 Library pages offer Release Date in the Sort menu on iPhone, iPad and Apple TV.
@@ -169,7 +192,8 @@ Apple TV retains its saved-account authentication form and uses the Siri Remote 
 Restore from iCloud remains on first-run setup and is not shown in this Add Server flow.
 
 Settings starts with the signed-in profile, then Profiles (the other saved accounts) and Add Profile, as described in [App Design](app-design.md#settings-and-startup).
-Beside the iPhone Duo's side strip, which keeps the signed-in profile and Add Profile, Settings shows only the Profiles row, and only when more than one profile is saved. iPhone, iPad and Apple TV support up to eight saved accounts.
+Beside the iPhone Duo's side strip, which keeps the signed-in profile and Add Profile, Settings shows only the Profiles row, and only when more than one profile is saved.
+iPhone, iPad and Apple TV support up to eight saved accounts.
 Add Profile is hidden at the limit.
 Here, a **profile card is a saved server account**, identified by server and user (and, for a Silo household member's card, by that viewing profile too).
 Add Profile signs in another Silo, Emby or Jellyfin account.
@@ -247,7 +271,7 @@ Vivid doesn't create Silo profiles; Add Profile adds a saved server account, or 
     <tr><td>Remove Server</td><td>Remove the saved server and every linked profile from Vivid across iCloud devices, including their saved Home metadata and associated artwork. Offline devices apply the deletion on their next successful sync. Accounts and media on the actual server are unchanged.</td></tr>
     <tr><td>Rename Server</td><td>In Settings > Servers, select the Server row to name the server for the profile you're using. The name shows under that profile's picture, instead of “Emby”, “Jellyfin” or the Silo server's name, and in the Server row while that profile is active. Other profiles on the same server keep their own label. Leaving the name blank or choosing Use Server Name goes back to the usual labels: “Emby”, “Jellyfin” or the Silo server's name under the profile, and the server's own name in the Server row. The name is part of the saved profile, so it syncs with it through iCloud and stays through sign-ins. An older Vivid build that changes the profile drops it. Nothing changes on the actual server.</td></tr>
     <tr><td>Addresses</td><td>In Settings > Servers, select Addresses to see every address of the server for the profile you're using, with the one in use ticked. Add Address adds another address the same server answers at; remove an extra address by swiping it on iPhone and iPad or selecting it on Apple TV. On Apple TV, Menu while an address is being checked stops the check and goes back. The main address can't be removed. The list is part of the saved server, so it syncs through iCloud to every device with a profile on that server. See <a href="#extra-server-addresses">Extra server addresses</a>.</td></tr>
-    <tr><td>Update Login</td><td>Validate the current server username/password, a [Quick Connect](cores/jellyfin.md#quick-connect) approval on Jellyfin, an [Emby Connect](cores/emby.md#emby-connect) PIN on Emby, or a [Device Sign-In](cores/silo.md#device-sign-in) approval on Silo (the only choice on a Silo server with password sign-in turned off), and update the saved session for the same server user identity. It does not change the username or password on the server.</td></tr>
+    <tr><td>Update Login</td><td>Validate the current server username/password, a <a href="cores/jellyfin.md#quick-connect">Quick Connect</a> approval on Jellyfin, an <a href="cores/emby.md#emby-connect">Emby Connect</a> PIN on Emby, or a <a href="cores/silo.md#device-sign-in">Device Sign-In</a> approval on Silo (the only choice on a Silo server with password sign-in turned off), and update the saved session for the same server user identity. It does not change the username or password on the server.</td></tr>
     <tr><td>First sign-in</td><td>Enter the Silo account's only viewing profile directly. When the account has several, choose which one this card is for. An existing server PIN is still enforced.</td></tr>
   </tbody>
 </table>
@@ -709,7 +733,8 @@ Fresh Home and library requests do not hold the login animation open.
 Launch prefetch covers the active session, not every saved account.
 [Home refresh](#home-refresh) describes the subsequent provider-specific updates.
 
-In Settings > Profiles, select a profile to switch to it, or the signed-in or a signed-out one to open its account settings. iPhone and iPad rearrange there with Edit; Apple TV by holding a profile to pick it up, moving it up or down, then pressing centre to drop and save (Back cancels).
+In Settings > Profiles, select a profile to switch to it, or the signed-in or a signed-out one to open its account settings.
+iPhone and iPad rearrange there with Edit; Apple TV by holding a profile to pick it up, moving it up or down, then pressing centre to drop and save (Back cancels).
 On iPhone and iPad Who’s watching, swipe sideways to turn the arc, tap a profile to the side to bring it to the centre, and tap the centre profile to select it.
 Hold the centre profile to pick it up and drag left or right to move it along the order, the others moving past it.
 Release to save the new order; releasing well above or below the arc cancels the move.
@@ -1083,6 +1108,17 @@ Playlists haven't been checked against live servers or in the app yet.
 
 ## Private iCloud account sync
 
+<table width="100%">
+  <thead><tr><th align="left">Where it's kept</th><th align="left" width="10000">What</th></tr></thead>
+  <tbody>
+    <tr><td>Synced through your private iCloud</td><td>Saved accounts, their server addresses and sign-ins, Vivid PINs, profile order, Home layout, tab bar and poster settings, Emby and Jellyfin watchlists, Live's channels, and the Seerr, MDBList and OpenSubtitles connections Vivid manages</td></tr>
+    <tr><td>Kept on each device</td><td>Playback, subtitle and download settings, downloads, recent searches, Simkl and Trakt sign-ins, remembered OpenSubtitles choices, Face ID unlock, Direct Connections, and the Detail Pages and Episodes &amp; Extras layouts</td></tr>
+    <tr><td>Kept on your media server</td><td>Watched state, resume points and favourites, and on Silo the watchlist too</td></tr>
+  </tbody>
+</table>
+
+The rest of this section describes the rules in detail.
+
 When iCloud is available, Vivid stores saved server accounts, login sessions and optional Vivid PIN records in an encrypted-values record (`account-vault-v1`) in the user’s private CloudKit database.
 Silo household members' cards go in a second record, `account-vault-profiles-v1` (see [Silo household profiles](#silo-household-profiles)); deletion records and shared preferences stay in the first.
 When the second record can't be read, sync carries on without it and adds no deletion for a household member saved on the device, because a later sign-in recorded there can't be seen.
@@ -1142,13 +1178,14 @@ Download preferences are not synced.
 The six Downloads settings (Wi-Fi only, episodes to keep, delete watched episodes, storage limit, keep watched downloads and the Downloads sort order) are saved in the device's defaults, per profile, by `DownloadSettings`.
 The settings contract's three `downloads.*` keys are a separate, client-local set that servers don't store and no Vivid control writes, so they stay at their defaults and no row for them reaches the vault.
 The shared-settings capture still asks for them with the other non-playback keys, and would save a stored row if a server ever returned one.
-They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
+The shared preferences include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
 Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
 Syncing that order between devices has not been tested.
 The Calendar's Trending filter syncs per server and profile, while the lists stay on the device.
 Before fetching iCloud records, Vivid notes each filter's local edit count.
 It captures the preferences again after each fetch, keeping the original counts through save conflicts.
 After applying account changes, Vivid reads each remaining filter again before merging.
+A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 Every other synced default is read again at the same point, so one changed or reset while the sync waited is dated then and isn't replaced by another device's value.
 A change that ends on the value the sync first read can't be told from no change, except for the Trending filter, which counts its edits.
 The Tab Bar switches (Downloads, Calendar, Live and swapping Search with Profile) are saved in the standard defaults only, so sync reads that copy first and brings the App Group copy back in step.
@@ -1183,7 +1220,6 @@ Vivid records the item's Keychain name in the app's defaults and, if it can read
 If the value is unreadable, Vivid records a random deletion ID instead of a digest.
 A replacement saved in Keychain carries that ID, so an interrupted save cannot make the next retry delete the replacement.
 Saving a new sign-in or PIN under the same name cancels the pending deletion, even when Vivid couldn't read the old value.
-A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
 Plugin reads and edits pause while the active server/profile does not match the selected saved account.
 Unowned legacy global TMDb credentials and TV layout choices are not copied into a newly selected account.
@@ -1303,7 +1339,8 @@ Saved-account storage alone does not establish provider compatibility.
 ### Live channels
 
 Live turns a collection or playlist, a whole series, a studio or network, or a person into a channel that runs by the clock.
-The tab is off by default, and nothing below happens until its page is opened or Add to Live is used.
+The tab is off by default; turn it on in Settings > General > Customise Tab Bar.
+Nothing below happens until its page is opened or Add to Live is used.
 Turning the tab off again stops all of it at once, reads under way included: Live asks the server for nothing, whatever is watched or synced meanwhile, and catches up when its page is next opened.
 
 #### What syncs
@@ -1437,7 +1474,7 @@ Restoring a key cannot recover files or checkpoints removed with an installation
 
 For step-by-step setup and what each plugin adds, see the [plugins guide](plugins.md).
 
-Settings > Plugins appears immediately below Servers, with MDBList, Simkl and Trakt in a Watchlists group below TMDb and OpenSubtitles.
+Settings > Plugins sits below Servers and Requests, with MDBList, Simkl and Trakt in a Watchlists group below TMDb and OpenSubtitles.
 TMDb works without setup through Vivid's [TMDb relay](tmdb-relay.md), for trailers, ratings, Studios & Networks and collection rows, with no personal key.
 MDBList accepts a personal API key from [MDBList Preferences](https://mdblist.com/preferences/).
 A validated connection stays connected when history is empty or a later sync fails; sync messages appear separately.
@@ -1715,7 +1752,7 @@ Live Simkl accounts haven't been tested: a code was requested with Vivid's clien
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
 `scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but not signing in: it covers wrong and genuine watchlist drops, with and without the cache, and watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
 Both simulations also put the old settings back after another account signs in, as a power cut can, and check that the first account's film is never sent, and that films saved without an account are neither sent nor deleted.
-It makes the same profile switch checks as the Simkl one, with a series' seasons in place of the ID lookup.
+The Trakt one makes the same profile switch checks as the Simkl one, with a series' seasons in place of the ID lookup.
 The MDBList, Simkl and Trakt simulations also search for titles with 100, 101 and 1,050 results, and check that the last stops after two pages, that the exact match among 100 is still found and that a watchlist of 150 is read to its end.
 They check that Emby and Jellyfin aren't asked again for titles their listings identify, that the same titles are matched as on Silo, and that a watch keeps the time it's given.
 The Simkl one also undoes a watchlist addition and a removal before the next check.

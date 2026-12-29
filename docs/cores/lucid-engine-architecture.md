@@ -21,7 +21,7 @@ Where it and a specification differ, the specification wins.
 
 Both app targets pin release [`0.5.2`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.2) of [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) (package commit `1d67495bda98025dc345ef11c45f68b2ccc633aa`).
 It serves exactly what the pipeline built at `55440230` in run 51874389643, every library from upstream source apart from the Rust standard library inside libdovi, which comes from the Rust project's pinned `rust-std` archives.
-The media libraries it retains are at the versions of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (package commit `53ebeac`, built at `fcb6782` in run 38458337996), which the app pinned before release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (package commit `ea151e9`, built at `29b96e7` in run 48240217850).
+Apart from FFmpeg and FreeType, which release `0.5.1` updated, the media libraries it retains are at the versions of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (package commit `53ebeac`, built at `fcb6782` in run 38458337996), which the app pinned before release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (package commit `ea151e9`, built at `29b96e7` in run 48240217850).
 Release `0.2.0` changed only `Libmpv` among the media zips by removing [mpv's C plugin loader](#libmpvs-core).
 Release `0.3.0` added the [`alimiter` and `acompressor` audio filters](player-engine.md#filters-the-engine-has) to FFmpeg.
 Only the seven FFmpeg zips changed.
@@ -29,18 +29,18 @@ Release `0.2.0` is also the first with the `SiloDirect` product, which holds `VD
 Before `0.1.0`, the app pinned the prerelease `0.1.0-interim.1` (since deleted), which had only some of the libraries built here.
 Keep the two apart when you read earlier results, notices or device reports.
 
-Release `0.4.1` adds mpv `0050` to refresh queued PCM after an audio-only speed change.
-Release `0.4.0` does not include that change.
-Release `0.5.0` adds mpv `0026`, the subtitle brightness option.
-Release `0.5.1` updates FFmpeg and FreeType and adds mpv `0027`, `0051` and `0052` and libass `0011`.
-Release `0.5.2` adds mpv `0053`, which starts the bounded decoded output's clock with its first buffer; other decoded output is unchanged.
-
 Release `0.4.0` drops Little CMS, shaderc, MoltenVK and libbluray.
 The only video output, mpv's `avfoundation`, [needs no Vulkan](lucid-engine-build.md#what-the-engine-no-longer-builds).
 FFmpeg no longer builds its Vulkan code, its libplacebo filter, any encoders or any muxer except `spdif`.
 The package has 19 zips, one for each of the 18 static media frameworks and one for `VDC`, which now uses shunpike `v0.2.1`.
 It adds mpv patches `0017` to `0019` for passthrough recovery, time-control logging and changes to `audio-spdif`.
-The table compares the earlier releases with the interim package.
+
+Release `0.4.1` adds mpv `0050` to refresh queued PCM after an audio-only speed change.
+Release `0.5.0` adds mpv `0026`, the subtitle brightness option.
+Release `0.5.1` updates FFmpeg and FreeType and adds mpv `0027`, `0051` and `0052` and libass `0011`.
+Release `0.5.2` adds mpv `0053`, which starts the bounded decoded output's clock with its first buffer; other decoded output is unchanged.
+
+The table compares releases `0.1.0` to `0.3.0` with the interim package.
 
 <table width="100%">
   <thead>
@@ -104,7 +104,7 @@ The player screen and its view model never call libmpv.
 Three parts of the app outside the bridge call the package's FFmpeg libraries directly.
 The first is the keyframe still reader in [`iosApp/iosApp/Playback/Stills/`](../../iosApp/iosApp/Playback/Stills), through the C shim in `iosApp/CShims/VividStillC/`.
 It uses libavformat, libavcodec and libswscale with its own demuxer and a single-threaded software decoder, shares no context, option or thread with the player, and runs only for loads the server has no preview sheets for (see [Tracks, subtitles and previews](../playback/architecture.md#tracks-subtitles-and-previews)).
-The other two are the song clip reader, through `iosApp/CShims/VividAudioClipC/` ([Song identification](../playback/architecture.md#song-identification)), and `LucidAudioCapabilities`, which asks the linked libavfilter through `iosApp/CShims/VividAudioFilterC/` whether it has the `alimiter` and `acompressor` filters ([Filters the engine has](player-engine.md#filters-the-engine-has)).
+The other two are the song clip reader, through `iosApp/CShims/VividAudioClipC/` ([Song identification](../playback/architecture.md#song-identification)), and `LucidAudioCapabilities` (`LucidAudioCapabilities.swift`), which asks the linked libavfilter through `iosApp/CShims/VividAudioFilterC/` whether it has the `alimiter` and `acompressor` filters ([Filters the engine has](player-engine.md#filters-the-engine-has)).
 They own product state (controls, queues, resume and Next Up, progress reporting and server sessions) and reach the engine through one controller.
 All of them run on the main actor.
 
@@ -134,7 +134,7 @@ The rest of the class is in extensions beside it: `VividMPVPlayer+Loading.swift`
   Each load creates a `VividMPVCore`, a subclass of the bridge's `VividPlayerCore`, sets its options, calls `initialize(in:hostView:)`, registers 21 property observations and issues `loadfile`.
   The previous core is disposed with `preserveDisplayCriteria: true`, so consecutive episodes of one format keep the TV's mode; the final stop disposes with `false` (bridge 8.13).
 - **Engine options.**
-  Its options hook, `configurePlatformMpvOptions(mpv:)`, runs inside `initialize`, after the bridge's own options and before `mpv_initialize`: `ao=avfoundation`, `audio-spdif`, `ao-avfoundation-manage-audio-session=no`, `audio-delay`, `volume-gain` and `af` as Volume Boost, Enhanced Dialogue and Night Mode need them ([player engine](player-engine.md#volume-boost-and-enhanced-dialogue)), the packet cache limits from `VividDemuxerCacheBudget`, `cache-secs` on tvOS, the six `ao-avfoundation-*` AirPlay options on tvOS, `http-header-fields` as a typed string list, `tls-verify` through `LucidTLS`, and the `vividstream` protocol when Vivid's managed reader is used (bridge 6.3, 6.19).
+  Its options hook, `configurePlatformMpvOptions(mpv:)`, runs inside `initialize`, after the bridge's own options and before `mpv_initialize`: `ao=avfoundation`, `audio-spdif`, `ao-avfoundation-manage-audio-session=no`, `audio-delay`, `volume-gain` and `af` as Volume Boost, Enhanced Dialogue and Night Mode need them ([player engine](player-engine.md#volume-boost-and-enhanced-dialogue)), the packet cache limits from `VividDemuxerCacheBudget` (`VividDemuxerCacheBudget.swift`), `cache-secs` on tvOS, the six `ao-avfoundation-*` AirPlay options on tvOS, `http-header-fields` as a typed string list, `tls-verify` through `LucidTLS`, and the `vividstream` protocol when Vivid's managed reader is used (bridge 6.3, 6.19).
 - **Audio session.**
   Vivid owns `AVAudioSession`, not the engine.
   The adapter sets category playback, mode moviePlayback and long-form route sharing (long-form video on iOS, so video can follow an AirPlay video route, and long-form audio on tvOS) and activates the session before each load, retrying briefly while a new route settles.
@@ -189,7 +189,7 @@ Vivid reaches it only through two of its public headers, `client.h` and `stream_
 The core demuxes and caches packets (within a budget sized for the device, up to 512 MiB split between ahead and behind and smaller when the process is short of memory, and on Apple TV at most 60 seconds ahead), decodes through FFmpeg, runs the audio filters and output chain, keeps video on the audio clock (mpv's default `video-sync=audio`), decodes subtitles and hands them to the video output as bitmaps, and drives the audio and video outputs.
 Anything the patch specification does not mention behaves as upstream (engine 1.2).
 
-Vivid's patches inside the core itself are small: mpv `0001` (upstream commit `1388a453`, unchanged: the S/PDIF muxer is recreated after a reset), `0010` (E-AC-3 passthrough at four times the stream's codec rate, engine 6.4), `0011` (the output chain is woken after a hard reset, so audio does not stall after an output reload or a passthrough fallback, engine 6.2), `0040` (see [Decoder](#decoder)), `0050` (audio-only speed changes, engine 6.10) and `0052` (a passthrough packet that can't be muxed is dropped, engine 6.3).
+Vivid's patches inside the core itself are small: mpv `0001` (upstream commit `1388a453`, unchanged: the S/PDIF muxer is recreated after a reset), `0010` (E-AC-3 passthrough at four times the stream's codec rate, engine 6.4), `0011` (the output chain is woken after a hard reset, so audio does not stall after an output reload or a passthrough fallback, engine 6.2), `0040` (see [Decoder](#decoder)), `0019` (an `audio-spdif` write that can't change a decoded track keeps the audio chain, engine 6.9), `0050` (audio-only speed changes, engine 6.10) and `0052` (a passthrough packet that can't be muxed is dropped, engine 6.3).
 
 ### Audio output
 
@@ -211,6 +211,8 @@ The patches add the pure C decisions first and the Objective-C bindings last, an
     <tr><td>Stall supervision</td><td>mpv <code>0017</code></td><td><code>ao_avfoundation_startup.c</code>, <code>ao_avfoundation_compressed.c</code>, <code>ao_avfoundation_iec61937.c</code>, <code>ao_avfoundation_core.c</code> and the bindings</td><td>After engagement: a passthrough clock that has not changed for the stall time (2 s by default, or <code>compressed-start-grace</code> when that is longer), with a second of audio delivered to the player past it, gets rate 1 again, once for the park, unless the player reports playing. The fallback to PCM follows one stall time later (2 s by default) only after a request made in the same park and on positive evidence from a player the sink has itself seen play since the last event: every clock that can be read still to within a millisecond for that whole time, all of it after the request. Every event starts the park afresh, so a stop or a request from before an event never counts after it. After any event (a route change, the hold, a time jump, mpv's own start, unpause or reset, a waiting player, engagement) there are only requests, one in each window of 15 s, or of the stall time plus 1 s when that is longer, until a clock has been seen moving for half a second. A system pause latches the watch off; a slow source and the end of a stream are not stalls; at the end of a stream there is one request and nothing else, with no fallback and no read from mpv, which ends the title by its own timing. Adds the <code>compressed-hold</code> option, the audio session and time-jumped observers, the stream window's burst index, the delivery stretches, the passthrough block's binding to one mpv instance and its reload, and <code>mp_async_queue_ends_with_eof()</code> in <code>filters/f_async_queue.c</code>.</td></tr>
     <tr><td>Time-control line</td><td>mpv <code>0018</code></td><td><code>ao_avfoundation_compressed.c</code>, <code>ao_avfoundation_compressed_av.m</code> and two headers</td><td>Diagnostics only: the passthrough sink logs <code>AVPlayer</code>'s own state as a warning, <code>time control: &lt;state&gt; reason=&lt;reason&gt; pos=&lt;clock&gt;</code>, on an item's first reading and whenever the state or the reason for waiting changes. It changes no player call.</td></tr>
     <tr><td>Objective-C bindings</td><td>mpv <code>0016</code></td><td><code>ao_avfoundation.m</code>, <code>ao_avfoundation_av.h</code>, <code>ao_avfoundation_pcm_av.m</code>, <code>ao_avfoundation_compressed_av.m</code></td><td>The driver and its options (<code>max-lookahead</code> on tvOS only), the AO queue, <code>AVAudioSession</code>, the renderer and synchroniser, and <code>AVPlayer</code> with its resource loader.</td></tr>
+    <tr><td>Restart notifications</td><td>mpv <code>0051</code></td><td><code>ao_avfoundation_pcm.c</code>, <code>ao_avfoundation_pcm_av.m</code></td><td>A system notification restarts the PCM sink only while it plays; a paused one starts again at the unpause, and one that arrives as the output closes touches nothing (engine 3.2.6, 3.3.1).</td></tr>
+    <tr><td>Waiting clock</td><td>mpv <code>0053</code></td><td><code>ao_avfoundation_pcm.c</code></td><td>On bounded tvOS PCM, a clock started with nothing queued waits for the first buffer, so decoded sound isn't early over AirPlay (engine 3.3.3).</td></tr>
   </tbody>
 </table>
 
@@ -233,6 +235,8 @@ Its modules come first in the series (`0020` to `0024`, which `meson.build` does
     <tr><td>Subtitles</td><td>mpv <code>0023</code></td><td><code>subtitles.c</code></td><td>Every subtitle object in one canvas, change and dirty tracking, and timed subtitle samples.</td></tr>
     <tr><td>Layers</td><td>mpv <code>0024</code></td><td><code>layers.m</code></td><td>The host and subtitle layers, their renderers and timebase, the main-thread hops, the resize and app-state observers, and the layers' last release on the main thread.</td></tr>
     <tr><td>Centre and registration</td><td>mpv <code>0025</code></td><td><code>video/out/vo_avfoundation.m</code>, <code>video/out/vo.c</code>, <code>meson.build</code>, <code>meson.options</code></td><td>The driver itself, its options and the VideoToolbox device.</td></tr>
+    <tr><td>Subtitle brightness</td><td>mpv <code>0026</code></td><td><code>pixels.c</code>, <code>subtitles.c</code>, <code>vo_avfoundation.m</code></td><td>The <code>avfoundation-sub-brightness</code> option, which darkens the finished subtitle canvas and the Picture in Picture composite (engine 4.14.5).</td></tr>
+    <tr><td>Subtitle flush at a reset</td><td>mpv <code>0027</code></td><td><code>vo_avfoundation.m</code></td><td>Flushes the subtitle layer once at a reset, so a late flush can't remove the first cue after a seek (engine 4.13).</td></tr>
   </tbody>
 </table>
 
@@ -252,6 +256,7 @@ Vivid's changes:
   </thead>
   <tbody>
     <tr><td>FFmpeg <code>0002</code></td><td><code>libavcodec/videotoolbox.c</code></td><td>VideoToolbox's output buffers are Metal-compatible, with neither OpenGL compatibility key (engine 5.10).</td></tr>
+    <tr><td>FFmpeg <code>0003</code>, <code>0004</code></td><td><code>libavcodec/hevc/mvs.c</code>, <code>libavcodec/hevc/ps.c</code></td><td>Two upstream HEVC memory fixes newer than n8.0.4, unchanged (engine 8.2).</td></tr>
     <tr><td>FFmpeg <code>0010</code></td><td><code>libavcodec/videotoolbox.c</code></td><td>Every sample handed to VideoToolbox carries an explicit sample size, for every codec. VideoToolbox's Dolby Vision HEVC decoder fails samples without one (engine 5.5).</td></tr>
     <tr><td>FFmpeg <code>0011</code></td><td><code>libavcodec/videotoolbox_dovi.c</code> (new), <code>videotoolbox.c</code>, <code>vt_internal.h</code>, <code>Makefile</code></td><td>Dolby Vision profiles 5, 7 and 8 through VideoToolbox's Dolby Vision HEVC (<code>dvh1</code>) decoder; profile 7 presented as 8.1 with its RPUs converted by libdovi; the per-frame HDR metadata session properties; one plain HEVC retry when VideoToolbox refuses a profile 7 or 8 session (engine 5).</td></tr>
     <tr><td>FFmpeg <code>0012</code></td><td><code>libavcodec/hevc/hevcdec.c</code></td><td>Two hevcdec messages that can fire on every frame are logged at verbose instead of warning and info (engine 6.6).</td></tr>
@@ -270,6 +275,7 @@ Its series gives static events today's change reports and font behaviour (engine
   The finished images of events that do not depend on time are cached within 32 MiB, so an unchanged sign or boxed line reports no change and repeats no font search.
 - `0010`: Vivid's own patch (ISC).
   Unresolved glyphs stay with their event, which finds its own cache entry first, and every entry a frame uses is kept until the next frame has been rendered, so a static event searches for them once per appearance however full the cache is, even when it draws nothing visible; a new fallback face renders such events once more, the event's Effect joins the cache key, the cache is emptied on every state change, and image clones keep their type.
+- `0011`: Vivid's own patch (ISC), two memory fixes that change no output: the override style no longer keeps the caller's pointer to its name, and turning bracket matching on after text has been shaped no longer writes through NULL.
 
 ### The libraries
 
@@ -481,7 +487,7 @@ flowchart LR
   </tbody>
 </table>
 
-[`LucidTLS`](../../iosApp/iosApp/Playback/MPV/LucidTLS.swift) reads FFmpeg's `avformat_configuration()` by symbol name (the `Libavutil` module does not import, so `import Libavformat` cannot be used) and turns on `tls-verify` only when the string contains `--enable-securetransport`: an FFmpeg built with OpenSSL has no trust store on Apple platforms, so checks there would refuse every HTTPS stream.
+[`LucidTLS`](../../iosApp/iosApp/Playback/MPV/LucidTLS.swift) reads FFmpeg's `avformat_configuration()` by symbol name (before release `0.5.1` the `Libavutil` module did not import, so `import Libavformat` could not be used) and turns on `tls-verify` only when the string contains `--enable-securetransport`: an FFmpeg built with OpenSSL has no trust store on Apple platforms, so checks there would refuse every HTTPS stream.
 The pipeline guarantees the flag and the exported symbol, and `lucid.py check` also requires that no framework has OpenSSL symbols or references `_SecIdentityCreate` ([build guide](lucid-engine-build.md)).
 
 ### Logs and events
@@ -596,7 +602,7 @@ The simulator suites link the pinned package's simulator slices, so they exercis
     <tr><td><code>VividPlaybackStatsProjectionTests</code></td><td>both</td><td>The statistics projection, including transport through telemetry updates during simulator playback.</td></tr>
     <tr><td><code>LucidReconnectTests</code></td><td>iOS</td><td>A redirect to a different port, and real media through Lucid's own HTTP reader from a loopback server that drops the connection three times mid-file: the reader resumes at each cut, with or without Vivid's added reconnect option, because mpv's file reader turns FFmpeg's reconnect on itself. It doesn't cover server HLS.</td></tr>
     <tr><td><code>DirectStreamReopenTests</code>, <code>StreamRecoveryOptionsTests</code></td><td>both</td><td>Reopening an Emby, Jellyfin or other URL stream at the playback position after it ends early or drops its connection, including the wait for a network path and the 30-second playback allowance; Lucid's reader timeout and reconnect options, the reconnect not added on Silo's direct path; the transient reload allowance; and a failed end reported as an engine failure without a connection code.</td></tr>
-    <tr><td><code>PrematureEndRecoveryGateTests</code></td><td>iOS</td><td>When a premature end reopens the same route.</td></tr>
+    <tr><td><code>PrematureEndRecoveryGateTests</code></td><td>both</td><td>When a premature end reopens the same route.</td></tr>
     <tr><td><code>ManagedStreamReaderTests</code></td><td>both</td><td>Reconnects, credential refresh, redirects, seeking, cancellation (including a cancel after close), changed files, whole responses and parallel ranges against a scripted origin.</td></tr>
   </tbody>
 </table>
@@ -605,6 +611,7 @@ The simulator suites link the pinned package's simulator slices, so they exercis
 
 The [player regression workflow](../../.github/workflows/player-regression.yml) starts on every pull request, on pushes to `main` that change anything under `iosApp/` (the apps, their extensions, resources, entitlements and tests, the project specs and `Package.resolved`) or `scripts/xcode/`, the test and check scripts it runs from `scripts/tests/` and `scripts/ci/`, or the workflow, and on manual runs.
 On a pull request its `changes` job skips the build and test jobs unless one of those paths changed or it can't compare the pull request with its base commit, and `Player regression result` always runs and fails when any job failed or was cancelled.
+On a `ci/round/` branch the Apple tests are left to the combined PR, and that check reports as `Waiting for combined PR` instead ([PR rounds](../release/versioning.md#pr-rounds)).
 The build and test jobs use `macos-15` with Xcode 26.3.
 
 Before building, the `validate`, `tvos-tests` and `device-builds` jobs download XcodeGen with up to five retries, then resolve Swift packages, including Lucid Engine's binary targets, with up to three attempts, clearing the runner's SwiftPM artifact cache and the job's Swift packages before each one so a failed attempt can't leave the binaries recorded as downloaded.
@@ -635,7 +642,7 @@ The [Lucid Engine build workflow](../../.github/workflows/lucid-engine.yml) runs
 A `changes` job on `ubuntu-latest` skips the macOS jobs unless `engine/` or the workflow changed, or it can't compare the pull request with its base commit.
 Those jobs run on `macos-26` with Xcode 26.6: `build` (one per slice), `libdovi-test`, `libass-test`, `silodirect` and `package`, which waits for the other four.
 `Lucid Engine result` always runs and fails when any job failed or was cancelled.
-The commands are [`engine/lucid.py`](../../engine/lucid.py)'s; the results are those of run 38458337996 at `fcb6782` ([build guide](lucid-engine-build.md#results)), the run release `0.1.0` was published from.
+The commands are [`engine/lucid.py`](../../engine/lucid.py)'s; the results are those of run 51874389643 at `55440230`, the run release `0.5.2` was published from ([build guide](lucid-engine-build.md#results)).
 
 <table width="100%">
   <thead>
@@ -643,15 +650,15 @@ The commands are [`engine/lucid.py`](../../engine/lucid.py)'s; the results are t
   </thead>
   <tbody>
     <tr><td><code>check-allowlist</code></td><td><code>build</code>, <code>libdovi-test</code>, <code>libass-test</code>, <code>silodirect</code></td><td>Every fetch is pinned, from an allowlisted upstream project and host, through the single download function, with a SHA-256; sources follow the build order and each has a series; workflow actions are pinned by commit.</td><td>Passes</td></tr>
-    <tr><td><code>check --strict</code></td><td><code>build</code></td><td>Provenance and patched trees, licences, TLS, Dolby Vision references, decoder log levels, the audio output's log formats and markers, the video output's registration, options and symbols, the dependencies against their recorded facts (eleven then, seven now), reproducibility, symbol closure and the test link.</td><td>683 of 683 checks per slice</td></tr>
-    <tr><td><code>test-audio</code></td><td><code>build</code></td><td>The audio output's decisions: the vectors of engine 9.3, built from the slice's patched tree with address and undefined-behaviour sanitisers (<code>engine/tests/ao_avfoundation_vectors.c</code>). <code>check</code> fails unless they ran and passed.</td><td>140 vectors per slice, none failed</td></tr>
-    <tr><td><code>test-vo</code></td><td><code>build</code> (<code>ios-arm64-simulator</code> only)</td><td>The video output's modules built for the host from the patched tree: estimator, servo, readiness and recovery, timebase, geometry, uploads, blends and composites, kernels against their scalar forms, subtitles, the centre with and without the tvOS conditionals against fake layers, and the layers module behind a UIKit shim (<code>engine/tests/vo/</code>; engine 9.4).</td><td>1,920 cases passed</td></tr>
-    <tr><td><code>test</code></td><td><code>build</code></td><td>The decoder suites from the patched FFmpeg and libdovi trees: a scripted libdovi, the real libdovi, and FFmpeg's VideoToolbox glue against a fake VideoToolbox under AddressSanitizer, including engine 13.2's failed configuration record at initialisation and at a restart (<code>engine/tests/ffmpeg/</code>).</td><td>534, 199,060 and 5,937 checks (2,016 of them in engine 13.2's 12 runs), none failed</td></tr>
+    <tr><td><code>check --strict</code></td><td><code>build</code></td><td>Provenance and patched trees, licences, TLS, Dolby Vision references, decoder log levels, the audio output's log formats and markers, the video output's registration, options and symbols, the seven dependencies against their recorded facts, reproducibility, symbol closure and the test link.</td><td>542 of 542 checks per slice</td></tr>
+    <tr><td><code>test-audio</code></td><td><code>build</code></td><td>The audio output's decisions: the vectors of engine 9.3, built from the slice's patched tree with address and undefined-behaviour sanitisers (<code>engine/tests/ao_avfoundation_vectors.c</code>). <code>check</code> fails unless they ran and passed.</td><td>264 vectors per slice, none failed</td></tr>
+    <tr><td><code>test-vo</code></td><td><code>build</code> (<code>ios-arm64-simulator</code> only)</td><td>The video output's modules built for the host from the patched tree: estimator, servo, readiness and recovery, timebase, geometry, uploads, blends and composites, kernels against their scalar forms, subtitles, the centre with and without the tvOS conditionals against fake layers, and the layers module behind a UIKit shim (<code>engine/tests/vo/</code>; engine 9.4).</td><td>1,958 cases passed</td></tr>
+    <tr><td><code>test</code></td><td><code>build</code></td><td>The decoder suites from the patched FFmpeg and libdovi trees: a scripted libdovi, the real libdovi, and FFmpeg's VideoToolbox glue against a fake VideoToolbox under AddressSanitizer, including engine 13.2's failed configuration record at initialisation and at a restart (<code>engine/tests/ffmpeg/</code>).</td><td>534, 199,060 and 8,463 checks (2,034 of them in engine 13.2's 12 runs), none failed</td></tr>
     <tr><td><code>test-libdovi</code></td><td><code>libdovi-test</code></td><td>The malformed RPU corpus through unpatched and patched libdovi built for the host (<code>engine/tests/libdovi/</code>).</td><td>19,381 cases; 14 of 14 checks</td></tr>
-    <tr><td><code>test-libass</code></td><td><code>libass-test</code></td><td>The scenario corpus through five libass builds: upstream, each prefix of the series, and the whole series with and without AddressSanitizer, cache pressure included (<code>engine/tests/libass/</code>).</td><td>82 scenarios; 10,862 scenario checks and 4 test checks</td></tr>
-    <tr><td><code>test-silodirect</code></td><td><code>silodirect</code></td><td>The Silo direct engine's Go code (gofmt, and vet with and without the test build), race tests of the release build, and the end-to-end test of the test build through the C API against a stand-in Silo server; see the <a href="lucid-engine-build.md">build guide</a>.</td><td>64 of 64 checks, 51 of them end to end (run 48240217850)</td></tr>
-    <tr><td><code>build-silodirect</code></td><td><code>silodirect</code></td><td><code>VDC.framework</code> for the four slices, each built twice and identical, with its exports, links, imports and privacy manifest checked.</td><td>102 of 102 checks (run 48240217850)</td></tr>
-    <tr><td><code>package</code></td><td><code>package</code></td><td>Each slice's form, and identical zips when packaged twice.</td><td>22 zips, identical (23 with <code>VDC.xcframework.zip</code> since the Silo direct engine was added, identical in run 48240217850)</td></tr>
+    <tr><td><code>test-libass</code></td><td><code>libass-test</code></td><td>The scenario corpus through five libass builds: upstream, each prefix of the series, and the whole series with and without AddressSanitizer, cache pressure included (<code>engine/tests/libass/</code>).</td><td>82 scenarios; 10,862 scenario checks and 5 test checks</td></tr>
+    <tr><td><code>test-silodirect</code></td><td><code>silodirect</code></td><td>The Silo direct engine's Go code (gofmt, and vet with and without the test build), race tests of the release build, and the end-to-end test of the test build through the C API against a stand-in Silo server; see the <a href="lucid-engine-build.md">build guide</a>.</td><td>64 of 64 checks, 51 of them end to end</td></tr>
+    <tr><td><code>build-silodirect</code></td><td><code>silodirect</code></td><td><code>VDC.framework</code> for the four slices, each built twice and identical, with its exports, links, imports and privacy manifest checked.</td><td>102 of 102 checks</td></tr>
+    <tr><td><code>package</code></td><td><code>package</code></td><td>Each slice's form, and identical zips when packaged twice.</td><td>19 zips, <code>VDC.xcframework.zip</code> among them, identical</td></tr>
   </tbody>
 </table>
 
@@ -735,6 +742,7 @@ Release [`v0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0)
 The release also carries eight corresponding-source assets, 42 assets in all ([build guide](lucid-engine-build.md#publishing-the-package)).
 Release [`v0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) (package commit `79a6bd5`) was prepared the same way from run 49038915059 at `54c023b`, with the same 34 staged and eight corresponding-source assets.
 Release [`v0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0) comes from run 50548313906 at `06e02d83`, with 19 zips, the checksums, the five reports in both formats and seven corresponding-source assets.
+Release [`v0.4.1`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.1) comes from run 50564079958 at `0b3cec08` with the same set of assets.
 Release [`v0.5.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.0) comes from run 51204652010 at `35097c8f`, with 19 zips, the checksums, the five reports in both formats and seven corresponding-source assets.
 Release [`v0.5.1`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.1) comes from run 51239242416 at `d1a708aa` with the same set of assets.
 Release [`v0.5.2`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.2), which both apps pin, comes from run 51874389643 at `55440230` with the same set of assets.
@@ -781,7 +789,7 @@ In the app, Settings → About → Open Source Licences starts with "Source for 
 - **Read the rules first.**
   Keep to the clean-room reading rules (bridge 2, engine 1.4).
 - **Engine patches** are built and checked by the build workflow on any pull request that changes `engine/` or the workflow, and on pushes to `main` and `experiment/lucid-engine-*` branches that do.
-  Write each patch against the pristine source plus the series before it, add its SHA-256 and file name to the series after the last patch that touches the same files, which need not be the end of the series (engine 8.2: mpv `0017` sits after `0016` and before `0020`), use the header form of the existing patches (author `blurbery` with the account's noreply address, a plain description and a licence paragraph), and keep to the number ranges: audio output mpv `0010` to `0019`, video output `0020` to `0039`, decoder work mpv `0040` to `0049` and FFmpeg `0010` to `0029`, libass upstream changes `0001` to `0009` and Vivid's own from `0010`.
+  Write each patch against the pristine source plus the series before it, add its SHA-256 and file name to the series after the last patch that touches the same files, which need not be the end of the series (engine 8.2: mpv `0017` sits after `0016` and before `0020`), use the header form of the existing patches (author `blurbery` with the account's noreply address, a plain description and a licence paragraph), and keep to the number ranges: audio output mpv `0010` to `0019`, video output `0020` to `0039`, decoder work mpv `0040` to `0049` and FFmpeg `0010` to `0029`, later audio fixes mpv from `0050`, libass upstream changes `0001` to `0009` and Vivid's own from `0010`.
 - **The frozen interface** (engine 2, bridge 6.19 and 7) changes only with both specifications updated together and the adapter matched; a changed log line, option or property is a regression even if playback looks the same.
 - **Documents** change in the same change: the build guide's patch table and "Still to do", the [Lucid Engine guide](player-engine.md), `THIRD_PARTY_NOTICES.md` and the in-app licences when what the app links changes, and this guide.
 
