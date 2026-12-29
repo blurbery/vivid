@@ -129,7 +129,7 @@ final class OpenSubtitlesStore {
             guard self.scope == scope, revision == expectedRevision else { throw OpenSubtitlesError.context }
             downloads.insert(data, for: result.id)
         }
-        let isReadable = await OpenSubtitlesClient.checkReadable(data)
+        let isReadable = await OpenSubtitlesClient.checkReadable(data, language: result.language)
         guard self.scope == scope, revision == expectedRevision else { throw OpenSubtitlesError.context }
         guard isReadable else { throw OpenSubtitlesError.file }
         return data

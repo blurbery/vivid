@@ -426,6 +426,8 @@ flowchart LR
 - **Embedded text subtitles** (ASS, SSA, SubRip and others) and **ASS sidecars** (added with `sub-add`) go through mpv's subtitle decoder to libass. **Bitmap subtitles** such as PGS are decoded by mpv and FFmpeg.
   Either way the video output asks mpv for the frame's bitmaps with `osd_render`, accepting libass and BGRA bitmaps only (engine 4.14.4).
 - **External plain-text sidecars** (OpenSubtitles downloads and server text files) are parsed by the adapter, keeping SubRip and WebVTT bold, italic, underline, strike-through, `<font color>` and `{\anN}` alignment, and Vivid's overlay draws them.
+  A file can be in UTF-8, UTF-16 or a regional encoding such as GBK, Big5, Shift JIS or Windows-1252, which `VividSubtitleText` works out from its bytes; the track's language only helps when the file holds a few words.
+  Without subtitle timing, only UTF-8 and UTF-16 with a byte-order mark load.
   Each file is read and parsed off the main actor, and its cues are dropped if the load ended or the file was removed in the meantime.
   Their cues are on the film's timeline, so the adapter chooses them at the engine's time plus the track's timeline offset (zero unless a server stream starts partway through the film), less the subtitle delay.
   A file that can't be fetched or read is reported once (`externalSubtitleFailed`) and stays listed until its owner removes it, after which adding it again fetches it again; a file that loaded can't be removed.

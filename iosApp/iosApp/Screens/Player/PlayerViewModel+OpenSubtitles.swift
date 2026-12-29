@@ -66,7 +66,7 @@ extension PlayerViewModel {
     /// Mounts a file kept from an earlier choice as a load starts, once it
     /// still reads as subtitles.
     func useSavedOpenSubtitle(_ result: OpenSubtitleResult, data: Data, expected: OpenSubtitlePlaybackContext) throws {
-        guard OpenSubtitlesClient.isReadable(data) else { throw OpenSubtitlesError.file }
+        guard OpenSubtitlesClient.isReadable(data, language: result.language) else { throw OpenSubtitlesError.file }
         try useOpenSubtitle(result, data: data, expected: expected)
     }
 
