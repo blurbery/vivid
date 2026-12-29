@@ -2,7 +2,7 @@
 import SwiftUI
 
 // The Info, Stats, Video, Audio and Chapters panes of the Apple TV player
-// HUD. The Subtitles pane is in TVPlayerHUDSubtitles.swift.
+// HUD. The Subtitles menu is in TVPlayerHUDSubtitles.swift.
 
 extension TVPlayerInfoHUD {
     // MARK: - Info
