@@ -149,49 +149,40 @@ Prefer a stable native focus graph or a single composite focus owner; do not mix
 
 ## Code Review Rules
 
-For code reviews, compare the latest PR head with its base and trace changed behaviour through callers, state updates and error paths.
-Review every changed file, docs and text included, and apply the matching `path_instructions` in `.coderabbit.yaml`.
-Report actionable defects introduced by the diff, including failures in new features.
-Anchor each finding to the smallest relevant changed lines and explain the trigger, affected platform or provider, and observable consequence.
-Check existing guards and tests before reporting, and combine symptoms with the same cause.
-Skip style preferences, redesigns and speculative warnings.
-Follow [SECURITY.md](SECURITY.md) for vulnerabilities and keep sensitive details out of public comments.
+Codex follows this section when it reviews a pull request on GitHub, with [the app's own checks](iosApp/AGENTS.md) for changes under `iosApp/`.
+CodeRabbit does the broad review when a pull request opens: merge risk, docs, design approval and private details.
+Look for what that pass can miss: defects you only find by following a change through several files, and anything a later push breaks, because CodeRabbit doesn't review later pushes on its own.
 
-### What to post on GitHub
+### What counts as P1
 
-Post every confirmed defect, medium ones (P2) included, each as its own finding.
-A wrong result, lost state or a check that can be bypassed counts even when it takes an unusual sequence, as long as you can describe that sequence.
-If there are none, post no findings: a finding opens a thread that blocks the merge until someone resolves it.
-Don't post a merge risk, a summary, a list of checks that passed or a report on earlier findings.
-CodeRabbit posts the merge risk and runs the `custom_checks` in `.coderabbit.yaml` when a pull request opens, so don't repeat them.
-On a later push, look hardest at what changed since the last review, because CodeRabbit doesn't review later pushes on its own.
+Codex may not post a defect marked lower than P1 on GitHub, so the level decides whether anyone sees it.
+A confirmed defect that the change causes or exposes is P1 in Vivid when it:
 
-Always post these, as P1:
+- shows wrong or out-of-date information, or reports success for something that failed
+- loses or misplaces a resume position, watched mark, track choice, setting, queue or download
+- mixes up profiles, accounts, servers or titles, including when work finishes after a switch
+- crashes, freezes, or leaves playback, a screen or a control stuck
+- lets a CI check, test or validation pass when it should fail
+- makes the privacy policy or the app's own text untrue
+- adds a credential or a personal detail; name the file and line without repeating it
 
-- a statement the change leaves untrue in the privacy policy or the app's own text
-- a credential or a personal detail the change adds, named by file and line without repeating it
+An unusual sequence still counts when you can list the steps that reach it.
 
-### What to check
+### How to look
 
-Apply the checks relevant to the change.
+- Read every changed file, then follow each changed value and piece of state through its callers, error paths and other users before deciding.
+- For work that finishes later, ask what happens if the profile, title, page or server has changed, or the same action has run twice.
+- For each new condition, try the empty, missing, repeated, padded and refused input.
+- On a later push, check that each fix covers every path to its bug and breaks nothing else.
 
-- **Playback.** Trace seek, resume, track changes, episode transitions and teardown through the player and server reporting.
-  Check that late events cannot update the next item's position, tracks or watched state.
-- **Providers and accounts.** Follow shared changes through Silo, Emby and Jellyfin where supported.
-  Check authentication, identifier mapping and progress reporting against each provider's contract.
-  Verify that switching accounts cannot expose another profile's cached data or downloads.
-- **Concurrency and performance.** Check what happens if a request completes after cancellation, navigation or a newer request.
-  Look for repeated network calls on view updates, blocking work on the main actor and resources retained after dismissal.
-- **Downloads.** Trace interruption, retry, deletion and offline playback.
-  Check that persisted state matches the files available after a restart.
-- **Apple platforms.** Check affected iPhone, iPad and Apple TV paths, including conditional compilation and target membership.
-  Respect intentional platform differences.
-  On tvOS, trace remote focus and Back through loading, empty states and dismissal against [Apple TV focus](docs/apple-tv-focus.md).
-- **Interface and privacy.** Check that failed actions do not appear successful, translations preserve meaning and placeholders, and diagnostics exclude credentials, private addresses and media details.
-- **Regression coverage.** For a high-risk bug, describe the smallest test or device sequence that would expose it.
-  Missing tests alone do not establish a defect.
+### What to leave out
 
-### Acting on review findings
+- Try to disprove each finding, and drop it if a caller, guard or documented decision rules it out.
+- Skip style, redesigns, guesses, missing tests on their own and problems the base already has.
+- Post nothing when there are no defects: no merge risk, summary or list of passed checks.
+- Follow [SECURITY.md](SECURITY.md) for vulnerabilities and keep sensitive details out of public comments.
+
+## Acting on review findings
 
 Follow these rules when reviewing a pull request or fixing it after feedback from a person, bot or AI agent.
 
