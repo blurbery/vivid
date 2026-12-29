@@ -159,13 +159,14 @@ Follow [SECURITY.md](SECURITY.md) for vulnerabilities and keep sensitive details
 
 ### What to post on GitHub
 
-Post only confirmed defects, each as its own finding.
+Post every confirmed defect, medium ones (P2) included, each as its own finding.
+A wrong result, lost state or a check that can be bypassed counts even when it takes an unusual sequence, as long as you can describe that sequence.
 If there are none, post no findings: a finding opens a thread that blocks the merge until someone resolves it.
 Don't post a merge risk, a summary, a list of checks that passed or a report on earlier findings.
 CodeRabbit posts the merge risk and runs the `custom_checks` in `.coderabbit.yaml` when a pull request opens, so don't repeat them.
 On a later push, look hardest at what changed since the last review, because CodeRabbit doesn't review later pushes on its own.
 
-Treat these as P1, because GitHub reviews post only serious findings:
+Always post these, as P1:
 
 - a statement the change leaves untrue in the privacy policy or the app's own text
 - a credential or a personal detail the change adds, named by file and line without repeating it
