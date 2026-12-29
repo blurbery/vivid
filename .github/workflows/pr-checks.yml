@@ -15,8 +15,10 @@ name: PR checks
 #   anchor (a broken one the base already had is only reported), repository
 #   paths a change makes stale or names on new lines without them existing,
 #   em dashes on added Markdown, HTML and issue template lines, the doc map's
-#   own paths, and the doc map, where code a doc describes must change with
-#   that doc unless a maintainer adds the docs-not-needed label.
+#   own paths, guides missing from the docs index, the doc map, where code a
+#   doc describes must change with that doc, and features, where a feat PR
+#   must change a guide. A maintainer can skip the last two with the
+#   docs-not-needed label.
 #   It also checks the bundled licence texts. Adding or removing a label runs
 #   the workflow again.
 # - "Action pins, translations and changed tooling" does three quick things on
@@ -173,8 +175,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Check links, paths, em dashes and the doc map
+      - name: Check links, paths, em dashes, the index, the doc map and features
         env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: python3 scripts/ci/check-docs.py --base HEAD^1
       - name: Check the bundled licence texts

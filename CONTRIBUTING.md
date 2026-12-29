@@ -189,10 +189,27 @@ Keep relevant existing docs accurate when behaviour, setup or release processes 
 - Review factual claims, validation evidence, links, Australian English and the existing document structure.
 - In Markdown docs, put each sentence on its own line.
   GitHub renders them the same, and it lets several PRs edit the same paragraph without conflicting.
-- The `Docs` job in [PR checks](docs/release/versioning.md#validation) fails a PR that breaks a relative link or anchor, leaves a doc naming in inline code a path it removed or renamed, names a missing path in inline code on a line it adds (only paths inside a top-level folder are checked), adds an em dash to a Markdown or HTML file or an issue template, or changes a mapped area without its doc.
-  If a mapped change needs no doc update, say why under **Documentation impact** and ask blurbery to add the `docs-not-needed` label.
+- The `Docs` job in [PR checks](docs/release/versioning.md#validation) fails a PR that breaks a relative link or anchor, leaves a doc naming in inline code a path it removed or renamed, names a missing path in inline code on a line it adds (only paths inside a top-level folder are checked), adds an em dash to a Markdown or HTML file or an issue template, changes a mapped area without its doc, adds a feature (`feat`) without changing a guide, or leaves a guide out of `docs/README.md`.
+  If a mapped change or a feature needs no doc update, say why under **Documentation impact** and ask blurbery to add the `docs-not-needed` label.
 - Keep updates within the task scope and preserve applicable copyright and licence notices.
 - Design and publishing permissions still apply to their respective operations.
+
+### Covering a change in the docs
+
+Do this for every feature and fix, before you open the pull request:
+
+1. List what the change adds, alters or removes: features, settings, menu names, defaults, limits, and what differs by device or server.
+2. Search the README, this file, `docs/`, `website/public/` and the in-app privacy text for each one, by its old name as well as its new one.
+   Correct every statement that is no longer true, including in files you hadn't planned to touch.
+3. Describe anything new in the guide for its area: what it does, where to find it, its default, and which devices and servers have it.
+   Add a separate guide only when it needs its own setup, runs its own service or has rules other work must follow, and link it from `docs/README.md`.
+   Git ignores new files directly in `docs/` and `docs/playback/`, so add the guide to `.gitignore`'s exceptions there and check that it's in your commit.
+   Update the README when it's a reason to try Vivid, and the support page when people will need help with it.
+4. Under **Documentation impact**, list each item with the doc that covers it, or say why it needs none.
+
+Before the merge, deal with everything CodeRabbit's "Docs up to date" check reports: fix it, or say on the pull request why it's wrong.
+That check is only a warning, so nothing else stops a merge that ignores it, and it keeps showing its first result until CodeRabbit reviews again.
+If CodeRabbit didn't review the pull request, or you changed how something behaves after the review, repeat these steps on the final version.
 
 ## AI-assisted contributions
 

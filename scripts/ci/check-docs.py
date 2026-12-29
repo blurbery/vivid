@@ -2,11 +2,11 @@
 """Check that the docs still match the repository and keep up with a PR.
 
 The PR checks workflow runs this on every pull request as
-`check-docs.py --base HEAD^1` on the PR's merge commit, with PR_LABELS set
-to the PR's labels. Run it locally with no arguments to check the links of
+`check-docs.py --base HEAD^1` on the PR's merge commit, with PR_LABELS and
+PR_TITLE set to the PR's labels and title. Run it locally with no arguments to check the links of
 the commit checked out and that the doc map's paths still exist, or with
 --base origin/main to check your branch the way CI does (the base is taken
-from where your branch left it).
+from where your branch left it; add --title for the feature rule).
 
 Every Markdown file the repository tracks is checked for:
 - relative links and images (Markdown or HTML) whose file or folder is not in
@@ -15,7 +15,8 @@ Every Markdown file the repository tracks is checked for:
   using GitHub's heading anchors.
 External links are not fetched, so the check needs no network.
 Every doc, trigger and exclude in the doc map must also still match a tracked
-file, with or without a base, so a rename can't switch a rule off.
+file, with or without a base, so a rename can't switch a rule off. So must
+every guide in docs/ be linked from docs/README.md, so people can find it.
 
 With a base revision, a broken link that the base already had is reported
 but doesn't fail the change, and the change is also checked for:
@@ -33,7 +34,10 @@ but doesn't fail the change, and the change is also checked for:
 - the doc map below: when a change touches code that a doc describes, that
   doc must change in the same PR. If nothing the doc says has changed, a
   maintainer adds the docs-not-needed label, which skips the map's rules but
-  not the check that its paths exist.
+  not the check that its paths exist;
+- features: a PR titled feat must add or change a guide in docs/, whatever
+  code it touches. The docs/README.md index doesn't count as one, and the
+  docs-not-needed label skips this rule too.
 """
 import argparse
 from collections import Counter
@@ -50,6 +54,10 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
 SKIP_LABEL = "docs-not-needed"
+DOCS_INDEX = "docs/README.md"
+GUIDES = "docs/**/*.md"
+# A Conventional Commit title for a new feature, as check-pr.py reads them.
+FEATURE = re.compile(r"^feat(?:\([^()]+\))?!?: ", re.IGNORECASE)
 
 
 @dataclass
@@ -506,7 +514,7 @@ def shown(pattern):
 def check_doc_map(changed, labels):
     """changed maps each changed path to its status (A, D or M)."""
     if SKIP_LABEL in labels:
-        return [], f'The "{SKIP_LABEL}" label is set, so the doc map is skipped.'
+        return [], f'The "{SKIP_LABEL}" label is set, so the doc map and the feature rule are skipped.'
     problems = []
     for rule in DOC_MAP:
         hits = [path for path, status in changed.items()
@@ -538,6 +546,36 @@ def check_doc_map_targets(files):
     return problems
 
 
+def is_guide(path):
+    return path != DOCS_INDEX and matches(path, [GUIDES])
+
+
+def check_feature(title, changed, labels):
+    """A new feature has to be described in a guide, whichever code it touches."""
+    if not FEATURE.match(title) or SKIP_LABEL in labels:
+        return []
+    if any(status != "D" and is_guide(path) for path, status in changed.items()):
+        return []
+    return [(None, None,
+             "New feature: the title starts with feat, but this PR changes no guide in docs/. Describe the feature "
+             f"in the guide for its area, or add a guide and link it from {DOCS_INDEX}. "
+             f'If no guide needs it, a maintainer can add the "{SKIP_LABEL}" label.')]
+
+
+def check_index(files, read):
+    """Guides the documentation index doesn't link to."""
+    if DOCS_INDEX not in files:
+        return []
+    linked = set()
+    for _, target in doc_links(read(DOCS_INDEX)):
+        path = unquote(target.partition("#")[0].split("?")[0])
+        if path and not SCHEME.match(target):
+            joined = path.lstrip("/") if path.startswith("/") else f"docs/{path}"
+            linked.add(os.path.normpath(joined))
+    return [(name, 1, f"{DOCS_INDEX} doesn't link to this guide. Add it to the index so people can find it.")
+            for name in sorted(files) if is_guide(name) and name not in linked]
+
+
 def escape(value, property=False):
     value = value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     return value.replace(":", "%3A").replace(",", "%2C") if property else value
@@ -565,6 +603,7 @@ def main():
     parser.add_argument("--base", help="revision to compare with, for the change checks (CI passes HEAD^1, the base side of the PR's merge commit)")
     parser.add_argument("--head", default="HEAD", help="revision to check (default: HEAD, the commit checked out)")
     parser.add_argument("--labels", default=os.environ.get("PR_LABELS", "[]"), help="JSON list of PR label names")
+    parser.add_argument("--title", default=os.environ.get("PR_TITLE", ""), help="PR title, for the feature rule (default: $PR_TITLE)")
     args = parser.parse_args()
 
     def reader(revision, files):
@@ -578,7 +617,7 @@ def main():
 
     files, folders = tree(args.head)
     read = reader(args.head, files)
-    problems = check_doc_map_targets(files)
+    problems = check_doc_map_targets(files) + check_index(files, read)
     links = check_links(files, folders, read)
     notes = []
     if args.base:
@@ -614,7 +653,9 @@ def main():
         problems += check_em_dashes(added, files, read)
         labels = set(json.loads(args.labels or "[]"))
         doc_map, note = check_doc_map(changed, labels)
-        problems += doc_map
+        problems += doc_map + check_feature(args.title, changed, labels)
+        if not args.title:
+            notes.append("No title given, so the feature rule wasn't checked.")
         if note:
             notes.append(note)
     else:

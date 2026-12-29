@@ -126,7 +126,9 @@ reviews:
           text for statements about it, including files the PR does not
           touch. Fail when any of them still describes the old behaviour or
           now contradicts the code or another doc, naming each file and line
-          and what it should say. Also fail when the PR changes dependencies
+          and what it should say. Also fail when the PR adds a feature or
+          setting people can see and no guide under docs/ describes it, naming
+          the guide it belongs in, or when the PR changes dependencies
           without updating THIRD_PARTY_NOTICES.md and the in-app licences, or
           changes what the app sends or stores without updating the privacy
           policy. Pass otherwise, including when the PR's "Documentation
