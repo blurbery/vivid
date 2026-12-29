@@ -332,7 +332,7 @@ struct SubtitleAppearance: Codable, Equatable {
 
     static let backgroundColors: [(hex: String, label: String)] = [
         ("#000000", String(localized: "Black", comment: "Subtitle colour")),
-        ("#374151", String(localized: "Dark Gray", comment: "Subtitle colour")),
+        ("#374151", String(localized: "Dark Grey", comment: "Subtitle colour")),
         ("#1e3a5f", String(localized: "Navy", comment: "Subtitle colour")),
         ("#7f1d1d", String(localized: "Dark Red", comment: "Subtitle colour")),
         ("#14532d", String(localized: "Dark Green", comment: "Subtitle colour")),

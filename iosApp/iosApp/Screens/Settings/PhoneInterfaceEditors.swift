@@ -38,7 +38,7 @@ extension SettingsView {
             HomeSettingsContent(header: SettingsPageHeader(title: "Customise Tab Bar", subtitle: "Reorder tabs. Changes save automatically.",
                                                             systemImage: "rectangle.3.group")) {
                 previewSection
-                HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Downloads"), footer: HomeSettingsCopy.footer(
+                HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Downloads & Calendar"), footer: HomeSettingsCopy.footer(
                     String(localized: "Calendar sits just before Downloads in the tab bar."), HomeSettingsCopy.synced
                 )) {
                     tabSwitch(isOn: $showsDownloads, title: "Downloads",
@@ -128,7 +128,7 @@ extension SettingsView {
             let visible = visibleItems
             let disabled = !preferences.allowsEditing || preferences.primaryMenuUsesDeviceOverride
             let footer = HomeSettingsCopy.footer(
-                String(localized: "Home and Library stay visible. Use the arrows to reorder them. Downloads (when available), Search, and Profile stay automatic."),
+                String(localized: "Home and Library stay visible. Use the arrows to reorder them. Downloads, Calendar and Live have their own switches above."),
                 HomeSettingsCopy.synced,
                 String(localized: "An older setting saved on this \(HomeSettingsCopy.device) takes its place until you clear it.")
             )

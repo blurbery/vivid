@@ -12,14 +12,14 @@ final class DetailTopDownloadTests: XCTestCase {
 
     private func actions(_ count: Int) -> some View {
         ForEach(0..<count, id: \.self) { _ in
-            MobileNamedAction(icon: "heart", caption: "Favorite") {}
+            MobileNamedAction(icon: "heart", caption: "Favourite") {}
         }
     }
 
     /// A detail page's action is its 52-point circle and nothing else, so
     /// its whole hit area is at least 44 points each way.
     func testDetailActionIsTheCircleAlone() {
-        let action = MobileNamedAction(icon: "heart", caption: "Favorite") {}
+        let action = MobileNamedAction(icon: "heart", caption: "Favourite") {}
             .environment(\.mobileActionShowsCaptions, false)
         let size = fittedSize(of: action)
         XCTAssertEqual(size.width, 52, accuracy: 0.5)

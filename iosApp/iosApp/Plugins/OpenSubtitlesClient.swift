@@ -47,7 +47,7 @@ enum OpenSubtitlesError: LocalizedError {
     case network(URLError.Code)
     var errorDescription: String? {
         switch self {
-        case .notConfigured: return String(localized: "Connect OpenSubtitles in Settings → Plugins before searching for subtitles.")
+        case .notConfigured: return String(localized: "Connect OpenSubtitles in Settings > Plugins before searching for subtitles.")
         case .httpStatus(let status): return String(localized: "OpenSubtitles rejected the request (HTTP \(status)). Please try again.")
         case .network(let code):
             if code == .notConnectedToInternet { return String(localized: "No internet connection. Reconnect and try searching again.") }

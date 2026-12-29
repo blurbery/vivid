@@ -13132,6 +13132,88 @@
         }
       }
     },
+    "Add to Favourites" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu Favoriten hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir a Favoritos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter aux favoris"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お気に入りに追加"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voeg toe aan favorieten"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加到个人收藏"
+          }
+        }
+      }
+    },
+    "Add to favourites" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu Favoriten hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir a Favoritos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter aux favoris"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お気に入りに追加"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voeg toe aan favorieten"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加到个人收藏"
+          }
+        }
+      }
+    },
     "Add to Live" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13340,6 +13422,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "API 返回了 %1$@，预期为 %2$@。"
+          }
+        }
+      }
+    },
+    "App privacy information · Updated 29 December 2026" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 29. Dezember 2026"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información de privacidad de la app · Actualizada el 29 de diciembre de 2026"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confidentialité de l’app · Mise à jour le 29 décembre 2026"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appのプライバシー情報 · 2026年12月29日更新"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy-informatie van de app · Bijgewerkt op 29 december 2026"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 29 日"
           }
         }
       }
@@ -13634,6 +13757,47 @@
         }
       }
     },
+    "Check this sign-in and save it on this Apple TV." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Anmeldung prüfen und auf diesem Apple TV speichern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprueba este inicio de sesión y guárdalo en este Apple TV."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier cette connexion et l’enregistrer sur cette Apple TV."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサインイン情報を確認して、このApple TVに保存します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controleer deze login en bewaar die op deze Apple TV."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证此登录信息并存储在这台 Apple TV 上。"
+          }
+        }
+      }
+    },
     "Choose a collection, series, studio or person, and it plays around the clock like a channel of your own." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13712,6 +13876,211 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除搜索"
+          }
+        }
+      }
+    },
+    "Colour primaries" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primärfarben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primarios de color"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primaires de couleur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カラープライマリ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primaire kleuren"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "色彩原色"
+          }
+        }
+      }
+    },
+    "Colour range" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Farbbereich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rango de color"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plage de couleurs"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カラーレンジ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kleurbereik"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "色彩范围"
+          }
+        }
+      }
+    },
+    "Colour space" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Farbraum"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espacio de color"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espace colorimétrique"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "色空間"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kleurruimte"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "色彩空间"
+          }
+        }
+      }
+    },
+    "Colour transfer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transferfunktion"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transferencia de color"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfert de couleur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伝達特性"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overdrachtsfunctie"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "传递特性"
+          }
+        }
+      }
+    },
+    "Connect OpenSubtitles in Settings > Plugins before searching for subtitles." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde OpenSubtitles unter „Einstellungen > Plugins“, bevor du nach Untertiteln suchst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta OpenSubtitles en Ajustes > Plugins antes de buscar subtítulos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez OpenSubtitles dans Réglages > Plug-ins avant de rechercher des sous-titres."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕を検索する前に、「設定」>「プラグイン」でOpenSubtitlesに接続してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbind OpenSubtitles in Instellingen > Plug-ins voordat je ondertiteling zoekt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索字幕前，请先在“设置 > 插件”中连接 OpenSubtitles。"
           }
         }
       }
@@ -13964,6 +14333,89 @@
         }
       }
     },
+    "Current server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktueller Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidor actual"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveur actuel"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在のサーバ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Huidige server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前服务器"
+          }
+        }
+      }
+    },
+    "Dark Grey" : {
+      "comment" : "Subtitle colour",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dunkelgrau"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gris oscuro"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gris foncé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダークグレー"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Donkergrijs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深灰色"
+          }
+        }
+      }
+    },
     "Double-tap to go back to now" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14005,6 +14457,47 @@
         }
       }
     },
+    "Downloads & Calendar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads & Kalender"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargas y Calendario"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargements et Calendrier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードとカレンダー"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads en Kalender"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载与日历"
+          }
+        }
+      }
+    },
     "Edit Channel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14042,6 +14535,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "编辑频道"
+          }
+        }
+      }
+    },
+    "Favourite" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorito"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favori"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お気に入り"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favoriet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收藏"
+          }
+        }
+      }
+    },
+    "Favourited" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorisiert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Favoritos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En favoris"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お気に入り済み"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als favoriet gemarkeerd"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已收藏"
           }
         }
       }
@@ -14252,6 +14827,89 @@
         }
       }
     },
+    "Home and Library stay visible. Use the arrows to reorder them. Downloads, Calendar and Live have their own switches above." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home und Mediathek bleiben sichtbar. Ordne sie mit den Pfeilen neu an. Downloads, Kalender und Live haben oben eigene Schalter."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicio y Biblioteca siguen visibles. Usa las flechas para reordenarlos. Descargas, Calendario y En directo tienen sus propios botones arriba."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les onglets Accueil et Bibliothèque restent visibles. Utilisez les flèches pour les réorganiser. Téléchargements, Calendrier et En direct ont leurs propres boutons ci-dessus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「ホーム」と「ライブラリ」は常に表示されます。矢印を使って並べ替えます。「ダウンロード」、「カレンダー」、「ライブ」は上のボタンで個別に切り替えられます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home en Bibliotheek blijven zichtbaar. Gebruik de pijlen om de volgorde te wijzigen. Downloads, Kalender en Live hebben hierboven hun eigen knoppen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“主页”和“资料库”始终可见。使用箭头重新排列。“下载”、“日历”和“直播”在上方有各自的开关。"
+          }
+        }
+      }
+    },
+    "Identifying…" : {
+      "comment" : "Player song identification: identifying the song playing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird erkannt …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identificando…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identification…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "識別中…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herkennen…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在识别…"
+          }
+        }
+      }
+    },
     "in %@" : {
       "comment" : "Under the Live guide's clock: how far ahead it's turned, for example in 1h 40m",
       "extractionState" : "manual",
@@ -14374,6 +15032,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按顺序"
+          }
+        }
+      }
+    },
+    "Language, appearance, posters and the tab bar." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprache, Darstellung, Poster und Tab-Leiste."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Idioma, aspecto, pósteres y barra de pestañas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Langue, apparence, affiches et barre d’onglets."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "言語、外観、ポスター、タブバー。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taal, weergave, posters en de tabbalk."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语言、外观、海报和标签栏。"
           }
         }
       }
@@ -14668,6 +15367,88 @@
         }
       }
     },
+    "Look up skip timestamps on TheIntroDB and IntroDB. When it’s off, only your server’s own markers are used." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sucht Zeitmarken zum Überspringen bei TheIntroDB und IntroDB. Ist die Option aus, werden nur die eigenen Marker deines Servers verwendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca marcas de tiempo para omitir en TheIntroDB e IntroDB. Si está desactivado, solo se usan los marcadores de tu servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher les horodatages de saut sur TheIntroDB et IntroDB. Si l’option est désactivée, seuls les marqueurs de votre serveur sont utilisés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TheIntroDB と IntroDB でスキップ用のタイムスタンプを検索します。オフの場合は、サーバー自身のマーカーだけを使用します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoek tijdstempels voor overslaan op bij TheIntroDB en IntroDB. Als dit uitstaat, worden alleen de markeringen van je server gebruikt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 TheIntroDB 和 IntroDB 查找跳过时间戳。关闭时仅使用服务器自身的标记。"
+          }
+        }
+      }
+    },
+    "Move it anywhere, then press centre to drop it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beliebig verschieben und dann die Mitte drücken, um abzulegen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muévela a donde quieras y pulsa el centro para soltarla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacez-la où vous voulez, puis appuyez au centre pour la déposer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好きな場所に動かしてから中央を押して配置します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verplaats de bibliotheek naar een willekeurige plek en druk op het midden om die neer te zetten."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到任意位置，然后按下中央键放下。"
+          }
+        }
+      }
+    },
     "New Channel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14705,6 +15486,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新频道"
+          }
+        }
+      }
+    },
+    "No favourites" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Favoriten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay favoritos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun favori"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お気に入りはありません"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geen favorieten"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有个人收藏"
           }
         }
       }
@@ -14960,6 +15782,47 @@
         }
       }
     },
+    "Optional. Use four digits to lock this profile." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional. Sperre dieses Profil mit vier Ziffern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opcional. Usa cuatro dígitos para bloquear este perfil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Facultatif. Utilisez quatre chiffres pour verrouiller ce profil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任意。4桁の数字でこのプロフィールをロックします。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optioneel. Gebruik vier cijfers om dit profiel te vergrendelen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可选。使用四位数字锁定此个人资料。"
+          }
+        }
+      }
+    },
     "Order" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15039,6 +15902,170 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "人物"
+          }
+        }
+      }
+    },
+    "Playback, crash and problem reports kept on this device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät gespeicherte Wiedergabe-, Absturz- und Problemberichte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informes de reproducción, fallos y problemas guardados en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapports de lecture, de plantage et de problème conservés sur cet appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスに保存されている再生、クラッシュ、問題のレポート。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapporten over afspelen, crashes en problemen die op dit apparaat worden bewaard."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备上保留的播放、崩溃和问题报告。"
+          }
+        }
+      }
+    },
+    "Press centre to pick a library up. Press Back when you're done." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücke die Mitte, um eine Mediathek aufzunehmen. Drücke „Zurück“, wenn du fertig bist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa el centro para coger una biblioteca. Pulsa Atrás cuando termines."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez au centre pour saisir une bibliothèque. Appuyez sur Retour quand vous avez terminé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中央を押してライブラリを持ち上げます。終わったら「戻る」を押します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk op het midden om een bibliotheek op te pakken. Druk op Terug als je klaar bent."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下中央键拿起资料库。完成后按“返回”。"
+          }
+        }
+      }
+    },
+    "Remove from Favourites" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus Favoriten entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar de Favoritos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer des favoris"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お気に入りから削除"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijder uit favorieten"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从个人收藏中移除"
+          }
+        }
+      }
+    },
+    "Remove from favourites" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus Favoriten entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar de Favoritos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer des favoris"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "お気に入りから削除"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijder uit favorieten"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从个人收藏中移除"
           }
         }
       }
@@ -15291,6 +16318,47 @@
         }
       }
     },
+    "Switches to this server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wechselt zu diesem Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia a este servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passe à ce serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバに切り替えます"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schakelt over naar deze server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到此服务器"
+          }
+        }
+      }
+    },
     "tab.live" : {
       "comment" : "Title of the Live tab: the viewer's own channels, like live TV. Not the verb",
       "extractionState" : "manual",
@@ -15462,6 +16530,47 @@
         }
       }
     },
+    "TMDb Rating" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TMDb-Bewertung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valoración de TMDb"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note TMDb"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TMDb評価"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TMDb-beoordeling"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TMDb 评分"
+          }
+        }
+      }
+    },
     "Tonight’s Film" : {
       "comment" : "Live: marks the first film a channel starts after 8:30 pm\nMarks the first film to start after 8:30 pm on a Live channel",
       "extractionState" : "manual",
@@ -15584,6 +16693,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅未观看"
+          }
+        }
+      }
+    },
+    "Vivid checks a few seconds of this scene's sound with Shazam. It doesn't use the microphone." : {
+      "comment" : "Player song identification: what Identify song does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid gleicht ein paar Sekunden Ton dieser Szene mit Shazam ab. Das Mikrofon wird dabei nicht verwendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid comprueba con Shazam unos segundos del sonido de esta escena. No usa el micrófono."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid vérifie quelques secondes du son de cette scène avec Shazam. Le micro n’est pas utilisé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このシーンの音声を数秒分、Shazamで調べます。マイクは使いません。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid controleert een paar seconden geluid van deze scène met Shazam. De microfoon wordt niet gebruikt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid 会用 Shazam 识别这一场景中几秒钟的声音，不会使用麦克风。"
           }
         }
       }
@@ -16723,47 +17874,6 @@
         }
       }
     },
-    "Add to Favorites" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zu Favoriten hinzufügen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añadir a Favoritos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouter aux favoris"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お気に入りに追加"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voeg toe aan favorieten"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加到个人收藏"
-          }
-        }
-      }
-    },
     "Add to Queue" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16842,47 +17952,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加到待播清单"
-          }
-        }
-      }
-    },
-    "Add to favorites" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zu Favoriten hinzufügen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añadir a Favoritos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouter aux favoris"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お気に入りに追加"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voeg toe aan favorieten"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "添加到个人收藏"
           }
         }
       }
@@ -19548,47 +20617,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 隐私信息 · 更新于 2026 年 12 月 25 日"
-          }
-        }
-      }
-    },
-    "App privacy information · Updated 28 December 2026" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Datenschutzinformationen der App · Aktualisiert am 28. Dezember 2026"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Información de privacidad de la app · Actualizada el 28 de diciembre de 2026"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confidentialité de l’app · Mise à jour le 28 décembre 2026"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appのプライバシー情報 · 2026年12月28日更新"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Privacy-informatie van de app · Bijgewerkt op 28 december 2026"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App 隐私信息 · 更新于 2026 年 12 月 28 日"
           }
         }
       }
@@ -30084,170 +31112,6 @@
         }
       }
     },
-    "Color primaries" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primärfarben"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primarios de color"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primaires de couleur"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "カラープライマリ"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primaire kleuren"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "色彩原色"
-          }
-        }
-      }
-    },
-    "Color range" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Farbbereich"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rango de color"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plage de couleurs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "カラーレンジ"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kleurbereik"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "色彩范围"
-          }
-        }
-      }
-    },
-    "Color space" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Farbraum"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Espacio de color"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Espace colorimétrique"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "色空間"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kleurruimte"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "色彩空间"
-          }
-        }
-      }
-    },
-    "Color transfer" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transferfunktion"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transferencia de color"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transfert de couleur"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "伝達特性"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Overdrachtsfunctie"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "传递特性"
-          }
-        }
-      }
-    },
     "Colour" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30842,47 +31706,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "连接 OpenSubtitles"
-          }
-        }
-      }
-    },
-    "Connect OpenSubtitles in Settings → Plugins before searching for subtitles." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbinde OpenSubtitles unter „Einstellungen > Plugins“, bevor du nach Untertiteln suchst."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conecta OpenSubtitles en Ajustes > Plugins antes de buscar subtítulos."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connectez OpenSubtitles dans Réglages > Plug-ins avant de rechercher des sous-titres."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "字幕を検索する前に、「設定」>「プラグイン」でOpenSubtitlesに接続してください。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbind OpenSubtitles in Instellingen → Plug-ins voordat je ondertiteling zoekt."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索字幕前，请先在“设置 > 插件”中连接 OpenSubtitles。"
           }
         }
       }
@@ -35677,47 +36500,6 @@
         }
       }
     },
-    "Crash and hang reports kept on this device." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auf diesem Gerät gespeicherte Absturz- und Hängerberichte."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Informes de fallos y bloqueos guardados en este dispositivo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rapports de plantage et de blocage conservés sur cet appareil."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このデバイスに保存されているクラッシュとフリーズのレポート。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rapporten over crashes en vastlopers die op dit apparaat worden bewaard."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此设备上保留的崩溃和无响应报告。"
-          }
-        }
-      }
-    },
     "Crash and problem reports kept on this Apple TV." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36313,47 +37095,6 @@
         }
       }
     },
-    "Current server. Server names are managed by the server administrator" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktueller Server. Servernamen werden vom Serveradministrator verwaltet"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Servidor actual. El administrador del servidor gestiona los nombres de los servidores"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Serveur actuel. Les noms de serveur sont gérés par l’administrateur du serveur"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "現在のサーバ。サーバ名はサーバ管理者が管理しています"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Huidige server. Servernamen worden beheerd door de serverbeheerder"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前服务器。服务器名称由服务器管理员管理"
-          }
-        }
-      }
-    },
     "Current watches and resume points stay untouched." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36632,48 +37373,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "青色"
-          }
-        }
-      }
-    },
-    "Dark Gray" : {
-      "comment" : "Subtitle colour",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dunkelgrau"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gris oscuro"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gris foncé"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ダークグレー"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Donkergrijs"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "深灰色"
           }
         }
       }
@@ -44889,88 +45588,6 @@
         }
       }
     },
-    "Favorite" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Favorit"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Favorito"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Favori"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お気に入り"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Favoriet"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "收藏"
-          }
-        }
-      }
-    },
-    "Favorited" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Favorisiert"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En Favoritos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En favoris"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お気に入り済み"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Als favoriet gemarkeerd"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已收藏"
-          }
-        }
-      }
-    },
     "Favorites" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -49710,47 +50327,6 @@
         }
       }
     },
-    "Home and Library stay visible. Use the arrows to reorder them. Downloads (when available), Search, and Profile stay automatic." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Home und Mediathek bleiben sichtbar. Ordne sie mit den Pfeilen neu an. Downloads (falls verfügbar), Suchen und Profil werden automatisch angeordnet."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inicio y Biblioteca siguen visibles. Usa las flechas para reordenarlos. Descargas (si está disponible), Buscar y Perfil se gestionan automáticamente."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les onglets Accueil et Bibliothèque restent visibles. Utilisez les flèches pour les réorganiser. Téléchargements (si disponible), Rechercher et Profil restent automatiques."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「ホーム」と「ライブラリ」は常に表示されます。矢印を使って並べ替えます。「ダウンロード」（利用可能な場合）、「検索」、「プロフィール」は自動的に配置されます。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Home en Bibliotheek blijven zichtbaar. Gebruik de pijlen om de volgorde te wijzigen. Downloads (indien beschikbaar), Zoek en Profiel worden automatisch geplaatst."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“主页”和“资料库”始终可见。使用箭头重新排列。“下载”（可用时）、“搜索”和“个人资料”保持自动。"
-          }
-        }
-      }
-    },
     "Home cache and storage" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -52772,47 +53348,6 @@
         }
       }
     },
-    "Language, posters and the tab bar." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sprache, Poster und Tab-Leiste."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Idioma, pósteres y barra de pestañas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Langue, affiches et barre d’onglets."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "言語、ポスター、タブバー。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Taal, posters en de tabbalk."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语言、海报和标签栏。"
-          }
-        }
-      }
-    },
     "Large" : {
       "comment" : "Subtitle size",
       "extractionState" : "manual",
@@ -54125,48 +54660,6 @@
         }
       }
     },
-    "Listening…" : {
-      "comment" : "Player song identification: identifying the song playing",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hört zu …"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escuchando…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Écoute…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "聴き取り中…"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Luisteren…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在聆听…"
-          }
-        }
-      }
-    },
     "Live overlay on the player" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -54972,47 +55465,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最长"
-          }
-        }
-      }
-    },
-    "Look up skip timestamps on TheIntroDB and IntroDB. When it’s off, your server’s own markers are used." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sucht Zeitmarken zum Überspringen bei TheIntroDB und IntroDB. Ist die Option aus, werden die eigenen Marker deines Servers verwendet."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Busca marcas de tiempo para omitir en TheIntroDB e IntroDB. Si está desactivado, se usan los marcadores de tu servidor."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rechercher les horodatages de saut sur TheIntroDB et IntroDB. Si l’option est désactivée, les marqueurs de votre serveur sont utilisés."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TheIntroDB と IntroDB でスキップ用のタイムスタンプを検索します。オフの場合は、サーバー自身のマーカーを使用します。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zoek tijdstempels voor overslaan op bij TheIntroDB en IntroDB. Als dit uitstaat, worden de markeringen van je server gebruikt."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从 TheIntroDB 和 IntroDB 查找跳过时间戳。关闭时使用服务器自身的标记。"
           }
         }
       }
@@ -58837,47 +59289,6 @@
         }
       }
     },
-    "Move it anywhere, then press Select to drop it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beliebig verschieben und dann „Auswählen“ drücken, um abzulegen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Muévela a donde quieras y pulsa Seleccionar para soltarla."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Déplacez-la où vous voulez, puis appuyez sur Sélectionner pour la déposer."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "好きな場所に動かしてから「選択」を押して配置します。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verplaats de bibliotheek naar een willekeurige plek en druk op Selecteer om die neer te zetten."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移到任意位置，然后按“选择”放下。"
-          }
-        }
-      }
-    },
     "Move later" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -62186,47 +62597,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有收藏的剧集"
-          }
-        }
-      }
-    },
-    "No favorites" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine Favoriten"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No hay favoritos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun favori"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お気に入りはありません"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geen favorieten"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有个人收藏"
           }
         }
       }
@@ -67296,47 +67666,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可选。用一两句话描述你看到的情况。"
-          }
-        }
-      }
-    },
-    "Optional: use four digits to protect account entry." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Optional: Schütze den Zugang zum Account mit vier Ziffern."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opcional: usa cuatro dígitos para proteger el acceso a la cuenta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Facultatif : utilisez quatre chiffres pour protéger l’accès au compte."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "任意：4桁の数字でアカウントへのアクセスを保護します。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Optioneel: gebruik vier cijfers om de toegang tot het account te beveiligen."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可选：使用四位数字保护账户进入。"
           }
         }
       }
@@ -73532,47 +73861,6 @@
         }
       }
     },
-    "Press Select to pick a library up. Press Back when you're done." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drücke „Auswählen“, um eine Mediathek aufzunehmen. Drücke „Zurück“, wenn du fertig bist."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pulsa Seleccionar para coger una biblioteca. Pulsa Atrás cuando termines."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appuyez sur Sélectionner pour saisir une bibliothèque. Appuyez sur Retour quand vous avez terminé."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「選択」を押してライブラリを持ち上げます。終わったら「戻る」を押します。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Druk op Selecteer om een bibliotheek op te pakken. Druk op Terug als je klaar bent."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按“选择”拿起资料库。完成后按“返回”。"
-          }
-        }
-      }
-    },
     "Press and hold a pending request to cancel it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -77062,47 +77350,6 @@
         }
       }
     },
-    "Remove from Favorites" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aus Favoriten entfernen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quitar de Favoritos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retirer des favoris"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お気に入りから削除"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verwijder uit favorieten"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从个人收藏中移除"
-          }
-        }
-      }
-    },
     "Remove from Home?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -77222,47 +77469,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从待播清单中移除"
-          }
-        }
-      }
-    },
-    "Remove from favorites" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aus Favoriten entfernen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quitar de Favoritos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retirer des favoris"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お気に入りから削除"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verwijder uit favorieten"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从个人收藏中移除"
           }
         }
       }
@@ -96863,47 +97069,6 @@
         }
       }
     },
-    "Switch to this server. Server names are managed by the server administrator" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zu diesem Server wechseln. Servernamen werden vom Serveradministrator verwaltet"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambia a este servidor. El administrador del servidor gestiona los nombres de los servidores"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passer à ce serveur. Les noms de serveur sont gérés par l’administrateur du serveur"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このサーバに切り替えます。サーバ名はサーバ管理者が管理しています"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schakel over naar deze server. Servernamen worden beheerd door de serverbeheerder"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切换到此服务器。服务器名称由服务器管理员管理"
-          }
-        }
-      }
-    },
     "Switch, add or remove servers." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -98258,47 +98423,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TMDb 评分 %@（满分 10 分）"
-          }
-        }
-      }
-    },
-    "TMDb Score" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TMDb-Bewertung"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valoración de TMDb"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Note TMDb"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TMDb評価"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TMDb-beoordeling"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TMDb 评分"
           }
         }
       }
@@ -112284,47 +112408,6 @@
         }
       }
     },
-    "Validate and save this account’s login on the Apple TV." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Anmeldung dieses Accounts auf dem Apple TV prüfen und speichern."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valida y guarda el inicio de sesión de esta cuenta en el Apple TV."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valider et enregistrer les identifiants de ce compte sur l’Apple TV."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このアカウントのログイン情報を確認して、Apple TVに保存します。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Controleer en bewaar de login van dit account op de Apple TV."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Apple TV 上验证并存储此账户的登录信息。"
-          }
-        }
-      }
-    },
     "Validate this account and enable requests in Search." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -113826,48 +113909,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vivid 仍在处理此个人资料。完成后即可返回。"
-          }
-        }
-      }
-    },
-    "Vivid listens to a few seconds of this scene and asks Shazam what's playing." : {
-      "comment" : "Player song identification: what Identify song does",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vivid hört sich ein paar Sekunden dieser Szene an und fragt Shazam, was gerade läuft."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vivid escucha unos segundos de esta escena y pregunta a Shazam qué está sonando."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vivid écoute quelques secondes de cette scène et demande à Shazam ce qui passe."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vividがこのシーンの数秒間を聴き取り、流れている曲をShazamに問い合わせます。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vivid luistert een paar seconden naar deze scène en vraagt Shazam welk nummer er klinkt."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vivid 会聆听这一场景中的几秒钟，并询问 Shazam 正在播放什么。"
           }
         }
       }

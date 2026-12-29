@@ -42,7 +42,7 @@ struct DiagnosticsSettingsView: View {
     var body: some View {
         List {
             SettingsPageHeader(title: "Diagnostics",
-                               subtitle: "Crash and hang reports kept on this device.",
+                               subtitle: "Playback, crash and problem reports kept on this device.",
                                systemImage: "stethoscope")
                 .settingsPageHeaderRow()
             Group {

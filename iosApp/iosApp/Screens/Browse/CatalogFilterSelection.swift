@@ -36,7 +36,7 @@ enum CatalogFacet: String, CaseIterable, Hashable {
         case .originalLanguage: String(localized: "Original Language")
         case .runtime: String(localized: "Runtime")
         case .dateAdded: String(localized: "Date Added")
-        case .score: String(localized: "TMDb Score")
+        case .score: String(localized: "TMDb Rating")
         }
     }
 
@@ -74,7 +74,7 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
             case .unwatched: String(localized: "Unwatched")
             case .inProgress: String(localized: "In Progress")
             case .watched: String(localized: "Watched")
-            case .favorited: String(localized: "Favorited")
+            case .favorited: String(localized: "Favourited")
             case .watchlist: String(localized: "Watchlist")
             }
         }

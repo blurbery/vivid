@@ -832,9 +832,9 @@ On iPhone, iPad and Apple TV, choose **Filter → Save to Home** in a library to
 On iPhone and iPad, drag the glass sheet up for more room or tap the X to cancel.
 On Apple TV, use the remote to change the settings in the glass panel and press Back to cancel.
 The temporary A–Z jump is left out.
-The row's **Filter** choices add rules that library pages don't offer: Runtime (up to 30, 60, 90 or 120 minutes), Date Added (the last 7, 14, 30 or 90 days) and TMDb Score (5+ to 8+), one value of each at a time.
+The row's **Filter** choices add rules that library pages don't offer: Runtime (up to 30, 60, 90 or 120 minutes), Date Added (the last 7, 14, 30 or 90 days) and TMDb Rating (5+ to 8+), one value of each at a time.
 Silo offers all three, sent as `runtime` `lte`, `added_at` `in_last` and `rating_tmdb` `gte` rules.
-Emby and Jellyfin offer TMDb Score alone, sent as `MinCommunityRating`, because neither can filter by length or by when a title was added.
+Emby and Jellyfin offer TMDb Rating alone, sent as `MinCommunityRating`, because neither can filter by length or by when a title was added.
 Silo servers from before 8 October 2026 refuse the runtime and score rules, so Vivid offers those two only when `GET /api/v2/catalog/search/capabilities` reports `extended_query_rules`.
 A rule already chosen stays in the list so it can be cleared.
 If a server refuses a row's rules, the row shows nothing and Home Sections says the server can't use its filters.
@@ -848,7 +848,7 @@ When Home is full, hide a row before adding or showing another.
 Spotlight, Studios & Networks and Collections stay separate.
 
 The profile’s existing Home layout stores the row ID, name, library, filters and sort order and syncs through private iCloud preferences.
-Rows with a Runtime, Date Added or TMDb Score rule are stored and synced in a list of their own (`tvos.homeSectionsRules.v1`), beside the layout (`tvos.homeSections.v2`).
+Rows with a Runtime, Date Added or TMDb Rating rule are stored and synced in a list of their own (`tvos.homeSectionsRules.v1`), beside the layout (`tvos.homeSections.v2`).
 Versions of Vivid from before the rules write the whole layout back without filters they don't know, which would turn such a row into the whole library on every device.
 They never read or change the separate list, so those rows don't appear there, and the rest of the layout keeps its format.
 The list also holds each row's place and whether it is hidden.

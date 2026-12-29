@@ -123,8 +123,8 @@ private struct LibraryArrangeGrid: View {
                     .font(.system(size: 44, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 40)
-                Text(movingId == nil ? "Press Select to pick a library up. Press Back when you're done."
-                    : "Move it anywhere, then press Select to drop it.")
+                Text(movingId == nil ? "Press centre to pick a library up. Press Back when you're done."
+                    : "Move it anywhere, then press centre to drop it.")
                     .font(.system(size: 26, weight: .medium))
                     .foregroundStyle(.secondary)
             }

@@ -306,7 +306,7 @@ extension SettingsView {
         private func skipTimesSection(scope: String?) -> some View {
             HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Skip Times"), footer: scope) {
                 Toggle(isOn: $player.introDBEnabled) {
-                    described("Intro & Credit Skipper", "Look up skip timestamps on TheIntroDB and IntroDB. When it’s off, your server’s own markers are used.")
+                    described("Intro & Credit Skipper", "Look up skip timestamps on TheIntroDB and IntroDB. When it’s off, only your server’s own markers are used.")
                 }
                 .homeSettingsRow()
             }

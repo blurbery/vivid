@@ -147,8 +147,8 @@ struct MobileSeasonPage: View {
             icon: "heart",
             activeIcon: "heart.fill",
             isActive: model.isFavorite,
-            caption: "Favorite",
-            spokenLabel: model.isFavorite ? "Remove from favorites" : "Add to favorites"
+            caption: "Favourite",
+            spokenLabel: model.isFavorite ? "Remove from favourites" : "Add to favourites"
         ) {
             Task { await model.toggleFavorite() }
         }

@@ -580,7 +580,7 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
   Try again after your quota resets."**
   You've used your downloads for now.
   Try again once OpenSubtitles resets your limit.
-- **"Connect OpenSubtitles in Settings → Plugins before searching for subtitles."**
+- **"Connect OpenSubtitles in Settings > Plugins before searching for subtitles."**
   This profile isn't connected yet.
   Each profile needs its own connection.
 - **"The connection or playing item changed.

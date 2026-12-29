@@ -300,9 +300,9 @@ struct MobileFavoriteMenuButton: View {
     var body: some View {
         Button(action: toggle) {
             if isFavorite {
-                Label("Remove from Favorites", systemImage: "heart.fill")
+                Label("Remove from Favourites", systemImage: "heart.fill")
             } else {
-                Label("Add to Favorites", systemImage: "heart")
+                Label("Add to Favourites", systemImage: "heart")
             }
         }
     }

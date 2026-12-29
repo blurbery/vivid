@@ -292,7 +292,7 @@ struct TVSavedAccountEditor: View {
                                 startPasswordSignIn()
                             } label: {
                                 TVSettingsRowLabel(title: account?.requiresLogin == true ? "Sign In" : (account == nil ? (addingServer ? "Add Server & Profile" : "Add Profile") : "Update Login"),
-                                                   detail: "Validate and save this account’s login on the Apple TV.")
+                                                   detail: "Check this sign-in and save it on this Apple TV.")
                             }
                             .buttonStyle(TVSettingsPaneRowStyle())
                             .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (password.isEmpty && !selectedProvider.usesNativeUser))
@@ -363,7 +363,7 @@ struct TVSavedAccountEditor: View {
                 if isActive, let account {
                     TVSettingsSectionHeader("ACCOUNT PIN")
                     TVSettingsGroup {
-                        TVSettingsFieldRow(title: "New PIN", detail: "Optional: use four digits to protect account entry.") {
+                        TVSettingsFieldRow(title: "New PIN", detail: "Optional. Use four digits to lock this profile.") {
                             SecureField("New four-digit PIN", text: $pin)
                         }
                         TVSettingsFieldRow(title: "Confirm PIN", detail: "Enter the same four digits again.") {

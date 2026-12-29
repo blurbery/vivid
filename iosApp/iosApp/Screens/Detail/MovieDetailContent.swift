@@ -218,8 +218,8 @@ struct MobileMoviePage: View {
             icon: "heart",
             activeIcon: "heart.fill",
             isActive: model.isFavorite,
-            caption: "Favorite",
-            spokenLabel: model.isFavorite ? "Remove from Favorites" : "Add to Favorites"
+            caption: "Favourite",
+            spokenLabel: model.isFavorite ? "Remove from Favourites" : "Add to Favourites"
         ) {
             Task { await model.toggleFavorite() }
         }

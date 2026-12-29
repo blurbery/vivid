@@ -12,9 +12,9 @@ struct PersonalListMenuItems: View {
         Group {
             Button(action: onToggleFavorite) {
                 if isFavorite {
-                    Label("Remove from Favorites", systemImage: "heart.slash")
+                    Label("Remove from Favourites", systemImage: "heart.slash")
                 } else {
-                    Label("Add to Favorites", systemImage: "heart")
+                    Label("Add to Favourites", systemImage: "heart")
                 }
             }
             Button(action: onToggleWatchlist) {
