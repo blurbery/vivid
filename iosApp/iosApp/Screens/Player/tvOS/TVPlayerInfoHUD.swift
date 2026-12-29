@@ -162,7 +162,8 @@ struct TVPlayerInfoHUD: View {
                     model: viewModel.songIdentification,
                     onMoveToTabs: focusActiveTab
                 )
-            case .subtitles: SubtitlesPane(viewModel: viewModel, onDismiss: onDismiss)
+            // Its shortcut opens `TVPlayerSubtitleMenu` instead of a pane.
+            case .subtitles: EmptyView()
             case .chapters:  ChaptersPane(viewModel: viewModel, onSelect: onDismiss)
             }
         }

@@ -194,7 +194,6 @@ extension TVPlayerInfoHUD {
     struct HUDSettingRow: View {
         let label: LocalizedStringKey
         let value: String
-        var colorHex: String? = nil
         var systemImage: String? = nil
         let action: () -> Void
 
@@ -203,7 +202,6 @@ extension TVPlayerInfoHUD {
                 HUDSettingRowLabel(
                     label: label,
                     value: value,
-                    colorHex: colorHex,
                     systemImage: systemImage,
                     showsChevron: true
                 )
@@ -253,7 +251,6 @@ extension TVPlayerInfoHUD {
     private struct HUDSettingRowLabel: View {
         let label: LocalizedStringKey
         let value: String
-        var colorHex: String? = nil
         var systemImage: String? = nil
         let showsChevron: Bool
 
@@ -270,9 +267,6 @@ extension TVPlayerInfoHUD {
                     .lineLimit(1)
                 Spacer(minLength: 18)
                 HStack(spacing: 10) {
-                    if let colorHex {
-                        ColorSwatch(hex: colorHex)
-                    }
                     Text(value)
                         .font(.system(size: 22, weight: .semibold))
                         .lineLimit(1)
@@ -339,69 +333,11 @@ extension TVPlayerInfoHUD {
         }
     }
 
-    /// The round close button on the subtitle appearance dialog.
-    struct HUDCircleButtonStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            HUDCircleButtonBody(configuration: configuration)
-        }
-    }
-
-    private struct HUDCircleButtonBody: View {
-        let configuration: ButtonStyleConfiguration
-
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            configuration.label
-                .frame(width: 46, height: 46)
-                .background(Circle().fill(isFocused ? Color.white : Color.white.opacity(0.14)))
-                .contentShape(Circle())
-                .scaleEffect(configuration.isPressed ? 0.96 : 1)
-                .focusEffectDisabled()
-                .animation(.easeOut(duration: VividTheme.fastDuration), value: isFocused)
-        }
-    }
-
-    struct HUDCloseButtonLabel: View {
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            Image(systemName: "xmark")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(isFocused ? Color.black : Color.white)
-        }
-    }
-
-    struct ColorSwatch: View {
-        let hex: String
-
-        var body: some View {
-            Circle()
-                .fill(Self.color(hex: hex))
-                .frame(width: 18, height: 18)
-                .overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 1))
-        }
-
-        /// `#RRGGBB` or `RRGGBB`; anything else draws white.
-        private static func color(hex: String) -> Color {
-            let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-            guard digits.count == 6, let value = UInt32(digits, radix: 16) else {
-                return .white
-            }
-            return Color(
-                red: Double((value >> 16) & 0xFF) / 255.0,
-                green: Double((value >> 8) & 0xFF) / 255.0,
-                blue: Double(value & 0xFF) / 255.0
-            )
-        }
-    }
-
     // MARK: - Pickers
 
     struct HUDDropdownOption: Identifiable, Hashable {
         let id: String
         let label: String
-        var colorHex: String? = nil
         var detail: String? = nil
     }
 
@@ -431,12 +367,6 @@ extension TVPlayerInfoHUD {
             stride(from: VividAudioDelay.rangeMs.lowerBound, through: VividAudioDelay.rangeMs.upperBound,
                    by: VividAudioDelay.stepMs)
             .map { HUDDropdownOption(id: String($0), label: delayLabel($0)) }
-
-        static let subtitleSizeOptions: [HUDDropdownOption] =
-            SubtitleFontSizePreset.allCases.map { .init(id: $0.rawValue, label: $0.label) }
-
-        static let subtitlePositionOptions: [HUDDropdownOption] =
-            SubtitlePositionPreset.allCases.map { .init(id: $0.rawValue, label: $0.label) }
     }
 
     struct HUDPickerPresentation: Identifiable {
@@ -565,9 +495,6 @@ extension TVPlayerInfoHUD {
 
         var body: some View {
             HStack(spacing: 14) {
-                if let colorHex = option.colorHex {
-                    ColorSwatch(hex: colorHex)
-                }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(option.label)
                         .font(.system(size: 24, weight: .medium))

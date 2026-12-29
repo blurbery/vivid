@@ -48,7 +48,7 @@ Simkl and Trakt each appear only in builds that include the app registration for
   <tbody>
     <tr>
       <td align="center" valign="middle"><img src="images/plugins/plugins-list.jpg" width="260" alt="The Plugins page on iPhone, listing TMDb and OpenSubtitles, then MDBList and Simkl under Watchlists"></td>
-      <td align="center" valign="middle"><img src="images/plugins/tv-plugins-list.jpg" width="460" alt="The Plugins page on Apple TV, listing TMDb, OpenSubtitles and MDBList"></td>
+      <td align="center" valign="middle"><img src="images/plugins/tv-plugins-list.jpg" width="460" alt="The Plugins page on Apple TV, listing TMDb and OpenSubtitles, then MDBList and Simkl under Watchlists"></td>
     </tr>
   </tbody>
 </table>

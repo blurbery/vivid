@@ -2966,7 +2966,7 @@
     },
     "%@, %@, %@" : {
       "comment" : "Subtitle appearance summary: background style, size and position",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -23773,7 +23773,7 @@
       }
     },
     "Background Color" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -30397,7 +30397,7 @@
       }
     },
     "Close subtitle appearance" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -68127,7 +68127,7 @@
       }
     },
     "Outline Color" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -81655,7 +81655,7 @@
       }
     },
     "SECONDARY" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -82178,7 +82178,7 @@
       }
     },
     "SUBTITLE APPEARANCE" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -95703,7 +95703,7 @@
       }
     },
     "Style and colors" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -95903,7 +95903,7 @@
       }
     },
     "Subtitle Font" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -96026,7 +96026,7 @@
       }
     },
     "Subtitle Position" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -96067,7 +96067,7 @@
       }
     },
     "Subtitle Size" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -96108,7 +96108,7 @@
       }
     },
     "Subtitle Style" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -99025,7 +99025,7 @@
       }
     },
     "Text Color" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -99066,7 +99066,7 @@
       }
     },
     "Text outline" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -111393,7 +111393,7 @@
       }
     },
     "Use device settings" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
