@@ -101,9 +101,21 @@ final class SubtitleFileEncodingTests: XCTestCase {
 
     /// "什么" in GBK is also valid UTF-8 ("ʲô").
     func testGBKThatLooksLikeDamagedUTF8() async throws {
-        let lines = Array(repeating: "什么?", count: 10) + ["好"]
-        let read = try await cues(try XCTUnwrap(Self.subRip(lines).data(using: Self.regional(.GB_18030_2000))))
-        XCTAssertEqual(read, lines)
+        for count in [10, 40, 200] {
+            let lines = Array(repeating: "什么?", count: count) + ["好"]
+            let read = try await cues(try XCTUnwrap(Self.subRip(lines).data(using: Self.regional(.GB_18030_2000))))
+            XCTAssertEqual(read, lines, "\(count) times")
+        }
+    }
+
+    /// The other way round: Turkish has few letters outside ASCII, and pairs of
+    /// their bytes are Chinese characters in GBK.
+    func testDamagedUTF8ThatLooksLikeGBK() async throws {
+        let lines = Array(repeating: ["Çok üzgünüm", "Teşekkür ederim", "Ne yapıyorsun?", "Dün gece ayrıldı"], count: 15).flatMap { $0 }
+        var data = Data(Self.subRip(lines).utf8)
+        data.remove(at: try XCTUnwrap(data.lastIndex { $0 > 127 }))
+        let read = try await cues(data, language: "tur")
+        XCTAssertEqual(read.dropLast(), lines.dropLast())
     }
 
     /// Files that were read before regional encodings were.

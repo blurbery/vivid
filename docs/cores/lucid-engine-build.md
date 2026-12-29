@@ -365,7 +365,7 @@ libass then drew a box for each character that no Japanese or Korean font has, a
   It also leaves out such a font when a video brings it along, because libass opens those as a stream, which the driver refuses; the system's copy is used instead.
 
 - **FreeType patch `0020`** draws Semibold as heavy as Apple does.
-  [`pingfang.c`](../../engine/tests/libass/pingfang.c), which `lucid.py test-libass` runs, compares every weight's outlines and widths with Core Text's.
+  [`pingfang.c`](../../engine/tests/libass/pingfang.c), which `lucid.py test-libass` runs, compares the bounds and widths of eight characters in every weight and region with Core Text's, to within 0.1 pixels at 200 pixels to the em.
 
 ### Host tests
 
@@ -629,8 +629,8 @@ Compilers come from the selected Xcode (`/usr/bin/clang`). Every library gets th
 | mpv version string | `v0.41.0-dirty` | `v0.41.0` | Built from the release archive |
 | Minimum OS | 14.0 for these four libraries; libdovi 10.0 (devices) and 14.0 (arm64 simulators) | 14.0; libdovi's crate objects 14.0, its Rust standard library objects as today | Unchanged |
 | The dependencies | eleven third-party prebuilt binaries | seven built from upstream source here, at the same versions, options, assertions, optimisation and deployment targets, apart from FreeType (2.14.3 since release `0.5.1`, and 2.15.0 with its HVF driver and `mmap` since `0.5.3`) and libplacebo's Vulkan, shaderc and Little CMS options | Part of this pipeline; checked against today's in `check` |
-| Dependencies' compiler | Xcode 15.4, SDK 17.5 | Xcode 26.6 and its SDKs | The pipeline's toolchain. No dependency archive references the compiler's run-time OS-version check. Floating-point results (libplacebo's colour maths) can differ in the last bit between compiler versions |
-| Dependencies' imports | as today's binaries | the same, except: HarfBuzz also calls `wcslen`, and uavs3d `strlen` | Xcode 26.6's compiler and SDK; all are libSystem or libc++ functions the app links anyway. `check` requires exactly these differences (`[imports-toolchain-*]` in `engine/config/expected-libs/`) |
+| Dependencies' compiler | Xcode 15.4, SDK 17.5 | Xcode 26.6 and its SDKs | The pipeline's toolchain. Only FreeType, for `libhvf`, references the compiler's run-time OS-version check (`___isPlatformVersionAtLeast`). Floating-point results (libplacebo's colour maths) can differ in the last bit between compiler versions |
+| Dependencies' imports | as today's binaries | the same, except: HarfBuzz also calls `wcslen`, uavs3d `strlen`, and FreeType `libhvf`'s functions, the OS-version check and `mmap` and its file calls instead of stdio | Xcode 26.6's compiler and SDK for HarfBuzz and uavs3d, whose functions are libSystem or libc++ ones the app links anyway; FreeType's come from 2.15.0's HVF driver and `mmap`. `check` requires exactly these (`[imports-toolchain-*]`, and FreeType's own `[imports-*]`, in `engine/config/expected-libs/`) |
 | Dependencies' weak definitions | Xcode 15.4's | Xcode 26.6's: the same for five libraries; HarfBuzz 967 weak hidden (today 961), libplacebo 34 weak hidden (today 32) | Which inline functions and template instances a compiler emits as weak copies, including libc++'s versioned names, differs between compilers; every other defined symbol is as today's. `check` requires the recorded Xcode 26.6 sets |
 | HarfBuzz's `sincosf` check | not found (Xcode 15.4) | forced to not found (`has_function_sincosf = false` in `engine/config/harfbuzz-cross.txt`) | Xcode 26.6's clang has a `__builtin_sincosf`, which meson takes as `sincosf` being present, but the SDK declares none and HarfBuzz would not compile; this keeps today's result and code |
 | libunibreak's `--host` | `arm64-ios-darwin`, `arm64-tvos-darwin` | `aarch64-ios-darwin`, `aarch64-tvos-darwin` | The release tarball's `config.sub` (2018) does not know `arm64`; `aarch64` is its canonical name for the same host, and libunibreak's `configure` uses the host only to look for tools |
@@ -971,7 +971,7 @@ Run 52511707670 (`macos-26`, Xcode 26.6) at `0820d24f`, the run release `0.5.3` 
 | --- | --- |
 | Each of the four slices | 545 of 545 checks |
 | libdovi C API test | 19,381 cases; 14 of 14 checks |
-| libass host tests | 90 scenarios through the five builds; 11,057 scenario checks and 6 of 6 test checks; 192 PingFang characters compared with Core Text's, none different |
+| libass host tests | 90 scenarios through the five builds; 11,057 scenario checks and 6 of 6 test checks; eight PingFang characters in six weights and four regions, 192 comparisons, with no bounds or width off by more than 0.1 pixels from Core Text's |
 | Silo direct engine | `test-silodirect` 64 of 64 checks, 51 of them end to end; `build-silodirect` 102 of 102 checks |
 | Packaging | 19 xcframework zips, `VDC` among them |
 

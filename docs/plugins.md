@@ -549,7 +549,7 @@ Changing profiles, changing the API key or disconnecting invalidates the queued 
     <tr><td><strong>Next time you watch</strong></td><td>Vivid remembers the subtitle you chose for each title (your 40 most recent), so it comes back when you play that title again. The Subtitles selector on the movie or episode page lists it as "OpenSubtitles · file name" with a tick, so you can see it's kept.
 It stays until you choose another subtitle, Off or Auto, disconnect OpenSubtitles or delete the saved profile.
 Apple TV may clear these to free up space.
-A file in an older regional encoding, such as GBK or Big5 for Chinese or Windows-1252 for French, works like any other.</td></tr>
+A file in an older regional encoding, such as GBK or Big5 for Chinese or Windows-1252 for French, is recognised by itself. A very short or damaged one can still show wrong characters.</td></tr>
   </tbody>
 </table>
 

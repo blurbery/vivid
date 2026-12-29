@@ -57,11 +57,21 @@ enum VividSubtitleText {
     private static func slightlyDamagedUTF8(_ data: Data, isEastAsian: Bool) -> String? {
         let text = String(decoding: data, as: UTF8.self)
         var damaged = 0, twoByte = 0, longer = 0
+        var letters: Set<Unicode.Scalar> = []
         for scalar in text.unicodeScalars where !scalar.isASCII {
-            if scalar == "\u{FFFD}" { damaged += 1 } else if scalar.value < 0x800 { twoByte += 1 } else { longer += 1 }
+            if scalar == "\u{FFFD}" {
+                damaged += 1
+            } else if scalar.value < 0x800 {
+                twoByte += 1
+                letters.insert(scalar)
+            } else {
+                longer += 1
+            }
         }
         let intact = twoByte + longer
-        guard damaged * 3 <= intact, longer > twoByte || !isEastAsian || damaged * 40 <= intact else { return nil }
+        // Repeating one such word doesn't make it likelier, so count letters.
+        let isAlphabet = damaged * 40 <= intact && letters.count >= 5
+        guard damaged * 3 <= intact, longer > twoByte || !isEastAsian || isAlphabet else { return nil }
         return text
     }
 
