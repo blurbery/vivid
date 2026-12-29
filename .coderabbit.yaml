@@ -31,6 +31,28 @@ reviews:
   # description, so CodeRabbit must not write into it.
   high_level_summary: true
   high_level_summary_in_walkthrough: true
+  # CodeRabbit's own ratings are words, and it leaves out the security one on
+  # many pull requests, so the summary gives both as a score as well.
+  high_level_summary_instructions: >-
+    Start with exactly these two bullet points, each on one line:
+    "**Merge risk: N/5 (Level)** - reason" and
+    "**Security risk: N/5 (Level)** - reason".
+    N is 1 to 5, where 1 is the safest and 5 the most serious: 1 Minimal,
+    2 Low, 3 Moderate, 4 High, 5 Critical. The reason is one short, plain
+    sentence about this pull request. Always give both scores, even when the
+    change is docs only. When you also rate merge risk or security
+    architecture risk elsewhere in the review, use the same level.
+    Merge risk is the chance that merging breaks something people use and how
+    hard that is to undo. Playback, sign-in, profiles, sync, downloads, saved
+    data and the engine raise it. Docs, tests and small contained changes
+    lower it.
+    Security risk is the chance that the change exposes a credential,
+    personal data, one profile's or server's data to another, or a way past a
+    check. Score a change that touches none of these 1. Don't describe how to
+    exploit a weakness.
+    After the two scores, summarise what changed for people using Vivid in a
+    few short bullet points, or what changed for contributors when nothing in
+    the app changes.
   review_status: true
   commit_status: true
   fail_commit_status: false

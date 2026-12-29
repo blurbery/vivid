@@ -277,6 +277,7 @@ To make its free open-source allowance last, it skips pull requests whose titles
 The plan gives Vivid one review an hour, and a pull request that hits that limit isn't reviewed until someone asks again.
 It also skips the String Catalogs, which hold real translations but are too large to review, so it doesn't check translations or their format specifiers.
 It reviews documentation pull requests, and its `Docs up to date` pre-merge check (a warning, not a required check) looks through the README, `CONTRIBUTING.md`, `AGENTS.md`, `docs/` and the privacy texts for anything a pull request has left describing the old behaviour.
+Its summary starts with a merge risk and a security risk out of 5, from 1 (Minimal) to 5 (Critical), as `high_level_summary_instructions` in `.coderabbit.yaml` asks; they describe the version it reviewed, not later pushes.
 It never edits pull request descriptions or pushes commits, so the `PR title, branch and description` check and commit attribution are unaffected.
 Do not enable paid capacity or change distribution settings as part of an ordinary source release.
 See [App Distribution](distribution.md).
