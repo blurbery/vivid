@@ -149,8 +149,9 @@ Leave personal names, server addresses and account details out of text, logs and
 ### What happens next
 
 - The checks on a pull request from a fork wait until blurbery approves them, so don't worry if nothing runs at first.
-- [CodeRabbit](https://coderabbit.link/blurbery) reviews a pull request once, when it's opened or marked ready.
-  Check its comments against the code: fix the real ones and reply to the rest with a reason.
+- Codex reviews a pull request when it's opened and after every push, and reports the merge risk and any docs that need updating.
+  [CodeRabbit](https://coderabbit.link/blurbery) reviews it once, when it's opened or marked ready.
+  Check their comments against the code: fix the real ones and reply to the rest with a reason.
   Please put your fixes in one push.
 - Missing or simulator-only testing doesn't stop a review.
   Say what you couldn't test.
@@ -251,6 +252,9 @@ It covers how blurbery, and agents acting for blurbery, work in this repository.
 - **Required checks:** branch protection on `main` requires `PR checks result`, `PR title, branch and description`, `Docs`, `No previous player code, engine pin`, `Player regression result` and `Lucid Engine result` to pass and every conversation to be resolved.
   The branch doesn't have to be up to date with `main`; see [Validation](docs/release/versioning.md#validation).
 - **Release tags:** the release workflow creates the `v*` tags, and the `Release tags` ruleset stops them being moved or deleted.
+- **Codex:** it follows [Code Review Rules](AGENTS.md#code-review-rules) in `AGENTS.md`, which also has it apply CodeRabbit's path instructions and custom checks.
+  When it reviews is set in blurbery's ChatGPT settings, not in this repository.
+  Its review is not a required check.
 - **CodeRabbit:** its settings are in `.coderabbit.yaml`.
   It skips Dependabot's pull requests and titles containing `[WIP]`, `WIP:` or `[skip review]`.
   It doesn't review later pushes on its own, and its free plan gives Vivid one review an hour: comment `@coderabbitai rate limit` to see when the next one is free, and `@coderabbitai review` only when blurbery asks for another look.

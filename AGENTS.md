@@ -147,14 +147,37 @@ Follow the distribution guide to verify signing, production CloudKit schema and 
 For tvOS focus work, read `docs/apple-tv-focus.md` before editing navigation, menus, grids, or custom controls.
 Prefer a stable native focus graph or a single composite focus owner; do not mix row-level focusable controls with manual directional focus mutation.
 
-## Review guidelines
+## Code Review Rules
 
 For code reviews, compare the latest PR head with its base and trace changed behaviour through callers, state updates and error paths.
+Review every changed file, docs and text included, and apply the matching `path_instructions` and the `custom_checks` in `.coderabbit.yaml`.
 Report actionable defects introduced by the diff, including failures in new features.
 Anchor each finding to the smallest relevant changed lines and explain the trigger, affected platform or provider, and observable consequence.
 Check existing guards and tests before reporting, and combine symptoms with the same cause.
 Skip style preferences, redesigns and speculative warnings.
 Follow [SECURITY.md](SECURITY.md) for vulnerabilities and keep sensitive details out of public comments.
+
+### Report on every review
+
+Every GitHub pull request review, automatic or requested, must include one report as a P1 finding, even when nothing else is wrong.
+GitHub reviews post only findings, so a report left out of them is never seen, and a pull request without one counts as not reviewed.
+Title it `Merge risk: <level>`, anchor it to the first changed line of the diff, and cover:
+
+- **Merge risk:** low, moderate, high or critical, with the reasons and what would lower it.
+  Low is text, docs, tests or a small contained change; moderate is shared logic, a confirmed minor problem or a gap in testing; high is playback, sign-in, sync, downloads, saved data, privacy or the engine changed on weak evidence, or a confirmed major problem; critical is a crash, data loss, a security or privacy leak, or broken sign-in or playback.
+- **Docs check:** pass or fail.
+  For each behaviour, setting, default, limit, name or path the diff changes, search `README.md`, `CONTRIBUTING.md`, this file, `docs/`, `website/public/privacy.html` and the in-app privacy text, including files the pull request doesn't touch.
+  List each line that is now wrong or missing, with its file and what it should say.
+- **Other checks:** pass or fail for design approval, private details, and whether the description matches the code.
+- **Earlier findings:** on a later push, which ones are fixed and which still stand.
+
+Post real defects as their own findings, not only in the report.
+Treat a statement the change leaves untrue in the privacy policy, the app's text or a guide as P1 too.
+A local review gives the same report in its reply instead.
+
+The report is not a defect: read it, act on what it lists, then resolve its thread so it doesn't block the merge.
+
+### What to check
 
 Apply the checks relevant to the change.
 
