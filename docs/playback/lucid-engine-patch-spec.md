@@ -61,7 +61,7 @@ Section 14 covers release `0.4.0` and lists the earlier statements it supersedes
 | FFmpeg | Upstream tag `n8.0.4`, commit `254f19d922331abe208bd4f0b7df0fb0d493fd4a` (`n8.0.1` up to release `0.5.0`) |
 | libass | Upstream tag `0.17.5`, commit `4a05d8127f525943ebf45fdc6497c9e665947f0d`, built with upstream libass commit `057a5334`, upstream libass pull request #951 at `f96a521` and Vivid's own patches `0010`, `0011` and `0012` (13.4) |
 | dav1d | Upstream tag `1.5.3`, commit `b546257f770768b2c88258c533da38b91a06f737`, built unpatched |
-| FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, uavs3d, uchardet | 2.15.0 (2.12.1 up to release `0.5.0` and 2.14.3 up to `0.5.2`), 1.0.12, 8.1.1, 6.1, 7.351.0, 1.2 and 0.0.8. Vivid's pipeline builds them from upstream source, in place of the previous third-party build of these libraries; only FreeType, with fifteen upstream fixes, and uavs3d, with Vivid's own patch, are patched (13.4, 13.5) |
+| FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, uavs3d, uchardet | 2.15.0 (2.12.1 up to release `0.5.0` and 2.14.3 up to `0.5.2`), 1.0.12, 8.1.1, 6.1, 7.351.0, 1.2 and 0.0.8. Vivid's pipeline builds them from upstream source, in place of the previous third-party build of these libraries; only FreeType, with fifteen upstream fixes and one patch of Vivid's own, and uavs3d, with Vivid's own patch, are patched (13.4, 13.5) |
 | Little CMS (lcms2), MoltenVK, shaderc, libbluray | 2.17, 1.4.1, 2025.5 and 1.4.0. Built by the pipeline up to release `0.3.0` and dropped in `0.4.0` (14.3). With the seven above, they are the "eleven libraries" of sections 1 to 13 |
 | libdovi | `dolby_vision` crate 3.3.2 (tag `libdovi-3.3.2` of `quietvoid/dovi_tool`, MIT). Vivid's pipeline now builds it from source with Vivid's own patch, in place of the prebuilt it used to pin (5.13, 8.3, 12.6) |
 | Build | Vivid's pipeline: `engine/lucid.py`, `engine/pins.ini`, `engine/patches/<library>/series`, `.github/workflows/lucid-engine.yml`; Xcode 26.6; minimum OS 14.0 for Vivid's own libraries, while the eleven libraries above keep today's per-library minimum OS (13.5); four arm64 slices (2.11) |
@@ -3259,7 +3259,7 @@ The source series includes the library changes in section 13 and the removals in
 | dav1d `1.5.3` | empty | nothing |
 | libdovi `3.3.2` | `0001`, the patch of 5.13, built from source (12.6) | nothing |
 | uavs3d `1.2` | `0001` Vivid's own (13.5) | nothing |
-| FreeType `2.15.0` | `0001` to `0015` upstream fixes to its variable font code and HVF driver ([build guide](../cores/lucid-engine-build.md#chinese-subtitles)) | nothing |
+| FreeType `2.15.0` | `0001` to `0015` upstream fixes to its variable font code and HVF driver; `0020` Vivid's own, the end of PingFang's weight axis ([build guide](../cores/lucid-engine-build.md#chinese-subtitles)) | nothing |
 | FriBidi, HarfBuzz, libunibreak, libplacebo, uchardet | empty | nothing |
 
 The split of the new work into patch files, and their order within the "to add" column, are the implementer's choice, as long as each applies with zero fuzz in series order.
@@ -3278,7 +3278,7 @@ Since `0.4.0` the pipeline builds 18 frameworks: the eleven of Vivid's own libra
 
 | Library | Version | Licence | Notes |
 | --- | --- | --- | --- |
-| FreeType, FriBidi, HarfBuzz, libunibreak | 2.15.0, 1.0.12, 8.1.1, 6.1 | FTL, LGPL-2.1-or-later, MIT, Zlib | libass dependencies; unpatched apart from FreeType's upstream fixes |
+| FreeType, FriBidi, HarfBuzz, libunibreak | 2.15.0, 1.0.12, 8.1.1, 6.1 | FTL, LGPL-2.1-or-later, MIT, Zlib | libass dependencies; unpatched apart from FreeType (`0001` to `0015`, `0020`) |
 | libplacebo | 7.351.0 | LGPL-2.1-or-later | mpv dependency, with its five submodules; requires libdovi; unpatched |
 | Little CMS (lcms2) | 2.17 | MIT | unpatched |
 | libdovi | 3.3.2 | MIT | used by libplacebo and by the profile 7 conversion (5.6); Vivid's patch (5.13, 12.6) |

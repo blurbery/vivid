@@ -21,7 +21,7 @@ Nothing comes from a third-party build repository: the scripts, pins and patches
 > Release `0.5.0` adds mpv `0026`, which can darken subtitles.
 > FFmpeg n8.0.4 (with `0003` and `0004`), FreeType 2.14.3, mpv `0027`, `0051` and `0052` and libass `0011` first ship in release `0.5.1`.
 > Release `0.5.2` adds mpv `0053`, which keeps decoded audio in sync over tvOS AirPlay.
-> FreeType 2.15.0 with its HVF driver and patches `0001` to `0015`, and libass `0012`, which draw Chinese subtitles in PingFang, are not in a release yet.
+> FreeType 2.15.0 with its HVF driver and patches `0001` to `0015` and `0020`, and libass `0012`, which draw Chinese subtitles in PingFang, are not in a release yet.
 > FFmpeg n8.0.4 refuses an HLS master playlist that has media playlist tags, such as `#EXT-X-TARGETDURATION`, before its variants (the fix for an endless loop), and an HEVC stream whose cropping is larger than its picture; n8.0.1 played both.
 
 ## What it builds
@@ -33,7 +33,7 @@ Nothing comes from a third-party build repository: the scripts, pins and patches
 | libass | 0.17.5 (`4a05d812`) | upstream archive | ISC | [`engine/patches/libass`](../../engine/patches/libass/series) |
 | dav1d | 1.5.3 (`b546257f`) | upstream archive | BSD-2-Clause | none |
 | libdovi (the `dolby_vision` crate's C API) | 3.3.2 (`4fd2b223`) | upstream archive, Rust 1.98.0 and cargo-c 0.10.25 | MIT | [`engine/patches/libdovi`](../../engine/patches/libdovi/series) |
-| FreeType | 2.15.0 (`37515cf5`) | upstream archive (GitHub mirror, tag `VER-2-15-0`) | FTL | `0001` to `0015` |
+| FreeType | 2.15.0 (`37515cf5`) | upstream archive (GitHub mirror, tag `VER-2-15-0`) | FTL | `0001` to `0015`, `0020` |
 | FriBidi | 1.0.12 (`6428d846`) | upstream archive | LGPL-2.1-or-later | none |
 | HarfBuzz | 8.1.1 (`1d665c2b`) | upstream archive | MIT | none |
 | libunibreak | 6.1 (`304585d8`) | upstream release tarball | Zlib | none |
@@ -169,6 +169,7 @@ Each library has `engine/patches/<library>/series`, listing its patches in order
 | libass | `0011-render-own-the-override-name-and-allocate-bracket-types.patch` | Two memory fixes for cases Vivid doesn't reach but other users of the package can: the override style keeps no pointer to the caller's name, and turning bracket matching on after text has been shaped no longer writes through NULL. ISC. |
 | libass | `0012-font-open-the-named-instance-a-provider-asks-for.patch` | Opens the named instance of a variable font that Core Text asks for, and gives it that instance's weight, so PingFang is drawn in Regular where Regular was asked for and not always in Medium (see [Chinese subtitles](#chinese-subtitles)). ISC. |
 | FreeType | `0001-truetype-use-the-blend-axis-count-for-private-varc-axes.patch` to `0015-truetype-fix-the-metrics-of-varc-glyphs.patch` | Fifteen upstream fixes made after 2.15.0, unchanged but for the line numbers of `0012` to `0015`, with their upstream attribution. `0002` to `0011` are for the HVF driver: a memory leak, errors from damaged glyphs and tables, named instances and weights that were set but not drawn, a font that must be in memory, and the availability check for tvOS. The others stop crashes, runaway work and wrong metrics in the variable font code that a damaged or hostile font in a video could reach. FTL, like FreeType. |
+| FreeType | `0020-truetype-use-the-first-of-two-mappings-for-the-end-of-an-axis.patch` | Vivid's own. PingFang's `avar` table maps the end of its weight axis twice, and FreeType used neither, so Semibold came out half as thick again as Apple draws it. Uses the first, as Core Text and HarfBuzz do. FTL, like FreeType. |
 | libdovi | `0001-capi-return-an-error-instead-of-aborting-on-any-input.patch` | Makes every C API function return its normal error result instead of aborting the process, for any input (see [libdovi](#libdovi)). Valid input gives the same results. MIT, like libdovi. |
 | uavs3d | `0001-version-describe-tag-1.2-without-git-history.patch` | uavs3d's `version.sh` derives the build number and commit id from Git, which an archive build has not got. The patch fixes them for tag 1.2, so `version.h` holds today's `VER_BUILD 1`, `VERSION_STR "1.2.1"` and `VERSION_TYPE "release"`, the pkg-config version stays 1.2.1, and `VERSION_SHA1`, which `uavs3d_create` prints, is uavs3d's own commit for the tag (`0e20d2c2…`) instead of today's third-party build identifier. BSD-3-Clause, like uavs3d. |
 
@@ -362,6 +363,9 @@ libass then drew a box for each character that no Japanese or Korean font has, a
 - **libass patch `0012`** opens the weight that was asked for.
   Core Text lists each named instance as a font, but only Medium is a face of its own in the file.
   It also leaves out such a font when a video brings it along, because libass opens those as a stream, which the driver refuses; the system's copy is used instead.
+
+- **FreeType patch `0020`** draws Semibold as heavy as Apple does.
+  [`pingfang.c`](../../engine/tests/libass/pingfang.c), which `lucid.py test-libass` runs, compares every weight's outlines and widths with Core Text's.
 
 ### Host tests
 

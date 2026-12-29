@@ -247,10 +247,10 @@ GO_STD_FILES = ("LICENSE", "PATENTS")
 VIVID_LICENCE_FILES = ("LICENSE", "LICENSE-APPLE-EXCEPTION")
 
 # Vivid's own patches are licensed like the library they patch; mpv 0001,
-# FFmpeg 0003 and 0004, libass 0001 and 0002 and all of FreeType's are
+# FFmpeg 0003 and 0004, libass 0001 and 0002 and FreeType 0001 to 0015 are
 # unchanged upstream changes.
 PATCH_LICENCES = {"mpv": "LGPL-2.1-or-later", "ffmpeg": "LGPL-2.1-or-later", "libass": "ISC",
-                  "libdovi": "MIT", "uavs3d": "BSD-3-Clause"}
+                  "libdovi": "MIT", "uavs3d": "BSD-3-Clause", "freetype": "FTL"}
 UPSTREAM_PATCHES = {("mpv", "0001"), ("ffmpeg", "0003"), ("ffmpeg", "0004"),
                      ("libass", "0001"), ("libass", "0002")} | \
     {("freetype", f"{n:04d}") for n in range(1, 16)}
@@ -830,7 +830,7 @@ Built by Vivid's pipeline from [`blurbery/vivid` at `{short}`]({tree}/engine) (`
 | --- | --- | --- | --- | --- | --- |
 {chr(10).join(rows)}
 
-The patch series are in [`engine/patches`]({tree}/engine/patches). Vivid's own patches are licensed like the library they patch: LGPL-2.1-or-later for mpv and FFmpeg, ISC for libass, MIT for libdovi and BSD-3-Clause for uavs3d. mpv `0001`, FFmpeg `0003` and `0004`, libass `0001` and `0002` and all of FreeType's are upstream changes, unchanged, with their upstream attribution. FFmpeg uses Apple's Secure Transport for TLS; there is no OpenSSL.
+The patch series are in [`engine/patches`]({tree}/engine/patches). Vivid's own patches are licensed like the library they patch: LGPL-2.1-or-later for mpv and FFmpeg, ISC for libass, MIT for libdovi, BSD-3-Clause for uavs3d and FTL for FreeType. mpv `0001`, FFmpeg `0003` and `0004`, libass `0001` and `0002` and FreeType `0001` to `0015` are upstream changes, unchanged, with their upstream attribution. FFmpeg uses Apple's Secure Transport for TLS; there is no OpenSSL.
 
 {silo_direct_readme(vdc, tree, blob)}## Rebuilding
 
@@ -895,9 +895,9 @@ def notice(version: str, run: dict, pins, vdc: dict) -> str:
              "Every library below is built from its upstream source. Vivid's patches are in",
              "engine/patches at that commit. Vivid's own patches are licensed like the",
              "library they patch: LGPL-2.1-or-later for mpv and FFmpeg, ISC for libass,",
-             "MIT for libdovi and BSD-3-Clause for uavs3d. mpv patch 0001, FFmpeg patches",
-             "0003 and 0004, libass patches 0001 and 0002 and all of FreeType's are upstream",
-             "changes, unchanged.", ""]
+             "MIT for libdovi, BSD-3-Clause for uavs3d and FTL for FreeType. mpv patch",
+             "0001, FFmpeg patches 0003 and 0004, libass patches 0001 and 0002 and FreeType",
+             "patches 0001 to 0015 are upstream changes, unchanged.", ""]
     for lib in LIBRARIES:
         pin = pins[f"source:{lib['pin']}"]
         frameworks = ", ".join(frameworks_of(pins, lib))

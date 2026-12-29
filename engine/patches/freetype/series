@@ -1,7 +1,7 @@
 # FreeType 2.15.0 patch series, applied in order to the pristine source.
-# All are upstream fixes made after 2.15.0, unchanged but for the line numbers of
-# 0012 to 0015: the HVF driver, and crashes and runaway work in the variable font
-# code, which damaged fonts can reach.
+# 0001 to 0015 are upstream fixes made after 2.15.0, unchanged but for the line
+# numbers of 0012 to 0015: the HVF driver, and crashes and runaway work in the
+# variable font code, which damaged fonts can reach. 0020 is Vivid's own.
 # Format: <SHA-256>  <patch file>. lucid.py refuses a patch whose hash differs.
 e4e3516c12a91e2e20d92138b0881e8d2c44b7ab7f10698a6e0af6d21d5cf2d2  0001-truetype-use-the-blend-axis-count-for-private-varc-axes.patch
 7264c7fa021c055971cd629581da38813780288bcba4b3fac93b7c7aa1adff86  0002-hvf-fix-memory-leak-of-blend-data.patch
@@ -18,3 +18,4 @@ aa4623f4434c6f501fa0986a7353157b27739e07e0afd84103e396a1cd7f201c  0008-hvf-pass-
 2d8911123d13a4ab6ef652cbc9f8dfbf0057239591b79d371008c3bd98d15b9a  0013-truetype-discard-the-blend-if-tt-get-mm-var-fails-to-set-it-up.patch
 4163cd699e7454d85bb4a793dc71845fb90052a724f92951717ed12384c932c5  0014-truetype-dont-leave-a-half-loaded-delta-set-index-map-behind.patch
 4ee1c0df3706159901280b4dca65d4a488131a4bdb10b95be4955d1319065210  0015-truetype-fix-the-metrics-of-varc-glyphs.patch
+289c69bf8226306c9b2828fae66a447f081f6179026aebb43c4fd6ff7bc282b1  0020-truetype-use-the-first-of-two-mappings-for-the-end-of-an-axis.patch

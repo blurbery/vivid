@@ -3424,6 +3424,17 @@ def cmd_test_libass(args) -> None:
         raise Failure("libass-meson.txt no longer enables libunibreak; update test-libass")
     # libunibreak is not built for the host; it only changes where lines wrap.
     options = [o.replace("-Dlibunibreak=enabled", "-Dlibunibreak=disabled") for o in configured]
+    log("\n==== PingFang through FreeType against Core Text")
+    pingfang = base / "pingfang"
+    run(["/usr/bin/clang", "-isysroot", sdk, "-target", HOST_TEST_TARGET, "-O2", "-Wall", "-Werror"]
+        + run([pkg_config, "--cflags", "freetype2"], env=env, capture=True).split()
+        + [LIBASS_TEST / "pingfang.c"]
+        + run([pkg_config, "--static", "--libs", "freetype2"], env=env, capture=True).split()
+        + ["-framework", "ApplicationServices", "-o", pingfang], logfile=out / "logs" / "pingfang.log")
+    drawn = subprocess.run([str(pingfang), str(t.FONT_FILES["pingfang"])], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, timeout=120)
+    log(drawn.stdout)
+
     harnesses = {}
     lifetime: dict = {}
     for variant, count in t.VARIANTS.items():
@@ -3506,6 +3517,8 @@ def cmd_test_libass(args) -> None:
     c.expect("every harness run finished", not crashed, ", ".join(crashed))
     c.equal("lifetime.c: every case passes under AddressSanitizer", lifetime,
             {case: 0 for case in t.LIFETIME_CASES})
+    c.expect("pingfang.c: every weight of PingFang is drawn as Core Text draws it",
+             drawn.returncode == 0, drawn.stdout[-600:])
     c.equal("series: upstream patches first, then Vivid's",
             [p.name[:5] for _, p in series], list(t.SERIES_PREFIXES))
     c.expect("patched tree differs from upstream",
