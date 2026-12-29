@@ -957,7 +957,9 @@ The backup language is used when full subtitles would play but the title has non
 Choosing the backup's language as the main language clears the backup.
 Appearance shows Device, Default or Custom and opens a separate page with a sample that stays visible while the controls scroll.
 Use Device Settings follows the language and style in Accessibility and disables the local overrides.
-With it off, Custom Appearance lets the current profile change text size and colour, background and position on this device.
+With it off, Custom Appearance lets the current profile change the font, text size and colour, outline, background and position on this device.
+On Apple TV, Font, Outline and Outline Colour are the same saved choices as the player's Appearance dialog, so a change in either place shows in the other (approved by blurbery on 29 December 2026).
+Outline Colour is dimmed while Outline is off.
 SDR, HDR and Dolby Vision Brightness, near the top of Appearance and of the Apple TV player's Appearance dialog, dim every subtitle Vivid draws, image-based and ASS included, from 100% (the default) to 40% over each kind of video.
 They suit the screen rather than the style, so they stay available with Custom Appearance off or Use Device Settings on.
 Changing them, or the style, in Settings while Picture in Picture plays applies straight away.

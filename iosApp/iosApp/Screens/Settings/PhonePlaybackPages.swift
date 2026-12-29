@@ -475,13 +475,14 @@ extension SettingsView {
     /// A list of choices that stores one and goes back.
     struct OptionPage<Value: Hashable>: View {
         let title: LocalizedStringKey
+        var systemImage = "globe"
         let options: [(value: Value, label: String)]
         let selection: Value
         let choose: (Value) -> Void
         @Environment(\.dismiss) private var dismiss
 
         var body: some View {
-            HomeSettingsContent(header: SettingsPageHeader(title: title, subtitle: "", systemImage: "globe")) {
+            HomeSettingsContent(header: SettingsPageHeader(title: title, subtitle: "", systemImage: systemImage)) {
                 HomeSettingsGroup {
                     ForEach(options.indices, id: \.self) { index in
                         let option = options[index]

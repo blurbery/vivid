@@ -13256,6 +13256,47 @@
         }
       }
     },
+    "An edge around the letters, so they stand out without a box." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Kontur um die Buchstaben, damit sie auch ohne Box gut lesbar sind."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un borde alrededor de las letras para que destaquen sin una caja."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un contour autour des lettres, pour qu’elles ressortent sans cadre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字を縁取り、ボックスがなくても見やすくします。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een rand om de letters, zodat ze ook zonder vak opvallen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为文字加上描边，没有底框也清晰可见。"
+          }
+        }
+      }
+    },
     "API returned %@, expected %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15294,6 +15335,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "直播"
+          }
+        }
+      }
+    },
+    "The outline colour, used while Outline is on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Farbe der Kontur, wenn „Kontur“ aktiviert ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Color del contorno cuando la opción Contorno está activada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couleur du contour lorsque l’option Contour est activée."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「輪郭」がオンのときに使う輪郭の色です。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De kleur van de omlijning wanneer Omlijning is ingeschakeld."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启“描边”时使用的描边颜色。"
           }
         }
       }
@@ -67756,6 +67838,89 @@
         }
       }
     },
+    "Outline Colour" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konturfarbe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Color del contorno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couleur du contour"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輪郭の色"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omlijningskleur"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "描边颜色"
+          }
+        }
+      }
+    },
+    "outline color colour border stroke edge" : {
+      "comment" : "Settings search terms for the subtitle text outline and its colour. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "outline color colour border stroke edge Konturfarbe Umriss Rand Untertitelkontur"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "outline color colour border stroke edge contorno borde trazo color del contorno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "outline color colour border stroke edge contour bordure couleur du contour"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "outline color colour border stroke edge 縁取り 輪郭の色 文字の縁 フチ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "outline color colour border stroke edge rand omlijningskleur kader"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "outline color colour border stroke edge 描边颜色 边框 轮廓 字幕描边"
+          }
+        }
+      }
+    },
     "Outline color" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -74528,43 +74693,43 @@
         }
       }
     },
-    "Put size, colours and position back to their defaults." : {
+    "Put your subtitle style back to its defaults." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Größe, Farben und Position auf die Standardwerte zurücksetzen."
+            "value" : "Den Stil der Untertitel auf die Standardwerte zurücksetzen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restablecer el tamaño, los colores y la posición predeterminados."
+            "value" : "Restablecer el estilo predeterminado de los subtítulos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rétablir la taille, les couleurs et la position par défaut."
+            "value" : "Rétablir le style par défaut des sous-titres."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サイズ、色、位置をデフォルトに戻します。"
+            "value" : "字幕のスタイルをデフォルトに戻します。"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zet grootte, kleuren en positie terug op de standaardwaarden."
+            "value" : "Zet de stijl van de ondertiteling terug op de standaardwaarden."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将大小、颜色和位置恢复为默认值。"
+            "value" : "将字幕样式恢复为默认值。"
           }
         }
       }
@@ -91512,43 +91677,43 @@
         }
       }
     },
-    "Size, colour, background and position." : {
+    "Font, size, colour, outline, background and position." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Größe, Farbe, Hintergrund und Position."
+            "value" : "Schrift, Größe, Farbe, Kontur, Hintergrund und Position."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tamaño, color, fondo y posición."
+            "value" : "Tipo de letra, tamaño, color, contorno, fondo y posición."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Taille, couleur, arrière-plan et position."
+            "value" : "Police, taille, couleur, contour, arrière-plan et position."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サイズ、色、背景、位置。"
+            "value" : "フォント、サイズ、色、輪郭、背景、位置。"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grootte, kleur, achtergrond en positie."
+            "value" : "Lettertype, grootte, kleur, omlijning, achtergrond en positie."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "大小、颜色、背景和位置。"
+            "value" : "字体、大小、颜色、描边、背景和位置。"
           }
         }
       }
@@ -95568,6 +95733,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "字幕字体"
+          }
+        }
+      }
+    },
+    "Subtitle font." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schrift der Untertitel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tipo de letra de los subtítulos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Police des sous-titres."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕のフォントです。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lettertype van de ondertiteling."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕字体。"
           }
         }
       }
@@ -111413,43 +111619,43 @@
         }
       }
     },
-    "Use your own size, colours and position." : {
+    "Use your own subtitle style." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eigene Größe, Farben und Position verwenden."
+            "value" : "Eigenen Stil für Untertitel verwenden."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usa el tamaño, los colores y la posición que prefieras."
+            "value" : "Usa tu propio estilo de subtítulos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Personnalisez la taille, les couleurs et la position."
+            "value" : "Personnalisez le style des sous-titres."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サイズ、色、位置を自分で設定します。"
+            "value" : "字幕のスタイルを自分で設定します。"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gebruik je eigen grootte, kleuren en positie."
+            "value" : "Gebruik je eigen stijl voor ondertiteling."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用自定的大小、颜色和位置。"
+            "value" : "使用自定的字幕样式。"
           }
         }
       }
@@ -120095,6 +120301,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "font size bigger smaller 字体 字号 文字大小 字幕大小 放大 缩小"
+          }
+        }
+      }
+    },
+    "font typeface" : {
+      "comment" : "Settings search terms for the subtitle font. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font typeface Schriftart Untertitelschrift"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font typeface tipografía fuente letra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font typeface police de caractères typographie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font typeface 書体 字体 字幕フォント"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font typeface letter ondertitelingslettertype"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font typeface 字幕字体 文字字体"
           }
         }
       }

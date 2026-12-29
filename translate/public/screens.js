@@ -527,7 +527,7 @@ const tvSubtitles = tvSettingsPage('Subtitles', 'Language, behavior, and on-scre
   k.choice('Show Subtitles', 'Auto shows subtitles when the audio isn’t in your language.', k.t('Auto')),
   k.flip('Show Forced Subtitles', 'Subtitles for foreign-language lines and signs.'), k.note(k.mine()),
   k.flip('Show Subtitles on Skip Back', 'When subtitles are off, skipping back up to a minute shows them until playback returns to where you were.'),
-  k.head('APPEARANCE'), k.choice('Appearance', 'Size, colour, background and position.', k.t('Default')), k.note(k.mine()),
+  k.head('APPEARANCE'), k.choice('Appearance', 'Font, size, colour, outline, background and position.', k.t('Default')), k.note(k.mine()),
 ]);
 
 function tvProfiles(kit) {
