@@ -1,0 +1,27 @@
+From b47008cef52f56ca29a92441e06670397d28e346 Mon Sep 17 00:00:00 2001
+From: Debbie Goldsmith <goldsmit@apple.com>
+Date: Thu, 29 Oct 2026 16:32:43 -0700
+Subject: [PATCH] [hvf] Apply blend coordinates to glyph outlines.
+
+`TT_Set_MM_Blend` returns -2 for non-default coordinates, which
+`hvf_set_mm_blend` didn't handle, so glyphs kept the old axis values.
+
+* src/hvf/hvfdrv.c (hvf_set_mm_blend): Also refresh the HVF axis
+  coordinates if the return value is -2.
+---
+ src/hvf/hvfdrv.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/hvf/hvfdrv.c b/src/hvf/hvfdrv.c
+index 347714d52..362193d69 100644
+--- a/src/hvf/hvfdrv.c
++++ b/src/hvf/hvfdrv.c
+@@ -241,7 +241,7 @@
+       return FT_Err_Ok;
+     
+     /* If successful, refresh our cached HVF coordinates. */
+-    if ( !error )
++    if ( !error || error == -2 )
+     {
+       FT_Error  refresh_error = hvf_refresh_axis_coordinates( hvf_face );
+ 

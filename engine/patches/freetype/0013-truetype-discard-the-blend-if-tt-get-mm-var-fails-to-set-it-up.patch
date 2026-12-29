@@ -1,0 +1,45 @@
+From f0d362050dc8ab0c781ab2a9295f98adec00467d Mon Sep 17 00:00:00 2001
+From: Behdad Esfahbod <behdad@behdad.org>
+Date: Thu, 24 Dec 2026 10:44:44 -0600
+Subject: [PATCH] [truetype] Discard the blend if `TT_Get_MM_Var` fails to set
+ it up.
+
+If an allocation failed after `face->blend` was created, the blend was
+left without `mmvar`, or with `mmvar` but no `normalized_stylecoords`.
+Later calls take an existing blend to be complete, so setting design or
+blend coordinates, or a named instance, dereferenced a null pointer.
+This can happen on a successfully opened face, since loading 'COLR'
+ignores the error.
+
+* src/truetype/ttgxvar.c (TT_Get_MM_Var): Call `tt_done_blend` if the
+initial setup fails, so that the next call starts over.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/truetype/ttgxvar.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/truetype/ttgxvar.c b/src/truetype/ttgxvar.c
+index 6017eaf..fb24b81 100644
+--- a/src/truetype/ttgxvar.c
++++ b/src/truetype/ttgxvar.c
+@@ -3094,6 +3094,8 @@
+       }
+ 
+       ft_var_load_mvar( ttface );
++
++      need_init = FALSE;
+     }
+ 
+     /* fill the output array if requested */
+@@ -3148,6 +3150,10 @@
+     }
+ 
+   Exit:
++    /* don't leave a partially initialized blend behind */
++    if ( error && need_init )
++      tt_done_blend( face );
++
+     return error;
+   }
+ 

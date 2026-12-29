@@ -16,7 +16,7 @@
 // libass leaves the type of a background box (BorderStyle 4) unset.
 // <attempts>, <failures> and <open-failures> count libass's font fallback
 // messages during that frame: searches, searches that found no font with
-// the glyph, and fonts that could not be opened. <cache-bytes> is the size of the event render
+// the glyph (or glyphs that would not load), and fonts that could not be opened. <cache-bytes> is the size of the event render
 // cache, read through libass's private headers when built with VIVID_PROBE
 // (builds that have the cache), or -1. <render-ns> is the time
 // ass_render_frame() took, in nanoseconds. <faces-added> and <unresolved>
@@ -24,6 +24,10 @@
 // could satisfy during that frame, read from the counters patch 0010 adds
 // when built with VIVID_COUNTERS, or -1. Every render of an event with
 // unresolved glyphs adds to <unresolved>, so it also counts those renders.
+//
+// Each font libass chooses is printed when it is chosen:
+//
+//   selected <PostScript name>
 //
 // Commands (paths and names are %-encoded, so "%20" is a space):
 //   log <path>                         copy every libass message to a file
@@ -121,8 +125,20 @@ static void on_message(int level, const char *fmt, va_list args, void *data)
     if (!strncmp(fmt, "Glyph 0x%X not found, selecting one more font", 45))
         attempts++;
     else if (!strncmp(fmt, "fontselect: failed to find any fallback", 39) ||
-             !strncmp(fmt, "Glyph 0x%X not found in font for", 32))
+             !strncmp(fmt, "Glyph 0x%X not found in font for", 32) ||
+             !strncmp(fmt, "Error loading glyph", 19))
         failures++;
+    else if (!strncmp(fmt, "fontselect: (%s, %d, %d) -> ", 28)) {
+        // The font chosen for a request, by its PostScript name.
+        char line[2048];
+        va_list copy;
+        va_copy(copy, args);
+        vsnprintf(line, sizeof(line), fmt, copy);
+        va_end(copy);
+        const char *name = strrchr(line, ' ');
+        if (name)
+            printf("selected %s\n", name + 1);
+    }
     else if (!strncmp(fmt, "Error opening font", 18) ||
              !strncmp(fmt, "Error opening memory font", 25))
         open_failures++;

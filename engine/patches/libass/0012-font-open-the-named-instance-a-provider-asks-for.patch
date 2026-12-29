@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:00:00 +0000
+Subject: [PATCH] font: open the named instance a provider asks for
+
+Applies to libass 0.17.5 after patches 0001, 0002, 0010 and 0011.
+
+Core Text lists the named instances of a variable font as fonts of their
+own. ass_face_open() finds a font in a collection by its PostScript name,
+but compared it only with each face's default instance, so any other
+instance was "not found". From iOS, tvOS 18 and macOS 15, PingFang is such
+a font: only Medium is a default instance, so Regular and Semibold could
+not be opened and every Chinese line was drawn in Medium. When no default
+instance has the name, look through each face's named instances, and leave
+the matching one selected.
+
+FreeType's OS/2 table keeps the default instance's weight for all of them,
+and libass matches fonts by it and decides on faux bold with it. Replace it
+with the instance's position on the weight axis, in the face's own copy.
+
+An embedded font of this format is left out: add_face() opens it as a
+stream, which FreeType's HVF driver refuses, so it would only hide the
+system's own copy. Before the driver, FreeType could not open it at all.
+
+Fonts that are not in a collection, that have no named instances or that a
+provider opens by index are opened as before.
+
+Copyright (C) 2026 blurbery
+SPDX-License-Identifier: ISC
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for libass.
+It is available under libass's own licence, ISC.
+
+---
+diff --git a/libass/ass_font.c b/libass/ass_font.c
+index 817be5a..35d99e6 100644
+--- a/libass/ass_font.c
++++ b/libass/ass_font.c
+@@ -26,6 +26,7 @@
+ #include FT_GLYPH_H
+ #include FT_TRUETYPE_TABLES_H
+ #include FT_OUTLINE_H
++#include FT_MULTIPLE_MASTERS_H
+ #include FT_TRUETYPE_IDS_H
+ #include FT_TYPE1_TABLES_H
+ #include <limits.h>
+@@ -364,6 +365,50 @@ static void set_font_metrics(FT_Face face)
+     }
+ }
+ 
++/**
++ * \brief Select the named instance of a variable font that has the given
++ * PostScript name, and give the face that instance's weight
++ *
++ * Font providers list the instances of a variable font as fonts of their own.
++ * FreeType's OS/2 table always describes the default instance, so its weight
++ * is replaced with the instance's: libass matches fonts by it and decides on
++ * faux bold with it.
++ * \return true if the face has such an instance; false leaves the default one
++ */
++static bool select_named_instance(FT_Library ftlib, FT_Face face,
++                                  const char *postscript_name)
++{
++    FT_UInt n_instances = (face->style_flags >> 16) & 0x7FFF;
++    FT_UInt instance = 0;
++    for (FT_UInt i = 1; i <= n_instances && !instance; i++) {
++        if (FT_Set_Named_Instance(face, i))
++            continue;
++        const char *name = FT_Get_Postscript_Name(face);
++        if (name && strcmp(name, postscript_name) == 0)
++            instance = i;
++    }
++    if (!instance) {
++        if (n_instances)
++            FT_Set_Named_Instance(face, 0);
++        return false;
++    }
++
++    FT_MM_Var *var = NULL;
++    TT_OS2 *os2 = FT_Get_Sfnt_Table(face, FT_SFNT_OS2);
++    if (os2 && !FT_Get_MM_Var(face, &var)) {
++        FT_Fixed *coords = var->namedstyle[instance - 1].coords;
++        for (FT_UInt i = 0; i < var->num_axis; i++) {
++            if (var->axis[i].tag == FT_MAKE_TAG('w', 'g', 'h', 't')) {
++                FT_Long weight = FT_RoundFix(coords[i]) >> 16;
++                if (weight >= 1 && weight <= 1000)
++                    os2->usWeightClass = weight;
++            }
++        }
++        FT_Done_MM_Var(ftlib, var);
++    }
++    return true;
++}
++
+ FT_Face ass_face_open(ASS_Library *lib, FT_Library ftlib, const char *path,
+                       const char *postscript_name, int index)
+ {
+@@ -405,6 +450,18 @@ FT_Face ass_face_open(ASS_Library *lib, FT_Library ftlib, const char *path,
+                 return face;
+         }
+ 
++        // No default instance has the name, so look through the others.
++        for (int i = 0, n_faces = face->num_faces; i < n_faces; i++) {
++            FT_Done_Face(face);
++            error = FT_New_Face(ftlib, path, i, &face);
++            if (error) {
++                ass_msg(lib, MSGL_WARN, "Error opening font: '%s', %d", path, i);
++                return NULL;
++            }
++            if (select_named_instance(ftlib, face, postscript_name))
++                return face;
++        }
++
+         FT_Done_Face(face);
+         ass_msg(lib, MSGL_WARN, "Failed to find font '%s' in file: '%s'",
+                 postscript_name, path);
+diff --git a/libass/ass_fontselect.c b/libass/ass_fontselect.c
+index 2303876..520a67f 100644
+--- a/libass/ass_fontselect.c
++++ b/libass/ass_fontselect.c
+@@ -35,6 +35,7 @@
+ #include FT_SFNT_NAMES_H
+ #include FT_TRUETYPE_IDS_H
+ #include FT_TRUETYPE_TABLES_H
++#include FT_FONT_FORMATS_H
+ 
+ #include "ass_utils.h"
+ #include "ass.h"
+@@ -975,6 +976,17 @@ static void process_fontdata(ASS_FontProvider *priv, int idx)
+ 
+         num_faces = face->num_faces;
+ 
++        // FreeType's HVF driver, for Apple's 'hvgl' outlines, reads only a font
++        // that is in memory as a whole, but add_face() opens this one as a
++        // stream. Leave it out, so the system's own copy can be found instead.
++        const char *format = FT_Get_Font_Format(face);
++        if (format && !strcmp(format, "HVF")) {
++            ass_msg(library, MSGL_WARN, "Skipping embedded 'hvgl' font '%s'",
++                    name);
++            FT_Done_Face(face);
++            continue;
++        }
++
+         ass_charmap_magic(library, face);
+ 
+         memset(&info, 0, sizeof(ASS_FontProviderMetaData));

@@ -17,3 +17,6 @@ CoreImage
 
 [libraries]
 c++ z bz2 iconv xml2
+# FreeType's HVF driver, which draws PingFang. New in iOS and tvOS 18.4, so
+# it must link weakly at Vivid's iOS 18.0 target.
+hvf

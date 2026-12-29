@@ -59,9 +59,9 @@ Section 14 covers release `0.4.0` and lists the earlier statements it supersedes
 | --- | --- |
 | mpv | Upstream tag `v0.41.0`, commit `41f6a645068483470267271e1d09966ca3b9f413` |
 | FFmpeg | Upstream tag `n8.0.4`, commit `254f19d922331abe208bd4f0b7df0fb0d493fd4a` (`n8.0.1` up to release `0.5.0`) |
-| libass | Upstream tag `0.17.5`, commit `4a05d8127f525943ebf45fdc6497c9e665947f0d`, built with upstream libass commit `057a5334`, upstream libass pull request #951 at `f96a521` and Vivid's own patches `0010` and `0011` (13.4) |
+| libass | Upstream tag `0.17.5`, commit `4a05d8127f525943ebf45fdc6497c9e665947f0d`, built with upstream libass commit `057a5334`, upstream libass pull request #951 at `f96a521` and Vivid's own patches `0010`, `0011` and `0012` (13.4) |
 | dav1d | Upstream tag `1.5.3`, commit `b546257f770768b2c88258c533da38b91a06f737`, built unpatched |
-| FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, uavs3d, uchardet | 2.14.3 (2.12.1 up to release `0.5.0`), 1.0.12, 8.1.1, 6.1, 7.351.0, 1.2 and 0.0.8. Vivid's pipeline builds them from upstream source, in place of the previous third-party build of these libraries; only uavs3d carries a patch, Vivid's own (13.5) |
+| FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, uavs3d, uchardet | 2.15.0 (2.12.1 up to release `0.5.0` and 2.14.3 up to `0.5.2`), 1.0.12, 8.1.1, 6.1, 7.351.0, 1.2 and 0.0.8. Vivid's pipeline builds them from upstream source, in place of the previous third-party build of these libraries; only FreeType, with fifteen upstream fixes, and uavs3d, with Vivid's own patch, are patched (13.4, 13.5) |
 | Little CMS (lcms2), MoltenVK, shaderc, libbluray | 2.17, 1.4.1, 2025.5 and 1.4.0. Built by the pipeline up to release `0.3.0` and dropped in `0.4.0` (14.3). With the seven above, they are the "eleven libraries" of sections 1 to 13 |
 | libdovi | `dolby_vision` crate 3.3.2 (tag `libdovi-3.3.2` of `quietvoid/dovi_tool`, MIT). Vivid's pipeline now builds it from source with Vivid's own patch, in place of the prebuilt it used to pin (5.13, 8.3, 12.6) |
 | Build | Vivid's pipeline: `engine/lucid.py`, `engine/pins.ini`, `engine/patches/<library>/series`, `.github/workflows/lucid-engine.yml`; Xcode 26.6; minimum OS 14.0 for Vivid's own libraries, while the eleven libraries above keep today's per-library minimum OS (13.5); four arm64 slices (2.11) |
@@ -77,7 +77,7 @@ Upstream behaviour that this document does not mention must stay exactly as upst
 - mpv's upstream commit `1388a453950f202a29d1c0346797d730a9710d72` is already in the series unchanged, with its upstream attribution (6.3).
 - The libdovi patch (5.13) is Vivid-owned too, with the same header form.
   Because libdovi itself is MIT, the patch is under MIT rather than LGPL-2.1-or-later (11.2 item 6).
-- The libass series carries two upstream libass changes unchanged, with their upstream attribution, and Vivid's own libass patches `0010` and `0011`, licensed ISC like libass (13.4).
+- The libass series carries two upstream libass changes unchanged, with their upstream attribution, and Vivid's own libass patches `0010`, `0011` and `0012`, licensed ISC like libass (13.4).
   Vivid's own uavs3d patch is `BSD-3-Clause`, and its libbluray patch, carried up to release `0.3.0`, was `LGPL-2.1-or-later`, each under its library's licence (13.5).
 
 ### 1.4 Clean-room reading rules
@@ -3255,11 +3255,12 @@ The source series includes the library changes in section 13 and the removals in
 | --- | --- | --- |
 | mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0019` the `audio-spdif` write that leaves the decoder as it is (6.9); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration, `0026` the subtitle brightness (4.14.5, 4.14.9) and `0027` the single subtitle flush at a reset (4.13); `0040` the hardware decode error tolerance (6.1), `0050` the queued PCM refresh (6.10), `0051` the PCM output's restart and close (3.2.6, 3.3.1), `0052` the spdif packet that cannot be muxed (6.3) and `0053` the PCM output's waiting clock (3.3.3) | nothing |
 | FFmpeg `n8.0.4` | `0001` Secure Transport without the private identity call (6.7); `0002` Metal-compatible VideoToolbox buffers (5.10); `0003` and `0004` two upstream HEVC memory fixes from `release/8.0`, newer than n8.0.4; `0010` the explicit sample size (5.5 item 3); `0011` the Dolby Vision VideoToolbox work (section 5); `0012` the hevcdec log levels (6.6) | nothing |
-| libass `0.17.5` | `0001` upstream commit `057a5334`; `0002` upstream pull request #951 at `f96a521`; `0010` Vivid's own (13.4); `0011` Vivid's own, two memory fixes (13.4) | nothing |
+| libass `0.17.5` | `0001` upstream commit `057a5334`; `0002` upstream pull request #951 at `f96a521`; `0010` Vivid's own (13.4); `0011` Vivid's own, two memory fixes (13.4); `0012` Vivid's own, named instances of variable fonts (13.4) | nothing |
 | dav1d `1.5.3` | empty | nothing |
 | libdovi `3.3.2` | `0001`, the patch of 5.13, built from source (12.6) | nothing |
 | uavs3d `1.2` | `0001` Vivid's own (13.5) | nothing |
-| FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, uchardet | empty | nothing |
+| FreeType `2.15.0` | `0001` to `0015` upstream fixes to its variable font code and HVF driver ([build guide](../cores/lucid-engine-build.md#chinese-subtitles)) | nothing |
+| FriBidi, HarfBuzz, libunibreak, libplacebo, uchardet | empty | nothing |
 
 The split of the new work into patch files, and their order within the "to add" column, are the implementer's choice, as long as each applies with zero fuzz in series order.
 
@@ -3277,7 +3278,7 @@ Since `0.4.0` the pipeline builds 18 frameworks: the eleven of Vivid's own libra
 
 | Library | Version | Licence | Notes |
 | --- | --- | --- | --- |
-| FreeType, FriBidi, HarfBuzz, libunibreak | 2.14.3, 1.0.12, 8.1.1, 6.1 | FTL, LGPL-2.1-or-later, MIT, Zlib | libass dependencies; unpatched |
+| FreeType, FriBidi, HarfBuzz, libunibreak | 2.15.0, 1.0.12, 8.1.1, 6.1 | FTL, LGPL-2.1-or-later, MIT, Zlib | libass dependencies; unpatched apart from FreeType's upstream fixes |
 | libplacebo | 7.351.0 | LGPL-2.1-or-later | mpv dependency, with its five submodules; requires libdovi; unpatched |
 | Little CMS (lcms2) | 2.17 | MIT | unpatched |
 | libdovi | 3.3.2 | MIT | used by libplacebo and by the profile 7 conversion (5.6); Vivid's patch (5.13, 12.6) |
@@ -4813,7 +4814,8 @@ What it does, observably:
   An Apple TV 4K (A15) is estimated at two to four times those figures.
 - It searches font fallback again on every frame for every character without a usable font: about 0.11 ms per uncovered code point and about 0.4 ms per CJK character answered with a font file the process cannot open.
   On a Mac, where the PingFang files cannot be opened, that is 2.2 ms per frame for a mixed CJK SubRip line under Vivid's default font, 6.6 ms with Vivid's font set to PingFang SC, and 18 to 44 ms for authored files whose styles name PingFang or Hiragino; with mixed CJK text, 116 of the 180 font families Vivid's picker offers there repeat the search.
-  Whether tvOS can open those files is unknown (device check 65).
+  iOS and tvOS 18 and later have the same PingFang file.
+  FreeType 2.15.0 with its HVF driver opens it from iOS and tvOS 18.4 (see `0012` below and the [build guide](../cores/lucid-engine-build.md#chinese-subtitles)); how it draws on a real iPhone and Apple TV is device check 65.
 - The repeated messages are libass warnings (its level 2), which mpv logs at `info`: trial builds receive them, Release builds do not, and the adapter ignores them either way.
 - It differs from today's symbol-font behaviour (0.17.5 lacks `057a5334`), and in the CJK case above it shows the real glyphs from the event's second frame.
 
@@ -4848,7 +4850,11 @@ No upstream release or merged commit changes the first two points; upstream trea
    `ass_set_selective_style_override` gives the override style a fixed name instead of keeping the caller's pointer, which `0002` would read on every frame.
    The bracket type array is always allocated, so turning bracket matching on after text has been shaped does not write through NULL.
    Vivid does neither. Another user of the package can, the second through mpv too, by turning `sub-ass` off while a native ASS track shows.
-5. Rendering stays on one thread; no threading change is carried.
+5. `0012`: Vivid's own, for fonts whose weights are named instances of a variable font, as PingFang's are since iOS and tvOS 18.
+   `ass_face_open` finds a font in a collection by its PostScript name, and upstream compares that name only with each face's default instance.
+   The patch compares it with the face's named instances too, selects the one that matches, and puts that instance's weight in the face's OS/2 table, which libass matches fonts by and decides on faux bold with.
+   A font that is alone in its file, that has no named instances or that is opened by index is opened as before.
+6. Rendering stays on one thread; no threading change is carried.
 
 **Required outcomes.**
 Any implementation meeting these is acceptable; they are what the series was built and is tested against:
@@ -4857,7 +4863,7 @@ Any implementation meeting these is acceptable; they are what the series was bui
    This includes vector clips, inverse vector clips, rectangle clips and border-style-4 boxes.
 2. Every real change is still reported, with today's value (0, 1 or 2) per render: moves, fades, transforms, karaoke, scrolling, animated clips and box colours, fading boxes, events appearing and leaving, and collision shifts.
    No render ever reports no change when its images differ from the previous render's.
-3. For static events, font selection runs once per appearance: the characters that resolve, the faces chosen and the glyphs drawn equal today's on the first frame, and an unresolvable search is not repeated while the event is unchanged on screen.
+3. For static events, font selection runs once per appearance: the characters that resolve, the faces chosen and the glyphs drawn equal today's on the first frame, apart from Chinese in PingFang, which today's engine cannot open (`0012`), and an unresolvable search is not repeated while the event is unchanged on screen.
 4. A reused render never outlives a change in the faces available to it (the face-addition rule above), and two events with identical text never share a missing glyph.
 5. Memory stays bounded and is released on reset and on settings changes.
 6. Animated events behave as unpatched upstream (and today) do, including repeating an unresolvable font search on every frame.
@@ -4876,7 +4882,7 @@ The libass host test job (`lucid.py test-libass`) builds libass for the build ho
 - **Fallback:** a script whose suggested font file cannot be opened, a face added later in the same render and by a later or an earlier event, recurring lines with and without a face added between them, and a font file that appears while a line is shown: upstream's drawing on every frame (except while a newly appeared file is not yet added as a face); one search per unresolved glyph; one extra change report per added face and none after; a recurring line renders its own text.
 - **Memory:** 400 distinct boxed lines at 2160p, resets and settings changes: the cache peaks between 24 and 40 MiB, its extra memory over upstream stays bounded and does not grow, and it is empty after every reset and settings change.
 - **Every scenario:** every build finishes; the AddressSanitizer build gives exactly the patched build's results; a frame that looks different reports a change; a frame that reports no change repeats the previous images; every image has a valid type where no background box is drawn.
-  Wherever no fallback search failed (and apart from the different-effects scenario), the patched build gives exactly the results of `0001` plus `0002`, so `0010` changes nothing else.
+  Wherever no fallback search failed (and apart from the different-effects scenario and Chinese in PingFang, whose weight `0012` corrects), the patched build gives exactly the results of `0001` plus `0002`, so `0010` changes nothing else.
 - **Result** on the libass branch (CI run 38433199206): 72 scenarios through all five builds, 8,862 frames per build, 9,532 checks, all passed.
 
 The comparison with today's library itself needs today's binary, so it is the dirty side's review.
@@ -4993,7 +4999,7 @@ The read rules of 1.4 keep their meaning: nothing from that package, the build r
     After an event's first frame, look for libass saying a font cannot be opened (upstream's `Error opening font`) or that no fallback was found (upstream's `fontselect: failed to find any fallback`).
     With the series neither may repeat while an event stays on screen.
     Record which families open on tvOS, the VO's subtitle performance summary and dropped frames.
-    Glyphs must match today's on the first frame; a glyph today leaves missing may appear from the second frame.
+    Glyphs must match today's on the first frame, apart from Chinese characters, which today are boxes where only PingFang has them and must now be drawn, in the weight of the text around them, on iOS and tvOS 18.4 and later; another glyph today leaves missing may appear from the second frame.
 66. **Static subtitles at 4K** (13.4).
     A SubRip line in Vivid's background-box preset and a static vector-clipped ASS sign, at 4K, on the separate layer and in Picture in Picture, on Apple TV 4K and an iPhone: `frame-drop-count`, `vo-delayed-frame-count` and the VO's subtitle performance summary (renders, skipped renders, subtitle enqueues, render time) against today's build.
     Renders and subtitle samples happen only when a cue changes, not on every frame.

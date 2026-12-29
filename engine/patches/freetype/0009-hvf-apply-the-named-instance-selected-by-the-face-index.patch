@@ -1,0 +1,38 @@
+From 601e60a47eeb8ba810bc5f612451e362aa7ea84b Mon Sep 17 00:00:00 2001
+From: Debbie Goldsmith <goldsmit@apple.com>
+Date: Thu, 29 Oct 2026 16:57:58 -0700
+Subject: [PATCH] [hvf] Apply the named instance selected by the face index.
+
+Opening a face with a named instance in bits 16-30 of the face index
+set the instance's names but kept the default glyph outlines.
+
+* src/hvf/hvfobjs.c (hvf_face_init): Call `FT_Set_Named_Instance`,
+  as the 'truetype' and 'cff' drivers do.
+---
+ src/hvf/hvfobjs.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/src/hvf/hvfobjs.c b/src/hvf/hvfobjs.c
+index 0ea9deba5..325bb50d2 100644
+--- a/src/hvf/hvfobjs.c
++++ b/src/hvf/hvfobjs.c
+@@ -431,6 +431,19 @@
+     if ( error )
+       goto Exit;
+ 
++    /* Apply the named instance selected by the face index, if any. */
++    {
++      FT_UInt  instance_index = (FT_UInt)typeface_index >> 16;
++
++
++      if ( instance_index && FT_HAS_MULTIPLE_MASTERS( face ) )
++      {
++        error = FT_Set_Named_Instance( face, instance_index );
++        if ( error )
++          goto Exit;
++      }
++    }
++
+     FT_TRACE2(( "hvf_face_init: HVF face initialized successfully\n" ));
+ 
+   Exit:

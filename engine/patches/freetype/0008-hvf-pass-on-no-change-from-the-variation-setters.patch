@@ -1,0 +1,54 @@
+From 45b7416e27fdc067c0c7a0b8a1afbb9b4f4e235a Mon Sep 17 00:00:00 2001
+From: Debbie Goldsmith <goldsmit@apple.com>
+Date: Thu, 29 Oct 2026 16:48:08 -0700
+Subject: [PATCH] [hvf] Pass on 'no change' from the variation setters.
+
+The setters returned 0 instead of -1 if nothing changed, so
+`ftmm.c` cleared the variation flag and reset the PostScript name.
+
+* src/hvf/hvfdrv.c (hvf_set_mm_blend, hvf_set_var_design,
+  hvf_set_named_instance): Return -1 unchanged.
+---
+ src/hvf/hvfdrv.c | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/src/hvf/hvfdrv.c b/src/hvf/hvfdrv.c
+index 362193d69..dad75f79f 100644
+--- a/src/hvf/hvfdrv.c
++++ b/src/hvf/hvfdrv.c
+@@ -236,9 +236,9 @@
+     /* Call the underlying service. */
+     error = mm->set_mm_blend( face, num_coords, coords );
+     
+-    /* error == -1 means "no change"; early exit. */
++    /* -1 means 'no change'; pass it on, since `ftmm.c` handles it. */
+     if ( error == -1 )
+-      return FT_Err_Ok;
++      return error;
+     
+     /* If successful, refresh our cached HVF coordinates. */
+     if ( !error || error == -2 )
+@@ -303,9 +303,9 @@
+     /* Call the underlying service. */
+     error = mm->set_var_design( face, num_coords, coords );
+ 
+-    /* error == -1 means "no change"; early exit. */
++    /* -1 means 'no change'; pass it on, since `ftmm.c` handles it. */
+     if ( error == -1 )
+-      return FT_Err_Ok;
++      return error;
+     
+     /* If successful, refresh our cached HVF coordinates. */
+     if ( !error || error == -2 )
+@@ -357,9 +357,9 @@
+     /* Call the underlying service. */
+     error = mm->set_named_instance( face, instance_index );
+ 
+-    /* error == -1 means "no change"; early exit. */
++    /* -1 means 'no change'; pass it on, since `ftmm.c` handles it. */
+     if ( error == -1 )
+-      return FT_Err_Ok;
++      return error;
+     
+     /* If successful, refresh our cached HVF coordinates. */
+     if ( !error )

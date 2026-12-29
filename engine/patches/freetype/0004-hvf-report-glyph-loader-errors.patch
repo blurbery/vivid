@@ -1,0 +1,118 @@
+From 1f8537ec940609e70f2bf42133e10b43da1253c5 Mon Sep 17 00:00:00 2001
+From: Debbie Goldsmith <goldsmit@apple.com>
+Date: Wed, 28 Oct 2026 17:18:24 -0700
+Subject: [PATCH] [hvf] Report glyph loader errors.
+
+If a glyph loader allocation failed while rendering, the callback
+stopped libhvf and `hvf_slot_load_glyph` returned `Invalid_Glyph_Index`
+instead of the actual error.
+
+* src/hvf/hvfobjs.h (HVF_RenderContext): Add `error`.
+* src/hvf/hvfload.c (hvf_render_callback): Set it.
+  (hvf_slot_load_glyph): Return it.  Don't finalize the glyph if closing
+  an open path fails.
+---
+ src/hvf/hvfload.c | 28 +++++++++++++++++++++-------
+ src/hvf/hvfobjs.h |  1 +
+ 2 files changed, 22 insertions(+), 7 deletions(-)
+
+diff --git a/src/hvf/hvfload.c b/src/hvf/hvfload.c
+index a02d363c1..3eec5f91e 100644
+--- a/src/hvf/hvfload.c
++++ b/src/hvf/hvfload.c
+@@ -186,7 +186,10 @@
+         /* Move-to or line-to point with pre-calculated scaling factors. */
+         error = FT_GLYPHLOADER_CHECK_POINTS( ctx->loader, 1, 0 );
+         if ( error )
++        {
++          ctx->error = error;
+           return HVFPartRenderActionStop;
++        }
+ 
+         n = ctx->outline->n_points;
+ 
+@@ -211,7 +214,10 @@
+         /* Quadratic curve with pre-calculated scaling factors. */
+         error = FT_GLYPHLOADER_CHECK_POINTS( ctx->loader, 2, 0 );
+         if ( error )
++        {
++          ctx->error = error;
+           return HVFPartRenderActionStop;
++        }
+ 
+         n = ctx->outline->n_points;
+ 
+@@ -247,7 +253,10 @@
+         /* Cubic curve with pre-calculated scaling factors. */
+         error = FT_GLYPHLOADER_CHECK_POINTS( ctx->loader, 3, 0 );
+         if ( error )
++        {
++          ctx->error = error;
+           return HVFPartRenderActionStop;
++        }
+ 
+         n = ctx->outline->n_points;
+ 
+@@ -291,7 +300,10 @@
+         /* Check space for contour. */
+         error = FT_GLYPHLOADER_CHECK_POINTS( ctx->loader, 0, 1 );
+         if ( error )
++        {
++          ctx->error = error;
+           return HVFPartRenderActionStop;
++        }
+         
+         /* Close current contour. */
+         ctx->outline->contours[ctx->outline->n_contours++] =
+@@ -374,6 +386,7 @@
+     /* Initialize render context. */
+     context.loader     = loader;
+     context.path_begun = 0;
++    context.error      = FT_Err_Ok;
+ 
+     /* Pre-calculate scaling factors based on `FT_LOAD_NO_SCALE` flag. */
+     context.x_scale_fixed =
+@@ -428,11 +441,12 @@
+       hvf_result = HVF_render_current_part( (HVFPartRenderer*)face->renderer,
+                                             hvf_render_callback,
+                                             &context );
+-      if ( hvf_result != 0 )
++      if ( hvf_result != 0 || context.error )
+       {
+         FT_TRACE1(( "hvf_slot_load_glyph:"
+                     " HVF_render_current_part failed (%d)\n", hvf_result ));
+-        return FT_THROW( Invalid_Glyph_Index );
++        return context.error ? context.error
++                             : FT_THROW( Invalid_Glyph_Index );
+       }
+     }
+     else
+@@ -446,11 +460,11 @@
+     {
+       /* Check space for contour. */
+       error = FT_GLYPHLOADER_CHECK_POINTS( loader, 0, 1 );
+-      if ( !error )
+-      {
+-        context.outline->contours[context.outline->n_contours++] =
+-          (FT_UShort)( context.outline->n_points - 1 );
+-      }
++      if ( error )
++        return error;
++
++      context.outline->contours[context.outline->n_contours++] =
++        (FT_UShort)( context.outline->n_points - 1 );
+     }
+ 
+     /* Finalize glyph data with `FT_GlyphLoader`. */
+diff --git a/src/hvf/hvfobjs.h b/src/hvf/hvfobjs.h
+index ae9c90595..681c14dc4 100644
+--- a/src/hvf/hvfobjs.h
++++ b/src/hvf/hvfobjs.h
+@@ -115,6 +115,7 @@ FT_BEGIN_HEADER
+     FT_GlyphLoader  loader;     /* Standard FreeType loader.            */
+     FT_Outline*     outline;    /* Points to `loader->current.outline`. */
+     FT_Bool         path_begun; /* Path state tracking.                 */
++    FT_Error        error;      /* First glyph loader error.            */
+ 
+     /* Pre-calculated scaling factors for efficient coordinate conversion. */
+     HVFXYCoord  x_scale_fixed; /* x_scale * 65536.0 (or just 65536.0) */

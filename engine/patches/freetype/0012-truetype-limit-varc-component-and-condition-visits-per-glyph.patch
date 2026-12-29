@@ -1,0 +1,108 @@
+From e39a0ba4f502b95d51116a533f993fac7d5fa4d4 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Behdad=20Esfahbod=20=28=D8=A8=D9=87=D8=AF=D8=A7=D8=AF=20?=
+ =?UTF-8?q?=D8=A7=D8=B3=D9=81=D9=87=D8=A8=D8=AF=29?= <behdad@behdad.org>
+Date: Sat, 19 Dec 2026 13:04:09 -0600
+Subject: [PATCH] [truetype] Limit VARC component and condition visits per
+ glyph.
+
+The nesting limit bounds the call stack, but the loader can visit the
+same component or condition many times through different paths.  Count
+these visits in the context shared by all levels of a VARC glyph load.
+
+Fixes #1503 and #1504.
+
+* src/truetype/ttvarc.h (TT_VARC_MAX_COMPONENTS,
+TT_VARC_MAX_CONDITIONS): New limits.
+(TT_VarcContextRec): Add counters for both limits.
+* src/truetype/ttvarc.c (tt_face_load_varc_glyph): Stop after 16384
+component records and keep the outline assembled so far.
+(tt_varc_eval_condition): Return false for further evaluations after
+65536 visits.
+---
+ src/truetype/ttvarc.c | 14 ++++++++++----
+ src/truetype/ttvarc.h | 15 +++++++++++++--
+ 2 files changed, 23 insertions(+), 6 deletions(-)
+
+diff --git a/src/truetype/ttvarc.c b/src/truetype/ttvarc.c
+index de57443..04fcb70 100644
+--- a/src/truetype/ttvarc.c
++++ b/src/truetype/ttvarc.c
+@@ -1945,9 +1945,14 @@
+                           FT_UInt    num_coords,
+                           FT_UInt    depth )
+   {
+-    FT_UInt  format;
++    TT_VarcContext  context = (TT_VarcContext)face->varc_context;
++    FT_UInt         format;
+ 
+ 
++    if ( context->num_conditions >= TT_VARC_MAX_CONDITIONS )
++      return FALSE;
++    context->num_conditions++;
++
+     /* A zero condition offset represents True.  Top-level zero offsets */
+     /* resolve to the start of the ConditionList.                       */
+     if ( cond == varc->condition_list )
+@@ -3267,8 +3272,8 @@
+     gloader = slot->internal->loader;
+     FT_GlyphLoader_Rewind( gloader );
+ 
+-    /* parse components until we run out of data */
+-    while ( p < limit )
++    /* Keep the outline accumulated so far if we reach the limit. */
++    while ( p < limit && context->num_components < TT_VARC_MAX_COMPONENTS )
+     {
+       TT_VarcComponentRec  component;
+       FT_GlyphSlot         component_slot;
+@@ -3287,7 +3292,8 @@
+       FT_Bool    has_axis_override;
+ 
+ 
+-      /* parse component */
++      /* Count even components skipped by their condition. */
++      context->num_components++;
+       error = tt_varc_parse_component( face, varc,
+                                        &p, limit,
+                                        &component,
+diff --git a/src/truetype/ttvarc.h b/src/truetype/ttvarc.h
+index 1ac742a..a3079f7 100644
+--- a/src/truetype/ttvarc.h
++++ b/src/truetype/ttvarc.h
+@@ -249,10 +249,12 @@ FT_BEGIN_HEADER
+ 
+   /**************************************************************************
+    *
+-   * Maximum recursion depth for VARC glyph loading.
+-   * This prevents stack overflow and infinite loops from malformed fonts.
++   * Limit both recursion depth and total work per VARC glyph load.
++   * A component or condition can be visited along multiple paths.
+    */
+ #define TT_VARC_MAX_NESTING_LEVEL  16
++#define TT_VARC_MAX_COMPONENTS     16384
++#define TT_VARC_MAX_CONDITIONS     65536
+ 
+ 
+   /**************************************************************************
+@@ -272,6 +274,12 @@ FT_BEGIN_HEADER
+    *     Array of glyph IDs currently being processed.
+    *     Used for cycle detection to prevent infinite loops.
+    *
++   *   num_components ::
++   *     Total component records visited across all recursion levels.
++   *
++   *   num_conditions ::
++   *     Total condition nodes evaluated across all recursion levels.
++   *
+    *   parent_matrix ::
+    *     The transformation matrix accumulated from parent components.
+    *
+@@ -303,6 +311,9 @@ FT_BEGIN_HEADER
+     FT_UInt    recursion_depth;
+     FT_UInt    visited_glyphs[TT_VARC_MAX_NESTING_LEVEL];
+ 
++    FT_UInt32  num_components;
++    FT_UInt32  num_conditions;
++
+     /* Parent transform to compose with child transforms. */
+     FT_Matrix  parent_matrix;
+     FT_Vector  parent_delta;

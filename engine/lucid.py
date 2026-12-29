@@ -1860,6 +1860,8 @@ def check_dep_specifics(c: Checks, sl: Slice, lib: str, fw: Path, inc: Path, rec
         off = {"FT_CONFIG_OPTION_USE_PNG", "FT_CONFIG_OPTION_USE_BROTLI",
                "FT_CONFIG_OPTION_USE_BZIP2", "FT_CONFIG_OPTION_USE_HARFBUZZ"}
         c.expect("FreeType: PNG, brotli, bzip2 and HarfBuzz off", not off & opts, str(off & opts))
+        c.expect("FreeType: HVF on (FT_CONFIG_OPTION_HVF), so PingFang can be read",
+                 "FT_CONFIG_OPTION_HVF" in opts)
     elif lib == "fribidi":
         conf = h / "fribidi" / "fribidi-config.h"
         c.equal("FriBidi: version and Unicode version",
@@ -2152,6 +2154,12 @@ def check_link(c: Checks, sl: Slice, pins, work: Path, out: Path, sdk: Path) -> 
              "avformat_configuration, dovi_parse_unspec62_nalu and dovi_rpu_free",
              linked, res.stdout[-2000:])
     if linked:
+        # libhvf is newer than Vivid's iOS target: a strong link would stop
+        # the app from launching on iOS 18.0 to 18.3.
+        loads = run(["xcrun", "otool", "-l", test / "linktest"], capture=True)
+        c.equal("test link loads libhvf weakly",
+                re.findall(r"cmd (LC_LOAD\w*DYLIB)\n\s*cmdsize \d+\n\s*name \S*/libhvf\.dylib",
+                           loads), ["LC_LOAD_WEAK_DYLIB"])
         symbols = nm_symbols(test / "linktest", False)
         c.expect("test link contains libmpv, libavformat and libdovi",
                  {"_mpv_create", "_avformat_configuration", "_dovi_parse_unspec62_nalu"} <= symbols)
@@ -3318,7 +3326,7 @@ LIBASS_TEST = ENGINE / "tests" / "libass"
 # host is detected or linked.
 LIBASS_TEST_DEPS = {
     "freetype": ("-Dzlib=internal", "-Dbzip2=disabled", "-Dpng=disabled", "-Dharfbuzz=disabled",
-                 "-Dbrotli=disabled", "-Dtests=disabled"),
+                 "-Dbrotli=disabled", "-Dtests=disabled", "-Dhvf=enabled", "-Dmmap=enabled"),
     "fribidi": ("-Ddocs=false", "-Dbin=false", "-Dtests=false"),
     "harfbuzz": ("-Dglib=disabled", "-Dgobject=disabled", "-Dcairo=disabled", "-Dchafa=disabled",
                  "-Dicu=disabled", "-Dgraphite=disabled", "-Dfreetype=disabled", "-Dgdi=disabled",
