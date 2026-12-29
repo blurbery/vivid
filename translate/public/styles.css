@@ -295,6 +295,7 @@ progress::-moz-progress-bar{background:#f5f5f7;border-radius:2px}
   .editor-empty{display:block;padding:26px 24px 30px}
   .editor-empty h2{font-size:17px;font-weight:600;letter-spacing:-.01em}
   .editor-empty p{margin-top:6px;font-size:14px;line-height:1.5;color:var(--muted)}
+  .editor-empty .pill{margin-top:18px}
   .editor-head{padding:16px 16px 4px 24px}
   .editor-body{padding:0 24px 20px}
   .editor-foot{padding:14px 24px}
