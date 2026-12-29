@@ -18,8 +18,8 @@ Fixes are saved to Vivid's [Crowdin project](https://crowdin.com/project/vivid-a
 2. Look through **In the app**, which shows Vivid's screens on an iPhone or Apple TV with the real translations, or search **All text**.
 3. Choose any words that sound wrong.
    Suggest better wording, or say what's off if you don't have a better version.
-4. Keep as many fixes as you like, then review and send them together.
-   Unsent fixes stay in your browser.
+4. Add as many fixes as you like, then choose **Send** to check them and send them together.
+   Unsent fixes stay in your browser, and the page says they haven't been sent yet.
 
 **Raised** lists what people have sent for that language with their GitHub name, and where each one stands:
 

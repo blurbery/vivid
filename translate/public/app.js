@@ -9,7 +9,9 @@ const sending = {
   gate: 'Read Vivid’s translations as they look in the app, and fix whatever sounds wrong.',
   gatePromise: 'Vivid only sees your public GitHub profile. It can’t read or change anything in your account.',
   before: 'Your GitHub name and picture are saved with your fixes and shown publicly, and each one is checked before it goes into Vivid.',
-  progress: (done, total) => `Sending ${done} of ${total}…`,
+  progress: (done, total) => done ? `Sending ${done} of ${total}…` : 'Sending… this can take a few seconds.',
+  waiting: number => `${count(number, 'fix', 'fixes')} not sent yet`,
+  onlyHere: number => `${number === 1 ? 'It’s' : 'They’re'} only on this device until you send ${number === 1 ? 'it' : 'them'}. You can add more first.`,
   thanks: number => number === 1
     ? 'Your fix is saved with your GitHub name. It’ll be checked before it goes into Vivid.'
     : `Your ${number} fixes are saved with your GitHub name. Each one is checked before it goes into Vivid.`,
@@ -212,9 +214,11 @@ function renderTray() {
   const tray = $('tray');
   const number = state.fixes.size;
   tray.hidden = !state.language || (!number && !state.undo);
-  $('tray-text').textContent = number ? count(number, 'fix', 'fixes') : 'No fixes';
+  $('tray-text').textContent = number ? sending.waiting(number) : 'No fixes';
   $('tray-undo').hidden = !state.undo;
   $('tray-review').hidden = !number;
+  // Only when the number changed, so a focused button isn't replaced.
+  if (state.language && !state.open && $('editor').dataset.waiting !== String(number)) renderEditor();
 }
 
 // ---------------------------------------------------------------- screens
@@ -508,9 +512,14 @@ function renderEditor() {
   document.body.classList.toggle('is-editing', Boolean(state.open));
   if (!state.open) {
     editor.removeAttribute('tabindex');
-    editor.replaceChildren(e('div.editor-empty', e('h2', 'Nothing chosen'), e('p', state.view === 'app' ? 'Choose any words on the screen to fix them.' : 'Choose a line to fix it.')));
+    const number = state.fixes.size;
+    editor.dataset.waiting = number;
+    editor.replaceChildren(number
+      ? e('div.editor-empty', e('h2', sending.waiting(number)), e('p', sending.onlyHere(number)), e('button.pill', {type: 'button', on: {click: () => openReview()}}, 'Send'))
+      : e('div.editor-empty', e('h2', 'Nothing chosen'), e('p', state.view === 'app' ? 'Choose any words on the screen to fix them.' : 'Choose a line to fix it.')));
     return;
   }
+  delete editor.dataset.waiting;
   const {id, form} = state.open;
   const string = state.byId.get(id);
   const draft = draftFor(id, form);
@@ -523,7 +532,7 @@ function renderEditor() {
   editor.tabIndex = -1;
 
   const problem = e('p.problem', {id: 'fix-problem', role: 'status', 'aria-live': 'polite'});
-  const keep = e('button.pill', {type: 'button', on: {click: keepDrafts}}, fix ? 'Update fix' : 'Keep fix');
+  const keep = e('button.pill', {type: 'button', on: {click: keepDrafts}}, fix ? 'Update fix' : 'Add fix');
   const reset = e('button.text-button', {type: 'button', on: {click() { draft.text = current; field.value = current; grow(field); changed(); field.focus(); }}}, 'Reset');
   const changed = () => {
     const trouble = draftProblem(id, form, draft);
@@ -844,7 +853,7 @@ function renderReview(message, sent) {
   };
   dialog.replaceChildren(
     e('div.dialog-head', e('h2', {id: 'review-title', tabIndex: -1}, fixes.length ? `${count(fixes.length, 'fix', 'fixes')} for ${state.language.name}` : 'Nothing to send'), closeButton(dialog)),
-    e('div.dialog-body', fixes.length ? e('ul.items', fixes.map(item)) : e('p.dialog-empty', 'Fixes you keep will collect here.')),
+    e('div.dialog-body', fixes.length ? e('ul.items', fixes.map(item)) : e('p.dialog-empty', 'Fixes you add will collect here.')),
     e('div.dialog-foot',
       status,
       fixes.length ? e('p.public', sending.before) : null,
