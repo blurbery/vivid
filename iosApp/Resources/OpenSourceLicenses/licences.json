@@ -14,7 +14,7 @@
     {"id": "mpv", "name": "mpv", "version": "0.41.0", "licence": "LGPL 2.1 or later", "notice": "mpv-LGPL-2.1-or-later.txt"},
     {"id": "ffmpeg", "name": "FFmpeg", "version": "8.0.4", "licence": "LGPL 2.1 or later", "notice": "FFmpeg-LGPL-2.1-or-later.txt"},
     {"id": "libass", "name": "libass", "version": "0.17.5", "licence": "ISC", "notice": "libass-ISC.txt"},
-    {"id": "freetype", "name": "FreeType", "version": "2.14.3", "licence": "FreeType License", "notice": "FreeType-FTL.txt"},
+    {"id": "freetype", "name": "FreeType", "version": "2.15.0", "licence": "FreeType License", "notice": "FreeType-FTL.txt"},
     {"id": "fribidi", "name": "FriBidi", "version": "1.0.12", "licence": "LGPL 2.1 or later", "notice": "FriBidi-LGPL-2.1.txt"},
     {"id": "harfbuzz", "name": "HarfBuzz", "version": "8.1.1", "licence": "MIT", "notice": "HarfBuzz-MIT.txt"},
     {"id": "libunibreak", "name": "libunibreak", "version": "6.1", "licence": "zlib", "notice": "libunibreak-Zlib.txt"},

@@ -1,14 +1,14 @@
 Component: FreeType
-Version: 2.14.3 (tag VER-2-14-3, commit 0a0221a1347e2f1e07c395263540026e9a0aa7c7), built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.2
-Source: https://github.com/freetype/freetype/tree/0a0221a1347e2f1e07c395263540026e9a0aa7c7
+Version: 2.15.0 (tag VER-2-15-0, commit 37515cf56ba3349656049edbed89ffc6f6466f2d), built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.3
+Source: https://github.com/freetype/freetype/tree/37515cf56ba3349656049edbed89ffc6f6466f2d
 SPDX: FTL (FreeType is FTL OR GPL-2.0-or-later; FTL elected). Bundled BDF/PCF drivers and fthash.c are MIT-style (X11).
-Note: FTL section 2 requires binary distributions to state in their documentation that the software is based in part on the work of the FreeType Team. FTL's preferred credit text (Introduction), with <year> = 2026 for FreeType 2.14.3: Portions of this software are copyright (c) 2026 The FreeType Project (www.freetype.org). All rights reserved.
-Note: Built with -Dzlib=system, so it uses the system zlib, and with -Dharfbuzz=disabled, which leaves out the HarfBuzz code LICENSE.TXT mentions.
+Note: FTL section 2 requires binary distributions to state in their documentation that the software is based in part on the work of the FreeType Team. FTL's preferred credit text (Introduction), with <year> = 2026 for FreeType 2.15.0: Portions of this software are copyright (c) 2026 The FreeType Project (www.freetype.org). All rights reserved.
+Note: Built with -Dzlib=system, so it uses the system zlib, with -Dharfbuzz=disabled, which leaves out the HarfBuzz code LICENSE.TXT mentions, and with -Dhvf=enabled, so it draws Apple's 'hvgl' fonts with the system's libhvf. Vivid's engine patches: 0001 to 0015 are unchanged upstream FreeType commits, and 0020 is Vivid's own, under the FTL. Patches: https://github.com/blurbery/vivid/tree/0820d24fddd4f5f861d5c688bb137095e951c9c5/engine/patches/freetype
 ================================================================================
 
 --------------------------------------------------------------------------------
 File: LICENSE.TXT
-https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/LICENSE.TXT
+https://github.com/freetype/freetype/blob/37515cf56ba3349656049edbed89ffc6f6466f2d/LICENSE.TXT
 --------------------------------------------------------------------------------
 
 FREETYPE LICENSES
@@ -61,7 +61,7 @@ builds) is in the public domain.
 
 --------------------------------------------------------------------------------
 File: docs/FTL.TXT
-https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/docs/FTL.TXT
+https://github.com/freetype/freetype/blob/37515cf56ba3349656049edbed89ffc6f6466f2d/docs/FTL.TXT
 --------------------------------------------------------------------------------
 
                     The FreeType Project LICENSE
@@ -236,7 +236,7 @@ Legal Terms
 
 --------------------------------------------------------------------------------
 File: src/bdf/README, License section (lines 99-144, verbatim)
-https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/src/bdf/README
+https://github.com/freetype/freetype/blob/37515cf56ba3349656049edbed89ffc6f6466f2d/src/bdf/README
 --------------------------------------------------------------------------------
 
 License
@@ -288,7 +288,7 @@ THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 File: src/pcf/README, License section (lines 66-88, verbatim)
-https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/src/pcf/README
+https://github.com/freetype/freetype/blob/37515cf56ba3349656049edbed89ffc6f6466f2d/src/pcf/README
 --------------------------------------------------------------------------------
 
 License
@@ -317,7 +317,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 File: src/base/fthash.c, licence header (lines 9-31, verbatim)
-https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/src/base/fthash.c
+https://github.com/freetype/freetype/blob/37515cf56ba3349656049edbed89ffc6f6466f2d/src/base/fthash.c
 --------------------------------------------------------------------------------
 
 /*

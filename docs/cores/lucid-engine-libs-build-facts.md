@@ -9,13 +9,13 @@ It extends [`lucid-engine-build-facts.md`](lucid-engine-build-facts.md), section
 > [!NOTE]
 > **Status, 14 October 2026:** all eleven libraries are now built from these upstream sources by Vivid's own pipeline (`experiment/lucid-engine-libs`), and the interim assets of 1.2 are no longer downloaded.
 > How each is built, and what still differs from today's binaries, is in [Lucid Engine build](lucid-engine-build.md#dependencies).
-> Release `0.1.0` of `blurbery/lucid-engine` was the first to serve those builds, and the app now pins release `0.5.2`.
+> Release `0.1.0` of `blurbery/lucid-engine` was the first to serve those builds, and the app now pins release `0.5.3`.
 > The facts below are unchanged: they describe the interim binaries ("today's binaries" below), which `lucid.py check` compares the new builds with.
 >
 > **Status, 16 December 2026:** the pipeline no longer builds Little CMS, MoltenVK, shaderc or libbluray, and builds libplacebo without Vulkan, shaderc and Little CMS, because the engine's only video output needs no Vulkan ([Lucid Engine build](lucid-engine-build.md#what-the-engine-no-longer-builds)).
 > Their facts below stay as a record; `lucid.py check` no longer compares anything with them, and it compares libplacebo with its facts less what it no longer defines or imports.
 >
-> **Status, 29 December 2026:** the pipeline built FreeType 2.14.3 from release `0.5.1` and now builds 2.15.0, with its HVF driver and `mmap` on (see [Chinese subtitles](lucid-engine-build.md#chinese-subtitles)), so the FreeType 2.12.1 facts below are a record too; `engine/config/expected-libs/freetype.txt` holds what the newer version ships.
+> **Status, 29 December 2026:** the pipeline built FreeType 2.14.3 from release `0.5.1` and builds 2.15.0 since `0.5.3`, with its HVF driver and `mmap` on (see [Chinese subtitles](lucid-engine-build.md#chinese-subtitles)), so the FreeType 2.12.1 facts below are a record too; `engine/config/expected-libs/freetype.txt` holds what the newer version ships.
 
 ## 0. Evidence and conventions
 

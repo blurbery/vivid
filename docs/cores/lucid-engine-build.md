@@ -10,7 +10,7 @@ In this guide "today's engine", "today's binaries" and the "Today" column mean t
 Nothing comes from a third-party build repository: the scripts, pins and patches all live in [`engine/`](../../engine). The only prebuilt code in the engine is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives (see [libdovi](#libdovi)).
 
 > [!IMPORTANT]
-> Both platform specs pin release [`0.5.2`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.2) of the Swift package, built from upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)).
+> Both platform specs pin release [`0.5.3`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.3) of the Swift package, built from upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)).
 > The [workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline on pushes to `main`, `experiment/lucid-engine-build` and the engine implementers' `experiment/lucid-engine-*` branches that change `engine/` or the workflow, and builds on a pull request that changes them or that it can't compare with its base commit (see [Running it](#running-it)).
 > Upstream mpv has no `avfoundation` video output.
 > Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0019`), the audio clock (mpv `0050`), the decoded PCM output's restart (mpv `0051`) and clock (mpv `0053`), damaged passthrough packets (mpv `0052`), the video output (mpv `0020` to `0027`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache, memory fixes and font weights (libass `0001`, `0002`, `0010`, `0011` and `0012`).
@@ -21,7 +21,7 @@ Nothing comes from a third-party build repository: the scripts, pins and patches
 > Release `0.5.0` adds mpv `0026`, which can darken subtitles.
 > FFmpeg n8.0.4 (with `0003` and `0004`), FreeType 2.14.3, mpv `0027`, `0051` and `0052` and libass `0011` first ship in release `0.5.1`.
 > Release `0.5.2` adds mpv `0053`, which keeps decoded audio in sync over tvOS AirPlay.
-> FreeType 2.15.0 with its HVF driver and patches `0001` to `0015` and `0020`, and libass `0012`, which draw Chinese subtitles in PingFang, are not in a release yet.
+> Release `0.5.3` adds FreeType 2.15.0 with its HVF driver and patches `0001` to `0015` and `0020`, and libass `0012`, which draw Chinese subtitles in PingFang.
 > FFmpeg n8.0.4 refuses an HLS master playlist that has media playlist tags, such as `#EXT-X-TARGETDURATION`, before its variants (the fix for an endless loop), and an HEVC stream whose cropping is larger than its picture; n8.0.1 played both.
 
 ## What it builds
@@ -408,7 +408,7 @@ This section covers how it is pinned, built, checked and tested.
 > [!IMPORTANT]
 > `VDC` ships as a separate package product, `SiloDirect`, which an app loads on demand with `dlopen` and never links.
 > A Go library starts the Go runtime and installs signal handlers the moment it is loaded, so it must never be linked into the app or into `LucidEngine`.
-> Release `0.2.0` of the package is the first that contains it, and both apps embed it from the pinned release, now `0.5.2`, without linking it.
+> Release `0.2.0` of the package is the first that contains it, and both apps embed it from the pinned release, now `0.5.3`, without linking it.
 
 ### Source
 
@@ -607,7 +607,7 @@ Compilers come from the selected Xcode (`/usr/bin/clang`). Every library gets th
 | Slices | arm64 plus arm64e (tvOS device) and x86_64 (simulators); also Catalyst, macOS and visionOS | arm64 only, iOS and tvOS | Vivid links only arm64 on iPhone, iPad and Apple TV |
 | mpv licence | `-Dgpl=true` | `-Dgpl=false` | Decided: LGPL-2.1-or-later libmpv |
 | mpv options | `-Dmoltenvk=enabled -Dvo-avfoundation=enabled` | `-Dvo-avfoundation=enabled` only | `moltenvk` exists only with a third-party mpv patch, and upstream meson rejects it; `vo-avfoundation` comes from Vivid's own patch `0025` |
-| mpv C plugins | `cplugins` on (mpv's default), linked with `-rdynamic` | `-Dcplugins=disabled`: no C plugin loader and no `-rdynamic` | Decided (blurbery, 5 November 2026): with Lua and JavaScript already off, mpv has no plugin or script loader (no C plugins, Lua or JavaScript), which keeps App Review guideline 2.5.2 simple. libplacebo can still `dlopen` its own optional system libraries (recorded in `engine/config/expected-libs/`), none of which ship in the app. mpv then also drops its five script options (`script`, `script-opt`, `scripts`, `script-opts` and `load-scripts`), so the app accepts a missing `load-scripts` (patch specification 1.7). Release `0.2.0` is the first built this way, and the app's pinned release `0.5.2` keeps that change; release `0.1.0` still had the loader, which the app kept unused with `config=no` and `load-scripts=no` |
+| mpv C plugins | `cplugins` on (mpv's default), linked with `-rdynamic` | `-Dcplugins=disabled`: no C plugin loader and no `-rdynamic` | Decided (blurbery, 5 November 2026): with Lua and JavaScript already off, mpv has no plugin or script loader (no C plugins, Lua or JavaScript), which keeps App Review guideline 2.5.2 simple. libplacebo can still `dlopen` its own optional system libraries (recorded in `engine/config/expected-libs/`), none of which ship in the app. mpv then also drops its five script options (`script`, `script-opt`, `scripts`, `script-opts` and `load-scripts`), so the app accepts a missing `load-scripts` (patch specification 1.7). Release `0.2.0` is the first built this way, and the app's pinned release `0.5.3` keeps that change; release `0.1.0` still had the loader, which the app kept unused with `config=no` and `load-scripts=no` |
 | mpv features | include `cplugins`, `gpl`, `lcms2`, `libbluray`, `moltenvk`, `videotoolbox-pl`, `vo-avfoundation` and `vulkan` | without `cplugins`, `gpl`, `lcms2`, `libbluray`, `moltenvk`, `videotoolbox-pl` and `vulkan`; `libdl` stays | Follows from the rows above and below. mpv's meson reports `libdl` whenever it finds the `dl` dependency, which is part of Apple's libSystem, and has no option to turn it off; with `cplugins` off nothing in mpv's own code calls `dlopen` |
 | FFmpeg licence | `--enable-gpl --enable-version3` (GPL version 3 or later) | neither (LGPL version 2.1 or later) | Decided |
 | FFmpeg TLS | OpenSSL 3.3.5 | Secure Transport, with the patch above | Decided |
@@ -628,7 +628,7 @@ Compilers come from the selected Xcode (`/usr/bin/clang`). Every library gets th
 | FFmpeg version string | `n8.0.1` | `8.0.4` | A release archive has no Git tag; changing it would need a source edit |
 | mpv version string | `v0.41.0-dirty` | `v0.41.0` | Built from the release archive |
 | Minimum OS | 14.0 for these four libraries; libdovi 10.0 (devices) and 14.0 (arm64 simulators) | 14.0; libdovi's crate objects 14.0, its Rust standard library objects as today | Unchanged |
-| The dependencies | eleven third-party prebuilt binaries | seven built from upstream source here, at the same versions, options, assertions, optimisation and deployment targets, apart from FreeType (2.14.3 since release `0.5.1`, now 2.15.0 with its HVF driver and `mmap`) and libplacebo's Vulkan, shaderc and Little CMS options | Part of this pipeline; checked against today's in `check` |
+| The dependencies | eleven third-party prebuilt binaries | seven built from upstream source here, at the same versions, options, assertions, optimisation and deployment targets, apart from FreeType (2.14.3 since release `0.5.1`, and 2.15.0 with its HVF driver and `mmap` since `0.5.3`) and libplacebo's Vulkan, shaderc and Little CMS options | Part of this pipeline; checked against today's in `check` |
 | Dependencies' compiler | Xcode 15.4, SDK 17.5 | Xcode 26.6 and its SDKs | The pipeline's toolchain. No dependency archive references the compiler's run-time OS-version check. Floating-point results (libplacebo's colour maths) can differ in the last bit between compiler versions |
 | Dependencies' imports | as today's binaries | the same, except: HarfBuzz also calls `wcslen`, and uavs3d `strlen` | Xcode 26.6's compiler and SDK; all are libSystem or libc++ functions the app links anyway. `check` requires exactly these differences (`[imports-toolchain-*]` in `engine/config/expected-libs/`) |
 | Dependencies' weak definitions | Xcode 15.4's | Xcode 26.6's: the same for five libraries; HarfBuzz 967 weak hidden (today 961), libplacebo 34 weak hidden (today 32) | Which inline functions and template instances a compiler emits as weak copies, including libc++'s versioned names, differs between compilers; every other defined symbol is as today's. `check` requires the recorded Xcode 26.6 sets |
@@ -831,7 +831,7 @@ blurbery then used the same build on an iPhone Duo and an Apple TV 4K (3rd gener
 
 [Release 0.5.2](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.2) was built on 26 December 2026 by [run 51874389643](https://github.com/blurbery/vivid/actions/runs/51874389643), from a push to `experiment/lucid-engine-airplay-pcm-clock`.
 The Vivid tag `lucid-engine-0.5.2-source` marks `554402301db2c1086da6646b457e85abbf95fe89`.
-Both apps pin package commit `1d67495bda98025dc345ef11c45f68b2ccc633aa` (tag `v0.5.2`).
+Both apps pinned package commit `1d67495bda98025dc345ef11c45f68b2ccc633aa` (tag `v0.5.2`) until 0.5.3.
 
 Its one change is mpv `0053`, so only `Libmpv` differs (SwiftPM checksum `ea7ca9afe4ad898955bb1ce846155af1c9938efa2a5510315725e4a811b8cb21`).
 The other 18 zips match 0.5.1 byte for byte.
@@ -840,6 +840,23 @@ The release was uploaded as a draft and every asset's digest compared with the l
 A small package then resolved version 0.5.2 and all 19 binary targets from GitHub.
 
 Before publishing, a test app with the run's `tvos-arm64` slice played AAC and DTS on an Apple TV 4K (3rd generation) with a HomePod stereo pair, timed with a microphone ([audio support](player-engine.md#audio-support)).
+
+### Release 0.5.3
+
+[Release 0.5.3](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.3) was built on 29 December 2026 by [run 52511707670](https://github.com/blurbery/vivid/actions/runs/52511707670), from a push to `experiment/lucid-engine-chinese-subtitles`.
+The Vivid tag `lucid-engine-0.5.3-source` marks `0820d24fddd4f5f861d5c688bb137095e951c9c5`.
+Both apps pin package commit `0a47391a316be1d3ddfd4764cec1a24e97968ebd` (tag `v0.5.3`).
+
+It moves FreeType from 2.14.3 to 2.15.0 with its HVF driver and sixteen patches, and adds libass `0012`, so [Chinese subtitles](#chinese-subtitles) are drawn in PingFang.
+Only `Libfreetype` (SwiftPM checksum `00e0d1cf540bc758d0f945c042ccbaae1408a556d4291ec18ce54308b08916e4`) and `Libass` (`8369a15cdef1ca88be7818f6289da590d1ffaefaecd895893ff937bd3df0ee46`) differ.
+The other 17 zips match 0.5.2 byte for byte.
+The `LucidEngine` product also links `libhvf`, which is new in iOS and tvOS 18.4, so an app that runs on anything earlier needs `-weak-lhvf`.
+The 37 assets are the same set as 0.5.2's, with `source-lucid-engine-0.5.3-pipeline.tar.gz` made from the 0.5.3 source tag.
+The release was uploaded as a draft and every asset's digest compared with the local file before it was published.
+A small package then resolved version 0.5.3 and all 19 binary targets from GitHub.
+
+Before publishing, both apps were built against a local copy of the same package and played a video with embedded SubRip and ASS subtitles in Chinese, Japanese, Korean and English on the iPhone 18 Pro and Apple TV 4K (4th generation) simulators (iOS and tvOS 27.2).
+No physical device had been checked.
 
 ## Provenance and checks
 
@@ -948,6 +965,16 @@ Run 51874389643 (`macos-26`, Xcode 26.6) at `55440230`, the run release `0.5.2` 
 | Silo direct engine | `pipeline_tests.py` 40 tests; `test-silodirect` 64 of 64 checks, 51 of them end to end; `build-silodirect` 102 of 102 checks, every slice importing exactly the recorded symbols |
 | Packaging | 19 xcframework zips, `VDC` among them, identical when packaged twice |
 
+Run 52511707670 (`macos-26`, Xcode 26.6) at `0820d24f`, the run release `0.5.3` was published from, passed every job:
+
+| Job | Result |
+| --- | --- |
+| Each of the four slices | 545 of 545 checks |
+| libdovi C API test | 19,381 cases; 14 of 14 checks |
+| libass host tests | 90 scenarios through the five builds; 11,057 scenario checks and 6 of 6 test checks; 192 PingFang characters compared with Core Text's, none different |
+| Silo direct engine | `test-silodirect` 64 of 64 checks, 51 of them end to end; `build-silodirect` 102 of 102 checks |
+| Packaging | 19 xcframework zips, `VDC` among them |
+
 ### Silo direct engine results
 
 CI builds and tests `VDC` in the Silo direct engine job.
@@ -1003,7 +1030,7 @@ The app bundle's file list otherwise matched a build against release `0.1.0`.
   Streaming from a real Silo server over the direct path has been checked only on the iPhone and Apple TV simulators ([Silo](silo.md#what-is-and-isnt-verified)).
 
 - The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`, `0051` to `0053`), the video output (mpv `0020` to `0027`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`).
-  The patches pass the host tests and ship in release `0.4.0`, apart from mpv `0026`, which ships in `0.5.0`, and mpv `0027`, `0051` and `0052`, FFmpeg `0003` and `0004` and libass `0011`, which ship in `0.5.1`, and mpv `0053`, which ships in `0.5.2`.
+  The patches pass the host tests and ship in release `0.4.0`, apart from mpv `0026`, which ships in `0.5.0`, and mpv `0027`, `0051` and `0052`, FFmpeg `0003` and `0004` and libass `0011`, which ship in `0.5.1`, mpv `0053`, which ships in `0.5.2`, and libass `0012` and the FreeType series, which ship in `0.5.3`.
 - mpv `0017` ships in `0.4.0` and passes 243 of that release's 255 host vectors, including all 140 from `0.3.0`.
   Its device checks are 76 to 88 (engine 14.2): a whole film on iPhone, interruptions, route loss, slow route changes, HDMI changes, a parked clock on a route that is not changing, AirPlay unchanged, background and Picture in Picture (telling a latched system pause, where the watch does nothing, from an unlatched park, where it asks for rate 1), the end of a title, the interruption notification on iOS and tvOS 27, a clock that jumps, whether a time-jumped notification follows the watch's own rate-1 request, and a route change followed by ordinary playback.
   The fallback after engagement needs positive evidence from a player the sink has seen play since the last event (every clock that can be read still for a stall time after the request, and a player that does not report playing), and a tail parked at the end of a stream gets one request and is never reloaded or read for mpv.

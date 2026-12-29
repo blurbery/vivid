@@ -36,7 +36,7 @@ Lucid Engine is libmpv 0.41.0 with FFmpeg n8.0.4 for iPhone, iPad and Apple TV.
 When this document was written, the engine Vivid shipped came from the previous third-party package.
 It carried that package's own GPL-3.0 Apple patch series, plus three Vivid patches on top, and linked the previous third-party build of the libraries listed in 8.3.
 Where the sections below compare engines, "today" and "today's engine" mean that one (13.6).
-The app replaced it with release `0.1.0` of `blurbery/lucid-engine` and now links release `0.5.2`, which is built with the patches described here.
+The app replaced it with release `0.1.0` of `blurbery/lucid-engine` and now links release `0.5.3`, which is built with the patches described here.
 
 Vivid now builds the engine itself from pristine upstream sources, with its own patch series, in its engine build pipeline (`engine/`, described in `docs/cores/lucid-engine-build.md`; it was developed on the branch `experiment/lucid-engine-build`).
 When this document was first written, that series held four patches (8.2).
@@ -3348,7 +3348,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.7 Install, package and the old workflows
 
 > [!NOTE]
-> **Status:** the app pins release `0.5.2` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
+> **Status:** the app pins release `0.5.3` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
 > The install script and the old audio-driver and experiment workflows have been removed, and `scripts/ci/check-engine-package-pin.py` checks the pin.
 > The original packaging requirements below predate the smaller build in 14.3.
 
@@ -3367,7 +3367,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.8 Switch-over notes
 
 What changes for Vivid's other code when the app first links the pipeline's builds.
-The app first linked them through release `0.1.0` and now links release `0.5.2`; the install script was removed rather than updated.
+The app first linked them through release `0.1.0` and now links release `0.5.3`; the install script was removed rather than updated.
 
 - **Install script.**
   `scripts/release/use-patched-libmpv.sh` must install every framework the pipeline builds (8.7), not Libmpv alone, and must use the pipeline's slice identifiers, `ios-arm64` (unchanged), `tvos-arm64` (instead of `tvos-arm64_arm64e`), `ios-arm64-simulator` and `tvos-arm64-simulator`, and the new package's artefact path instead of the previous third-party package's folder under `SourcePackages/artifacts/`.
@@ -4363,7 +4363,7 @@ Everything they protected is restated as behaviour in 9.3, and section 9.4 adds 
    Closed: both have been removed.
    Removing `scripts/tests/compressed-audio-recovery-tests.py` and `.github/workflows/mpv-audio-driver.yml` needs the dirty side or blurbery (10.4).
 2. **Linking the pipeline's builds.**
-   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.5.2`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
+   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.5.3`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
    Vivid's mpv `0002` already links (`546e11f`), and the pipeline checks linkability on every slice (`ad498b4`, 8.5).
 3. **libass threading.**
    The libass series restores today's cost on static events (13.4), but rendering stays on one thread.
@@ -4943,7 +4943,7 @@ Device check 46 decides.
 ### 13.5 Libraries built from upstream source
 
 This section describes releases up to `0.3.0`.
-Release `0.4.0` drops Little CMS, MoltenVK, shaderc and libbluray with its patch (14.3), and release `0.5.1` moves FreeType to 2.14.3.
+Release `0.4.0` drops Little CMS, MoltenVK, shaderc and libbluray with its patch (14.3), release `0.5.1` moves FreeType to 2.14.3, and release `0.5.3` moves it to 2.15.0 with its HVF driver (`0012` in 13.4).
 
 - **What changed.**
   The eleven libraries that came from the previous third-party build (FreeType 2.12.1, FriBidi 1.0.12, HarfBuzz 8.1.1, libunibreak 6.1, libplacebo 7.351.0, Little CMS 2.17, MoltenVK 1.4.1, shaderc 2025.5, uavs3d 1.2, libbluray 1.4.0 with libudfread 1.2.0, and uchardet 0.0.8) are now built by Vivid's pipeline from their upstream sources for all four slices, at today's versions and with today's options, features, flags, assertions, optimisation and per-library deployment targets (`experiment/lucid-engine-libs`, CI runs 38425539055 and 38434702061).
@@ -4984,7 +4984,7 @@ Release `0.4.0` drops Little CMS, MoltenVK, shaderc and libbluray with its patch
   They are static frameworks, so the identifiers do not reach the app.
 - **Package.**
   `blurbery/lucid-engine`, a Swift package of binary targets that serves the pipeline's frameworks.
-  Vivid's app pins its release `0.5.2`.
+  Vivid's app pins its release `0.5.3`.
 
 ### 13.6 Names
 
