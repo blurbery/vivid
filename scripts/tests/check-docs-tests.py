@@ -197,7 +197,7 @@ class ChangeTests(unittest.TestCase):
 class FeatureTests(unittest.TestCase):
     def test_a_feature_needs_a_guide(self):
         app = {"iosApp/iosApp/Live/LiveStore.swift": "A"}
-        for title in ("feat: add Live", "feat(tv): add Live", "feat!: add Live"):
+        for title in ("feat: add Live", "feat(tv): add Live", "feat!: add Live", " feat: add Live"):
             self.assertEqual(len(check_docs.check_feature(title, app, set())), 1, title)
         # Neither the index, the README nor a removed guide describes it.
         for path, status in (("docs/README.md", "M"), ("README.md", "M"), ("docs/plugins.md", "D")):
@@ -224,6 +224,15 @@ class IndexTests(unittest.TestCase):
         # Neither a code sample nor another site's page is a link to the guide.
         self.assertEqual(self.missing("`[P](plugins.md)` [Live](https://example.com/docs/cores/my%20live.md)\n"),
                          ["docs/cores/my live.md", "docs/plugins.md"])
+        # Nor is a page on a host called docs, or a definition no link uses.
+        self.assertEqual(self.missing("[Live](cores/my%20live.md) [P](//docs/plugins.md)\n[plugins]: plugins.md\n"),
+                         ["docs/plugins.md"])
+
+    def test_a_missing_index_is_reported(self):
+        files, _, read = tree({"docs/plugins.md": "", "README.md": ""})
+        self.assertEqual(len(check_docs.check_index(files, read)), 1)
+        files, _, read = tree({"README.md": ""})
+        self.assertEqual(check_docs.check_index(files, read), [])
 
 
 class RepositoryTests(unittest.TestCase):
@@ -312,7 +321,7 @@ class RepositoryTests(unittest.TestCase):
     def test_links_broken_on_the_base_dont_fail_the_change(self):
         self.write("README.md", "[Old](gone.md)\n")
         base = self.commit()
-        self.write("docs/new.md", "Fine.\n")
+        self.write("notes/new.md", "Fine.\n")
         head = self.commit()
         code, output = self.run_main("--base", base, "--head", head, "--labels", "[]")
         self.assertEqual(code, 0, output)
@@ -323,11 +332,11 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(code, 1, output)
         self.assertIn("README.md:2:", output)
         self.write("README.md", "[Old](gone.md)\n")
-        self.write("docs/new.md", "[New](missing.md)\n")
+        self.write("notes/new.md", "[New](missing.md)\n")
         head = self.commit()
         code, output = self.run_main("--base", base, "--head", head, "--labels", "[]")
         self.assertEqual(code, 1, output)
-        self.assertIn("docs/new.md:1", output)
+        self.assertIn("notes/new.md:1", output)
         # Reported only as an indented note, not as a problem.
         self.assertFalse(any(line.startswith("README.md:1:") for line in output.splitlines()), output)
         self.assertIn("  README.md:1:", output)

@@ -552,7 +552,7 @@ def is_guide(path):
 
 def check_feature(title, changed, labels):
     """A new feature has to be described in a guide, whichever code it touches."""
-    if not FEATURE.match(title) or SKIP_LABEL in labels:
+    if not FEATURE.match(title.strip()) or SKIP_LABEL in labels:
         return []
     if any(status != "D" and is_guide(path) for path, status in changed.items()):
         return []
@@ -563,17 +563,26 @@ def check_feature(title, changed, labels):
 
 
 def check_index(files, read):
-    """Guides the documentation index doesn't link to."""
-    if DOCS_INDEX not in files:
-        return []
+    """Guides the documentation index doesn't link to.
+
+    A reference definition ([plugins]: plugins.md) shows nothing on its own,
+    so only inline and HTML links count.
+    """
+    guides = [name for name in sorted(files) if is_guide(name)]
+    if guides and DOCS_INDEX not in files:
+        return [(None, None, f"{DOCS_INDEX}, the index of the guides in docs/, is missing. Restore it, or update "
+                             "DOCS_INDEX in check-docs.py if it moved.")]
     linked = set()
-    for _, target in doc_links(read(DOCS_INDEX)):
-        path = unquote(target.partition("#")[0].split("?")[0])
-        if path and not SCHEME.match(target):
-            joined = path.lstrip("/") if path.startswith("/") else f"docs/{path}"
-            linked.add(os.path.normpath(joined))
-    return [(name, 1, f"{DOCS_INDEX} doesn't link to this guide. Add it to the index so people can find it.")
-            for name in sorted(files) if is_guide(name) and name not in linked]
+    for _, line in prose_lines(read(DOCS_INDEX)) if guides else ():
+        if REF_DEF.match(line):
+            continue
+        for target in link_targets(strip_code(line)):
+            path = unquote(target.partition("#")[0].split("?")[0])
+            if path and not SCHEME.match(target) and not target.startswith("//"):
+                joined = path.lstrip("/") if path.startswith("/") else f"docs/{path}"
+                linked.add(os.path.normpath(joined))
+    return [(name, 1, f"{DOCS_INDEX} doesn't link to this guide. Add an inline link to the index so people can find it.")
+            for name in guides if name not in linked]
 
 
 def escape(value, property=False):
