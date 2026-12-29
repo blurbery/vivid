@@ -269,7 +269,8 @@ It covers how blurbery, and agents acting for blurbery, work in this repository.
 - **Required checks:** branch protection on `main` requires `PR checks result`, `PR title, branch and description`, `Docs`, `No previous player code, engine pin`, `Player regression result` and `Lucid Engine result` to pass and every conversation to be resolved.
   The branch doesn't have to be up to date with `main`; see [Validation](docs/release/versioning.md#validation).
 - **Release tags:** the release workflow creates the `v*` tags, and the `Release tags` ruleset stops them being moved or deleted.
-- **Codex:** it follows [Code Review Rules](AGENTS.md#code-review-rules) in `AGENTS.md`, which has it apply CodeRabbit's path instructions and post only real defects.
+- **Codex:** it follows [Code Review Rules](AGENTS.md#code-review-rules) in `AGENTS.md`, which say which defects are serious enough to post, and the app's own checks in [`iosApp/AGENTS.md`](iosApp/AGENTS.md).
+  It follows changes through several files and checks every push, while CodeRabbit does the broad first review.
   CodeRabbit posts the merge risk and the custom checks, so a pull request it skips or is rate limited on gets neither.
   When it reviews is set in blurbery's ChatGPT settings, not in this repository.
   Its review is not a required check.

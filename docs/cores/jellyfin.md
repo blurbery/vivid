@@ -290,7 +290,7 @@ An empty watchlist skips the lookup, and an empty intersection with the watchlis
 With any watch status, a query for a library of one kind asks for that kind alone, even when mobile Browse sends only the library ID.
 Before Jellyfin 12, `IsPlayed` works out a series from its episodes only when `Series` is the one type asked for, and then counts a series as watched once any episode is played, so a part-watched series shows under Watched there on every device.
 
-A [saved Home row](../server-connections.md#saved-library-rows) can also set a minimum TMDb score, sent as `MinCommunityRating`, which compares Jellyfin's community rating.
+A [saved Home row](../server-connections.md#saved-library-rows) can also set a minimum **TMDb Rating**, sent as `MinCommunityRating`, which compares Jellyfin's community rating.
 It has not been checked against a live Jellyfin server.
 
 Vivid keeps the result in memory for later pages of the same query, separately for each sign-in, user and profile, for up to eight listings.
