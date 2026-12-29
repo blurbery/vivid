@@ -150,7 +150,7 @@ Prefer a stable native focus graph or a single composite focus owner; do not mix
 ## Code Review Rules
 
 Codex follows this section when it reviews a pull request on GitHub, with [the app's own checks](iosApp/AGENTS.md) for changes under `iosApp/`.
-CodeRabbit does the broad review when a pull request opens: merge risk, docs, design approval and private details.
+CodeRabbit does the broad review when a pull request opens: merge risk, security risk, docs, design approval and private details.
 Look for what that pass can miss: defects you only find by following a change through several files, and anything a later push breaks, because CodeRabbit doesn't review later pushes on its own.
 
 ### What counts as P1
@@ -179,7 +179,7 @@ An unusual sequence still counts when you can list the steps that reach it.
 
 - Try to disprove each finding, and drop it if a caller, guard or documented decision rules it out.
 - Skip style, redesigns, guesses, missing tests on their own and problems the base already has.
-- Post nothing when there are no defects: no merge risk, summary or list of passed checks.
+- Post nothing when there are no defects: no risk scores, summary or list of passed checks.
 - Follow [SECURITY.md](SECURITY.md) for vulnerabilities and keep sensitive details out of public comments.
 
 ## Acting on review findings

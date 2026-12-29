@@ -149,7 +149,8 @@ Leave personal names, server addresses and account details out of text, logs and
 ### What happens next
 
 - The checks on a pull request from a fork wait until blurbery approves them, so don't worry if nothing runs at first.
-- [CodeRabbit](https://coderabbit.link/blurbery) reviews a pull request once, when it's opened or marked ready, and reports the merge risk and any docs that need updating.
+- [CodeRabbit](https://coderabbit.link/blurbery) reviews a pull request once, when it's opened or marked ready, and reports any docs that need updating.
+  Its summary starts with a merge risk and a security risk out of 5, where 1 is the safest and 5 the most serious.
   Codex reviews it when it's opened and after every push, and opens a thread only when it finds a real problem.
   Check their comments against the code: fix the real ones and reply to the rest with a reason.
   Please put your fixes in one push.
@@ -271,7 +272,7 @@ It covers how blurbery, and agents acting for blurbery, work in this repository.
 - **Release tags:** the release workflow creates the `v*` tags, and the `Release tags` ruleset stops them being moved or deleted.
 - **Codex:** it follows [Code Review Rules](AGENTS.md#code-review-rules) in `AGENTS.md`, which say which defects are serious enough to post, and the app's own checks in [`iosApp/AGENTS.md`](iosApp/AGENTS.md).
   It follows changes through several files and checks every push, while CodeRabbit does the broad first review.
-  CodeRabbit posts the merge risk and the custom checks, so a pull request it skips or is rate limited on gets neither.
+  CodeRabbit posts the risk scores and the custom checks, so a pull request it skips or is rate limited on gets neither.
   When it reviews is set in blurbery's ChatGPT settings, not in this repository.
   Its review is not a required check.
 - **CodeRabbit:** its settings are in `.coderabbit.yaml`.
