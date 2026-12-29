@@ -868,6 +868,8 @@ They differ in four ways: each is fetched from the server when chosen, so it can
 If the server can't deliver one, subtitles go off with a notice and it can be chosen again.
 The file's PGS, VobSub and DVB tracks aren't listed while Silo transcodes or remuxes, so one chosen while the file played directly is dropped when playback moves to such a stream.
 Settings → Subtitles owns subtitle language, behaviour and appearance; the menus omit settings shortcuts.
+Its Appearance page has every style choice on iPhone, iPad and Apple TV, including the font and the text outline with its colour.
+The outline's thickness follows the text size and has no setting of its own.
 With Auto, the full subtitles in the chosen language play when the audio is in another language, or when its language can't be told.
 When the audio is already in that language, only that language's forced track plays (if Show Forced Subtitles is on), so subtitles appear just for foreign dialogue and signs.
 A track counts as forced when the file flags it as forced, when the server marks its subtitle file as forced, or when its name says Forced.

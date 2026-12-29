@@ -352,7 +352,7 @@ extension TVSettingsView {
         case spotlight, homeSections, collections, homeCache
         case audioLanguage, boostLevel, themeMusicVolume, showNextUp
         case backupLanguage, behavior, useDeviceSettings
-        case fontSize, fontColor, backgroundStyle, backgroundOpacity, backgroundColor, position
+        case fontFamily, fontSize, fontColor, textOutline, textOutlineColor, backgroundStyle, backgroundOpacity, backgroundColor, position
         case sdrBrightness, hdrBrightness, dolbyVisionBrightness
         case addresses, manageServers
 

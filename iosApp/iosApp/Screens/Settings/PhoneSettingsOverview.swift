@@ -618,13 +618,17 @@ enum SettingsSearchIndex {
             let background = String(localized: "Background")
             let colour = String(localized: "Colour")
             let subtitles = String(localized: "subtitles captions")
+            let outline = String(localized: "outline color colour border stroke edge")
             let brightness = subtitles + " " + String(localized: "oled dim white")
             // Both result lists use the title and page. Include the group
             // for the two identical labels so each is clear and has its own ID.
             return [
                 Row(String(localized: "Custom Appearance")),
+                Row(String(localized: "Font"), text, subtitles, String(localized: "font typeface")),
                 Row(String(localized: "Size"), text, subtitles, String(localized: "font size bigger smaller")),
                 Row(String(localized: "\(colour) · \(text)"), subtitles, String(localized: "font color")),
+                Row(String(localized: "Outline"), text, subtitles, outline),
+                Row(String(localized: "Outline Colour"), text, subtitles, outline),
                 Row(String(localized: "Style"), background, String(localized: "box outline shadow")),
                 Row(String(localized: "Opacity"), background, String(localized: "transparency transparent")),
                 Row(String(localized: "\(colour) · \(background)"), subtitles, String(localized: "background color")),

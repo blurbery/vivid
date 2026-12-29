@@ -293,7 +293,7 @@ extension TVSettingsView {
                 TVSettingsGroup {
                     Button { showsAppearance = true } label: {
                         TVSettingsValueLabel(title: Text("Appearance"), value: appearanceLabel, link: true)
-                            .tvSettingsControl("Appearance", detail: "Size, colour, background and position.")
+                            .tvSettingsControl("Appearance", detail: "Font, size, colour, outline, background and position.")
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                 }
@@ -316,12 +316,27 @@ extension TVSettingsView {
         private var appearance: SubtitleAppearance { model.subtitleAppearance }
         private var usesBox: Bool { appearance.backgroundStyle == .box }
 
+        /// Every installed family, so it is read once.
+        private static let fontFamilyOptions: [MenuOption] =
+            SubtitleFontFamilyPreset.allCases.map { MenuOption(id: $0.rawValue, label: $0.label) }
+
         private static var fontSizeOptions: [MenuOption] {
             SubtitleFontSizePreset.allCases.map { MenuOption(id: $0.rawValue, label: $0.label) }
         }
 
         private static var fontColorOptions: [MenuOption] {
             SubtitleAppearance.fontColors.map { MenuOption(id: $0.hex.lowercased(), label: $0.label) }
+        }
+
+        private static var outlineColorOptions: [MenuOption] {
+            SubtitleAppearance.outlineColors.map { MenuOption(id: $0.hex.lowercased(), label: $0.label) }
+        }
+
+        /// A colour saved by an older version may not be on the list, so it
+        /// shows as its hex value, as in the player.
+        private var outlineColorLabel: String {
+            let hex = appearance.textOutlineColor
+            return Self.outlineColorOptions.first { $0.id == hex.lowercased() }?.label ?? hex
         }
 
         private static var styleOptions: [MenuOption] {
@@ -356,7 +371,7 @@ extension TVSettingsView {
                         TVSettingsPageHeader(title: "Appearance")
                         TVSettingsGroup {
                             TVSettingsToggleRow(title: "Custom Appearance", isOn: model.usesCustomSubtitleAppearance,
-                                                detail: "Use your own size, colours and position.") {
+                                                detail: "Use your own subtitle style.") {
                                 let custom = !model.usesCustomSubtitleAppearance
                                 model.usesCustomSubtitleAppearance = custom
                                 Task { await model.setUsesCustomSubtitleAppearance(custom) }
@@ -381,7 +396,7 @@ extension TVSettingsView {
                                 Text("Reset Custom Appearance")
                                     .font(.tvSettings(26, weight: .medium))
                                     .frame(maxWidth: .infinity)
-                                    .tvSettingsControl("Reset Custom Appearance", detail: "Put size, colours and position back to their defaults.")
+                                    .tvSettingsControl("Reset Custom Appearance", detail: "Put your subtitle style back to its defaults.")
                             }
                             .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
                             .tvSettingsEnabled(editsAppearance)
@@ -423,6 +438,12 @@ extension TVSettingsView {
 
         private var textGroup: some View {
             TVSettingsGroup {
+                ChoiceRow(title: "Font", detail: "Subtitle font.", value: appearance.fontFamily.label,
+                          options: Self.fontFamilyOptions, selection: appearance.fontFamily.rawValue) { id in
+                    guard let font = SubtitleFontFamilyPreset(rawValue: id) else { return }
+                    save { $0.fontFamily = font }
+                }
+                .focused($focus, equals: .fontFamily)
                 ChoiceRow(title: "Size", detail: "Subtitle text size.",
                           value: TVSettingsView.optionLabel(Self.fontSizeOptions, appearance.fontSize.rawValue),
                           options: Self.fontSizeOptions, selection: appearance.fontSize.rawValue) { id in
@@ -436,6 +457,19 @@ extension TVSettingsView {
                     save { $0.fontColor = hex }
                 }
                 .focused($focus, equals: .fontColor)
+                TVSettingsToggleRow(title: "Outline", isOn: appearance.textOutline,
+                                    detail: "An edge around the letters, so they stand out without a box.") {
+                    save { $0.textOutline.toggle() }
+                }
+                .focused($focus, equals: .textOutline)
+                ChoiceRow(title: "Outline Colour", detail: "The outline colour, used while Outline is on.",
+                          value: appearance.textOutline ? outlineColorLabel : "–",
+                          options: Self.outlineColorOptions, selection: appearance.textOutlineColor.lowercased()) { hex in
+                    save { $0.textOutlineColor = hex }
+                }
+                .focused($focus, equals: .textOutlineColor)
+                // The group already dims every row while Custom Appearance is off.
+                .tvSettingsEnabled(appearance.textOutline || !editsAppearance)
             }
             .tvSettingsEnabled(editsAppearance)
         }

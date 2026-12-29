@@ -150,7 +150,9 @@ extension SettingsView {
             let warning = model.editsAppearance && preview.isLowLegibilityRisk
                 ? String(localized: "Low contrast: dark text without a box or outline can be hard to read.") : nil
             return HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Text"), footer: warning) {
-                SubtitleMenu(title: "Size", selection: appearanceValue(\.fontSize)) {
+                fontLink
+                    .subtitleDisabled(!model.editsAppearance)
+                SubtitleMenu(title: "Size", divided: true, selection: appearanceValue(\.fontSize)) {
                     ForEach(SubtitleFontSizePreset.allCases) { Text(verbatim: $0.label).tag($0) }
                 }
                 .subtitleDisabled(!model.editsAppearance)
@@ -159,7 +161,32 @@ extension SettingsView {
                 }
                 .subtitleDisabled(!model.editsAppearance)
                 .homeSettingsRow(divided: true)
+                Toggle("Outline", isOn: appearanceValue(\.textOutline))
+                    .subtitleDisabled(!model.editsAppearance)
+                    .homeSettingsRow(divided: true)
+                ColourSwatches(title: "Outline Colour", options: SubtitleAppearance.outlineColors, hex: appearance.textOutlineColor) { hex in
+                    change { $0.textOutlineColor = hex }
+                }
+                .subtitleDisabled(!model.editsAppearance || !appearance.textOutline)
+                .homeSettingsRow(divided: true)
             }
+        }
+
+        /// Every installed family is on the list, too many for a menu.
+        private var fontLink: some View {
+            NavigationLink {
+                OptionPage(title: "Font", systemImage: "textformat",
+                           options: SubtitleFontFamilyPreset.allCases.map { (value: $0, label: $0.label) },
+                           selection: appearance.fontFamily) { font in
+                    change { $0.fontFamily = font }
+                }
+                .subtitleFilm(model, preview: preview)
+            } label: {
+                // The other rows in this group are regular weight.
+                SettingsPanelRow(title: Text("Font").fontWeight(.regular), value: Text(verbatim: appearance.fontFamily.label),
+                                 separatorInset: nil) { EmptyView() }
+            }
+            .buttonStyle(SettingsPanelRowStyle())
         }
 
         private var backgroundSection: some View {
@@ -211,7 +238,6 @@ extension SettingsView {
             Binding(get: { appearance[keyPath: keyPath] }, set: { value in change { $0[keyPath: keyPath] = value } })
         }
 
-        /// Keep player-only fields such as font family and outline intact.
         private func change(_ edit: (inout SubtitleAppearance) -> Void) {
             var updated = appearance
             edit(&updated)
@@ -222,6 +248,7 @@ extension SettingsView {
     }
 
     private struct ColourSwatches: View {
+        var title: LocalizedStringKey = "Colour"
         let options: [(hex: String, label: String)]
         let hex: String
         let choose: (String) -> Void
@@ -232,7 +259,7 @@ extension SettingsView {
 
         var body: some View {
             VStack(alignment: .leading, spacing: 4) {
-                LabeledContent("Colour", value: selection.map { options[$0].label } ?? hex)
+                LabeledContent(title, value: selection.map { options[$0].label } ?? hex)
                 FlowLayout(spacing: 2) {
                     ForEach(options.indices, id: \.self) { index in
                         let option = options[index]
