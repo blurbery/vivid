@@ -1340,7 +1340,7 @@ Saved-account storage alone does not establish provider compatibility.
 
 Live turns a collection or playlist, a whole series, a studio or network, or a person into a channel that runs by the clock.
 The tab is off by default; turn it on in Settings > General > Customise Tab Bar.
-Nothing below happens until its page is opened or Add to Live is used.
+Nothing below happens until its page is opened or Add to Live is used, except that while the tab is on, Vivid already saves the watched marks made anywhere in it.
 Turning the tab off again stops all of it at once, reads under way included: Live asks the server for nothing, whatever is watched or synced meanwhile, and catches up when its page is next opened.
 
 #### What syncs
@@ -1395,7 +1395,8 @@ Requests are pinned to the server, sign-in and profile they began under, and Liv
 | Logos the list leaves out | The title's own page, once a week, for titles the guide shows | Studios only |
 
 A line-up is read again once a day, or every two hours with Unwatched Only on, sooner when Silo's signed artwork links are about to expire, and when another device has moved the channel for titles this one hasn't seen.
-Home's studio index is read only once a day, so while Live is on Vivid keeps the watched marks made in it for three days, in Caches on the device, and a studio's channel goes by whichever is newer.
+Home's studio index is read only once a day, so while Live is on Vivid keeps the watched marks made in it in Caches on the device, and a studio's channel goes by whichever is newer.
+Marks three days old or more are cleared when the next one is saved.
 A failed read keeps the saved line-up and tries again after five minutes.
 While Live's page is up every channel is checked once a minute, on the device, for whether it's time to read it again.
 Line-ups are kept compressed in the device's caches, apart for each server and profile, and are read again if the system clears them.
