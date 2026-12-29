@@ -150,90 +150,25 @@ Prefer a stable native focus graph or a single composite focus owner; do not mix
 ## Code Review Rules
 
 For code reviews, compare the latest PR head with its base and trace changed behaviour through callers, state updates and error paths.
-Review every changed file, docs and text included, and apply the matching `path_instructions` and the `custom_checks` in `.coderabbit.yaml`.
+Review every changed file, docs and text included, and apply the matching `path_instructions` in `.coderabbit.yaml`.
 Report actionable defects introduced by the diff, including failures in new features.
 Anchor each finding to the smallest relevant changed lines and explain the trigger, affected platform or provider, and observable consequence.
 Check existing guards and tests before reporting, and combine symptoms with the same cause.
 Skip style preferences, redesigns and speculative warnings.
 Follow [SECURITY.md](SECURITY.md) for vulnerabilities and keep sensitive details out of public comments.
 
-### Report on every review
+### What to post on GitHub
 
-Every GitHub pull request review, automatic or requested, must include one report as a P1 finding, even when nothing else is wrong.
-GitHub reviews post only findings, so a report left out of them is never seen, and a pull request without one counts as not reviewed.
-Title it `Merge risk: <level>`, anchor it to the first changed line of the diff, and use the layout below.
-It covers:
+Post only confirmed defects, each as its own finding.
+If there are none, post no findings: a finding opens a thread that blocks the merge until someone resolves it.
+Don't post a merge risk, a summary, a list of checks that passed or a report on earlier findings.
+CodeRabbit posts the merge risk and runs the `custom_checks` in `.coderabbit.yaml` when a pull request opens, so don't repeat them.
+On a later push, look hardest at what changed since the last review, because CodeRabbit doesn't review later pushes on its own.
 
-- **Merge risk:** low, moderate, high or critical, with the reasons and what would lower it.
-  Low is text, docs, tests or a small contained change; moderate is shared logic, a confirmed minor problem or a gap in testing; high is playback, sign-in, sync, downloads, saved data, privacy or the engine changed on weak evidence, or a confirmed major problem; critical is a crash, data loss, a security or privacy leak, or broken sign-in or playback.
-- **Docs check:** pass or fail.
-  For each behaviour, setting, default, limit, name or path the diff changes, search `README.md`, `CONTRIBUTING.md`, this file, `docs/`, `website/public/privacy.html` and the in-app privacy text, including files the pull request doesn't touch.
-  List each line that is now wrong or missing, with its file and what it should say.
-- **Other checks:** pass or fail for design approval, private details, and whether the description matches the code.
-- **Earlier findings:** on a later push, which ones are fixed and which still stand.
+Treat these as P1, because GitHub reviews post only serious findings:
 
-Write the report in this layout, in GitHub Markdown, keeping the emoji, the table and the drop-downs.
-Use 🟢 for low, 🟡 for moderate, 🟠 for high and 🔴 for critical, leave out a drop-down that would be empty, and keep a blank line after each `<summary>` line so its contents render.
-
-```md
-## 🟡 Merge risk: Moderate
-
-**What it does:** one or two plain sentences.
-
-**Why this risk:** the one reason that matters most.
-
-| Check | Result |
-| --- | --- |
-| 📚 Docs | ✅ Up to date, or ❌ 3 lines to update |
-| 🎨 Design approval | ✅ Pass, ❌ Fail or ➖ Not needed |
-| 🔒 Private details | ✅ None found |
-| 📝 Description matches the code | ✅ Pass |
-| 🧪 Testing | ✅ Enough, or ⚠️ what's missing |
-
-<details>
-<summary>⚖️ Risk in detail, and what would lower it</summary>
-
-- Each reason, with the file it comes from
-- What would lower it
-
-</details>
-
-<details>
-<summary>📚 Docs to update (3)</summary>
-
-- `docs/example.md:12` says "the old behaviour"; it should say "the new behaviour"
-
-</details>
-
-<details>
-<summary>🗂️ Changes by area</summary>
-
-| Area | What changed |
-| --- | --- |
-| Playback | One line for each area |
-
-</details>
-
-<details>
-<summary>🔁 Earlier findings</summary>
-
-- ✅ Fixed, or ❌ still there, one line each
-
-</details>
-
-<details>
-<summary>👀 Not checked</summary>
-
-- Anything the review couldn't confirm
-
-</details>
-```
-
-Post real defects as their own findings, not only in the report.
-Treat a statement the change leaves untrue in the privacy policy, the app's text or a guide as P1 too.
-A local review gives the same report in its reply instead.
-
-The report is not a defect: read it, act on what it lists, then resolve its thread so it doesn't block the merge.
+- a statement the change leaves untrue in the privacy policy or the app's own text
+- a credential or a personal detail the change adds, named by file and line without repeating it
 
 ### What to check
 
