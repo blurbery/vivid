@@ -156,7 +156,8 @@ struct SubtitleAppearancePreview: View {
         case .serif: return .system(size: sampleFontSize, weight: .semibold, design: .serif)
         case .monospace: return .system(size: sampleFontSize, weight: .semibold, design: .monospaced)
         case .sansSerif: return .system(size: sampleFontSize, weight: .semibold)
-        default: return .custom(appearance.fontFamily.assFontName, size: sampleFontSize)
+        // A fixed size, as in playback, which doesn't follow Dynamic Type.
+        default: return .custom(appearance.fontFamily.assFontName, fixedSize: sampleFontSize)
         }
     }
 }
