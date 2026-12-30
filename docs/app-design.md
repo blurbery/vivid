@@ -636,7 +636,8 @@ On iPhone and iPad, removing a card from Continue Watching or marking a film or 
 Only the newest change offers Undo, and when Live's short message shows too, the later of the two sits under the other.
 Undo puts back the watched state, the resume place and a film Silo took off the Watchlist, unless the title has been played or marked again since.
 A film taken off the Watchlist by hand after the mark stays off.
-The offer goes when Who's watching opens or the title's season or series is marked, and a failed one stays if the server turns down a newer mark.
+The offer goes when Who's watching opens or the title's season or series is marked.
+One that has failed stays through a mark on the season or series, so pressing it then can still take back its own episode's mark, and it stays if the server turns down a newer mark on the title itself.
 If the server doesn't take it, the pill says so and stays for 30 seconds to be tried again.
 Putting a film back on the Watchlist is tried three times by itself first, after the pill has gone, and the pill comes back if it still isn't there.
 The old place is read as the card's menu opens, or beside a mark chosen before that answers, and the mark never waits for it, so when Vivid can't be sure of the place there's no Undo.
