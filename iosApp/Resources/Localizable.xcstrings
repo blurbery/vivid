@@ -16739,48 +16739,6 @@
         }
       }
     },
-    "Vivid checks a few seconds of this scene's sound with Shazam. It doesn't use the microphone." : {
-      "comment" : "Player song identification: what Identify song does",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vivid gleicht ein paar Sekunden Ton dieser Szene mit Shazam ab. Das Mikrofon wird dabei nicht verwendet."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vivid comprueba con Shazam unos segundos del sonido de esta escena. No usa el micrófono."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vivid vérifie quelques secondes du son de cette scène avec Shazam. Le micro n’est pas utilisé."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このシーンの音声を数秒分、Shazamで調べます。マイクは使いません。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vivid controleert een paar seconden geluid van deze scène met Shazam. De microfoon wordt niet gebruikt."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vivid 会用 Shazam 识别这一场景中几秒钟的声音，不会使用麦克风。"
-          }
-        }
-      }
-    },
     "Use Mobile Data" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16863,48 +16821,48 @@
         }
       }
     },
-    "Watch Now" : {
+    "Vivid checks a few seconds of this scene's sound with Shazam. It doesn't use the microphone." : {
+      "comment" : "Player song identification: what Identify song does",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jetzt ansehen"
+            "value" : "Vivid gleicht ein paar Sekunden Ton dieser Szene mit Shazam ab. Das Mikrofon wird dabei nicht verwendet."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ver ahora"
+            "value" : "Vivid comprueba con Shazam unos segundos del sonido de esta escena. No usa el micrófono."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Regarder maintenant"
+            "value" : "Vivid vérifie quelques secondes du son de cette scène avec Shazam. Le micro n’est pas utilisé."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "今すぐ見る"
+            "value" : "このシーンの音声を数秒分、Shazamで調べます。マイクは使いません。"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kijk nu"
+            "value" : "Vivid controleert een paar seconden geluid van deze scène met Shazam. De microfoon wordt niet gebruikt."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "立即观看"
+            "value" : "Vivid 会用 Shazam 识别这一场景中几秒钟的声音，不会使用麦克风。"
           }
         }
       }
     },
-    "You don’t have an account on this server yet. Ask the server’s owner to add you." : {
     "Waiting for Wi-Fi" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16946,47 +16904,47 @@
         }
       }
     },
+    "Watch Now" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Du hast noch keinen Account auf diesem Server. Bitte den Besitzer des Servers, dich hinzuzufügen."
+            "value" : "Jetzt ansehen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aún no tienes una cuenta en este servidor. Pide al propietario del servidor que te añada."
+            "value" : "Ver ahora"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous n’avez pas encore de compte sur ce serveur. Demandez au propriétaire du serveur de vous ajouter."
+            "value" : "Regarder maintenant"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このサーバにはまだアカウントがありません。サーバの所有者に追加を依頼してください。"
+            "value" : "今すぐ見る"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Je hebt nog geen account op deze server. Vraag de eigenaar van de server om je toe te voegen."
+            "value" : "Kijk nu"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你在此服务器上还没有账户。请让服务器所有者添加你。"
+            "value" : "立即观看"
           }
         }
       }
     },
-    "audio track sound dubbed original version" : {
     "With this on, downloads also wait on a Personal Hotspot and on Wi-Fi in Low Data Mode." : {
       "comment" : "Settings > Downloads, the footer under Download over Wi-Fi Only",
       "extractionState" : "manual",
@@ -17029,6 +16987,48 @@
         }
       }
     },
+    "You don’t have an account on this server yet. Ask the server’s owner to add you." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast noch keinen Account auf diesem Server. Bitte den Besitzer des Servers, dich hinzuzufügen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no tienes una cuenta en este servidor. Pide al propietario del servidor que te añada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous n’avez pas encore de compte sur ce serveur. Demandez au propriétaire du serveur de vous ajouter."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバにはまだアカウントがありません。サーバの所有者に追加を依頼してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je hebt nog geen account op deze server. Vraag de eigenaar van de server om je toe te voegen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在此服务器上还没有账户。请让服务器所有者添加你。"
+          }
+        }
+      }
+    },
+    "audio track sound dubbed original version" : {
       "comment" : "Settings search terms for the audio language. Words people would type, not a sentence. Keep the English aliases too.",
       "extractionState" : "manual",
       "localizations" : {
