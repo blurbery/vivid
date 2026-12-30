@@ -365,8 +365,8 @@ Vivid gives the engine the speed before it opens a title, so playback starts at 
 
 The group's speed in a [Prism](#prism) session wins, then a speed brought by [Continue on another device](#continue-on-another-device), then the series' speed, then the saved one.
 A group's speed, a transferred speed and the temporary 2× while holding the video are never remembered.
-Reset to defaults in the player's Audio or Subtitles menu forgets the series' speed from the next start, and Reset Playback Settings on iPhone and iPad forgets it for every series of the profile.
-Series speeds are kept on this device for the saved profile and never sync through iCloud.
+Reset to defaults in the player's Audio or Subtitles menu forgets the series' speed from the next start, and Reset Playback Settings on iPhone and iPad forgets it for every series of the profile, on its other devices too.
+Series speeds follow the saved profile to its other devices through [private iCloud](../server-connections.md#playback-choices-that-sync).
 
 ## Sleep timer
 
@@ -648,7 +648,7 @@ Marking an episode watched or unwatched on its card uncovers or covers it straig
 While titles are hidden, a covered episode's menu has Reveal, which shows its title, preview and description until the page is closed.
 An upcoming episode has no menu, so it has no Reveal.
 A hidden episode added to the queue, from its card or from Play or More on its series or season page, is listed there by season and number only.
-These choices are saved on the device for the server and profile and don't sync through iCloud, and Reset Playback Settings puts them back to their defaults.
+These choices are saved for the server and profile and follow it to its other devices through [private iCloud](../server-connections.md#playback-choices-that-sync), and Reset Playback Settings puts them back to their defaults on all of them.
 [Live](../apple-tv-browsing.md#live) follows them too, and covers every unwatched episode with either choice, because a timetable doesn't say how far the viewer is.
 The softened preview is the still decoded at 64 by 36 points (multiplied by the screen scale) and blurred once in the image pipeline, then cached like any other decoded image, so no blur filter runs per frame and the full-size decode is skipped; if the blur cannot be produced the card shows its placeholder rather than the sharp still.
 Search, the player, Top Shelf and the widgets are unchanged by any of these settings, and so is Home unless Hide on Home Too is on.
@@ -728,9 +728,10 @@ The Audio menu saves the current language when known, and whether the track is a
 The Subtitles menu saves the primary subtitle language and track characteristics, including forced and hearing-impaired flags, or Off.
 Each menu's Reset to defaults removes that preference and the series' [playback speed](#playback-speed) for future starts, and leaves the current tracks and speed playing.
 When a saved subtitle choice applies, it's read once when the episode starts, so a later Remember or Reset, or a change to the device's caption settings, doesn't change the episode already playing.
+A choice that arrives from another device waits for the next episode too.
 A remembered full-dialogue subtitle never falls back to a forced (signs-only) track, even when Show Forced Subtitles is on.
 When an episode's signs track and full track match it equally well, the full track plays, unless the signs track is what was remembered.
-These choices stay on this device for the saved profile and series, including downloaded episodes on iPhone and iPad.
+These choices are kept for the saved profile and series, apply to downloaded episodes on iPhone and iPad too, and follow the profile to its other devices through [private iCloud](../server-connections.md#playback-choices-that-sync).
 Deleting the profile removes its choices, including when the deletion comes from another device through iCloud.
 No server's remembered audio track is used, and audio picks aren't saved to the server, so a title starts with the same audio on every server.
 Before anything is picked, the detail page's Audio control shows the track playback will start, worked out by the same rule: a default TrueHD English track with an E-AC-3 English one beside it shows as E-AC-3, because that's what plays, and the subtitle preview beside it is worked out against that track.

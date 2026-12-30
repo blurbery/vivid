@@ -433,7 +433,7 @@ Jellyfin has no request for hiding a title from Continue Watching, so removing i
 Vivid syncs watchlist changes and sends newly confirmed watches directly to MDBList, Simkl or Trakt when connected.
 It uses the full list without the extra checks for hidden entries on Silo.
 Eligible shared preferences sync through Vivid’s private iCloud vault.
-Playback/subtitle preferences and sync checkpoints remain device-local.
+[Series choices and the spoiler options](../server-connections.md#playback-choices-that-sync) sync in a record of their own; other playback and subtitle preferences and sync checkpoints remain device-local.
 Deleting the saved profile removes the preferences kept on the device for that server and user.
 Collection browsing is supported; collection editing and Jellyfin realtime events are not implemented.
 Jellyfin users are server accounts, not Silo household viewing profiles.

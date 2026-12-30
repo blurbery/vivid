@@ -30,7 +30,10 @@ final class VividCloudAccountSync {
     private let container = CKContainer(identifier: containerIdentifier)
     private let defaults = UserDefaults.standard
     private(set) var bootstrapFailed = false
-    private var isSynchronizing = false
+    private(set) var isSynchronizing = false
+    /// The profiles removed on any device, as the last sync that worked saw
+    /// them, with the choices' session it began in.
+    private var synchronizedRemovals: (removals: [String: Date], session: Int)?
     private var needsAnotherSynchronization = false
     private var pendingRouter: AppRouter?
     private var firstLaunchRestore: Task<Void, Never>?
@@ -41,6 +44,11 @@ final class VividCloudAccountSync {
     private init() {}
 
     // MARK: Local deletion and sign-in records
+
+    /// Whether someone has ever removed a profile or a server on this device.
+    var hasRemovedProfiles: Bool {
+        defaults.object(forKey: Self.tombstoneDefaultsKey) != nil || defaults.object(forKey: Self.serverTombstoneDefaultsKey) != nil
+    }
 
     func noteDeletion(of account: TVSavedAccount) throws {
         let deletedAt = try preferences.removeAccountPreferences(account)
@@ -134,6 +142,11 @@ final class VividCloudAccountSync {
             await synchronizeOnce(router: routingContext)
         } while needsAnotherSynchronization
         isSynchronizing = false
+        // In a record of its own, and nothing here waits for it.
+        if let (removals, session) = synchronizedRemovals {
+            synchronizedRemovals = nil
+            ChoicesCloudSync.shared.accountsSynchronized(removals: removals, session: session)
+        }
     }
 
     /// A new install's first launch waits for iCloud to restore saved
@@ -174,6 +187,7 @@ final class VividCloudAccountSync {
         guard store.pendingProfileChoice == nil else { return }
         // The saved profiles look empty, and an import would save over them.
         guard FreshInstallLocalData.settingsAreReadable else { return }
+        let choicesSession = ChoicesCloudSync.shared.session
         do {
             bootstrapFailed = false
             let status = try await container.accountStatus()
@@ -190,6 +204,8 @@ final class VividCloudAccountSync {
             // runs stay local for the next sync.
             let initialSignIns = loadResurrections()
             var savedSignIns: [String: Date]?
+            // The profiles removed on any device, for what else follows them.
+            var removals: [String: Date] = [:]
 
             for _ in 0..<Self.saveAttempts {
                 let (record, existingPayload) = try await fetchRecord()
@@ -217,6 +233,8 @@ final class VividCloudAccountSync {
                 guard unreadable.isDisjoint(with: vault.tombstones.keys) else { bootstrapFailed = true; return }
                 Self.mergeDeletions(into: &vault, resurrections: resurrections, local: store.cloudSnapshot(),
                                     profiles: loadTombstones(), servers: loadServerTombstones(), unreadable: unreadable)
+                removals = profileResets.merging(vault.tombstones) { $0.deletedAt > $1.deletedAt ? $0 : $1 }
+                    .mapValues(\.deletedAt)
                 vault.preferences = try VividHomeScope.applyingResets(
                     to: vault.preferences ?? [:], local: captured.entries, accounts: scopes,
                     profiles: profileResets, servers: vault.serverTombstones ?? [:], writer: preferences.writer
@@ -267,6 +285,9 @@ final class VividCloudAccountSync {
             guard let savedSignIns else { bootstrapFailed = true; return }
             preferences.startObserving()
             retireUploadedRecords(syncedResurrections: savedSignIns)
+            // Another pass can follow, and see a removal this one retired.
+            let earlier = synchronizedRemovals.flatMap { $0.session == choicesSession ? $0.removals : nil } ?? [:]
+            synchronizedRemovals = (earlier.merging(removals, uniquingKeysWith: max), choicesSession)
             // A profile choice that began during this sync keeps the live session.
             guard store.pendingProfileChoice == nil else { return }
             let restored = await store.restoreActiveCloudSessionIfNeeded()

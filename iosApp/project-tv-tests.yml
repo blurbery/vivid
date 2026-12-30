@@ -49,6 +49,9 @@ targets:
       - path: Tests/SeeAllKeepsPlaceTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
+      # A series' choices and the spoiler options, in step between devices.
+      - path: Tests/SyncedChoicesTests.swift
+      - path: Tests/ChoicesCloudSyncTests.swift
       # Live's timetable, its synced channels, its store and what it reads.
       - path: Tests/LiveTimelineTests.swift
       - path: Tests/LiveChannelsSyncTests.swift

@@ -664,7 +664,7 @@ Defining the core in documentation does not rename or refactor these files.
 
 The iPhone/iPad saved-account flow now uses the same Silo session-restoration path as TV.
 Saved Silo accounts and sessions can move through Vivid’s private iCloud vault, along with profile order, shared preferences, Live's channels and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
-Media-server passwords, playback/subtitle preferences, downloaded media and metadata caches stay out of it.
+Media-server passwords, playback/subtitle preferences, downloaded media and metadata caches stay out of it; [series choices and the spoiler options](../server-connections.md#playback-choices-that-sync) sync in a record of their own.
 Silo v2 can [manage MDBList, Simkl and Trakt connections](../server-connections.md#trackers-a-silo-server-syncs-itself) for each viewing profile.
 Those connections stay on Silo and apply across apps.
 When [Vivid syncs a tracker itself](../server-connections.md#trackers-vivid-syncs-itself), it checks individual watchlist entries because the catalogue can omit fully watched series and titles the profile can't see.

@@ -440,6 +440,25 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertTrue(try showsSelector([plain], storedPINFor: plain))
     }
 
+    /// iCloud brought it to a new Apple TV, and Vivid was left before anyone
+    /// opened it.
+    func testAProfileNobodyHasChosenYetIsAskedAboutAtEveryLaunch() throws {
+        let rig = try makeRig()
+        let plain = account("plain", serverID: Self.siloServerID())
+        try seed([plain], activeID: plain.id, in: rig)
+        makeStore(rig).restoredIsUnchosen = true
+        for _ in 0..<2 {
+            let next = makeStore(rig)
+            next.prepareColdLaunch()
+            XCTAssertTrue(next.showsSelector)
+        }
+        // With every profile removed there's nobody to ask about.
+        try seed([], activeID: nil, in: rig)
+        let empty = makeStore(rig)
+        empty.prepareColdLaunch()
+        XCTAssertFalse(empty.showsSelector)
+    }
+
     func testAColdLaunchForgetsTheLastTimeAway() throws {
         let rig = try makeRig()
         let plain = account("plain", serverID: Self.siloServerID())

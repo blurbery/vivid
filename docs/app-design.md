@@ -856,7 +856,7 @@ The short server label below each avatar is separate from that address.
 Account isolation is unchanged.
 
 Group footers say who a change affects and where it applies.
-For example, playback preferences apply to the named profile on this device, Language applies to every profile on the device and poster titles sync through iCloud for the named profile.
+For example, most playback preferences apply to the named profile on this device, Language applies to every profile on the device, and poster titles, Hide Episode Spoilers and its options sync through iCloud for the named profile.
 Server addresses are shared through iCloud by all profiles on that server.
 When Vivid connects directly to Simkl or Trakt, the footer explains that each device needs its own sign-in.
 For a [tracker Silo manages](server-connections.md#trackers-a-silo-server-syncs-itself), it explains that the connection applies to every app using the profile and that disconnecting keeps the history and lists.
@@ -969,13 +969,14 @@ Volume stays disabled while Play Theme Music is off (see [Detail pages and valid
 
 Episodes has Auto-Play Next Episode, the Still Watching menu (Off, 3, 5 or 8 episodes), the Show Next Up menu, Auto-Skip Intros, Auto-Skip Recaps, Auto-Skip Credits, the [Hide Episode Spoilers](playback/README.md) menu (Off, Later Episodes or All Unwatched), What to Hide (Images and Descriptions, Images Only or Descriptions Only), Hide Episode Titles Too and Hide on Home Too.
 The line under Hide Episode Spoilers says what the current choice covers.
+The footer under the group says that Hide Episode Spoilers and its options sync through iCloud, as the other rows don't.
 What to Hide and Hide Episode Titles Too dim while it is off, and Hide on Home Too dims unless it is All Unwatched.
 Skip Times contains Intro & Credit Skipper, which looks up times on TheIntroDB and IntroDB.
 Turning it off leaves the server’s markers in use.
 The switch applies to the current profile on this iPhone or iPad and to every profile on this Apple TV.
 
 On iPhone and iPad, Reset Playback Settings asks for confirmation and names the profile whose playback and subtitle settings will reset.
-It lists the player’s Audio Delay, Subtitle Delay, Speed and Fit; Speed includes the speeds remembered for series.
+It lists the player’s Audio Delay, Subtitle Delay, Speed and Fit; Speed includes the speeds remembered for series, which reset on the profile's other devices too, as do the spoiler options.
 In builds with the direct engine it also warns that the reset restores Direct Connections for every profile on the device, even when the current server hides the switch.
 Cancelling leaves the settings alone.
 
@@ -1066,7 +1067,7 @@ Other synced values are saved on the server; if it permanently rejects one, the 
 Playback and subtitle settings remain device-specific, as do downloaded media and metadata caches.
 
 Fresh iPhone/iPad installs attempt the initial vault fetch and fall through to manual setup if restoration fails or takes longer than about five seconds (a session restore that has already started by then is allowed to finish first); a late restore never moves the person off setup (see [Saved accounts](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad)).
-A fresh Apple TV opens server choices immediately, with optional iCloud restoration and Back/Try Again controls.
+An Apple TV that has never been set up makes the same five-second check, then opens the server choices when nothing was found, with optional iCloud restoration and Back/Try Again controls.
 One saved profile opens directly when its session is valid and no PIN is required; multiple profiles retain the saved selector order.
 Server-backed preferences reconcile after the matching session is restored.
 Changes sync after local edits and on foreground entry; delivery depends on iCloud and server availability.

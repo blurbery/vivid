@@ -83,7 +83,9 @@ extension SettingsView {
                 }
                 audioSection(scope: scope)
                 themeMusicSection(scope: scope)
-                episodesSection(scope: scope)
+                episodesSection(scope: HomeSettingsCopy.footer(
+                    scope, String(localized: "Hide Episode Spoilers and its options sync through iCloud.")
+                ))
                 skipTimesSection(scope: scope)
                 resetSection
             }

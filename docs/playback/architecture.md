@@ -310,7 +310,8 @@ Local account metadata lives in Vivid defaults and session/PIN material lives in
 It fetches before writing, retries record-change conflicts and applies deletion tombstones before local snapshots.
 A tombstoned server/user identity can return only after an explicit later authentication.
 The encrypted private iCloud vault syncs saved accounts, sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
-Playback, subtitle and download preferences, downloaded media and metadata/artwork caches remain device-local.
+The audio, subtitles and speed remembered for each series and the spoiler options sync in [a record of their own](../server-connections.md#playback-choices-that-sync) through `ChoicesCloudSync`.
+Other playback and subtitle preferences, download preferences, downloaded media and metadata/artwork caches remain device-local.
 Watched and resume state belongs to the connected media server.
 When [Vivid syncs MDBList, Simkl or Trakt itself](../server-connections.md#trackers-vivid-syncs-itself), it sends completed or explicitly marked watches after the server confirms them and syncs watchlist changes both ways.
 It doesn't import watched history or resume points.

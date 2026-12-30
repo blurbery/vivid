@@ -14787,6 +14787,48 @@
         }
       }
     },
+    "Hide Episode Spoilers and its options sync through iCloud." : {
+      "comment" : "Footer under Settings > Playback > Episodes, after the sentence saying the other rows apply to the named profile on this device",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Folgen-Spoiler ausblenden“ und die zugehörigen Optionen werden über iCloud synchronisiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Ocultar spoilers de episodios» y sus opciones se sincronizan a través de iCloud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Masquer les spoilers d’épisodes » et ses options se synchronisent via iCloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「エピソードのネタバレを隠す」とそのオプションはiCloud経由で同期されます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘Verberg spoilers van afleveringen’ en de bijbehorende opties worden gesynchroniseerd via iCloud."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“隐藏分集剧透”及其选项会通过 iCloud 同步。"
+          }
+        }
+      }
+    },
     "Hide Live" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -84,7 +84,13 @@ The startup splash stops waiting for it after about five seconds, so a slow or b
 A session restore that has already started by then is allowed to finish first, so launch can route with it.
 A restore that finishes after setup has appeared keeps going in the background: it saves the restored profiles, but doesn't sign one in or leave the setup screen, so nothing typed there is lost.
 Restore from iCloud then shows them in the saved-profile selector, signing in lets sync restore profiles again, and the next launch restores one before routing, as an on-time restore would.
-A fresh Apple TV opens the provider selector directly.
+An Apple TV that has never been set up makes the same check during its start-up screen, for up to five seconds.
+When it finds saved profiles, Who's watching opens, even with only one, since nobody on this Apple TV has chosen it yet, and a Vivid PIN is asked for as usual.
+It opens at each launch after that too, until someone has chosen a profile.
+When it finds none, there's no iCloud account or the check is too slow, the provider selector opens as before, and a late restore leaves it and its focus alone.
+The next launch checks again if profiles arrived late and nobody has used one or set up a server since.
+An Apple TV that has been set up, or where someone has removed a profile or server, never does this, so removing every profile stays that way.
+The profiles come from the iCloud account of the current Apple TV user.
 On iPhone, iPad and Apple TV, Restore from iCloud below the provider cards lets you check for saved accounts manually, retry or go back to server setup.
 Its sheet uses the first-run design: on Apple TV a glass card with Try Again and Back, with focus starting on Back; on iPhone and iPad the mark, title and message on the sheet's glass, with Try Again and Back in a glass card.
 The selector sits on the black backdrop under a soft glow at the top: "Connect to your server" over "Choose where your library lives.", then the provider cards with each server's own logo.
@@ -1137,8 +1143,8 @@ Playlists haven't been checked against live servers or in the app yet.
 <table width="100%">
   <thead><tr><th align="left">Where it's kept</th><th align="left" width="10000">What</th></tr></thead>
   <tbody>
-    <tr><td>Synced through your private iCloud</td><td>Saved accounts, their server addresses and sign-ins, Vivid PINs, profile order, Home layout, tab bar and poster settings, Emby and Jellyfin watchlists, Live's channels, and the Seerr, MDBList and OpenSubtitles connections Vivid manages</td></tr>
-    <tr><td>Kept on each device</td><td>Playback, subtitle and download settings, downloads, recent searches, Simkl and Trakt sign-ins, remembered OpenSubtitles choices, Face ID unlock, Direct Connections, and the Detail Pages and Episodes &amp; Extras layouts</td></tr>
+    <tr><td>Synced through your private iCloud</td><td>Saved accounts, their server addresses and sign-ins, Vivid PINs, profile order, Home layout, tab bar and poster settings, Emby and Jellyfin watchlists, Live's channels, the audio, subtitles and speed remembered for each series, Hide Episode Spoilers and its options, and the Seerr, MDBList and OpenSubtitles connections Vivid manages</td></tr>
+    <tr><td>Kept on each device</td><td>Other playback settings, subtitle and download settings, downloads, recent searches, Simkl and Trakt sign-ins, remembered OpenSubtitles choices, Face ID unlock, Direct Connections, and the Detail Pages and Episodes &amp; Extras layouts</td></tr>
     <tr><td>Kept on your media server</td><td>Watched state, resume points and favourites, and on Silo the watchlist too</td></tr>
   </tbody>
 </table>
@@ -1154,7 +1160,7 @@ Sync runs during startup, when the app becomes active, and after account authent
 After server setup (first run, or Other server on the sign-in screen, which Apple TV calls Use another server) or choosing a server from the server list, sync doesn't restore the previously active saved profile over it until a saved profile on that server is active, so leaving Vivid mid-sign-in keeps the sign-in screen and what was typed.
 A relaunch still restores the active saved profile.
 If iCloud is unavailable or the initial restore fails, Vivid continues using local accounts or opens server setup when none are available.
-On a new Apple TV, the server choices open directly.
+A new Apple TV [checks iCloud for up to five seconds](#saved-accounts-on-apple-tv-iphone-and-ipad), then opens the server choices when it found no saved profile.
 A centred Restore from iCloud button below them opens an optional restore screen; Back remains available during a check or after an error.
 Restored accounts open the saved-profile selector.
 An iPhone and existing iCloud data are not required to set up an Apple TV.
@@ -1249,9 +1255,48 @@ Saving a new sign-in or PIN under the same name cancels the pending deletion, ev
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
 Plugin reads and edits pause while the active server/profile does not match the selected saved account.
 Unowned legacy global TMDb credentials and TV layout choices are not copied into a newly selected account.
-Playback and subtitle preferences, downloaded media and metadata/artwork caches remain device-local.
+[Series choices and the spoiler options](#playback-choices-that-sync) sync in a record of their own; other playback and subtitle preferences, downloaded media and metadata/artwork caches remain device-local.
 Watched and resume state continues to sync through the selected media server’s own API.
 [Home refresh](#home-refresh) reads that server state independently of private iCloud account sync.
+
+### Playback choices that sync
+
+The audio, subtitles and speed remembered for a series, and Hide Episode Spoilers with What to Hide, Hide Episode Titles Too and Hide on Home Too, follow a saved profile to its other devices through private iCloud.
+Quality, downloads, audio hardware, delays, brightness and subtitle style stay on each device.
+They're in an encrypted record of their own, `playback-choices-v1`, with the record type the saved accounts use.
+`ChoicesCloudSync` never reads or writes the saved accounts' records, and nothing about signing in waits for it or fails with it.
+It runs after the saved accounts have synced, and two seconds after a choice is changed, so a profile removed on another device has gone from this one first.
+Earlier Vivid versions don't read the record, so they can't change or remove what's in it.
+An entry a later version wrote is kept as it came, and a record this version can't read is never written over.
+When iCloud is full, signed out or can't be reached, the choices stay as they are on the device and go up at the next chance.
+When the iCloud account changes, nothing is read or saved until the saved accounts have synced with the new one.
+Another iCloud account gets what this device has, and gives it only what belongs to profiles saved here.
+
+Each choice carries the time it was last changed, so changes made on two devices both arrive and the later change to the same choice wins.
+Forgetting a choice is recorded like any other change, so an older copy on another device can't bring it back, and Reset Playback Settings records one reset for every series' speed and counts as a change to every spoiler option.
+Choosing Remember for this series, a speed or Reset to defaults counts as a change even when the choice was that already, because another device may have changed it since.
+The player settings save every default as they load, so a saved value alone doesn't count as a choice: Vivid compares it with what sync last saw and dates only what has changed since.
+While Vivid is open, a change to the spoiler options is dated as it's made, not when sync next looks.
+The first time, hiding that is on, the options used with it and options that aren't the usual ones count, without a date.
+If two devices disagree then, the one that hides more wins, and if one hides images and the other descriptions, both are hidden.
+Changes made before this version is first opened have no date, so a dated change from another device wins over them.
+A choice changed after going back to an earlier version is dated when this one opens again.
+If every speed has gone by then they're kept, because versions from before speeds were remembered drop them all as they save anything.
+If every choice of a profile has gone by then, Vivid takes them from iCloud again rather than forgetting them on the other devices.
+A choice that arrives during a video doesn't change it: the title on screen keeps what was remembered for its series when it opened, even if it reloads, and the next episode follows the new choice.
+
+Each profile sends up to 16 KB of series choices, the most recently changed first; older ones stay on the devices that have them.
+The entry keeps the place of the newest one left out, which only moves forward, and no device sends anything older than that, so a removal that was left out isn't undone and two full devices don't keep replacing each other's.
+A device that missed such a removal keeps its own copy of that choice.
+A choice longer than 1 KB stays on its device.
+Deleting a saved profile clears its choices from the record, and nothing older comes back if the profile signs in again; choices made since the deletion stay.
+That works for a deletion made by an earlier version too, because it's read from the saved accounts, unless the profile was also signed in to again before a device on this version synced.
+A deletion waits on the device until a save of this record has used it, and only counts for the iCloud account it was made in.
+On another device that still has the profile, its older series choices go when it next syncs and its spoiler options stay as they are.
+Two saved profiles for the same viewer on one server share the spoiler options, which stay until both are deleted.
+
+`SyncedChoicesTests` cover the merging, the size limit and going back to an earlier version, and `ChoicesCloudSyncTests` cover two devices syncing through one record kept in memory, saving at the same time, iCloud failing, another iCloud account, a record from a later version and a deleted profile.
+Syncing between two real devices hasn't been tested.
 
 ### Choose for me
 
