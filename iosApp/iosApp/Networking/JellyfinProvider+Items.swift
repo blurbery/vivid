@@ -703,9 +703,15 @@ struct JellyfinAdapter {
     /// load two at a time, in the server's order. A row the server answers
     /// with an error stays empty, unless `HomeRowRecovery` says the failure
     /// fails Home. `shown` is the rows Home has shown before; nil reads them.
-    func home(library: String? = nil, shown: HomeRowRecovery.ShownRows? = nil) async throws -> [String: Any] {
+    /// `returns` is only named by tests.
+    func home(
+        library: String? = nil, shown: HomeRowRecovery.ShownRows? = nil, returns: NextUpReturns? = nil
+    ) async throws -> [String: Any] {
         let parent: String?
         if let library { parent = try await libraryID(library) } else { parent = nil }
+        // A library's own page keeps the server's order.
+        let returns = parent == nil ? returns ?? liveReturns : nil
+        returns?.check(for: storagePrefix, reads: returnReads)
         async let viewsRequest = libraryViews()
         async let userRequest = connection.object("GET", "/Users/\(userID)")
         async let resumeRequest = homeRow { try await playbackRow(nextUp: false, counted: false, parent: parent) }
@@ -754,9 +760,15 @@ struct JellyfinAdapter {
 
         let resume = await resumeRequest
         try await throwIfFailsHome(resume, id: "continue_watching", shown: &shownRows, scope: memoryScope)
-        let next = await nextRequest
+        var next = await nextRequest
         try await throwIfFailsHome(next, id: "next_up", shown: &shownRows, scope: memoryScope)
         try await connection.validate()
+        if let returns, case .success(var page) = next, let items = page["items"] as? [[String: Any]] {
+            let watching = (try? resume.get())?["items"] as? [[String: Any]] ?? []
+            page["items"] = returns.arranged(items, beside: watching, for: storagePrefix)
+            next = .success(page)
+            returns.searchIfDue(for: storagePrefix, reads: returnReads)
+        }
         let rows = [
             HomeRow(id: "continue_watching", title: String(localized: "Continue Watching"), result: resume),
             HomeRow(id: "next_up", title: String(localized: "Next Up"), result: next),
@@ -828,9 +840,51 @@ struct JellyfinAdapter {
         return try await items(nextUp ? "/Shows/NextUp" : "/UserItems/Resume", query: query)
     }
 
-    func homePage(id: String, offset: String, limit: String) async throws -> [String: Any] {
+    /// Tests' connections have no sign-in or their own session, and leave it out.
+    private var liveReturns: NextUpReturns? {
+        connection.identity == nil || connection.sessionOverride != nil ? nil : .shared
+    }
+
+    /// The connection adds the user to each.
+    var returnReads: NextUpReturns.Reads {
+        let adapter = self
+        let connection = connection, userID = userID
+        return NextUpReturns.Reads(
+            user: { await connection.optionalData("/Users/\(userID)") },
+            nextUp: {
+                await connection.optionalData("/Shows/NextUp", query: [
+                    "Limit": "200", "Fields": "DateCreated", "EnableUserData": "true", "EnableImages": "false",
+                    "MediaTypes": "Video", "EnableResumable": "false", "EnableTotalRecordCount": "false",
+                ])
+            },
+            lastPlayed: { series in
+                var query = CalendarStore.nativeHistoryQuery(.jellyfin, page: 0)
+                query["ParentId"] = series
+                query["Limit"] = "1"
+                return await connection.optionalData("/Items", query: query)
+            },
+            episodes: { ids in
+                await connection.optionalData("/Items", query: [
+                    "Ids": ids.joined(separator: ","), "Recursive": "true", "Fields": Self.homeFields,
+                    "EnableUserData": "true", "EnableTotalRecordCount": "false",
+                ])
+            },
+            card: { try? adapter.convert([$0]).first }
+        )
+    }
+
+    /// `returns` is only named by tests.
+    func homePage(id: String, offset: String, limit: String, returns: NextUpReturns? = nil) async throws -> [String: Any] {
         guard id == "continue_watching" || id == "next_up" else { throw JellyfinError.unsupportedFeature }
-        var page = try await playbackRow(nextUp: id == "next_up", counted: true, offset: offset, limit: limit)
+        let load: (String) async throws -> [String: Any] = { offset in
+            try await playbackRow(nextUp: id == "next_up", counted: true, offset: offset, limit: limit)
+        }
+        var page: [String: Any]
+        if id == "next_up", let returns = returns ?? liveReturns {
+            page = try await returns.page(for: storagePrefix, offset: offset, reads: returnReads, load: load)
+        } else {
+            page = try await load(offset)
+        }
         page["items"] = section(id, "", page)["items"]
         return page
     }

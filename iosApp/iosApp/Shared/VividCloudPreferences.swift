@@ -863,6 +863,7 @@ final class VividCloudPreferences {
         for user in Set([account.userID, profile]) {
             EmbyLocalPreferences.forget(serverID: account.serverID, userID: user)
             JellyfinLocalPreferences.forget(serverID: account.serverID, userID: user)
+            NextUpReturns.shared.forget(serverID: account.serverID, userID: user)
         }
         // Another saved card can use the same server and profile, and
         // these are kept per server and profile, so they stay for it.

@@ -110,14 +110,17 @@ extension EmbyAdapter {
 
     // MARK: - Loading
 
-    func home(library: String? = nil) async throws -> [String: Any] {
+    /// `returns` is only named by tests.
+    func home(library: String? = nil, returns: NextUpReturns? = nil) async throws -> [String: Any] {
         if let library {
             let parent = try await libraryID(library)
             let rows = try await latest(parent: parent)
             let title = String(localized: "Latest", comment: "Home row of a library's newest items")
             return ["sections": [section("latest-" + parent, title, ["items": rows, "total": rows.count])]]
         }
-        guard Self.usesServerHomeSections(version: try await serverVersion()) else { return try await legacyHome() }
+        let returns = returns ?? liveReturns
+        returns?.check(for: storagePrefix, reads: returnReads)
+        guard Self.usesServerHomeSections(version: try await serverVersion()) else { return try await legacyHome(returns: returns) }
 
         let response = try await connection.request("GET", "/Users/\(userID)/HomeSections", query: ["displayMode": Self.homeDisplayMode])
         guard let definitions = response as? [[String: Any]] else { throw EmbyError.invalidResponse }
@@ -133,7 +136,7 @@ extension EmbyAdapter {
                 try await items("/Users/\(userID)/Sections/\(EmbyConnection.id(id))/Items", query: ["Limit": "20", "Fields": Self.homeFields])
             }
         }
-        return ["sections": try await fetchHomeSections(requests)]
+        return ["sections": try await fetchHomeSections(requests, returns: returns)]
     }
 
     /// Whether Emby itself puts Next Up inside Continue Watching. The older
@@ -176,7 +179,7 @@ extension EmbyAdapter {
         return Self.legacyHomeSectionTypes(settings: settings)
     }
 
-    func legacyHome() async throws -> [String: Any] {
+    func legacyHome(returns: NextUpReturns? = nil) async throws -> [String: Any] {
         let types = try await legacyHomeTypes()
         var requests: [HomeSectionRequest] = []
         for type in types {
@@ -204,7 +207,7 @@ extension EmbyAdapter {
             }
         }
         // Emby already puts Next Up in Resume here, so Vivid adds none.
-        return ["sections": try await fetchHomeSections(requests, serverMerges: Self.mergesNextUp(types))]
+        return ["sections": try await fetchHomeSections(requests, serverMerges: Self.mergesNextUp(types), returns: returns)]
     }
 
     /// The older Home asks Resume to include Next Up when Next Up isn't one
@@ -275,7 +278,78 @@ extension EmbyAdapter {
         return try await items("/Shows/NextUp", query: query)
     }
 
-    func homePage(id: String, offset: String, limit: String) async throws -> [String: Any] {
+    // MARK: Returning shows
+
+    /// Tests' connections have no sign-in or their own session, and leave it out.
+    private var liveReturns: NextUpReturns? {
+        connection.identity == nil || connection.sessionOverride != nil ? nil : .shared
+    }
+
+    var returnReads: NextUpReturns.Reads {
+        let adapter = self
+        let connection = connection, userID = userID
+        // Named for the servers that leave it out of a list, as they do
+        // `lastPlayedField`. Others ignore the name.
+        let playCount = "UserDataPlayCount"
+        return NextUpReturns.Reads(
+            user: { await connection.optionalData("/Users/\(userID)") },
+            nextUp: {
+                await connection.optionalData("/Shows/NextUp", query: [
+                    "UserId": userID, "Limit": "200", "Fields": "DateCreated,UserData," + playCount, "EnableUserData": "true",
+                    "EnableImages": "false", "LegacyNextUp": "true",
+                ])
+            },
+            lastPlayed: { series in
+                var query = CalendarStore.nativeHistoryQuery(.emby, page: 0)
+                query["ParentId"] = series
+                query["Limit"] = "1"
+                return await connection.optionalData("/Users/\(userID)/Items", query: query)
+            },
+            episodes: { ids in
+                await connection.optionalData("/Users/\(userID)/Items", query: [
+                    "Ids": ids.joined(separator: ","), "Recursive": "true", "Fields": Self.homeFields + "," + playCount,
+                    "EnableUserData": "true", "EnableTotalRecordCount": "false",
+                ])
+            },
+            card: { try? adapter.convert([$0]).first }
+        )
+    }
+
+    /// Home's rows with returning shows first in Next Up, or in the row
+    /// Emby merged it into.
+    private func bringingBack(_ sections: [[String: Any]], serverMerges: Bool, _ returns: NextUpReturns?) -> [[String: Any]] {
+        guard let returns else { return sections }
+        let scope = storagePrefix
+        let type = serverMerges ? "continue_watching" : "next_up"
+        // A row that was skipped or failed has no count.
+        guard let index = sections.firstIndex(where: { $0["sectionType"] as? String == type }),
+              let count = sections[index]["totalCount"] as? Int,
+              let items = sections[index]["items"] as? [[String: Any]] else { return sections }
+        var result = sections
+        let resume = serverMerges ? nil : sections.first { $0["sectionType"] as? String == "continue_watching" }
+        let arranged = returns.arranged(
+            items, beside: resume?["items"] as? [[String: Any]] ?? [], afterStarted: serverMerges, for: scope
+        )
+        result[index]["items"] = arranged
+        result[index]["totalCount"] = max(count, arranged.count)
+        returns.noteNextUpSection(serverMerges ? nil : sections[index]["id"] as? String, for: scope)
+        returns.searchIfDue(for: scope, reads: returnReads)
+        return result
+    }
+
+    /// A See All page of Next Up.
+    private func nextUpPage(
+        offset: String, afterStarted: Bool = false, _ returns: NextUpReturns?, load: (String) async throws -> [String: Any]
+    ) async throws -> [String: Any] {
+        guard let returns else { return try await load(offset) }
+        return try await returns.page(
+            for: storagePrefix, offset: offset, afterStarted: afterStarted, reads: returnReads, load: load
+        )
+    }
+
+    /// `returns` is only named by tests.
+    func homePage(id: String, offset: String, limit: String, returns: NextUpReturns? = nil) async throws -> [String: Any] {
+        let returns = returns ?? liveReturns
         if Self.usesServerHomeSections(version: try await serverVersion()) {
             var sectionID = id
             // The merged Continue Watching and Next Up row asks for its
@@ -283,20 +357,29 @@ extension EmbyAdapter {
             // Next Up Home supplies when the server has none.
             if id == "continue_watching" || id == "next_up" {
                 guard let found = try await serverSectionID(ofType: id) else {
-                    if id == "next_up" { return try await nextUp(offset: offset, limit: limit) }
+                    if id == "next_up" {
+                        return try await nextUpPage(offset: offset, returns) { try await nextUp(offset: $0, limit: limit) }
+                    }
                     return ["items": [], "total": 0]
                 }
                 sectionID = found
             }
-            return try await items("/Users/\(userID)/Sections/\(EmbyConnection.id(sectionID))/Items", query: [
-                "StartIndex": offset, "Limit": limit, "Fields": Self.homeFields,
-            ])
+            let path = try "/Users/\(userID)/Sections/\(EmbyConnection.id(sectionID))/Items"
+            let load: (String) async throws -> [String: Any] = { offset in
+                try await items(path, query: ["StartIndex": offset, "Limit": limit, "Fields": Self.homeFields])
+            }
+            let isNextUp = id == "next_up" || returns?.isNextUpSection(sectionID, for: storagePrefix) == true
+            return isNextUp ? try await nextUpPage(offset: offset, returns, load: load) : try await load(offset)
         }
         switch id {
         case "continue_watching":
-            return try await resume(types: legacyHomeTypes(), offset: offset, limit: limit)
+            let types = try await legacyHomeTypes()
+            guard Self.mergesNextUp(types) else { return try await resume(types: types, offset: offset, limit: limit) }
+            return try await nextUpPage(offset: offset, afterStarted: true, returns) {
+                try await resume(types: types, offset: $0, limit: limit)
+            }
         case "next_up":
-            return try await nextUp(offset: offset, limit: limit)
+            return try await nextUpPage(offset: offset, returns) { try await nextUp(offset: $0, limit: limit) }
         case "collections":
             return try await collections(offset: offset, limit: limit)
         case "latestmoviereleases":
@@ -314,9 +397,12 @@ extension EmbyAdapter {
         return definitions.first { homeSection($0, catalog: [:])["sectionType"] as? String == type }?["Id"] as? String
     }
 
-    private func fetchHomeSections(_ requests: [HomeSectionRequest], serverMerges: Bool = false) async throws -> [[String: Any]] {
+    private func fetchHomeSections(
+        _ requests: [HomeSectionRequest], serverMerges: Bool = false, returns: NextUpReturns?
+    ) async throws -> [[String: Any]] {
         guard let server = connection.identity?.account.serverId else {
-            return try await loadHomeSections(requests, hidden: [], spotlight: nil, combine: false)
+            let sections = try await loadHomeSections(requests, hidden: [], spotlight: nil, combine: false)
+            return bringingBack(sections, serverMerges: serverMerges, returns)
         }
         let hidden = await HomeSectionPreferences.hiddenSections(server: server, profile: userID)
         let combine = serverMerges ? false : await HomeSectionPreferences.combinesEmbyNextUp(server: server, profile: userID)
@@ -325,7 +411,8 @@ extension EmbyAdapter {
         #else
         let spotlight: [String]? = []
         #endif
-        return try await loadHomeSections(requests, hidden: hidden, spotlight: spotlight, combine: combine)
+        let sections = try await loadHomeSections(requests, hidden: hidden, spotlight: spotlight, combine: combine)
+        return bringingBack(sections, serverMerges: serverMerges, returns)
     }
 
     /// Loads the needed rows, a few at a time, and returns every row in its

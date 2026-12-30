@@ -95,6 +95,8 @@ targets:
       # So is keeping a row turned back on without the server.
       - path: Tests/SpotlightRowBackOnTests.swift
       - path: Tests/EpisodeShuffleTests.swift
+      # The episode a series' Play carries on with, by the server's dates.
+      - path: Tests/SeriesCarryOnTests.swift
       - path: Tests/MovieChoiceTests.swift
       - path: Tests/MovieChoiceEpisodeTests.swift
       - path: Tests/MovieChoicePlaybackTests.swift
@@ -225,6 +227,8 @@ targets:
       - path: Tests/SearchGroupsTests.swift
       - path: Tests/CollectionPlayTests.swift
       - path: Tests/CalendarFinishedShowsTests.swift
+      # New seasons of finished shows at the front of Next Up.
+      - path: Tests/ReturningShowsTests.swift
       - path: Tests/WatchlistFilterTests.swift
       - path: Tests/OtherProfileParentalLimitTests.swift
       - path: Tests/SignInFailureTextTests.swift
