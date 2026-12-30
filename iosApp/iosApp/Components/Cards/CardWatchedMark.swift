@@ -29,7 +29,8 @@ final class CardWatchedMarks {
     @ObservationIgnored private var marks: [String: Mark] = [:]
     @ObservationIgnored private var scope: String?
     /// Everyone's newest marks, so a save that ends after a profile switch
-    /// still knows whether its title was marked again.
+    /// still knows whether its title was marked again. Never emptied: a save
+    /// on its way would lose what it needs, and an entry is only a few words.
     @ObservationIgnored private var newest: [Owned: Bool] = [:]
     private static let limit = 500
 
@@ -51,16 +52,11 @@ final class CardWatchedMarks {
             guard let change = notification.object as? WatchedMarkChange,
                   let server = change.serverId, let profile = change.profileId else { return }
             MainActor.assumeIsolated {
-                self?.remember(change.played, for: Owned(server: server, profile: profile, contentId: change.contentId))
+                self?.newest[Owned(server: server, profile: profile, contentId: change.contentId)] = change.played
                 guard isCurrent(server, profile) else { return }
                 self?.note(Mark(contentId: change.contentId, played: change.played))
             }
         }
-    }
-
-    private func remember(_ played: Bool, for title: Owned) {
-        if newest.count >= Self.limit { newest = [:] }
-        newest[title] = played
     }
 
     private func note(_ mark: Mark) {

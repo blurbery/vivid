@@ -131,7 +131,11 @@ final class CardWatchedMarkTests: XCTestCase {
         for (played, profile) in [(true, "a"), (false, "a"), (true, "b")] {
             center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "film", played: played, serverId: "s", profileId: profile))
         }
-        try await Task.sleep(for: .milliseconds(20))
+        // However many others come after it.
+        for id in 0..<600 {
+            center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "\(id)", played: true, serverId: "s", profileId: "b"))
+        }
+        try await Task.sleep(for: .milliseconds(50))
         XCTAssertFalse(marks.isLatest("film", played: true, server: "s", profile: "a"))
         XCTAssertTrue(marks.isLatest("film", played: false, server: "s", profile: "a"))
         XCTAssertTrue(marks.isLatest("film", played: true, server: "s", profile: "b"))
