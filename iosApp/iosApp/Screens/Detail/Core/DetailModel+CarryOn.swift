@@ -194,6 +194,15 @@ extension ItemDetailViewModel {
         if isOpening { isSettlingPlay = false }
     }
 
+    /// Whether Silo knows of an episode after the last one it lists in a
+    /// season, one with no file. The season hasn't ended then.
+    func isMissingAFinale(season number: Int) async -> Bool {
+        guard requests.listsLeaveEpisodesOut(), let season = seasons.first(where: { $0.seasonNumber == number }),
+              let last = episodesBySeason[number]?.map(\.episodeNumber).max() else { return false }
+        let missing = await requests.missingEpisodes(VividCacheScope.current)(season.contentId)
+        return missing?.contains { $0.season == number && $0.episode > last } ?? false
+    }
+
     /// Waits until Play has settled, which ends with the load that waits.
     func finishSettlingPlay() async {
         guard isSettlingPlay, let settling else { return }
@@ -268,7 +277,10 @@ extension ItemDetailViewModel {
         // A slow one doesn't hold up the usual list, only its season's turn
         // to open: Play settles on it all the same.
         let page = await SeriesWatchDates.first(carried) {
-            if await spare.value == nil { _ = await carried.value }
+            if await spare.value == nil {
+                // The only list left, but not for longer than Play waits.
+                _ = await SeriesWatchDates.first(carried) { try? await Task.sleep(for: SeriesWatchDates.longest) }
+            }
             try? await Task.sleep(for: .milliseconds(250))
         } ?? nil
         guard turn == episodeTurn else { return .superseded }

@@ -134,7 +134,7 @@ actor TokenStore { static let shared = TokenStore(); func getProfileId() -> Stri
 struct PlaybackV3TerminalFailure: Error { let reason: String; let message: String; let retryable: Bool }
 enum APIError: Error { case httpError(statusCode: Int) }
 struct PlaybackSessionResponse { let sessionId: String; var playMethod: String { "DirectPlay" } }
-struct PreparedPlayback { let session: PlaybackSessionResponse; var resumeStepBack: ResumeStepBack? = nil; var selectedVersion: FileVersion { FileVersion() } }
+struct PreparedPlayback { let session: PlaybackSessionResponse; var resumeStepBack: ResumeStepBack? = nil; var isAtAnotherCutsPlace = false; var selectedVersion: FileVersion { FileVersion() } }
 PRODUCTION_STEP_BACK
 enum PlaybackProgressReportResult { case success, deferred, transientFailure, missingSession }
 struct ProgressReport { let position: Double; let isPaused: Bool }

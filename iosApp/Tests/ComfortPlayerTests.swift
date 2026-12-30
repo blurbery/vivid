@@ -531,7 +531,7 @@ final class ComfortResumeTests: XCTestCase {
 
     /// The load hands the saved place over with the early start.
     func testTheOpenedTitleKnowsItsSavedPlace() async throws {
-        for (start, isKept) in [(893.0, true), (0, false)] {
+        for (start, isAnotherCut, isKept) in [(893.0, false, true), (0, false, false), (895, true, false)] {
             let model = try PlayerPolishFixture.make(in: self).model
             var prepared = PreparedPlayback(
                 watchDetail: try PlayerPolishFixture.watchDetail(type: "movie"), selectedVersion: version(),
@@ -540,7 +540,13 @@ final class ComfortResumeTests: XCTestCase {
                     sessionId: "session", userId: nil, profileId: nil, mediaFileId: 42, playMethod: "DirectPlay",
                     position: start, isPaused: false, streamUrl: "", audioTrackIndex: nil, durationSeconds: 3_600,
                     subtitleUrls: nil, playbackInfo: nil))
-            prepared.resumeStepBack = ResumeStepBack(place: 900, in: version())
+            if isAnotherCut {
+                // The start before this one failed with its own.
+                model.resumeStepBack = ResumeStepBack(place: 900, in: version())
+                prepared.isAtAnotherCutsPlace = true
+            } else {
+                prepared.resumeStepBack = ResumeStepBack(place: 900, in: version())
+            }
             model.downloadedCopies.rememberVersion = { _, _, _ in }
             model.testRecorder?.prepareFreshPlayback = { [prepared] _ in prepared }
             model.beginFreshLoad(request: try XCTUnwrap(model.lastLoadRequest), progressPosition: nil, stepsBack: true)

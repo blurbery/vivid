@@ -119,7 +119,7 @@ final class CardUndo {
         guard offer.scope == currentScope() else { return }
         if self.offer == nil {
             present(offer, failed: true, for: max(stay(), .seconds(30)))
-        } else if self.offer?.contentId != offer.contentId {
+        } else if self.offer?.contentId != offer.contentId || self.offer?.change != offer.change {
             owed.append(offer)
         }
     }

@@ -98,7 +98,8 @@ final class NextUpReturns: @unchecked Sendable {
     private struct Saved: Codable {
         var searchAfter = Date.distantPast
         var shows: [ReturningShow] = []
-        /// The libraries left out of Home when `shows` were found.
+        /// The libraries left out of Home when that was last read. `shows`
+        /// has nothing from them.
         var excluded: Set<String> = []
         /// Episodes that were started and titles the viewer removed, with
         /// when. No season added before that comes forward again.
@@ -227,6 +228,13 @@ final class NextUpReturns: @unchecked Sendable {
                 rows[scope]?.staleThrough = issued
                 for (episode, card) in rows[scope]?.cards ?? [:] where card.titles.contains(id) {
                     rows[scope]?.cards[episode]?.isWatched = watched
+                    // A search since the mark left the show out.
+                    guard !watched, var record = saved[scope],
+                          let show = rows[scope]?.front?.first(where: { $0.episodeId == episode }),
+                          !record.shows.contains(show) else { continue }
+                    record.shows = (record.shows + [show]).sorted { $0.addedAt > $1.addedAt }
+                    saved[scope] = record
+                    save()
                 }
             }
         }
@@ -309,7 +317,8 @@ final class NextUpReturns: @unchecked Sendable {
             // Only what's still waiting: a show can have been removed, marked
             // unwatched, left out of Home or gone from the last search.
             let eligible = waiting(scope, now: now)
-            let chosen = row.front?.filter(eligible.contains) ?? eligible.filter { show in
+            // One watched since keeps its place, hidden, for an Undo.
+            let chosen = row.front?.filter { eligible.contains($0) || cards[$0.episodeId]?.isWatched == true } ?? eligible.filter { show in
                 guard let card = cards[show.episodeId] else { return false }
                 return card.item != nil && !card.isWatched
             }
@@ -321,7 +330,6 @@ final class NextUpReturns: @unchecked Sendable {
                 // about the show wins.
                 let listed = items.filter { $0["seriesId"] as? String == show.seriesId }
                 let own = listed.first { $0["contentId"] as? String == show.episodeId }
-                // Hidden, but its place is kept for an Undo.
                 if card.isWatched { return true }
                 guard listed.isEmpty || own != nil, !(own.map(Self.isStarted) ?? false),
                       !watching.contains(where: { Self.isShow(show, in: $0) }) else { return false }
@@ -466,11 +474,14 @@ final class NextUpReturns: @unchecked Sendable {
     }
 
     /// Which shows a changed setting covers isn't known, so a library newly
-    /// left out takes them all off until the next search. Called with `lock`
-    /// held.
+    /// left out takes them all off until the next search, and what's already
+    /// being asked is from before it. Called with `lock` held.
     private func leaveOut(_ excluded: Set<String>, in scope: String) {
         guard let record = saved[scope], excluded != record.excluded else { return }
         saved[scope]?.searchAfter = .distantPast
+        saved[scope]?.excluded = excluded
+        rows[scope]?.staleThrough = issued
+        rows[scope]?.search = nil
         if !excluded.isSubset(of: record.excluded) {
             saved[scope]?.shows = []
             rows[scope]?.cards = [:]

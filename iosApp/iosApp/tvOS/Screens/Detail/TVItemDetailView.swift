@@ -587,6 +587,7 @@ struct TVItemDetailView: View {
             return
         }
         pendingPlay = nil
+        let carriedOn = viewModel.carryOn
         viewModel.applyCompletedPlayback(contentIds: completed)
         if let next = TVDetailPlaybackRules.carriedOn(from: activeEpisodeId, completed: completed, to: viewModel.carryOn,
                                                       pages: viewModel.episodesBySeason) {
@@ -602,8 +603,22 @@ struct TVItemDetailView: View {
         ) else { return }
         if let id = outcome.activeEpisodeId {
             activeEpisodeId = id
+            if let carriedOn, viewModel.carryOn == nil { keepBeforeAMissingFinale(movedTo: id, after: carriedOn.season) }
         }
         pendingCompletion = outcome.staysPending ? event : nil
+    }
+}
+
+extension TVItemDetailView {
+    /// Carrying on brought the viewer to the end of `season`, which Silo can
+    /// list without its finale. Play then goes back to the usual episode.
+    private func keepBeforeAMissingFinale(movedTo target: String, after season: Int) {
+        guard viewModel.episodesBySeason.contains(where: { $0.key > season && $0.value.contains { $0.contentId == target } }) else { return }
+        Task {
+            guard await viewModel.isMissingAFinale(season: season), activeEpisodeId == target, viewModel.carryOn == nil,
+                  let usual = TVDetailPlaybackRules.openingEpisode(of: viewModel) else { return }
+            activeEpisodeId = usual.contentId
+        }
     }
 }
 

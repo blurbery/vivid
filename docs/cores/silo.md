@@ -68,7 +68,7 @@ This has not been verified against a live Silo server.
 ## Where a series' Play carries on
 
 When a series page opens, Vivid reads the profile's last 50 watched episodes (`POST /api/v2/catalog/query`, sorted by `date_viewed`).
-When there are 50 and fewer than two different ones are the series' own, it asks again with a `show_title` rule.
+When there are 50 and fewer than two different ones are the series' own regular-season episodes, it asks again with a `show_title` rule.
 A server that speaks only v1, or doesn't know that rule, keeps the first unwatched episode for a series outside those 50.
 Whichever of the two takes over two seconds isn't asked again for ten minutes.
 When the episode finished last ends its season, Vivid reads that season's `unavailable-episodes` list first, so a missing finale isn't passed over; without that list Play keeps the first unwatched episode.

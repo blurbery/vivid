@@ -40,13 +40,19 @@ final class CardWatchedMarks {
         let contentId: String
     }
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
+    @ObservationIgnored private let viewer: @MainActor () -> (server: String, profile: String)?
 
     init(
         center: NotificationCenter = .default,
+        viewer: @escaping @MainActor () -> (server: String, profile: String)? = {
+            guard let server = ServerRegistry.activeServerIDSnapshot, let profile = AuthService.shared.profileId else { return nil }
+            return (server, profile)
+        },
         isCurrent: @escaping @MainActor @Sendable (_ serverId: String, _ profileId: String) -> Bool = {
             ServerRegistry.activeServerIDSnapshot == $0 && AuthService.shared.profileId == $1
         }
     ) {
+        self.viewer = viewer
         observer = center.addObserver(forName: .watchedMarkDidChange, object: nil, queue: .main) { [weak self] notification in
             // A mark that can't say whose it is could be another profile's.
             guard let change = notification.object as? WatchedMarkChange,
@@ -112,22 +118,55 @@ final class CardWatchedMarks {
         listedByHand[[server, profile, contentId]] = (isListed, Date())
     }
 
-    private func byHand(_ contentId: String) -> (isListed: Bool, at: Date)? {
-        guard let server = ServerRegistry.activeServerIDSnapshot, let profile = AuthService.shared.profileId else { return nil }
-        return listedByHand[[server, profile, contentId]]
+    /// The viewer's changes on their way to the server, and films Undo is
+    /// putting back. The viewer's has to arrive last, as it's the newer.
+    @ObservationIgnored private var changing: [[String]: Int] = [:]
+    @ObservationIgnored private var returning: [[String]: Task<Bool, Never>] = [:]
+
+    /// Call before sending the viewer's own change. Waits for a film Undo is
+    /// putting back just now, and says whether it had to.
+    func beginWatchlistChange(_ contentId: String, server: String, profile: String) async -> Bool {
+        let key = [server, profile, contentId]
+        changing[key, default: 0] += 1
+        guard let returning = returning[key] else { return false }
+        _ = await returning.value
+        return true
     }
 
+    /// `isListed` is nil when the server didn't take the change.
+    func endWatchlistChange(_ contentId: String, isListed: Bool?, server: String, profile: String) {
+        let key = [server, profile, contentId]
+        if let isListed { noteWatchlistChange(contentId, isListed: isListed, server: server, profile: profile) }
+        let left = (changing[key] ?? 1) - 1
+        changing[key] = left > 0 ? left : nil
+    }
+
+    /// Undo's own addition.
+    func putBack(_ contentId: String, server: String, profile: String, _ add: @escaping @MainActor () async -> Bool) async -> Bool {
+        let key = [server, profile, contentId]
+        let adding = Task { @MainActor in await add() }
+        returning[key] = adding
+        defer { returning[key] = nil }
+        return await adding.value
+    }
+
+    private func byHand(_ contentId: String) -> (isListed: Bool, at: Date)? {
+        guard let viewer = viewer() else { return nil }
+        return listedByHand[[viewer.server, viewer.profile, contentId]]
+    }
+
+    /// Or it's being changed right now, which settles where it belongs.
     func isTakenOffByHand(_ contentId: String, since date: Date) -> Bool {
-        byHand(contentId).map { !$0.isListed && $0.at >= date } ?? false
+        if let viewer = viewer(), changing[[viewer.server, viewer.profile, contentId]] != nil { return true }
+        return byHand(contentId).map { !$0.isListed && $0.at >= date } ?? false
     }
 
     /// Titles that a list asked for at `date` says are on the Watchlist. One
     /// taken off here before that has been put back somewhere else.
     func noteListed(_ contentIds: some Sequence<String>, askedAt date: Date) {
-        guard !listedByHand.isEmpty, let server = ServerRegistry.activeServerIDSnapshot,
-              let profile = AuthService.shared.profileId else { return }
+        guard !listedByHand.isEmpty, let viewer = viewer() else { return }
         for id in contentIds where isTakenOffByHand(id, since: .distantPast) && !isTakenOffByHand(id, since: date) {
-            listedByHand[[server, profile, id]] = nil
+            listedByHand[[viewer.server, viewer.profile, id]] = nil
         }
     }
 
@@ -202,7 +241,8 @@ final class CardWatchedMarks {
             guard !isTakenOff(contentId) else { return true }
             isBack = await add(contentId, isFavorite)
             guard current == VividCacheScope.current else { return true }
-            if isBack { leftWatchlist = WatchlistExit(contentId: contentId, isBack: true) }
+            // Taken off again meanwhile.
+            if isBack, !isTakenOff(contentId) { leftWatchlist = WatchlistExit(contentId: contentId, isBack: true) }
         }
         return isBack
     }
@@ -400,7 +440,12 @@ enum CardWatchedMark {
                 await CardWatchedMarks.shared.returnToWatchlist(
                     contentId: contentId, isFavorite: lists.isFavorite, scope: scope, markedAt: card.madeAt, waits: waits,
                     isListed: { try await VividAPI.shared.isInWatchlist(contentId: $0, expectedAuth: undo.auth) },
-                    add: { await PersonalListSync.setWatchlist(contentId: $0, isFavorite: $1, inWatchlist: true, expectedAuth: undo.auth) }
+                    add: { id, isFavorite in
+                        await CardWatchedMarks.shared.putBack(id, server: undo.auth.account.serverId, profile: undo.auth.profileId ?? "") {
+                            await PersonalListSync.setWatchlist(
+                                contentId: id, isFavorite: isFavorite, inWatchlist: true, expectedAuth: undo.auth, isUndo: true)
+                        }
+                    }
                 )
             }
             Task {

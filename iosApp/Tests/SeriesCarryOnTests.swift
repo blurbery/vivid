@@ -376,6 +376,43 @@ final class SeriesCarryOnTests: XCTestCase {
         XCTAssertEqual(model.episodes.first?.seasonNumber, 1, "The list stays")
     }
 
+    /// The usual season can't be read and the dates' one never answers: the
+    /// page says so, rather than loading until that request ends.
+    func testAFailedUsualSeasonDoesNotWaitForASlowOne() async throws {
+        let show = try allWatched()
+        let server = await show.server(id)
+        await server.hold("seasons:\(id)")
+        await server.hold("episodes:\(id):2")
+        await server.fail("episodes:\(id):1", with: URLError(.timedOut))
+        let model = ItemDetailViewModel(requests: requests(server, HeldDates(rewatch)))
+        let load = Task { await model.loadDetail(contentId: id) }
+        await waitUntil { model.dates?.answer != nil }
+        await server.answer("seasons:\(id)", show.seasonsJSON)
+        await waitUntil { model.isLoadingEpisodes }
+        await waitUntil { !model.isLoadingEpisodes }
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 1)
+        XCTAssertTrue(model.episodes.isEmpty)
+        for request in 0..<2 { await server.answer("episodes:\(id):2", request: request, show.episodesJSON[2] ?? "") }
+        await load.value
+    }
+
+    func testOnlyALaterEpisodeWithNoFileIsAMissingFinale() async throws {
+        let show = try allWatched()
+        for (missing, leavesOut, expected) in [
+            ([SeriesCarryOn.Place(season: 2, episode: 4)], true, true), ([.init(season: 2, episode: 2)], true, false),
+            ([.init(season: 3, episode: 4)], true, false), ([], true, false), (nil, true, false),
+            ([.init(season: 2, episode: 4)], false, false),
+        ] as [([SeriesCarryOn.Place]?, Bool, Bool)] {
+            var requests = DetailTestServer().requests
+            requests.listsLeaveEpisodesOut = { leavesOut }
+            requests.missingEpisodes = { _ in { _ in missing } }
+            let model = ItemDetailViewModel(requests: requests)
+            (model.seasons, model.episodesBySeason) = (show.seasons, show.pages)
+            let isMissing = await model.isMissingAFinale(season: 2)
+            XCTAssertEqual(isMissing, expected, "\(String(describing: missing)), \(leavesOut)")
+        }
+    }
+
     /// Two are part-watched, so the page's usual rule decides everywhere.
     func testTwoPartWatchedEpisodesAreLeftToTheUsualRule() async throws {
         let show = try Show(watched: [1: 1...1], started: ["s1e2", "s1e3"])

@@ -254,11 +254,9 @@ final class CardWatchedMarkTests: XCTestCase {
     }
 
     /// Added from the card's own menu, whose row is from before that.
-    func testACardKnowsWhatWasJustDoneToTheWatchlist() throws {
-        guard let server = ServerRegistry.activeServerIDSnapshot, let profile = AuthService.shared.profileId else {
-            throw XCTSkip("Nobody is signed in here")
-        }
-        let marks = CardWatchedMarks(center: .init())
+    func testACardKnowsWhatWasJustDoneToTheWatchlist() {
+        let (server, profile) = ("server", "me")
+        let marks = CardWatchedMarks(center: .init(), viewer: { (server, profile) })
         XCTAssertFalse(marks.isListed("film", inRow: false))
         marks.noteWatchlistChange("film", isListed: true, server: server, profile: "another")
         XCTAssertFalse(marks.isListed("film", inRow: false))
@@ -275,6 +273,44 @@ final class CardWatchedMarkTests: XCTestCase {
         XCTAssertFalse(marks.isListed("film", inRow: true))
         marks.noteListed(["film"], askedAt: Date())
         XCTAssertTrue(marks.isListed("film", inRow: true))
+    }
+
+    /// Taken off by hand while Undo's own addition is on its way: that one
+    /// has to reach the server first, and nothing puts the film back after.
+    func testAChangeByHandHasTheLastWord() async {
+        let marks = CardWatchedMarks(center: .init(), viewer: { ("server", "me") })
+        let (sent, finishSending) = AsyncStream<Void>.makeStream()
+        var order: [String] = []
+        let adding = Task {
+            await marks.putBack("film", server: "server", profile: "me") {
+                order.append("adding")
+                for await _ in sent {}
+                order.append("added")
+                return true
+            }
+        }
+        while order.isEmpty { await Task.yield() }
+        XCTAssertFalse(marks.isTakenOffByHand("film", since: .distantPast))
+        let removing = Task {
+            let hasWaited = await marks.beginWatchlistChange("film", server: "server", profile: "me")
+            order.append("removing")
+            return hasWaited
+        }
+        while !marks.isTakenOffByHand("film", since: .distantPast) { await Task.yield() }
+        XCTAssertEqual(order, ["adding"])
+        finishSending.finish()
+        let (isAdded, hasWaited) = await (adding.value, removing.value)
+        XCTAssertTrue(isAdded)
+        XCTAssertTrue(hasWaited)
+        XCTAssertEqual(order, ["adding", "added", "removing"])
+
+        // One the server turned down leaves nothing behind.
+        marks.endWatchlistChange("film", isListed: nil, server: "server", profile: "me")
+        XCTAssertFalse(marks.isTakenOffByHand("film", since: .distantPast))
+        let waitsAgain = await marks.beginWatchlistChange("film", server: "server", profile: "me")
+        XCTAssertFalse(waitsAgain)
+        marks.endWatchlistChange("film", isListed: false, server: "server", profile: "me")
+        XCTAssertTrue(marks.isTakenOffByHand("film", since: .distantPast))
     }
 
     func testAFilmThatCouldNotGoBackOnTheWatchlistIsAFailure() async throws {

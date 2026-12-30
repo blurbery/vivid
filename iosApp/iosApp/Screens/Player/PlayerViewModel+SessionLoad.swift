@@ -793,6 +793,8 @@ extension PlayerViewModel {
         duration = session.durationSeconds ?? prepared.selectedVersion.duration ?? 0
         currentTime = movieTime(for: session)
         // Only where it did start there: Silo can answer with another cut.
+        // A start that failed can have left one for the cut asked for.
+        if prepared.isAtAnotherCutsPlace { resumeStepBack = nil }
         if let early = prepared.resumeStepBack, early.isCatchingUp(at: currentTime) { resumeStepBack = early }
         if request.cinemaIntro == nil { loadVividMarkers(for: prepared.watchDetail) }
     }

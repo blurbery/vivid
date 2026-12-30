@@ -423,9 +423,12 @@ actor VividAPI {
         }
     }
 
-    /// Also tells MDBList, Simkl and Trakt sync, for the account that made the change.
+    /// Also tells MDBList, Simkl and Trakt sync, for the account that made
+    /// the change. `isUndo` is a film going back on by itself, which gives way
+    /// to the viewer's own changes.
     func toggleWatchlist(contentId: String, isInWatchlist: Bool,
-                         expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
+                         expectedAuth: CapturedOrdinaryRequestAuth? = nil, isUndo: Bool = false) async throws {
+        var expectedAuth = expectedAuth
         #if os(iOS) || os(tvOS)
         let auth: CapturedOrdinaryRequestAuth?
         if let expectedAuth {
@@ -434,16 +437,30 @@ actor VividAPI {
         } else {
             auth = await tokenStore.captureOrdinaryRequestAuth()
         }
+        let (server, profile) = (auth?.account.serverId ?? "", auth?.profileId ?? "")
+        let marks = await CardWatchedMarks.shared
+        if !isUndo, await marks.beginWatchlistChange(contentId, server: server, profile: profile) {
+            // Someone else can have started watching during the wait.
+            expectedAuth = expectedAuth ?? auth
+        }
         #endif
-        if isInWatchlist {
-            try await http.putVoid("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
-        } else {
-            try await http.delete("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
+        do {
+            if isInWatchlist {
+                try await http.putVoid("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
+            } else {
+                try await http.delete("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
+            }
+        } catch {
+            #if os(iOS) || os(tvOS)
+            if !isUndo { await marks.endWatchlistChange(contentId, isListed: nil, server: server, profile: profile) }
+            #endif
+            throw error
         }
         #if os(iOS) || os(tvOS)
-        if let auth, let profile = auth.profileId {
-            await CardWatchedMarks.shared.noteWatchlistChange(
-                contentId, isListed: isInWatchlist, server: auth.account.serverId, profile: profile)
+        if isUndo {
+            await marks.noteWatchlistChange(contentId, isListed: isInWatchlist, server: server, profile: profile)
+        } else {
+            await marks.endWatchlistChange(contentId, isListed: isInWatchlist, server: server, profile: profile)
         }
         #endif
         #if os(iOS) || os(tvOS)

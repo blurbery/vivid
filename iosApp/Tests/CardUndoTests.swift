@@ -30,9 +30,9 @@ final class CardUndoTests: XCTestCase {
         CardUndo(center: center, stay: { stay }, currentScope: scope, isCurrent: { server, _ in server == "server" })
     }
 
-    private func offer(_ id: String = "1", scope: String? = "first",
+    private func offer(_ id: String = "1", scope: String? = "first", change: CardUndo.Change = .removed,
                        undo: @escaping @MainActor () async throws -> Void = {}) -> CardUndo.Offer {
-        .init(contentId: id, title: "Film \(id)", change: .removed, scope: scope, undo: undo)
+        .init(contentId: id, title: "Film \(id)", change: change, scope: scope, undo: undo)
     }
 
     func testUndoRunsOnceAndGoes() async {
@@ -117,6 +117,23 @@ final class CardUndoTests: XCTestCase {
         undo.dismiss()
         XCTAssertEqual(undo.offer?.contentId, "1")
         XCTAssertTrue(undo.hasFailed)
+    }
+
+    /// The film was marked, brought back, then removed from Continue
+    /// Watching before its Watchlist turned out to have failed.
+    func testALateFailureWaitsBehindAnotherChangeToTheSameTitle() async {
+        let undo = pill()
+        undo.show(offer("1"), for: undo.press("1"))
+        undo.failedLate(offer("1", change: .watched))
+        XCTAssertEqual(undo.offer?.change, .removed)
+        undo.dismiss()
+        XCTAssertEqual(undo.offer?.change, .watched)
+        XCTAssertTrue(undo.hasFailed)
+        // Marked again since, so the older mark has nothing left to undo.
+        undo.show(offer("1", change: .watched), for: undo.press("1"))
+        undo.failedLate(offer("1", change: .watched))
+        undo.dismiss()
+        XCTAssertFalse(undo.isShowing)
     }
 
     func testNothingIsUndoneForSomeoneElse() async {

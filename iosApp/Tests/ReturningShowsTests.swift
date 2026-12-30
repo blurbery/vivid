@@ -420,6 +420,64 @@ final class ReturningShowsTests: XCTestCase {
         XCTAssertEqual(row(store), ["back", "e0", "e1"])
     }
 
+    /// The hourly search ends while Undo is still offered, and leaves the
+    /// watched episode out.
+    func testUndoAfterASearchStillPutsThePremiereBack() async throws {
+        let server = Server([Self.raw("back")])
+        let store = try await searched(server)
+        XCTAssertEqual(row(store), ["back", "e0", "e1"])
+        store.marked("back", watched: true, serverID: "server", userID: "user")
+        server.put(Self.raw("back", played: true, plays: 1))
+        let later = Date().addingTimeInterval(3_700)
+        await store.searchIfDue(for: scope, reads: server.reads, now: later)?.value
+        XCTAssertEqual(row(store), ["e0", "e1"])
+        store.marked("back", watched: false, serverID: "server", userID: "user")
+        XCTAssertEqual(row(store), ["back", "e0", "e1"])
+        // Unless its library was left out meanwhile.
+        store.marked("back", watched: true, serverID: "server", userID: "user")
+        store.noteExcluded(["shows"], for: scope)
+        store.marked("back", watched: false, serverID: "server", userID: "user")
+        XCTAssertEqual(row(store), ["e0", "e1"])
+    }
+
+    /// Home reads the new setting while a check and a search that read the
+    /// old one are still out.
+    func testAnswersFromBeforeALibraryWasLeftOutAreDropped() async throws {
+        let server = Server([Self.raw("back")])
+        let store = try await searched(server)
+        XCTAssertEqual(row(store), ["back", "e0", "e1"])
+        let answer = server.hold()
+        let later = Date().addingTimeInterval(3_700)
+        let check = store.check(for: scope, reads: server.reads)
+        let search = store.searchIfDue(for: scope, reads: server.reads, now: later)
+        XCTAssertNotNil(search)
+        // Both have read the setting once their lists are asked for.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while server.requests.filter({ $0 == "nextUp" }).count < 2 || !server.requests.contains("episodes back"),
+              ContinuousClock.now < deadline { await Task.yield() }
+        try await Task.sleep(for: .milliseconds(20))
+        store.noteExcluded(["shows"], for: scope)
+        answer.finish()
+        await check?.value
+        await search?.value
+        XCTAssertEqual(row(store), ["e0", "e1"])
+    }
+
+    /// The setting is read on every Home load, but only counts once.
+    func testAFailedSearchAfterALibraryWasLeftOutStillWaits() async throws {
+        let server = Server([Self.raw("back")])
+        let store = try await searched(server)
+        store.noteExcluded(["shows"], for: scope)
+        server.setDown(true)
+        let now = Date()
+        let search = store.searchIfDue(for: scope, reads: server.reads, now: now)
+        XCTAssertNotNil(search, "Asked again at once")
+        await search?.value
+        store.noteExcluded(["shows"], for: scope)
+        XCTAssertNil(store.searchIfDue(for: scope, reads: server.reads, now: now.addingTimeInterval(60)))
+        XCTAssertNotNil(store.searchIfDue(for: scope, reads: server.reads, now: now.addingTimeInterval(700)))
+    }
+
     func testACheckFromBeforeAMarkDoesNotBringAWatchedEpisodeBack() async throws {
         let server = Server([Self.raw("back")])
         let store = try await searched(server)
