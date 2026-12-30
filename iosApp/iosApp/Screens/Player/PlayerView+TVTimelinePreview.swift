@@ -13,6 +13,7 @@ extension PlayerView {
     }
 
     func peekTouchBegan() {
+        player.noteViewer()
         let mayPreview = player.isPlaying
             && !player.showControls
             && !player.isHUDPresented

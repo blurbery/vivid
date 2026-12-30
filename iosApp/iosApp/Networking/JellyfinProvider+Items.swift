@@ -455,18 +455,36 @@ struct JellyfinAdapter {
     }
 
     /// The reply for a page of items. A list of IDs too long for one address,
-    /// as a long watchlist's is, is read in batches (``LongIDListRequest``).
+    /// as a long watchlist's is, is read in batches (``LongIDListRequest``),
+    /// and the Watchlist page's own order is made here (``WatchlistOrderRequest``).
     func itemsData(_ path: String?, query: [String: String]) async throws -> Data {
         let itemsPath = "/Items"
         guard path == nil, query["Ids"] != nil else { return try await connection.data("GET", path ?? itemsPath, query: query) }
         let connection = connection
-        let request = LongIDListRequest(
-            query: query, identity: connection.identity, sortFields: Self.longListSorts,
-            unsupportedSort: JellyfinError.unsupportedFeature, invalidResponse: JellyfinError.invalidResponse,
-            url: { try JellyfinConnection.url(serverURL: connection.serverURL, path: itemsPath, query: $0) },
-            fetch: { try await connection.data("GET", itemsPath, query: $0) }
-        )
-        let data = try await request.page(listings: longLists)
+        let listings = longLists
+        let read: @Sendable ([String: String]) async throws -> Data = { query in
+            try await LongIDListRequest(
+                query: query, identity: connection.identity, sortFields: Self.longListSorts,
+                unsupportedSort: JellyfinError.unsupportedFeature, invalidResponse: JellyfinError.invalidResponse,
+                url: { try JellyfinConnection.url(serverURL: connection.serverURL, path: itemsPath, query: $0) },
+                fetch: { try await connection.data("GET", itemsPath, query: $0) }
+            ).page(listings: listings)
+        }
+        let data: Data
+        if query["SortBy"] == WatchlistOrder.requestSort {
+            let added = ProviderWatchlistStore.addedDates(prefix: storagePrefix)
+            var newest = query
+            newest["Ids"] = WatchlistOrderRequest.ids(
+                (query["Ids"] ?? "").split(separator: ",").map(String.init), added: added
+            ).joined(separator: ",")
+            data = try await WatchlistOrderRequest(
+                query: newest, added: added, identity: connection.identity,
+                address: JellyfinConnection.url(serverURL: connection.serverURL, path: itemsPath, query: [:]),
+                invalidResponse: JellyfinError.invalidResponse, fetch: read
+            ).page(listings: listings)
+        } else {
+            data = try await read(query)
+        }
         try await connection.validate()
         return data
     }
@@ -802,12 +820,65 @@ struct JellyfinAdapter {
     private func playbackRow(
         nextUp: Bool, counted: Bool, parent: String? = nil, offset: String? = nil, limit: String = "20"
     ) async throws -> [String: Any] {
-        var query = ["Limit": limit, "MediaTypes": "Video", "Fields": Self.homeFields]
-        query["ParentId"] = parent
-        query["StartIndex"] = offset
-        if !counted { query["EnableTotalRecordCount"] = "false" }
-        if nextUp { query["EnableResumable"] = "false" }
-        return try await items(nextUp ? "/Shows/NextUp" : "/UserItems/Resume", query: query)
+        let load: (String?) async throws -> [String: Any] = { offset in
+            var query = ["Limit": limit, "MediaTypes": "Video", "Fields": Self.homeFields]
+            query["ParentId"] = parent
+            query["StartIndex"] = offset
+            if !counted { query["EnableTotalRecordCount"] = "false" }
+            if nextUp { query["EnableResumable"] = "false" }
+            return try await items(nextUp ? "/Shows/NextUp" : "/UserItems/Resume", query: query)
+        }
+        // A library's own page keeps the server's order.
+        return nextUp && parent == nil ? try await withReturningShows(offset: offset, load) : try await load(offset)
+    }
+
+    /// The episodes that start a new season of a show the profile had
+    /// finished, found as the Calendar finds them, by when each was added.
+    private func returningShows() async throws -> [ReturningShow] {
+        let page = try await items("/Shows/NextUp", query: [
+            "Limit": "200", "Fields": "DateCreated", "EnableImages": "false", "MediaTypes": "Video",
+            "EnableResumable": "false", "EnableTotalRecordCount": "false",
+        ])
+        let candidates = NextUpReturnPolicy.candidates(
+            try Self.decode(page, as: NextUpReturnPolicy.Page.self).items, now: Date()
+        )
+        var lastWatched: [String: Date] = [:]
+        for show in candidates {
+            // The show's last played episode, or nothing if it can't be read.
+            var query = CalendarStore.nativeHistoryQuery(.jellyfin, page: 0)
+            query["ParentId"] = show.seriesId
+            query["Limit"] = "1"
+            query["UserId"] = userID
+            guard let data = await connection.optionalData("/Items", query: query) else { continue }
+            lastWatched[show.seriesId] = CalendarStore.nativeRecentWatches(data).first?.watchedAt
+        }
+        return NextUpReturnPolicy.returned(candidates, lastWatched: lastWatched)
+    }
+
+    /// `load`'s page of Next Up with returning shows first. The search for
+    /// them follows Home's first page in the background, for the next time.
+    private func withReturningShows(
+        offset: String?, _ load: (String?) async throws -> [String: Any]
+    ) async throws -> [String: Any] {
+        guard connection.identity != nil else { return try await load(offset) }
+        let scope = storagePrefix
+        let page = try await NextUpReturns.shared.page(
+            scope: scope, offset: offset.flatMap { Int($0) } ?? 0,
+            load: { try await load($0 == 0 ? offset : String($0)) },
+            next: { series in
+                try await items("/Shows/NextUp", query: [
+                    "SeriesId": series, "Limit": "1", "Fields": Self.homeFields, "MediaTypes": "Video",
+                    "EnableResumable": "false", "EnableTotalRecordCount": "false",
+                ])
+            }
+        )
+        if offset == nil, connection.sessionOverride == nil {
+            let adapter = self
+            Task(priority: .utility) {
+                await NextUpReturns.shared.refreshIfDue(scope) { try await adapter.returningShows() }
+            }
+        }
+        return page
     }
 
     func homePage(id: String, offset: String, limit: String) async throws -> [String: Any] {

@@ -113,7 +113,7 @@ enum SearchMatching {
     }
 
     /// The query's words, without case or accents, split at spaces and punctuation.
-    private static func words(of query: String) -> [String] {
+    static func words(of query: String) -> [String] {
         fold(query).unicodeScalars
             .split { !CharacterSet.alphanumerics.contains($0) }
             .map { String(String.UnicodeScalarView($0)) }

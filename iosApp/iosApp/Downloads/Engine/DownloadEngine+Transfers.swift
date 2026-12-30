@@ -148,25 +148,44 @@ extension DownloadEngine {
         /// Continues a transfer from its resume data, which carries the
         /// request the transfer was started with. That request is refused,
         /// and its task cancelled unstarted, when it allows mobile data and
-        /// the Wi-Fi only setting no longer does.
+        /// the Wi-Fi only setting no longer does. One an earlier version made
+        /// for Wi-Fi only still allows a Personal Hotspot, so it's refused too.
         func resume(from data: Data, description: String?, allowsCellular: Bool) -> Resumed {
             let task = session.downloadTask(withResumeData: data)
-            let saved = [task.originalRequest, task.currentRequest].compactMap { $0?.allowsCellularAccess }
-            let savedAllowsCellular: Bool? = saved.isEmpty ? nil : saved.contains(true)
+            let saved = [task.originalRequest, task.currentRequest].compactMap { $0 }
+            let savedAllowsCellular: Bool? = saved.isEmpty ? nil : saved.contains(where: TransferRequest.allowsMobileData)
             guard TransferRequest.mayResume(requestAllowsCellular: savedAllowsCellular, allowsCellular: allowsCellular) else {
                 task.cancel()
                 return .refused(task: task.taskIdentifier)
             }
             task.taskDescription = description
             task.resume()
-            return .started(task: task.taskIdentifier)
+            let isWiFiOnly = !saved.isEmpty && !saved.contains { $0.allowsCellularAccess }
+            return .started(task: task.taskIdentifier, isWiFiOnly: isWiFiOnly)
         }
 
         enum Resumed: Equatable, Sendable {
-            case started(task: Int)
+            case started(task: Int, isWiFiOnly: Bool)
             /// The saved request no longer fits the Wi-Fi only setting. The
             /// task was cancelled and the download starts again.
             case refused(task: Int)
+        }
+
+        /// A running transfer, or nil when it's gone. The description tells it
+        /// from another download's with the same number.
+        func live(_ identifier: Int, description: String?) async -> LiveTransfer? {
+            let task = await session.allTasks.first {
+                $0.taskIdentifier == identifier && $0.taskDescription == description
+            }
+            guard let task else { return nil }
+            let requests = [task.originalRequest, task.currentRequest].compactMap { $0 }
+            return LiveTransfer(bytes: task.countOfBytesReceived,
+                                isWiFiOnly: !requests.isEmpty && !requests.contains { $0.allowsCellularAccess })
+        }
+
+        struct LiveTransfer: Equatable, Sendable {
+            let bytes: Int64
+            let isWiFiOnly: Bool
         }
 
         func cancel(_ identifier: Int) async {
@@ -217,6 +236,20 @@ extension DownloadEngine {
             return try build(url: url, allowsCellular: allowsCellular, identity: current)
         }
 
+        /// Lets a request use mobile data, or keeps it off everything
+        /// Download over Wi-Fi Only means: cellular, a Personal Hotspot
+        /// (which iOS counts as expensive Wi-Fi) and Low Data Mode.
+        static func setMobileData(_ allowed: Bool, on request: inout URLRequest) {
+            request.allowsCellularAccess = allowed
+            request.allowsExpensiveNetworkAccess = allowed
+            request.allowsConstrainedNetworkAccess = allowed
+        }
+
+        /// Whether a request may use any of them.
+        static func allowsMobileData(_ request: URLRequest) -> Bool {
+            request.allowsCellularAccess || request.allowsExpensiveNetworkAccess || request.allowsConstrainedNetworkAccess
+        }
+
         /// Whether a transfer may continue from resume data whose request was
         /// built with `requestAllowsCellular` (nil when it can't be read).
         /// A request limited to Wi-Fi always may. One that allows mobile
@@ -230,7 +263,7 @@ extension DownloadEngine {
             _ = try AssetLocation(url.absoluteString, serverURL: account.serverURL)
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
-            request.allowsCellularAccess = allowsCellular
+            setMobileData(allowsCellular, on: &request)
             switch MediaServerProvider.forServerID(account.serverId) {
             case .jellyfin:
                 let connection = JellyfinConnection(

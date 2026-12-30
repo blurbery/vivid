@@ -65,7 +65,7 @@ struct TVCatalogGrid: View {
     let prefersDefaultFocusOnFirstItem: Bool
     /// Focus is on one of the page's other controls, not in the grid.
     let isFocusElsewhere: Bool
-    /// A card's hold menu saved a favourite or watchlist change.
+    /// A card's hold menu saved a watched, favourite or watchlist change.
     let onUserStateChanged: ((TVTitleStateChange) -> Void)?
 
     @State private var measuredWidth: CGFloat?
@@ -406,6 +406,7 @@ private struct PosterRow: View, Equatable {
                     focusBinding: focus,
                     focusContentId: item.contentId,
                     contentId: item.contentId,
+                    mediaType: item.type,
                     onUserStateChanged: onUserStateChanged
                 )
                 .frame(maxWidth: .infinity)

@@ -110,13 +110,8 @@ final class MoreSeasonsLookupTests: XCTestCase {
             season(1, .available, requestable: false), season(2, .missing, requestable: true),
             season(3, .missing, requestable: true),
         ])
-        // Seerr takes a second request for the rest, which iPhone and iPad offer.
-        #if os(tvOS)
-        let offersRest = [false, false]
-        #else
-        let offersRest = [false, true]
-        #endif
-        for (title, offersRest) in zip([silo, seerr], offersRest) {
+        // Seerr takes a second request for the rest.
+        for (title, offersRest) in [(silo, false), (seerr, true)] {
             var isReloadFailing = false
             var sent: [CreateRequestInput] = []
             let model = RequestDetailModel(mediaType: .series, tmdbId: 7, source: .init(

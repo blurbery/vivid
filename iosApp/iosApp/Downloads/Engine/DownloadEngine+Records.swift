@@ -132,6 +132,25 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     var lastError: String? = nil
     var retryCount: Int = 0
     var taskIdentifier: Int? = nil
+    /// The person chose Use Mobile Data for this download, whatever Download
+    /// over Wi-Fi Only says. Cleared once it finishes.
+    var usesMobileData: Bool? = nil
+    /// The transfer was handed over for Wi-Fi only. Nil before one is, and for
+    /// one an earlier version started.
+    var isWiFiOnlyTransfer: Bool? = nil
+
+    /// The transfer is with the system, which holds it because it may only
+    /// use Wi-Fi and the device is on mobile data.
+    func waitsForWiFi(isOnMobileData: Bool, isMoving: Bool, wifiOnly: Bool) -> Bool {
+        guard isOnMobileData, !isMoving, localStatus == .downloading, taskIdentifier != nil else { return false }
+        return isWiFiOnlyTransfer ?? (wifiOnly && usesMobileData != true)
+    }
+
+    /// The transfer's network choices end with it.
+    mutating func forgetNetworkChoice() {
+        usesMobileData = nil
+        isWiFiOnlyTransfer = nil
+    }
 
     var isPlayableOffline: Bool {
         (localStatus == .completed || localStatus == .revoked) && mediaFilename != nil
@@ -292,6 +311,9 @@ struct MonitoredSeries: Codable, Identifiable, Hashable, Sendable {
     /// How many unwatched episodes the device rule keeps downloaded. Nil on
     /// Silo's subscriptions.
     var keepUnwatched: Int? = nil
+    /// The `DownloadFormat` a device rule downloads. Nil is Original, which is
+    /// also what an earlier version takes a rule for.
+    var quality: String? = nil
 
     /// The rule as the Downloads tab names it.
     var ruleTitle: String {

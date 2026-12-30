@@ -278,8 +278,8 @@ extension PlayerViewModel {
         Self.localSubtitlePrefs(settings)
     }
 
-    /// Settings > Subtitles: Language, Backup Language, Behaviour and Show
-    /// Forced Subtitles.
+    /// Settings > Subtitles: Language, Backup Language, Behaviour, Show
+    /// Forced Subtitles and Prefer SDH.
     static func localSubtitlePrefs(_ settings: PlayerSettings) -> PrefsSnapshot {
         let language = settings.preferredSubtitleLanguage == PlaybackPrefSentinel.none
             ? nil : settings.preferredSubtitleLanguage
@@ -304,7 +304,7 @@ extension PlayerViewModel {
             mode: mode,
             showForced: settings.showForcedSubtitles,
             forcedOnly: false,
-            preferAccessibilityTracks: false,
+            preferAccessibilityTracks: settings.preferSDHSubtitles,
             disableWhenNoLanguageMatch: !alwaysWithoutLanguage,
             trackSignature: nil,
             fallbackLanguages: fallback

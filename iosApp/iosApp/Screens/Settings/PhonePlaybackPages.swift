@@ -101,6 +101,8 @@ extension SettingsView {
             .onChange(of: model.volumeBoostEnabled) { filmMode = .audio }
             .onChange(of: model.volumeBoostPercent) { filmMode = .audio }
             .onChange(of: model.enhancedDialogueEnabled) { filmMode = .audio }
+            .onChange(of: model.stillWatchingEpisodes) { filmMode = .nextUp }
+            .onChange(of: model.autoSkipRecap) { filmMode = .skip }
         }
 
         private func filmFollowsThemeMusicAndEpisodes(_ content: some View) -> some View {
@@ -280,6 +282,18 @@ extension SettingsView {
             HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Episodes"), footer: scope) {
                 Toggle("Auto-Play Next Episode", isOn: live(\.autoPlayNextEpisode, model.setAutoPlayNextEpisode))
                     .homeSettingsRow()
+                PlaybackSettingsMenu(
+                    title: "Still Watching",
+                    detail: Text("Next Up waits for you after this many episodes play in a row without a press or touch."),
+                    value: StillWatchingCopy.label(model.stillWatchingEpisodes), selection: direct(\.stillWatchingEpisodes)
+                ) {
+                    ForEach(PlayerSettings.stillWatchingChoices, id: \.self) { episodes in
+                        Text(verbatim: StillWatchingCopy.label(episodes)).tag(episodes)
+                    }
+                }
+                .simultaneousGesture(TapGesture().onEnded { filmMode = .nextUp })
+                .disabled(!model.autoPlayNextEpisode)
+                .opacity(model.autoPlayNextEpisode ? 1 : 0.45)
                 PlaybackSettingsMenu(title: "Show Next Up", value: nextUpLabel,
                                      selection: live(\.nextUpPromptSeconds, { model.setNextUpPromptSeconds($0) })) {
                     // Older clients can store a time between the five choices.
@@ -292,7 +306,11 @@ extension SettingsView {
                 }
                 .simultaneousGesture(TapGesture().onEnded { filmMode = .nextUp })
                 Toggle(isOn: live(\.autoSkipIntro, model.setAutoSkipIntro)) {
-                    described("Auto-Skip Intros & Recaps", "Automatically skip intros and recaps when timestamps are available.")
+                    described("Auto-Skip Intros", "Automatically skip intros when timestamps are available.")
+                }
+                .homeSettingsRow(divided: true)
+                Toggle(isOn: direct(\.autoSkipRecap)) {
+                    described("Auto-Skip Recaps", "Automatically skip recaps when timestamps are available.")
                 }
                 .homeSettingsRow(divided: true)
                 Toggle(isOn: live(\.autoSkipCredits, model.setAutoSkipCredits)) {
@@ -453,7 +471,7 @@ extension SettingsView {
         }
 
         var body: some View {
-            let footer = String(localized: "Used when a video starts on mobile data or a Personal Hotspot. AirPlay and Watch with Prism use Quality.")
+            let footer = String(localized: "Used when a video starts on mobile data, a Personal Hotspot or in Low Data Mode. AirPlay and Watch with Prism use Quality.")
             HomeSettingsContent(header: SettingsPageHeader(title: "Mobile Data", subtitle: "", systemImage: "play.rectangle")) {
                 HomeSettingsGroup(footer: footer) {
                     PlaybackOption(label: Self.sameAsWiFi, detail: QualityPage.value(for: model),

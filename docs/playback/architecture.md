@@ -292,7 +292,7 @@ On the iPhone Duo's cover screen the controls layer, the Skip Intro and Skip Cre
 The transport buttons sit at the centre of the player.
 Their tap targets are 80-point squares that meet edge to edge around the 44-point circles, so a tap that just misses a circle presses it rather than landing on the background.
 Visible controls remain mounted during seeking and buffering; each transport tap restarts a five-second auto-hide timer, and tapping the surrounding picture dismisses them.
-On iPhone and iPad the timer doesn't start while VoiceOver is running; see [iPhone and iPad controls](README.md#iphone-and-ipad-controls).
+On iPhone and iPad the timer doesn't start while VoiceOver or Switch Control is running; see [iPhone and iPad controls](README.md#iphone-and-ipad-controls).
 Open menus and sheets suspend auto-hide. iOS Skip Intro and Skip Credits use the same translucent Liquid Glass as other player buttons and retain a fixed gap above the measured bottom control stack when controls hide.
 The mobile Next Up layout preserves the player surface.
 On iPhone the Next Up preview keeps a fixed size of up to 220 points wide in landscape and 260 in portrait.
@@ -671,7 +671,7 @@ Only the preparation step runs a few at a time, and every eligible queued downlo
 Vivid updates download progress on screen up to once a second and saves progress alone at most every 30 seconds.
 A transfer that receives nothing for about ten seconds while Vivid is open, as when it waits for Wi-Fi, stops showing a speed and time left until it moves again.
 It saves outstanding progress when entering the background and still saves state changes such as pauses and completions straight away.
-The Live Activity receives the latest progress at most every five seconds, with changes to the phase, title or counts sent straight away.
+The Live Activity receives the latest progress at most every five seconds, with changes to the phase, title, counts or waiting for Wi-Fi sent straight away.
 The downloads Live Activity carries an estimated timeline from the current rate, so its bar, Dynamic Island ring and time-left countdown keep moving while iOS has Vivid suspended; finished transfers wake Vivid to correct it.
 The Live Activity doesn't need notification permission.
 Vivid asks for that once, the first time a download is asked for (a movie, an episode, a season, a series or a list of episodes) or series monitoring is turned on, and never at sign-in or on returning to the app.
@@ -760,7 +760,10 @@ After a successful watched write or confirmation, the ten-second progress report
 Failed watched writes retry on the next report.
 The reports sent when the player closes or the app leaves the screen, and Stop, always send or check completion again, because a new position can bring back the resume point.
 On Emby and Jellyfin that check sends the played action again when the title is unwatched or has a resume point, and otherwise leaves it alone because the action can raise play counts.
-Silo, Emby and Jellyfin receive the actual playback position and a separate watched-state write, ordered after progress and final Stop; offline completion is also sent through the watched API at the next download sync (sign-in, a server or profile switch, foreground entry or a background refresh), not as soon as the network returns.
+Silo, Emby and Jellyfin receive the actual playback position and a separate watched-state write, ordered after progress and final Stop; offline completion is also sent through the watched API at the next download sync (sign-in, a server or profile switch, foreground entry or a background refresh), or once the connection has been back for five seconds while Vivid stays open.
+Sends after a reconnect are at least a minute apart, wait for an open download's player to close, and never overlap a read of the watch history.
+When the server takes a position sent this way, an open title page reads its place again, so Play Downloaded doesn't start from an older one.
+Unsent viewing also asks iOS for the 15-minute background refresh; iOS decides when it runs.
 Each download keeps its latest position and any watched change still waiting for the server.
 When an offline viewing finishes, Vivid sends the position before marking the title watched.
 If a rewatch starts before the first viewing syncs, Vivid sends the outstanding watched change first so it cannot clear the newer position.
@@ -904,7 +907,8 @@ A rule keeps the next 1, 2, 3, 5 or 10 unwatched episodes downloaded (mode `next
 The window is the first unwatched episodes with a file, in season and episode order, after the furthest episode watched on the server or offline; specials and missing episodes are left out, an episode in progress counts as unwatched, and a failed download is left for the person to retry and keeps its place, so a failure that repeats can't walk the window through the series.
 An episode finished offline counts as watched only while its download is on the device or its progress waits to be sent, so one marked unwatched on the server after its download was deleted is downloaded again.
 A download belongs to a rule by the series its manifest names or the series it was asked for, as Emby can file an episode under another series item for the same show; the storage limit counts it the same way.
-Downloads it asks for are Original quality, use the episode's first file, and go through the same registration as Download Season, so an episode already downloaded, on its way or being registered is never asked for twice.
+Downloads it asks for use the rule's Quality (Original unless another is chosen) and the episode's first file, and go through the same registration as Download Season, so an episode already downloaded, on its way or being registered is never asked for twice.
+A rule whose quality the server no longer offers to the account asks for nothing until it does, rather than downloading Original.
 A pass reads the series' seasons, skips those watched to the end, and reads further seasons only until the window is full and no later season shows a watched episode, on the server or finished on the device.
 Rules are saved in the scope's `store.json` with Silo's mirrored subscriptions, so they belong to one server account and profile, stay on the device and never reach the iCloud vault or a server; Stop Monitoring removes the rule and keeps what it downloaded.
 A pass runs with the foreground download sync (and the background refresh) after offline progress is sent and the server's watched state is read, as soon as a rule is saved, and three seconds after a watched change: an offline completion, a streamed episode marked watched at its end, a title marked watched or unwatched, or a player letting go of a watched download.
@@ -912,7 +916,7 @@ While a player has a download open, that pass reads the watched state but doesn'
 The last two kinds send queued offline progress and read the watched state first; every catalogue read is pinned to the scope's own sign-in.
 It first deletes the watched episodes of rules that ask for it, which needs no network, except a download a player has open, and one whose offline progress hasn't reached the server yet, which goes at the first pass after it has; a download finishing deletes them in the same way.
 Only progress saved since a download was registered counts, so an episode watched before, marked unwatched and downloaded again isn't deleted as it finishes.
-With Download over Wi-Fi Only on, Vivid asks for downloads only when the device is online, the server isn't marked unreachable and iOS doesn’t count the network as expensive (cellular or a Personal Hotspot).
+With Download over Wi-Fi Only on, Vivid asks for downloads only when the device is online, the server isn't marked unreachable and iOS doesn’t count the network as expensive (cellular or a Personal Hotspot) or have Low Data Mode on for it.
 With it off, Vivid can also use cellular on the same conditions.
 The server counts as reachable until requests to it fail, so the first request after launch can go before Vivid knows.
 Until the first network path arrives after launch, it asks for nothing, and the network is checked again before each season read and each episode registered.

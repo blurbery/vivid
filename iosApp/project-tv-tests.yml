@@ -218,6 +218,22 @@ targets:
       - path: Tests/QueueSubtitleTests.swift
       - path: Tests/SleepTimerTests.swift
       - path: Tests/SleepAfterEpisodesTests.swift
+      # The comfort round's player: Still Watching, SDH and audio description.
+      - path: Tests/ComfortPlayerTests.swift
+      # The comfort round, beside the player's tests above.
+      - path: Tests/JellyfinContinueWatchingTests.swift
+      # Apple TV asks before Jellyfin's removal, with Cancel focused.
+      - path: Tests/TVRemovalQuestionTests.swift
+      - path: Tests/SearchGroupsTests.swift
+      - path: Tests/CollectionPlayTests.swift
+      - path: Tests/ReturningShowsTests.swift
+      - path: Tests/WatchlistFilterTests.swift
+      - path: Tests/OtherProfileParentalLimitTests.swift
+      - path: Tests/SignInFailureTextTests.swift
+      - path: Tests/PastedServerAddressTests.swift
+      - path: Tests/SiloServerBrowserTests.swift
+      - path: Tests/IncreasedContrastTextTests.swift
+      - path: Tests/TVRequestSeasonChoiceTests.swift
       # When Apple TV may sleep with the player open.
       - path: Tests/PlayerDeviceSleepTests.swift
       # Cinema intros: the lookup on Emby and Jellyfin, and the player's

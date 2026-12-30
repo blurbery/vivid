@@ -459,7 +459,8 @@ struct ForYouCollectionsGrid: View {
 }
 
 /// A collection's poster with its title count badge, sized like a poster card.
-private struct ForYouCollectionCard: View {
+/// Search shows it too.
+struct ForYouCollectionCard: View {
     let collection: LibraryCollection
     let width: CGFloat
 

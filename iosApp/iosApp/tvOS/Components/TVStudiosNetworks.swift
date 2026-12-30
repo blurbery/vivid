@@ -200,7 +200,11 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                             firstGridRow(Array(shown.prefix(Self.columns)))
                             if shown.count > Self.columns {
                                 TVCatalogGrid(
-                                    items: Array(shown.dropFirst(Self.columns)),
+                                    items: shown.dropFirst(Self.columns).map { item in
+                                        var item = item
+                                        item.userState = watchedState(of: item)
+                                        return item
+                                    },
                                     isLoading: false,
                                     hasMore: false,
                                     onItemTap: { router.navigate(to: .itemDetail(browseItem: $0)) },
@@ -268,7 +272,7 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                     posterUrl: item.posterUrl ?? "",
                     posterThumbhash: item.posterThumbhash,
                     year: item.year,
-                    userState: item.userState,
+                    userState: watchedState(of: item),
                     action: { router.navigate(to: .itemDetail(browseItem: item)) },
                     playAction: seriesPlay(item),
                     playsSeries: VividMediaType.isSeries(item.type),
@@ -276,7 +280,8 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                     cardWidth: VividTheme.Skyline.densePosterCardWidth,
                     posterSize: railPosterSize,
                     reportsAdaptiveFocus: true,
-                    contentId: item.contentId
+                    contentId: item.contentId,
+                    mediaType: item.type
                 )
                 .environmentObject(overlayStore)
                 .environment(\.liveIsOn, liveIsOn)
@@ -287,6 +292,11 @@ private struct TVStudioNetworkPageContent: View, Equatable {
             .scrollBehavior(.continuous)
             .focusSection()
         }
+    }
+
+    /// The title's state with any mark made since the library was read.
+    private func watchedState(of item: BrowseItem) -> MediaItemUserState? {
+        CardWatchedMarks.shared.state(of: item, readAt: StudiosNetworksStore.shared.libraryReadAt)
     }
 
     /// Series play from these rows as they do from the grid below them.
@@ -312,14 +322,15 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                     posterUrl: item.posterUrl ?? "",
                     posterThumbhash: item.posterThumbhash,
                     year: item.year,
-                    userState: item.userState,
+                    userState: watchedState(of: item),
                     overlayData: OverlayData.from(item),
                     action: { router.navigate(to: .itemDetail(browseItem: item)) },
                     playAction: seriesPlay(item),
                     playsSeries: VividMediaType.isSeries(item.type),
                     cardWidth: width,
                     reportsAdaptiveFocus: true,
-                    contentId: item.contentId
+                    contentId: item.contentId,
+                    mediaType: item.type
                 )
                 .frame(maxWidth: .infinity)
             }

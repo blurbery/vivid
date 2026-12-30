@@ -136,6 +136,7 @@ extension PlayerViewModel {
         // The viewer's pick ends a hold at the press, so the title is
         // announced to a Prism group as playing.
         VividPlaybackHold.shared.acceptViewerStart(startOrigin)
+        noteNextTitle(startOrigin)
         pendingQueueEntry = entry
         failedQueueEntry = nil
         sleepTimerItemEnded()

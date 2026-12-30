@@ -22,6 +22,8 @@ extension BrowseView {
 
         @ObservationIgnored private(set) var libraryId: Int?
         @ObservationIgnored private var nextPage = 0
+        /// Titles marked here that the watched filter now leaves out.
+        @ObservationIgnored private var leftTheFilter: Set<String> = []
         @ObservationIgnored private var isConfigured = false
         /// Moves on with every configure, so late facet results are dropped.
         @ObservationIgnored private var configureGeneration = 0
@@ -66,6 +68,7 @@ extension BrowseView {
             if libraryChanged {
                 pageGeneration += 1
                 nextPage = 0
+                leftTheFilter = []
                 hasMore = true
                 loadMoreFailed = false
                 items = []
@@ -80,12 +83,13 @@ extension BrowseView {
 
         func load(reset: Bool) async {
             // The paging of the titles on screen, put back when a refetch fails.
-            var shown: (nextPage: Int, hasMore: Bool, loadMoreFailed: Bool)?
+            var shown: (nextPage: Int, leftTheFilter: Set<String>, hasMore: Bool, loadMoreFailed: Bool)?
             if reset {
                 pageGeneration += 1
                 showCachedFirstPage()
-                shown = (nextPage, hasMore, loadMoreFailed)
+                shown = (nextPage, leftTheFilter, hasMore, loadMoreFailed)
                 nextPage = 0
+                leftTheFilter = []
                 hasMore = true
             } else if isLoading {
                 return
@@ -113,16 +117,20 @@ extension BrowseView {
                     // here, a few times at most.
                     var duplicatePages = 0
                     while true {
+                        let left = leftTheFilter
                         let query = CatalogQueryBuilder.build(
                             filters,
                             libraryId: libraryId,
                             mediaType: mediaType,
-                            offset: nextPage * Self.pageSize,
+                            offset: max(0, nextPage * Self.pageSize - left.count),
                             limit: Self.pageSize,
                             includeType: false
                         )
                         let response = try await fetchPage(query)
                         guard generation == pageGeneration else { return }
+                        // A title marked meanwhile moved the page's start,
+                        // so the page is asked for again from there.
+                        guard left == leftTheFilter else { continue }
                         // A title that moved between pages while the library
                         // changed comes back twice; it's shown once.
                         var shownIDs = Set(items.map(\.contentId))
@@ -145,6 +153,7 @@ extension BrowseView {
                     } else if let shown {
                         // Keep paging on from what's still shown, not page 1.
                         nextPage = shown.nextPage
+                        leftTheFilter.formUnion(shown.leftTheFilter)
                         hasMore = shown.hasMore
                         loadMoreFailed = shown.loadMoreFailed
                     } else {
@@ -153,6 +162,25 @@ extension BrowseView {
                 }
             }
             finishLoad(generation)
+        }
+
+        /// A title marked while a watched filter that now leaves it out is on.
+        /// It stays on screen, but the server's list is one shorter, so the
+        /// next page starts one place earlier instead of skipping a title.
+        func titleWasMarked(_ contentId: String, played: Bool) {
+            let leaves: Bool
+            switch filters.watchStatus {
+            case .unwatched: leaves = played
+            case .watched: leaves = !played
+            case .inProgress:
+                // Marking it unwatched may not bring its place back, so it
+                // still counts as gone. At worst a title comes back twice.
+                guard played else { return }
+                leaves = true
+            default: return
+            }
+            guard items.contains(where: { $0.contentId == contentId }) else { return }
+            if leaves { leftTheFilter.insert(contentId) } else { leftTheFilter.remove(contentId) }
         }
 
         func apply(_ state: CatalogFilterState) async {

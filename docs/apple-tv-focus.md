@@ -135,7 +135,10 @@ Outside the day view, an empty filtered list offers a focusable Clear filters bu
 A picked day keeps its Show all pill beside the day's name even if no titles remain anywhere in Trending.
 Show all returns to the lists without clearing the filter.
 Selecting a Trending poster pushes its library or request page, and Menu returns focus to the poster.
-The Profile control opens Settings directly.
+The Profile control opens Settings directly; holding Select on it for half a second opens Who's watching when more than one profile is saved.
+The hold is a high-priority long press on the button, as on library cards, so its release never also opens Settings.
+Back on a Who's watching page opened this way returns to Home when the same profile is still signed in and has no PIN; otherwise it leaves the app, as at launch.
+For a Silo profile Vivid asks the server for its PIN first, and stays on Who's watching when it has one or can't be asked.
 Do not restore the removed Movies/Series/For You/Profile dropdowns when fixing focus.
 The Movies, Series and For You tabs themselves are gone too: Library replaced them.
 
@@ -158,6 +161,7 @@ The rocking angle is read from the clock on every frame and the card's view stru
 A [Siri search](apple-tv-browsing.md#siri-search) opens Search with one navigation-path assignment that replaces every pushed screen, not a pop followed by a push, so the root's pop-to-root focus handling never runs for a screen that isn't shown.
 It marks the bar as the owner after Back, as the bar's Search button does.
 Focus inside Search stays with the native search field and grid, and the hand-off pins no focus target.
+The row of matching collections, playlists and studios comes first, as its own focus section.
 Between the tabs and the grid, the [People row](server-connections.md#people) is the Cast & Crew rail itself, a horizontal focus section whose first person is its default focus, meant so that Down from the tabs lands there and Down again reaches the grid.
 It appears only once its people arrive, beside the titles, and when they arrive after the grid it pushes the grid down; it never takes focus as it appears, so focus stays where it is.
 Moving focus through it hasn't been checked on the simulator or a device yet.
@@ -180,7 +184,7 @@ Each More Like This or collection rail poster takes its own colour, once focus h
 That hand-over ends a second after focus leaves the poster.
 A poster's look-up is shared while it runs and its colour remembered, up to 400 posters before the memory is cleared; one that finds nothing is tried again the next time focus rests on the poster.
 `TVFocusRing` reads the button's focus from the environment and builds its stroke only while focused, so a focus move re-evaluates two small views and only the focused card observes the Adaptive ring colour or looks one up.
-Search, Calendar, a person's page and the Spotlight draw no ring, except the cast photos in Search's People row, which are the Cast & Crew rail's cards and keep its ring.
+Search, Calendar, a person's page and the Spotlight draw no ring, except the cast photos in Search's People row, which are the Cast & Crew rail's cards and keep its ring, and the collection posters and logo tiles in the row above it.
 Resume progress is inside the artwork button so it moves with the native effect.
 So are the loading dots a series poster shows while Play/Pause finds its episode: they never change the card's size, focus target or ring.
 That wait belongs to the focused poster, and losing focus cancels it; nothing moves focus because of it.
@@ -197,7 +201,7 @@ This lookup starts no image request or colour analysis and adds no observation c
 They sit in a horizontal scroll view, with 60-point side margins and 60-point card spacing, so the neighbouring cards rest just off screen.
 The system moves focus and scrolls between cards.
 Automatic rotation runs while Spotlight is on screen, independently of focus, and pauses when it leaves the vertical viewport or Home has settled on its rows.
-It also stops while a pressed slide opens its page and until Back has landed on Home again (see [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight)).
+It also stops while a pressed slide opens its page, while Play/Pause finds what to play, and until Back has landed on Home again (see [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight)).
 The carousel remembers its current card when returning from a detail page.
 Cold entry centres card 1 with the last card laid out off screen on its left.
 Native focus handles left and right movement, including held directions across repeated loops.
@@ -239,7 +243,7 @@ Rows that arrive while the viewer is in the menu leave focus there; Down then en
 Menu, Left and Right work as they do whenever the top menu has focus on Home.
 A centre click on a different tab closes the bar around it and opens that page 0.19 seconds later (at once with Reduce Motion); moving focus, pressing Menu, the bar losing focus, or a page or the player opening from elsewhere (such as a Siri search) in that gap drops the choice, so it never overrides Search, Settings or Home (see [Apple TV Browsing](apple-tv-browsing.md)).
 Cache readiness alone cannot advance the carousel during initial placement.
-The rotation countdown resets when the slide changes, and when a slide is pressed, so it gets its full six seconds once Home is back; temporary off-screen or scrolling pauses retain elapsed time.
+The rotation countdown resets when the slide changes, and when a slide is pressed or played, so it gets its full six seconds once Home is back; temporary off-screen or scrolling pauses retain elapsed time.
 Home settling on its rows also resets it, so the slide gets its full six seconds when focus returns to Spotlight.
 Focus changes alone do not pause or reset the counter.
 Visible loop copies keep stable identities throughout navigation.
@@ -366,6 +370,7 @@ A hold menu's change reaches the page only once the closing menu has given focus
 This hasn't been checked on an Apple TV yet.
 Library keeps one Filter selection and one A–Z selection per sub-tab.
 Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.
+On a collection or playlist page the count line is one focus section, so Up from any poster in the first row reaches Play.
 Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.
 Up from it moves to the library row natively, like the sub-tabs and A–Z.
 Choosing a Collections or Playlists letter only narrows the loaded grid, like its filter.
@@ -427,15 +432,18 @@ A move command with no press behind it, as a swipe sends, counts on its own.
 Keep both handlers and send any new selection step through the filter.
 
 Settings' Reopen Vivid, Reset Custom Appearance?, Delete All Reports? and Remove this address? alerts use `tvSystemAlert`, which presents a `UIAlertController` directly.
+So does Remove from Continue Watching? on Home and its See All pages, which only Jellyfin asks, with Cancel focused first.
 In Settings on tvOS 27, SwiftUI's `.alert` left the focused button's label white on its white platter, and changing the alert's UIKit tint or forcing a dark appearance didn't fix it.
 UIKit's own alert looks the same and turns the focused label dark itself.
 My Requests' Cancel Request? confirmation and the incoming playback handoff prompt on Home use `tvSystemAlert` on Apple TV for the same reason.
 In the player’s Info pane, the handoff action uses a black label on its white focus background.
 Vivid's other SwiftUI alerts and confirmation dialogs on Apple TV haven't been checked for this yet.
 
-A requestable title's page uses the native detail page's shell, so it has the same focus sections: the request button in the hero and the Cast & Crew rail below it.
+A requestable title's page uses the native detail page's shell, so it has the same focus sections: the request button in the hero, a series' seasons under it while they can be chosen, and the Cast & Crew rail below.
 The request button is the page's default focus, and the page gives it focus once when it appears.
-It stays one focusable button in every state, because a disabled control can't hold focus; states other than Request Movie or Request Series ignore Select, as does a Request Series dimmed because no season can be requested.
+It stays one focusable button in every state, because a disabled control can't hold focus; states other than Request Movie or Request Series ignore Select, as does a Request Series dimmed because no season can be requested or none is chosen.
+A season that can't be chosen stays focusable too, so it can be read and never drops focus.
+If the seasons go while one has focus, the row stays until the button has taken it.
 The synopsis can take focus only after the button has, as on a library page, and Up from the button never acts as Back.
 Cast cards take focus and ignore Select.
 In the Apple TV simulator on tvOS 27.2, for a series already requested, the button had focus as the page opened, Down reached the rail, Up returned to the button and Menu went back to Search; the synopsis, Select on a cast card and a title that can still be requested weren't tried.

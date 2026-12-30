@@ -12,7 +12,9 @@ import XCTest
 /// default and value, and stay reachable from a Settings screen on the
 /// platforms that have it today. This suite is the lock. `FrozenSettings.all`
 /// lists the 129 behaviours of the Settings inventory taken at `ab82921ee`
-/// and SDR, HDR and Dolby Vision Brightness (S16 to S18), added since,
+/// and those added since, such as SDR, HDR and Dolby Vision Brightness
+/// (S16 to S18), Auto-Skip Recaps (P24), Still Watching (P25) and Prefer
+/// SDH (S19),
 /// and the tests below fail when a redesign change breaks one of them:
 ///
 /// 1. A storage key is no longer declared in the file that owns it.
@@ -38,7 +40,7 @@ final class SettingsContractManifestTests: XCTestCase {
     #if os(iOS)
     func testPlaybackSearchAliasesOpenTheMatchingSettings() {
         let play = String(localized: "Auto-Play Next Episode")
-        let skip = [String(localized: "Auto-Skip Intros & Recaps"), String(localized: "Auto-Skip Credits")]
+        let skip = [String(localized: "Auto-Skip Intros"), String(localized: "Auto-Skip Recaps"), String(localized: "Auto-Skip Credits")]
         let quality = String(localized: "Quality")
         for (query, expected) in [
             ("autoplay", [play]), ("auto play", [play]), ("autoskip", skip),
@@ -56,11 +58,11 @@ final class SettingsContractManifestTests: XCTestCase {
 
     func testTheManifestListsEveryInventoryBehaviourOnce() {
         let ids = FrozenSettings.all.map(\.id)
-        XCTAssertEqual(ids.count, 140)
+        XCTAssertEqual(ids.count, 143)
         XCTAssertEqual(Set(ids).count, ids.count, "An inventory ID is listed twice")
         let groups = Dictionary(grouping: ids) { String($0.prefix { $0.isLetter }) }.mapValues(\.count)
-        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 11, "H": 10, "N": 6, "D": 7, "P": 23,
-                                "S": 18, "V": 17, "I": 11, "M": 1, "X": 6, "B": 6])
+        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 11, "H": 10, "N": 6, "D": 7, "P": 25,
+                                "S": 19, "V": 17, "I": 11, "M": 1, "X": 6, "B": 6])
         for setting in FrozenSettings.all where setting.home != .retired {
             XCTAssertEqual(setting.touch.isEmpty, setting.platforms == .appleTV, "\(setting.id): touch homes don't match its platforms")
             XCTAssertEqual(setting.appleTV.isEmpty, setting.platforms == .touch, "\(setting.id): Apple TV homes don't match its platforms")
@@ -396,6 +398,8 @@ private extension SettingsContractManifestTests {
             PlayerProbe("P15", "vivid.playback.skipSource", \.introDBEnabled, default: true, change: false, stored: "off" as NSString),
             PlayerProbe("P16", "skipIntros", \.autoSkipIntro, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("P17", "skipCredits", \.autoSkipCredits, default: false, change: true, stored: true as NSNumber),
+            PlayerProbe("P24", "skipRecaps", \.autoSkipRecap, default: false, change: true, stored: true as NSNumber),
+            PlayerProbe("P25", "player.stillWatchingEpisodes", \.stillWatchingEpisodes, default: 0, change: 5, stored: 5 as NSNumber),
             PlayerProbe("P18", "player.hideFutureEpisodeSpoilers", \.hideFutureEpisodeSpoilers, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("P20", "player.hideFutureEpisodeTitles", \.hideFutureEpisodeTitles, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("P18", "player.hideAllUnwatchedEpisodes", \.hideAllUnwatchedEpisodes, default: false, change: true, stored: true as NSNumber),
@@ -406,6 +410,7 @@ private extension SettingsContractManifestTests {
             PlayerProbe("S2", "vivid.subtitle.backupLanguage", \.preferredSubtitleBackupLanguage, default: "__none__", change: "fr", stored: "fr" as NSString),
             PlayerProbe("S3", "vivid.subtitle.mode", \.preferredSubtitleMode, default: "auto", change: "always", stored: "always" as NSString),
             PlayerProbe("S4", "vivid.subtitle.forced", \.showForcedSubtitles, default: true, change: false, stored: false as NSNumber),
+            PlayerProbe("S19", "vivid.subtitle.preferSDH", \.preferSDHSubtitles, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("S5", "player.replaySubtitlesOnSkipBack", \.replaySubtitlesOnSkipBack, default: true, change: false, stored: false as NSNumber),
             PlayerProbe("S6", "player.subtitleMatchesSystemAppearance", \.subtitleMatchesSystemAppearance, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("S7", "player.subtitleUsesDeviceAppearanceOverride", \.subtitleUsesDeviceAppearanceOverride, default: false, change: true, stored: true as NSNumber),
@@ -754,7 +759,7 @@ enum FrozenSettings {
         .init("G3", "Theme Mode", .appleTV, scope: "D", default: "spotlightOnly, or off when the legacy switch was off",
               keys: [("vivid.tv.themeMode", "tvOS/Components/TVThemeMode.swift"), ("vivid.tv.spotlightGradient", "tvOS/Components/TVThemeMode.swift")],
               touch: [], appleTV: ["ChoiceRow(title: \"Theme Mode\""], home: .settings),
-        .init("G4", "Captions, Use Profile Default", .both, scope: "C", default: "title_metadata",
+        .init("G4", "Poster Titles, Use Profile Default", .both, scope: "C", default: "title_metadata",
               keys: [("tvos.homeCards.v1.", "tvOS/Components/TVHomeSpotlightPreferences.swift"), (".captions", "tvOS/Components/TVHomeSpotlightPreferences.swift")],
               touch: ["cards.setCaptionStyle(", "cards.reset()"], appleTV: ["cards.setCaptionStyle(", "cards.reset()"], home: .settings),
         .init("G5", "Combine Next Up with Continue Watching", .both, scope: "C", default: "off",
@@ -892,7 +897,7 @@ enum FrozenSettings {
         .init("P15", "Intro & Credit Skipper", .both, scope: "P on touch, D on Apple TV", default: "on (introdb)",
               keys: [("vivid.playback.skipSource", "Screens/Player/PlayerSettings.swift")],
               touch: ["$player.introDBEnabled"], appleTV: ["player.introDBEnabled"], home: .settings),
-        .init("P16", "Auto-Skip Intros & Recaps", .both, scope: "P", default: "off",
+        .init("P16", "Auto-Skip Intros", .both, scope: "P", default: "off",
               keys: [(#""skipIntros""#, "Screens/Player/PlayerSettings.swift")],
               touch: ["model.setAutoSkipIntro"], appleTV: ["model.autoSkipIntro"], home: .settings),
         .init("P17", "Auto-Skip Credits", .both, scope: "P", default: "off",
@@ -916,6 +921,12 @@ enum FrozenSettings {
         .init("P23", "Hide on Home Too", .both, scope: "P", default: "off",
               keys: [("player.hideEpisodeSpoilersOnHome", "Screens/Player/PlayerSettings.swift")],
               touch: ["$player.hideEpisodeSpoilersOnHome"], appleTV: ["player.hideEpisodeSpoilersOnHome"], home: .settings),
+        .init("P24", "Auto-Skip Recaps", .both, scope: "P", default: "the saved intro choice, otherwise off",
+              keys: [(#""skipRecaps""#, "Screens/Player/PlayerSettings.swift")],
+              touch: [#"direct(\.autoSkipRecap)"#], appleTV: ["model.autoSkipRecap"], home: .settings),
+        .init("P25", "Still Watching", .both, scope: "P", default: "0, Off",
+              keys: [("player.stillWatchingEpisodes", "Screens/Player/PlayerSettings.swift")],
+              touch: [#"direct(\.stillWatchingEpisodes)"#], appleTV: ["model.stillWatchingEpisodes"], home: .settings),
         .init("S1", "Subtitle Language", .both, scope: "P", default: "__none__",
               keys: [("vivid.subtitle.language", "Screens/Player/PlayerSettings.swift")],
               touch: ["model.editorSubtitleLanguage"], appleTV: ["model.editorSubtitleLanguage"], home: .settings),
@@ -928,6 +939,9 @@ enum FrozenSettings {
         .init("S4", "Show Forced Subtitles", .both, scope: "P", default: "on",
               keys: [("vivid.subtitle.forced", "Screens/Player/PlayerSettings.swift")],
               touch: ["model.showsForcedSubtitles"], appleTV: ["model.showsForcedSubtitles"], home: .settings),
+        .init("S19", "Prefer SDH", .both, scope: "P", default: "off",
+              keys: [("vivid.subtitle.preferSDH", "Screens/Player/PlayerSettings.swift")],
+              touch: ["model.prefersSDHSubtitles"], appleTV: ["model.prefersSDHSubtitles"], home: .settings),
         .init("S5", "Show Subtitles on Skip Back", .both, scope: "P", default: "on",
               keys: [("player.replaySubtitlesOnSkipBack", "Screens/Player/PlayerSettings.swift")],
               touch: ["model.replaysSubtitlesOnSkipBack"], appleTV: ["model.replaysSubtitlesOnSkipBack"], home: .settings),

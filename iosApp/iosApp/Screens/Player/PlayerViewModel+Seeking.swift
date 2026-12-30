@@ -34,6 +34,7 @@ extension PlayerViewModel {
     }
 
     func skipIntro() {
+        noteViewer()
         PlaybackTrialTrace.controlEvent("skip_intro_action", fields: "has_range=\(activeIntroSkipRange != nil) loading=\(isLoading)")
         guard let introRange = activeIntroSkipRange else { return }
         if let key = currentIntroSkipKey(for: introRange) {
@@ -44,6 +45,7 @@ extension PlayerViewModel {
     }
 
     func skipCredits() {
+        noteViewer()
         PlaybackTrialTrace.controlEvent("skip_credits_action", fields: "has_range=\(creditsRange != nil) loading=\(isLoading)")
         guard let creditsRange else { return }
         // Credits that hand over to Next Up open it and play on in the mini
@@ -56,6 +58,7 @@ extension PlayerViewModel {
     }
 
     func cancelIntroAutoSkip() {
+        noteViewer()
         if let introRange = activeIntroSkipRange,
            let key = currentIntroSkipKey(for: introRange) {
             autoSkipIntroCancelledKey = key
@@ -68,6 +71,7 @@ extension PlayerViewModel {
     /// burst of presses becomes a single seek once they stop. Seeking on the
     /// first press and again at the end made the picture jump twice.
     private func queueSkipDebounce(delta: Double) {
+        noteViewer()
         guard !DeviceHandoff.shared.blocksSenderSeek(self) else { return }
         if skipDebounceTask == nil {
             // A press that moves a scrub's preview isn't a skip from the
@@ -125,6 +129,7 @@ extension PlayerViewModel {
     /// so the following presses reach the player rather than the scrubber
     /// or the transport buttons.
     func beginHoldSeek(forward: Bool) {
+        noteViewer()
         guard !DeviceHandoff.shared.blocksSenderSeek(self) else { return }
         guard !hasReachedEndOfFile, !isHoldSeeking else { return }
         Self.logger.info(
@@ -424,6 +429,7 @@ extension PlayerViewModel {
     // MARK: - Scrubbing
 
     func beginScrub(fraction: Double, holdGeneration: UInt64? = nil) {
+        noteViewer()
         guard !hasReachedEndOfFile, duration > 0 else { return }
         cancelSkipDebounce()
         scrubResumeOrigin = .automaticLoad(holdGeneration: holdGeneration ?? VividPlaybackHold.shared.generation)

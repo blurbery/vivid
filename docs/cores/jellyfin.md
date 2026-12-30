@@ -372,10 +372,13 @@ Updates still depend on the Jellyfin server completing its library scan and retu
 It pages separate Continue Watching and Next Up rows through `/UserItems/Resume` and `/Shows/NextUp` with `StartIndex` and `Limit`.
 Both keep Home's video filter and fields, and Next Up keeps `EnableResumable=false`.
 See All asks for the total, which tells it whether more titles follow.
-Home's own Continue Watching and Next Up rows, the Calendar and Top Shelf never read it, so they send `EnableTotalRecordCount=false`.
+Home's own Continue Watching and Next Up rows, the search for returning shows, the Calendar and Top Shelf never read it, so they send `EnableTotalRecordCount=false`.
 Jellyfin 10.11 finds each started series' next episode in turn and stops at the limit, but looks up every one when the total is wanted (`TVSeriesManager.GetResult`, read in its 10.11.6 source); the titles it returns are the same.
 Home's time to load hasn't been measured with and without it.
 The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
+A new season of a show the user had finished goes to the front of Next Up for 30 days, up to five shows, when its first episode was added after the show was last watched and hasn't been started.
+Once its first episode has been started or watched, a show isn't brought forward for that season again, including after Remove from Continue Watching.
+[NextUpReturns](../../iosApp/iosApp/Networking/NextUpReturns.swift) looks for them in the background after Home loads, at most hourly, in the first 200 Next Up episodes, and Home uses what it found once Vivid has been off screen.
 
 Home supports a Jellyfin-specific option to combine Continue Watching and Next Up.
 The shared 12-row Home limit applies after combining rows.
@@ -405,7 +408,7 @@ An episode without that version uses the server's usual file.
 A smaller quality is a playback transcode of the chosen source; a 4K version only offers 4K transcodes.
 A 1080p version and a 2 Mbps transcode of single episodes were checked against a live Jellyfin server from the iOS simulator.
 Downloads take their watched state from Jellyfin as well as from offline playback: when Vivid comes to the foreground and when the Downloads tab opens, it reads the played state and resume position of every downloaded item from `/Items?UserId=…&Ids=…`, so an episode watched by streaming, in Vivid or another app, shows as watched and is offered by Free up space.
-Progress from offline playback goes to Jellyfin at the next download sync as a playback stop report (`/Sessions/Playing/Stopped` with only `ItemId` and `PositionTicks`), which Jellyfin's source shows it accepts without a prior start (not yet checked against a live server), so its resume settings decide what is kept, as for a streamed play, rather than a direct `UserData` write that would bypass them.
+Progress from offline playback goes to Jellyfin at the next download sync or once the connection returns, as a playback stop report (`/Sessions/Playing/Stopped` with only `ItemId` and `PositionTicks`), which Jellyfin's source shows it accepts without a prior start (not yet checked against a live server), so its resume settings decide what is kept, as for a streamed play, rather than a direct `UserData` write that would bypass them.
 The report carries no `PlaySessionId`, so it can't end a transcode, and no `MediaSourceId`, so it updates the downloaded item itself.
 Jellyfin records the sync time as the last played date when it keeps a position or marks the title played, logs the stop in its activity log and notifies plugins such as webhooks, and a report for an item it no longer has changes nothing and is accepted, so partial progress for it leaves the queue.
 Offline completion still follows with the separate watched write, which keeps its queue entry until that write succeeds; retries repeat only the watched write, not a stop Jellyfin has acknowledged once Vivid has saved that acknowledgement.
@@ -427,7 +430,14 @@ This is covered by provider and merge tests in the iOS simulator and hasn't been
 Emby Sync jobs, server-side series subscriptions and server administration are not implemented.
 Watchlists are account-scoped: Vivid keeps its own per server and user, and syncs it between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
 Watchlists too long for one address are read in batches (see [Long watchlists](../server-connections.md#long-watchlists)).
-Jellyfin has no request for hiding a title from Continue Watching, so removing items is not offered and Continue Watching follows the server.
+Jellyfin has no request for hiding a title from Continue Watching, so **Remove from Continue Watching**, on part-watched cards only, clears the title's saved place with `POST /UserItems/{id}/UserData` (Jellyfin 10.9 and later).
+From Jellyfin 12 it reads every version's place first and clears each one, and if any can't be read or cleared, nothing changes.
+If the connection drops part-way through several versions, Vivid keeps trying to put the cleared places back for about four minutes while it's open.
+It removes that film or episode, not the show, and Next Up can still offer the episode.
+On iPhone and iPad, a brief **Undo** puts the card back, with each version's place to the tick unless it has been played since.
+On Apple TV, which has no Undo, Vivid asks before clearing the place.
+Vivid keeps no list of removed titles.
+This hasn't been checked against a live Jellyfin server yet.
 Vivid syncs watchlist changes and sends newly confirmed watches directly to MDBList, Simkl or Trakt when connected.
 It uses the full list without the extra checks for hidden entries on Silo.
 Eligible shared preferences sync through Vivid’s private iCloud vault.

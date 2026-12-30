@@ -213,7 +213,7 @@ extension PlayerViewModel {
         adoptVividInventory()
         if incomingHandoff == nil {
             #if os(iOS) || os(tvOS)
-            restoreSubtitleChoicesAfterLoad(prepared: prepared)
+            withoutNotingViewer { restoreSubtitleChoicesAfterLoad(prepared: prepared) }
             #endif
             restoreLocalExternalSubtitlePick(prepared: prepared)
             restoreSiloTranslationAfterLoad(prepared: prepared)

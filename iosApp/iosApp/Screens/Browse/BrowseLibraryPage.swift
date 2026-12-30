@@ -11,6 +11,7 @@ struct BrowseView: View {
     @State private var model = Model()
     @State private var smartDraft: SmartHomeDraft?
     @Environment(AppRouter.self) private var router
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #endif
 
     init(libraryId: Int?, title: String? = nil, libraryType: String? = nil) {
@@ -39,6 +40,9 @@ struct BrowseView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.18), value: isOffline)
+            .onChange(of: CardWatchedMarks.shared.latest) { _, mark in
+                if let mark { model.titleWasMarked(mark.contentId, played: mark.played) }
+            }
             .onChange(of: isOffline) { _, offline in
                 // The server is back, so the page that failed is asked for again.
                 if !offline, model.loadMoreFailed {
@@ -104,10 +108,12 @@ struct BrowseView: View {
     /// The menus row, and the chips for active filters below it.
     @ViewBuilder
     private var controls: some View {
-        HStack(spacing: 9) {
+        LibraryControlsRow {
             sortMenu
             filterMenu
-            Spacer(minLength: 0)
+        } search: {
+            searchButton
+        } letters: {
             letterMenu
         }
         .padding(.horizontal, 16)
@@ -254,6 +260,24 @@ struct BrowseView: View {
         )
     }
 
+    /// Opens Search over the page: the tab bar, which holds Search, is
+    /// hidden here. A circle as tall as the A–Z pill beside it.
+    private var searchButton: some View {
+        let symbol = VividTextStyle(size: 13, weight: .semibold)
+        let side = (symbol.scaledSize(for: dynamicTypeSize) * 1.2).rounded(.up) + 16
+        return Button { router.requestsSearchPage = true } label: {
+            Image(systemName: "magnifyingglass")
+                .vividFont(symbol)
+                .foregroundStyle(.white)
+                .frame(width: side, height: side)
+                .vividGlass(in: Circle())
+                // Reaches past the small circle, to about 44 points.
+                .contentShape(Rectangle().inset(by: -6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Search")
+    }
+
     /// All, then `#` and A to Z.
     private static let letters: [String?] = [nil, "#"] + "ABCDEFGHIJKLMNOPQRSTUVWXYZ".map { String($0) }
 
@@ -327,3 +351,25 @@ struct BrowseView: View {
     }
     #endif
 }
+
+#if os(iOS)
+/// A library page's menus, with Search beside the letters. Search takes only
+/// the room the menus leave: without enough, as with long labels on a narrow
+/// iPhone, it isn't offered, so the menus always keep their size and place.
+struct LibraryControlsRow<Menus: View, Search: View, Letters: View>: View {
+    @ViewBuilder let menus: Menus
+    @ViewBuilder let search: Search
+    @ViewBuilder let letters: Letters
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Group { menus }.layoutPriority(1)
+            ViewThatFits(in: .horizontal) {
+                search.frame(maxWidth: .infinity, alignment: .trailing)
+                Spacer(minLength: 0)
+            }
+            letters.layoutPriority(1)
+        }
+    }
+}
+#endif

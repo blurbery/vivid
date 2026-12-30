@@ -226,6 +226,29 @@ extension PlayerViewModel {
                                    missingEpisode: missing)
     }
 
+    /// The episode that follows the last download, when the season's list as
+    /// this session last read it says there is one. Offline, "no next
+    /// episode" would be wrong then. Nil when that isn't certain.
+    var nextEpisodeNotDownloaded: PlayerNextUpMissingEpisode? {
+        guard nextUpEpisode == nil, let offline = offlinePlaybackContext, let last = offline.lastEpisodeNumber,
+              let detail = currentWatchDetail, detail.type == "episode",
+              let seriesId = detail.seriesId,
+              let seasonNumber = detail.seasonNumber, seasonNumber > 0,
+              let episodeNumber = detail.episodeNumber, last >= episodeNumber,
+              let season = ResponseCache.shared.get(
+                  CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: seasonNumber), as: EpisodesResponse.self
+              ) else { return nil }
+        let later = season.episodes.filter {
+            $0.seasonNumber == seasonNumber && $0.episodeNumber > last && EpisodeShuffleQueue.canPlay($0)
+        }
+        guard let next = later.map(\.episodeNumber).min(),
+              !offlineUnnumberedLookup(.init(leafId: offline.mediaItemId, seriesId: seriesId,
+                                             seasonNumber: seasonNumber, episodeNumber: episodeNumber)) else { return nil }
+        return PlayerNextUpMissingEpisode(
+            seasonNumber: seasonNumber, episodeNumber: next, isInAnotherSeason: false, isNotDownloaded: true
+        )
+    }
+
     /// Looks for the next download again, because the one found at the first
     /// picture may have been deleted, or its file lost, since. Changes Next
     /// Up only when the answer differs, and stops a countdown with nothing
@@ -589,6 +612,7 @@ extension PlayerViewModel {
 
     func showNextUpNow() {
         guard canShowNextUpScreen else { return }
+        noteViewer()
         beginNextUpPostroll(videoEnded: false, source: .hud)
     }
 
@@ -626,6 +650,8 @@ extension PlayerViewModel {
         if !wasShowingBeforeEnd && !videoEnded {
             nextUpAutoplayCancelled = false
         }
+        // Decided as Next Up opens, so it stays put until the viewer picks.
+        if stillWatchingStopsAutoplay { nextUpAutoplayCancelled = true }
         // Not during a playback hold: the postroll then shows without a
         // count, as `startNextUpCountdownIfNeeded` leaves it.
         if videoEnded, wasShowingBeforeEnd, settings.autoPlayNextEpisode,
@@ -808,6 +834,7 @@ extension PlayerViewModel {
     }
 
     func setNextUpAutoPlayEnabled(_ enabled: Bool) {
+        noteViewer()
         settings.setAutoPlayNextEpisode(enabled)
         if enabled {
             if nextUpScreenVideoEnded { armPostrollAutoplayIfUnheld() }
@@ -968,6 +995,7 @@ extension PlayerViewModel {
         // The viewer's Play Now that does load the next title ends a hold
         // now, so the title is announced to a Prism group as playing.
         VividPlaybackHold.shared.acceptViewerStart(startOrigin)
+        noteNextTitle(startOrigin)
         let request = nextEpisodeLoadRequest(contentId: contentId, offlineDownloadId: offlineDownloadId)
         // The presenter's artwork hints describe the item it opened, so the
         // next episode fetches its own.

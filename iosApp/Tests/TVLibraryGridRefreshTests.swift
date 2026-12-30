@@ -65,6 +65,77 @@ final class TVLibraryGridRefreshTests: XCTestCase {
         opened = nil
     }
 
+    /// Titles marked while Unwatched is on leave the server's list, so the
+    /// next page starts that much earlier instead of skipping as many.
+    func testMarkingTitlesUnderAWatchedFilterDoesntSkipAny() async throws {
+        let id = library(990_131)
+        func page(_ ids: [String], hasMore: Bool) throws -> CatalogResponse {
+            let state = #""user_state":{"played":false,"is_favorite":false,"in_watchlist":false}"#
+            let items = ids.map { #"{"content_id":"\#($0)","type":"movie","title":"\#($0)",\#(state)}"# }
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            return try decoder.decode(CatalogResponse.self, from: Data(
+                #"{"items":[\#(items.joined(separator: ","))],"has_more":\#(hasMore)}"#.utf8))
+        }
+        let first = try page(["a", "b", "c"], hasMore: true), next = try page(["c", "d"], hasMore: false)
+        var offsets: [String] = []
+        let model = TVLibraryGridViewModel(libraryId: id, libraryType: "movies") { query in
+            offsets.append(query["offset"] ?? "")
+            return query["offset"] == "0" ? first : next
+        }
+        var unwatched = CatalogFilterState.none
+        unwatched.watchStatus = .unwatched
+        await model.applyFilter(unwatched)
+        model.apply(TVTitleStateChange(contentId: "a", played: true))
+        model.apply(TVTitleStateChange(contentId: "b", played: true))
+        model.apply(TVTitleStateChange(contentId: "b", played: false))
+        await model.loadMoreIfNeeded()
+        XCTAssertEqual(offsets, ["0", "2"], "only a, which stayed marked, has left")
+        XCTAssertEqual(model.items.map(\.contentId), ["a", "b", "c", "d"], "and a repeat shows once")
+    }
+
+    /// A mark saved while page 1 is read again, or while the next page is on
+    /// its way, still moves where the next page starts.
+    func testATitleMarkedWhileAPageLoadsDoesntSkipOne() async throws {
+        func page(_ ids: [String], hasMore: Bool) throws -> CatalogResponse {
+            let state = #""user_state":{"played":false,"is_favorite":false,"in_watchlist":false}"#
+            let items = ids.map { #"{"content_id":"\#($0)","type":"movie","title":"\#($0)",\#(state)}"# }
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            return try decoder.decode(CatalogResponse.self, from: Data(
+                #"{"items":[\#(items.joined(separator: ","))],"has_more":\#(hasMore)}"#.utf8))
+        }
+        let first = try page(["a", "b", "c"], hasMore: true), next = try page(["c", "d"], hasMore: false)
+        for (index, status) in [CatalogFilterState.WatchStatus.unwatched, .inProgress].enumerated() {
+            for marksDuringRefresh in [true, false] {
+                let id = library(990_132 + index * 2 + (marksDuringRefresh ? 0 : 1))
+                var offsets: [String] = []
+                var marked: TVLibraryGridViewModel?
+                let model = TVLibraryGridViewModel(libraryId: id, libraryType: "movies") { query in
+                    let offset = query["offset"] ?? ""
+                    offsets.append(offset)
+                    if marksDuringRefresh == (offset == "0") {
+                        marked?.apply(TVTitleStateChange(contentId: "a", played: true))
+                    }
+                    return offset == "0" ? first : next
+                }
+                var filter = CatalogFilterState.none
+                filter.watchStatus = status
+                await model.applyFilter(filter)
+                offsets = []
+                marked = model
+                if marksDuringRefresh { await model.refreshFirstPage() }
+                await model.loadMoreIfNeeded()
+                marked = nil
+                let label = "\(status), during refresh: \(marksDuringRefresh)"
+                XCTAssertEqual(offsets, marksDuringRefresh ? ["0", "2"] : ["3", "2"], label)
+                XCTAssertEqual(model.items.map(\.contentId), ["a", "b", "c", "d"], label)
+                XCTAssertEqual(model.items.first?.userState?.played, true, label)
+                XCTAssertFalse(model.isLoading, label)
+            }
+        }
+    }
+
     func testReopenedGridShowsNewTitlesAndPagesFromTheFreshSnapshot() async throws {
         let id = library(990_101)
         await seedCache(libraryId: id, try page(["a", "b"], snapshot: "old", hasMore: true))

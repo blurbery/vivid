@@ -27,9 +27,8 @@ extension DownloadManager {
             let data = try? Data(contentsOf: resumeURL)
             DownloadEngine.Disk.remove(resumeURL)
             record.resumeDataFilename = nil
-            if let data, !data.isEmpty, let task = resumeTransfer(from: data, forRecord: id) {
+            if let data, !data.isEmpty, resumeTransfer(from: data, for: &record) {
                 // A resumed transfer reports nothing and holds no background time.
-                record.taskIdentifier = task
                 record.localStatus = .downloading
                 file.records[id] = record
                 persist()
@@ -43,19 +42,21 @@ extension DownloadManager {
         launchPreparation(id)
     }
 
-    /// Continues a transfer from its resume data. Nil when the saved request
+    /// Continues a transfer from its resume data. False when the saved request
     /// allows mobile data and Download over Wi-Fi only is now on: the
     /// download then starts again with a request made under the setting.
-    private func resumeTransfer(from data: Data, forRecord id: String) -> Int? {
+    private func resumeTransfer(from data: Data, for record: inout DownloadRecord) -> Bool {
         let resumed = transfers.resume(
-            from: data, description: transferTag(forRecord: id), allowsCellular: transfersMayUseCellular()
+            from: data, description: transferTag(forRecord: record.id), allowsCellular: mayUseMobileData(record)
         )
         switch resumed {
-        case let .started(task):
-            return task
+        case let .started(task, isWiFiOnly):
+            record.taskIdentifier = task
+            record.isWiFiOnlyTransfer = isWiFiOnly
+            return true
         case let .refused(task):
             intentionalCancels.insert(task)
-            return nil
+            return false
         }
     }
 
@@ -111,10 +112,13 @@ extension DownloadManager {
             guard let url = await VividAPI.shared.downloadFileURL(downloadId: id, auth: identity) else {
                 throw DownloadError.fileURLUnavailable
             }
+            guard isCurrent(), let asked = file.records[id] else { return }
+            let allowsMobileData = mayUseMobileData(asked)
             let request = try await DownloadEngine.TransferRequest.make(
-                url: url, allowsCellular: transfersMayUseCellular(), expected: identity
+                url: url, allowsCellular: allowsMobileData, expected: identity
             )
             guard isCurrent(), var record = file.records[id] else { return }
+            record.isWiFiOnlyTransfer = !allowsMobileData
             record.taskIdentifier = transfers.start(request, description: transferTag(forRecord: id))
             record.localStatus = .downloading
             file.records[id] = record
@@ -526,8 +530,7 @@ extension DownloadManager {
         let saved = record.resumeDataFilename.flatMap { fileURL(named: $0, forRecord: id) }
         record.resumeDataFilename = nil
         defer { if let saved { DownloadEngine.Disk.remove(saved) } }
-        if let data = retry.resumeData, let task = resumeTransfer(from: data, forRecord: id) {
-            record.taskIdentifier = task
+        if let data = retry.resumeData, resumeTransfer(from: data, for: &record) {
             record.localStatus = .downloading
             file.records[id] = record
             persist()

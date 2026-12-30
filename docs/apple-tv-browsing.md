@@ -151,6 +151,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   The owner later approved the wide picture with the text under it, the recess shading and the depth effects, after trying them on an Apple TV.
   The owner accepted the native focus conversion on Apple TV at `00177cf`.
 - Selecting a slide opens its page.
+- Play/Pause starts what the title's poster would: it resumes a film or episode, or plays a series' next episode, and rotation holds until the player opens.
   An episode with a known series and season opens its series directly on that episode, the same as its Continue Watching card, so the page doesn't open the episode first and then swap to the series.
   While the series loads, its page shows the background the card was showing: the series background, or on Silo the one Vivid looked up.
   On Emby that's the episode's backdrop, which is the series background unless the episode has one of its own.
@@ -437,7 +438,7 @@ One white highlight glides from tab to tab, the symbol fades out before the name
 Choosing a different tab closes the bar around it over 0.16 seconds and opens the page 0.19 seconds after the press, so the close doesn't stutter while the page is built; with Reduce Motion the page opens at once.
 VoiceOver reads every tab's name.
 Focusing a tab gives that individual control a lift.
-The avatar opens Settings directly.
+The avatar opens Settings directly, and holding Select on it opens Who's watching when more than one profile is saved.
 Root pages have no separate Vivid logo in the top-left corner.
 The notch is dark glass with sides that flare out slightly where they meet the top edge, rounded bottom corners and a thin white outline along its sides and bottom that fades out into the top edge, so the notch grows out of the edge.
 The selected or focused pill is a white outline with a faint fill rather than a solid white pill, and that one highlight glides between Search, the tabs and the avatar.
@@ -496,7 +497,7 @@ An earlier version disabled the grid and sub-tabs while the row had focus and mo
 Below its library row, Library has Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists sub-tabs, with no Sort control.
 Each sub-tab has an independent native A–Z menu; choosing All restores the unfiltered list.
 Collections has A–Z too: a name is filed by the same sort key that orders the grid, so a leading The, A or An is ignored, and "#" takes names that don't start with A to Z.
-Watchlist and Favourites also have a native Filter menu left of A–Z (Show, Original Language and Anime), and Silo Collections has one in the same place (Source; Emby and Jellyfin have none), as described in [App Design](app-design.md).
+Watchlist and Favourites also have a native Filter menu left of A–Z (Show, Original Language and Anime, and Unwatched on Watchlist), and Silo Collections has one in the same place (Source; Emby and Jellyfin have none), as described in [App Design](app-design.md).
 Each sub-tab keeps its own filter and shows "Filter · n" when filters are on.
 Coming back from a title refreshes Watchlist, Favourites, a collection or a playlist as far as you had scrolled, behind the posters already showing, so you keep your place (see [Watchlist and Favourites](server-connections.md#watchlist-and-favourites)).
 Holding a poster on Watchlist or Favourites and removing it from that list takes it out of the grid once the server has saved the change.
@@ -505,6 +506,7 @@ A collection or playlist the server says isn't there or isn't allowed clears ins
 When Watchlist or Favourites has nothing to show and a filter or an A–Z letter is chosen, it says "No titles match these filters"; with neither, it says "Your watchlist is empty" or "Your favourites are empty".
 Playlists, only on Emby and Jellyfin, shows the server's video playlists on the Collections cards in one Playlists group, A to Z, skipping a leading The, A or An, with A–Z and no Filter; audio playlists are left out.
 Selecting one opens the collection page with the playlist's titles in its own order.
+Play sits at the end of the count line above a collection's or playlist's titles; the first poster still takes focus when the page opens.
 Empty, it says "No playlists yet", or "No playlists match these filters" with a letter chosen.
 Silo has no video playlists, so it has no Playlists sub-tab, and an Apple TV left on Playlists from an Emby or Jellyfin account goes back to Watchlist.
 Entering Library lands on the library row, on the library that last had focus or else the first; coming back from a library page leaves focus where the navigation stack restores it.
@@ -536,6 +538,7 @@ Its posters are 220 by 330 points in the rails and seven across in a day's relea
 The Calendar pill opens a month view of the page's window: on Upcoming, choosing a day with a dot scrolls to it; on Trending, it marks and shows the coming titles the filter shows for that day, with Show all to go back.
 
 Search uses seven posters across the available safe-area width, without the previous extra horizontal insets or width cap.
+Collections, playlists, studios and networks whose names match come first, in one row on Library's Collections cards and Home's logo tiles.
 Above the grid, under the Top Results, Movies and Series tabs, a [People row](server-connections.md#people) shows the cast and crew whose names match, on the Cast & Crew rail's portrait cards under the same heading style, and choosing one opens their person page.
 The row is its own focus section, meant so that Down from the tabs lands on its first person, Down again reaches the grid, and Up goes back the same way (see [Apple TV Focus](apple-tv-focus.md)).
 Search leaves the row out when nobody matches.
@@ -546,8 +549,12 @@ My Requests shows the user's requests seven across as the same cards with a stat
 Its grid uses the native focus graph, as the request results do.
 A requestable title's page is built from the native movie and series page's parts: the backdrop behind the page, the title pinned in the top-left corner (its logo from TMDb, through the relay, when it has one, and text until that arrives or when there is none), the poster, the heading (Movie, or Series and its number of seasons, then up to two genres and the age rating), the synopsis, which opens the full description, a credit line (Directed by for a movie, Starring for a series), and the technical row with the year, a movie's running time and the TMDb score.
 The request button stands where Play goes and is the Play button itself, kept wide and widened further when its title is longer than Play's label; its symbol and title follow the request's state as on iPhone and iPad.
-It dims while the page checks or sends a request, and when the source rules out every season of a series.
-Select does something only on Request Movie or Request Series, and only while the button isn't dimmed.
+It dims while the page checks or sends a request, when the source rules out every season of a series, and when no season is chosen.
+On the button, Select does something only on Request Movie or Request Series, and only while it isn't dimmed.
+A series whose source lists more than one season shows them in a row under the button while it can be requested, in the season page's chips, and the poster, text and button sit 60 points higher to make room.
+They all start chosen, and Select leaves one out or puts it back.
+A plus marks a season the request will ask for, a tick one in the library and a clock one already requested; the last two are dimmed and ignore Select, as does a season Seerr has only part of, which has no mark.
+VoiceOver says why a season can't be chosen, and “Unavailable” for one Seerr has only part of.
 Moving down scrolls the hero away to a Cast & Crew rail with the cast, and the director, then writers and a series' creators ahead of it once a source sends their photos; selecting a card does nothing, because a request source doesn't say who a person is in the library.
 Crew show there only when the source sends their photos, which neither does yet, and a title whose people all come without photos has no rail.
 A series page was checked in the Apple TV simulator on tvOS 27.2 with a Silo account, for a series already requested: the page's layout, the request button taking focus as it opens, Down to the Cast & Crew rail, Up back to the button and Menu back to Search.
@@ -1011,6 +1018,7 @@ Uncached data still requires a server response.
 Play/Pause on a series poster starts the episode the series page's Play would, with the same file, edition and resume point, and so does Play Next Episode at the top of the poster's hold menu.
 It works in Home's rows and their See All pages, the Library, library, collection, playlist, person and Search grids, and on studio and network pages.
 More Like This, a movie's collection rail and another profile's search results don't offer it.
+Holding a More Like This poster opens Mark as Watched for a film, Favourites and Watchlist; no watched tick is drawn on it.
 The season list, the episodes and the file details are read from the server at the press, so an episode watched elsewhere isn't offered again.
 If that takes longer than 0.3 seconds, the poster dims and shows the loading dots until the player opens.
 Another press while it waits does nothing.

@@ -35,7 +35,10 @@ extension PlayerViewModel {
             currentTime: { [weak self] in self?.currentTime ?? 0 },
             // Remote positions are on the source axis published here, and go
             // through the view model so a bounded Silo transport can replan.
-            seek: { [weak self] seconds in self?.seekTo(seconds: seconds) },
+            seek: { [weak self] seconds in
+                self?.noteViewer()
+                self?.seekTo(seconds: seconds)
+            },
             // A command answered `.success` while the controller has no load
             // reports work the system will never see happen.
             hasActiveLoad: { [weak self] in
@@ -65,6 +68,7 @@ extension PlayerViewModel {
     /// Bluetooth accessory is the viewer's own, so it ends a hold. The skip
     /// and position commands only seek, which never starts playback.
     func handleNowPlayingPlay() {
+        noteViewer()
         #if os(tvOS)
         if playFromChosenTime() { return }
         #endif
@@ -90,6 +94,7 @@ extension PlayerViewModel {
 
     /// Only ever pauses, even while a time is being chosen.
     private func handleNowPlayingPause() {
+        noteViewer()
         vividPlaybackController.pause()
         prismNote(.pause)
         #if os(tvOS)

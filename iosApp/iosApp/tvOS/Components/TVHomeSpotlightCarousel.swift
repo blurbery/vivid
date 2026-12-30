@@ -14,6 +14,9 @@ struct TVHomeSpotlightCarousel: View {
     private var focus: FocusState<Int?>.Binding { $focusedPosition }
     let onPositionChange: (Int) -> Void
     let onSelect: (TVHomeSpotlightSlide, Int) -> Void
+    /// Play/Pause on a card. `open` opens the card as Select does, for a
+    /// series that turns out to have nothing to play.
+    let onPlay: (_ slide: TVHomeSpotlightSlide, _ open: @escaping () -> Void) -> Void
 
     /// The space either side of the centred card.
     nonisolated private static let sideMargin: CGFloat = 60
@@ -138,6 +141,10 @@ struct TVHomeSpotlightCarousel: View {
     /// Whether the press being held for opened a page, so only its flight
     /// back releases the hold.
     @State private var holdOpenedPage = false
+    /// The title Play/Pause was pressed on, while its player is on the way.
+    /// The carousel stays on it: finding a series' episode can take a moment,
+    /// and moving focus would cancel that.
+    @State private var playingID: String?
     @State private var isOnScreen = false
     @State private var initialCardPresented = false
     @State private var centredPosition: Int?
@@ -160,7 +167,8 @@ struct TVHomeSpotlightCarousel: View {
         onPositionChange: @escaping (Int) -> Void,
         onFocusChange: @escaping (Bool) -> Void,
         onEnterFirstRow: @escaping () -> Void,
-        onSelect: @escaping (TVHomeSpotlightSlide, Int) -> Void
+        onSelect: @escaping (TVHomeSpotlightSlide, Int) -> Void,
+        onPlay: @escaping (_ slide: TVHomeSpotlightSlide, _ open: @escaping () -> Void) -> Void
     ) {
         self.ambience = ambience
         self.slides = slides
@@ -171,6 +179,7 @@ struct TVHomeSpotlightCarousel: View {
         let startPosition = initialPosition
         self.onPositionChange = onPositionChange
         self.onSelect = onSelect
+        self.onPlay = onPlay
         _visualPosition = State(initialValue: startPosition)
         _scrollPosition = State(initialValue: ScrollPosition(id: startPosition, anchor: .center))
         let span = max(1, slides.count * 3)
@@ -193,7 +202,7 @@ struct TVHomeSpotlightCarousel: View {
             && !TVLoginPreparation.shared.isPresented
     }
     private var canRotate: Bool {
-        initialCardPresented && homeIsOpen && !holdsForSelection && isOnScreen && slides.count > 1 && !scrollIsMoving
+        initialCardPresented && homeIsOpen && !holdsForSelection && playingID == nil && isOnScreen && slides.count > 1 && !scrollIsMoving
             && !ambience.recessed
             && !voiceOverEnabled && centredPosition == visualPosition
             && readyPositions[visualPosition] == slide(at: visualPosition).id
@@ -303,6 +312,7 @@ struct TVHomeSpotlightCarousel: View {
                             }
                             .buttonStyle(TVSpotlightButtonStyle())
                             .focused(focus, equals: position)
+                            .onPlayPauseCommand { playCard(slide, at: position) }
                             .onGeometryChange(for: Bool.self) { [carouselSpace] proxy in
                                 let frame = proxy.frame(in: .named(carouselSpace))
                                 return abs(frame.midX - geometry.size.width / 2) <= 2
@@ -379,6 +389,8 @@ struct TVHomeSpotlightCarousel: View {
         }
         .onChange(of: focusedPosition) { previous, position in
             alignmentAttempted = false
+            // Moving off the card gives up its Play, as on a poster.
+            stopWaitingToPlay()
             if (previous != nil) != (position != nil) { onFocusChange(position != nil) }
             if let position, position != visualPosition {
                 automaticAdvanceInFlight = false
@@ -394,6 +406,7 @@ struct TVHomeSpotlightCarousel: View {
         .onDisappear {
             if ambience.sliding { ambience.sliding = false }
             isOnScreen = false
+            stopWaitingToPlay()
             pauseCycle()
             onFocusChange(false)
             automaticAdvanceInFlight = false
@@ -426,6 +439,14 @@ struct TVHomeSpotlightCarousel: View {
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             if homeIsOpen, !holdOpenedPage { holdsForSelection = false }
         }
+        .task(id: playingID) {
+            // Until the player opens, or the wait for a series ends.
+            guard let playingID else { return }
+            repeat {
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            } while TVSeriesPosterPlay.shared.waitingID == playingID
+            self.playingID = nil
+        }
         .onChange(of: canRotate, initial: true) { _, running in
             if running {
                 if cycleResumedAt == nil { cycleResumedAt = Date() }
@@ -442,6 +463,8 @@ struct TVHomeSpotlightCarousel: View {
         .onChange(of: slides.map(\.id)) { _, ids in
             pendingPosition = nil
             readyPositions = readyPositions.filter { ids.contains($0.value) }
+            // A refresh can put another title on the card.
+            if let playingID, slides.isEmpty || slide(at: visualPosition).id != playingID { stopWaitingToPlay() }
         }
         // Slides can come from rows Home hides, so look up their series
         // backgrounds here as well as in the rows.
@@ -485,21 +508,43 @@ struct TVHomeSpotlightCarousel: View {
     /// to the next card snaps back to the pressed one without animation, so
     /// the zoom leaves from and returns to the card that was chosen.
     private func selectCard(_ slide: TVHomeSpotlightSlide, at position: Int) {
+        stopWaitingToPlay()
         holdsForSelection = true
+        settle(on: position)
+        onSelect(slide, position)
+    }
+
+    /// Play/Pause does what it does on the title's poster. The card holds
+    /// still as it does for Select, and nothing drawn changes.
+    private func playCard(_ slide: TVHomeSpotlightSlide, at position: Int) {
+        let type = slide.item.type
+        guard VividMediaType.isSeries(type) || VividMediaType.isDirectlyPlayable(type) else { return }
+        playingID = slide.id
+        settle(on: position)
+        onPlay(slide) { selectCard(slide, at: position) }
+    }
+
+    private func stopWaitingToPlay() {
+        guard let playingID else { return }
+        TVSeriesPosterPlay.shared.cancel(playingID)
+        self.playingID = nil
+    }
+
+    /// Keeps the carousel on the pressed card, back from a slide already on
+    /// its way to the next one.
+    private func settle(on position: Int) {
         pendingPosition = nil
         // The card gets its full six seconds once Home is back.
         cycleElapsed = 0
         cycleResumedAt = nil
-        if visualPosition != position {
-            automaticAdvanceInFlight = false
-            selectPosition(position)
-            var snap = Transaction(animation: nil)
-            snap.disablesAnimations = true
-            withTransaction(snap) {
-                scrollPosition.scrollTo(id: position, anchor: .center)
-            }
+        guard visualPosition != position else { return }
+        automaticAdvanceInFlight = false
+        selectPosition(position)
+        var snap = Transaction(animation: nil)
+        snap.disablesAnimations = true
+        withTransaction(snap) {
+            scrollPosition.scrollTo(id: position, anchor: .center)
         }
-        onSelect(slide, position)
     }
 
     private func selectPosition(_ position: Int) {

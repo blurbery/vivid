@@ -67,6 +67,9 @@ struct PhoneStudioNetworkPage: View {
     /// and again whenever the brand's list changes.
     @State private var all: [BrowseItem] = []
     @State private var filtered: [BrowseItem] = []
+    /// When the saved library was read. It can be a day old, so a mark made
+    /// since is added to its titles.
+    @State private var readAt: Date?
     @Environment(AppRouter.self) private var router
     @Environment(\.duoSideStrip) private var duoSideStrip
 
@@ -113,8 +116,13 @@ struct PhoneStudioNetworkPage: View {
         .task(id: store.libraryGridKey(for: brandId)) {
             let titles = await store.libraryTitles(for: brandId)
             guard !Task.isCancelled else { return }
-            all = titles
-            filtered = filter.apply(to: titles)
+            readAt = store.libraryReadAt
+            all = titles.map { title in
+                var title = title
+                title.userState = CardWatchedMarks.shared.state(of: title, readAt: readAt)
+                return title
+            }
+            filtered = filter.apply(to: all)
         }
         .onChange(of: filter) { _, newFilter in
             filtered = newFilter.apply(to: all)
@@ -175,9 +183,10 @@ struct PhoneStudioNetworkPage: View {
                             posterUrl: item.posterUrl ?? "",
                             thumbhash: item.posterThumbhash,
                             year: item.year,
-                            userState: item.userState,
+                            userState: CardWatchedMarks.shared.state(of: item, readAt: readAt),
                             action: { router.navigate(to: .itemDetail(browseItem: item)) },
                             contentId: item.contentId,
+                            mediaType: item.type,
                             cardWidthOverride: HomeFeedMetrics.posterWidth,
                             liveSource: .series(type: item.type, id: item.contentId)
                         )

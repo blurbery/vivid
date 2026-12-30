@@ -110,6 +110,8 @@ final class VividPlaybackController {
     var onControllerEvent: ((ControllerEvent) -> Void)?
     /// A Play was accepted, before any restore or reload it has to wait for.
     var onPlayRequested: (() -> Void)?
+    /// Play or Pause in the Picture in Picture window.
+    var onPictureInPictureTransport: (() -> Void)?
     /// Automatic Subtitles on iOS 26 switches captions on without any API
     /// that reports it; the engine passing the request along is the only
     /// sign. By then the engine has dropped its own rendition, so the answer
@@ -1187,6 +1189,7 @@ final class VividPlaybackController {
     /// Lucid's: the receiver starts playing, as the viewer asked. There's no
     /// Picture in Picture window then, so its Pause can't be mistaken for it.
     private func windowTransportRequested(playing: Bool) {
+        if engine.pictureInPictureActive { onPictureInPictureTransport?() }
         if playing {
             play(endingHoldBy: "window_play")
         } else if airPlayHandOffOwnsOutputRoute, !isAirPlayHandOffEngaged, !engine.pictureInPictureActive {

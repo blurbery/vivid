@@ -256,7 +256,8 @@ struct PlayerView: View {
     var foregroundLayer: some View {
         ZStack(alignment: .top) {
             if let error = player.error {
-                PlaybackFailurePanel(error: error, onRetry: player.retry, onBack: closePlayer)
+                PlaybackFailurePanel(error: error, isLongPause: player.endedByLongPause,
+                                     onRetry: player.retry, onBack: closePlayer)
             } else {
                 #if os(iOS)
                 MobilePlayerVoiceOverSurface(viewModel: player, isHalfFolded: duoTabletop != nil)

@@ -37,6 +37,7 @@ extension PlayerViewModel {
                 }
             case .paused:
                 updateQualityFallback(buffering: false)
+                noteReceiverPause(epoch: scopedEvent.epoch)
                 isPlaying = false
                 pushNowPlayingSnapshot()
                 // Paused from the Lock Screen or Picture in Picture: Vivid is
@@ -414,8 +415,9 @@ extension PlayerViewModel {
         )
         hideControlsTask?.cancel()
         #if os(iOS)
-        // Controls shown with VoiceOver while the title opened stay up.
-        let keepsControls = showControls && voiceOverHoldsControls && isVoiceOverRunning()
+        // Controls shown with VoiceOver or Switch Control while the title
+        // opened stay up.
+        let keepsControls = showControls && voiceOverHoldsControls && screenIsSteppedThrough
         #else
         let keepsControls = false
         #endif

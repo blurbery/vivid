@@ -50,6 +50,9 @@ Renaming code symbols is separate implementation work.
 
 - Keep the content, selected action and current focus easy to distinguish.
 - Use charcoal and black where appropriate, with readable foreground contrast.
+- With Increase Contrast on in the device's Accessibility settings, facts, credits and synopses step up from 50, 60 and 72% to 80, 85 and 92%, and change as the setting does.
+  Nothing else changes, and with it off nothing does.
+  The player's own text and other labels with an opacity of their own don't follow it yet.
   Vivid's approved silver logo works on light and dark backgrounds.
 - Settings > General > Language is the first row on iPhone, iPad and Apple TV, and Apple TV's General page opens on it.
   It offers System and the seven supported languages, each named in its own language, and takes effect after Vivid is reopened.
@@ -111,6 +114,7 @@ Only Artwork Only hides an episode's season and episode line, and rows holding a
 Search keeps seven columns across the safe-area width with reduced spacing below its result tabs.
 While its field is empty, [recent searches](server-connections.md#recent-searches) show as a row of chips and a bin above the tabs, just under the keyboard's divider line.
 Once something is typed, people whose names match show in a [People row](server-connections.md#people) between the tabs and the results, on the same portrait cards and heading style as a title's Cast & Crew rail.
+Collections, playlists, studios and networks whose names match show in [their own row](server-connections.md#collections-playlists-and-studios) above it.
 Every Apple TV poster grid (Search and its Available to request results, the Library tab, library pages, collection and Studios & Networks pages, the Collections tab and Calendar's day view) shows seven posters across, each about 217 by 326 points.
 Home's poster rows and the rails that match them (the Collections row, More Like This, collection rails, Studios & Networks rails and Calendar's Trending rails) show posters 220 by 330 points, and a person's filmography shows seven posters across like the other grids.
 Cast & Crew photos are 180 by 270 points.
@@ -143,7 +147,7 @@ While a transfer runs or is paused, it widens into a small capsule with a progre
 A series, season or series episode page shows the arrow, a filled arrow circle while the series is monitored and the arc while any of its episodes are downloading.
 Tapping, the long press for Download Options, the menus for a running, saved or failed download and the series sheet all work as they did in the row.
 "Download started" and "Couldn't start download" show under the button for two seconds.
-On Silo, a title opened from a shared link can offer Where to Watch, a glass panel over its artwork: this device first, then each Apple TV by name, dimmed while it plays something, laid out as the Download Options sheet is, with its glass X, grouped card and round tick (blurbery's decision, 27 December 2026).
+On Silo, a title opened from a shared link, or Play on… in the menu that opens when Play is held, can offer Where to Watch, a glass panel over its artwork: this device first, then each Apple TV by name, dimmed while it plays something, laid out as the Download Options sheet is, with its glass X, grouped card and round tick (blurbery's decision, 27 December 2026).
 The panel is the whole width at the bottom on iPhone and on the Duo's closed screen, where it sits below the side strip's controls, and a centred card where there's more room.
 A title started from a phone shows a small glass "From your iPhone" capsule in the Apple TV player's top corner for six seconds.
 Episode resume progress sits inside the native artwork button and moves with its focus effect.
@@ -179,6 +183,7 @@ The bounce travels equally above and below the centre line, and Reduce Motion ke
 Downloads and the episode picker place their loading captions below the centred dots.
 
 On Home and Calendar, pulling down 90 points shows four dots in a glass pill centred across the screen.
+Home keeps its place when you open another tab and come back in the same session, and starts at the top for another profile or server.
 On supported devices, a selection tick marks the threshold and a firmer tap confirms that releasing started the refresh.
 Ease the pull back to less than 90 points before letting go to cancel.
 Calendar refreshes the selected page, Upcoming or Trending.
@@ -197,7 +202,7 @@ The mobile app shares the TV feature owners, with touch layouts.
 Home, Library, Downloads and Settings use the black canvas.
 Movie and series details retain their original artwork-colour and glass surfaces.
 Browsing cards use Home’s title size with left-aligned titles and years directly underneath the rendered title, without reserving an empty second title line at the default text size (see [Text size](#text-size)).
-The shared Captions setting offers Title & Year (the default), Title Only and Artwork Only across Home, Search, Library and library pages; episode cards retain episode information instead of a year, including with Title Only.
+The shared Poster Titles setting offers Title & Year (the default), Title Only and Artwork Only across Home, Search, Library and library pages; episode cards retain episode information instead of a year, including with Title Only.
 Artwork Only hides it, except that Continue Watching stills, and Next Up stills on Emby and Jellyfin, always keep their series title and episode line.
 More Like This, a movie's collection row, Available to request, My Requests and the Collections and Playlists tabs follow the same setting.
 The Downloads page uses glass storage and transfer cards, live byte and speed progress, and locally fetched movie or main-series posters.
@@ -228,8 +233,13 @@ Text that uses an iOS text style, such as the Settings forms, keeps the system's
 The tab bar is one continuous glass capsule in the bottom trailing corner on iPhone and iPad, in both iPad orientations: 20 points in from the trailing edge and centred 48 points above the bottom of the screen.
 It rests minimised, showing only Search and the current tab's symbol in a round white highlight.
 Tapping that symbol opens the bar towards the leading edge to Search, every tab and the profile, in that order; picking a tab, Search or the profile (which opens Settings) minimises it again, as does opening a page, a title, the player or one of the tab's own sheets.
+With more than one saved profile, touching and holding the profile lists them in a native menu, with the current one ticked.
+Choosing another switches to it, after its PIN if it has one, and a signed-out profile opens its account page.
+VoiceOver offers the same switches as actions on the profile.
+Its PIN pad covers the tabs as Settings does, so Live's preview stops, and a link that opens a title or a video closes it.
 Minimised, the symbol carries a VoiceOver hint that it shows all tabs and the profile.
 The tabs and Search are symbols and the profile is its picture, so at the larger accessibility text sizes touching and holding one shows its name in the Large Content Viewer, as the system tab bar does.
+With more than one saved profile, touching and holding the profile opens its menu instead.
 The open bar keeps a 20-point margin at both ends, so in a window too narrow for it the tabs tighten instead of touching the edge.
 It floats over the page and stays put while scrolling, so Search and Settings can be opened from anywhere on a page, and closing them shows the page where it was left.
 Home pauses the Spotlight timer and progress dot while Search, Settings or the player covers it.
@@ -265,13 +275,13 @@ Closing Search hides the keyboard as the page starts to slide down.
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as chips with a bin at the top of the page, wrapping onto as many centred lines as they need on iPhone, iPhone Duo and iPad, where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 People whose names match show in a [People row](server-connections.md#people) above the results, under the type tabs, on the same cards and heading as a title's Cast & Crew rail, and a person opens their person page inside Search.
+Collections, playlists, studios and networks whose names match show in [their own row](server-connections.md#collections-playlists-and-studios) above it.
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
 The request button is the page's Play button, so it has the same glass, with its own rounded shape in iPad's hero, where a library page's Play is a capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
 It fills the width on a narrow page and is as wide as its title on a wide one.
 A press within a second of the page opening is ignored on every platform, so the double tap or second Select that opened the page doesn't send a request; that guard hasn't been tried on screen.
 A series whose source lists more than one season shows them under the button as chips (S1, S2 and so on) while it can be requested: they all start chosen, tapping one leaves it out, and a season the library already has whole, or one already requested, can't be chosen.
-On Seerr, on iPhone and iPad, a series whose open request covers only some seasons keeps the request button, so the rest can be asked for; that hasn't been tried against a Seerr server.
-Apple TV, which has no season choice, shows that open request's state.
+On Seerr, a series whose open request covers only some seasons keeps the request button, so the rest can be asked for; that hasn't been tried against a Seerr server.
 A season Seerr reports as pending or processing counts as requested, and a blocked one can't be chosen.
 When the source rules every listed season out, the button is disabled, since a request would ask for nothing.
 A series the library has only part of keeps the request button and its season chips while a season can still be requested, on Silo as on Seerr.
@@ -279,7 +289,7 @@ Each chip is glass, white while chosen, with a mark after the number: a plus on 
 They wrap onto as many centred lines as they need, so none is off screen.
 With every season chosen and none already requested, the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.
 On Seerr only a season it has none of can be chosen, because Seerr drops a season it has in part from a request; such a season has no mark.
-Apple TV's page doesn't offer the choice yet: it requests the whole series, or the rest of one with a season already requested, and its button is dimmed when the source rules every season out.
+Apple TV's page offers the same choice in a row of chips under its button (see [Apple TV Browsing](apple-tv-browsing.md)).
 The rail lists the cast, with the director, then writers and a series' creators ahead of it once a source sends their photos; Silo's own requests send the cast, and the director and creators as names, and Seerr sends writers' names as well.
 The cards there aren't buttons, because a request source doesn't say who a person is in the library.
 Crew show only when the source sends their photos, which neither does yet, so the rail is the cast for now, and a title whose people all come without photos, such as a long-running series Silo sends no cast for, has no rail; a cast member without a photo among others shows the placeholder.
@@ -343,13 +353,17 @@ The row's order is saved per server and profile and syncs through iCloud with th
 Other devices pick it up on their next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
 Below the row, the page switches in place between Watchlist, Favourites, Collections and Playlists.
 Watchlist and Favourites combine movies and series in one view without Movie or Series pills.
+On Emby and Jellyfin, Watchlist shows the title added last first, then titles with no saved date, A to Z; Silo keeps its own order.
 On iPhone and iPad their cards show the title and year in the same style as Home's posters.
-A Filter menu narrows either list: Show (All, Movies or Series), Original Language (one at a time, Silo only because Emby and Jellyfin do not report it) and Anime (Show everything, Only anime or Hide anime).
+A Filter menu narrows either list: Show (All, Movies or Series), Original Language (one at a time, Silo only because Emby and Jellyfin do not report it) and Anime (Show everything, Only anime or Hide anime), and Watchlist adds Unwatched.
 Show, Original Language and A–Z are sent to the server.
 Anime is matched on the device from titles in libraries whose name includes "Anime", the Anime genre, or Japanese animation where the server reports the original language, so an Anime filter loads the whole list.
+Unwatched goes by the watched tick on the posters, so it loads the whole list too, and a title whose watched state the server doesn't send stays.
 On Apple TV the Filter menu sits beside A–Z in the sub-tab row; on iPhone and iPad it is a round button beside the sub-tabs, with A–Z inside the menu.
 On iPhone and iPad the button is always offered, because every list has at least the A–Z choice.
 Each list keeps its own filter.
+On iPhone and iPad, Library keeps its list and filters, and Calendar keeps Upcoming or Trending, while another tab is open.
+They last until Vivid closes or the profile or server changes, and aren't saved.
 On Apple TV, an empty Watchlist or Favourites with a filter or an A–Z letter chosen says "No titles match these filters" (see [Apple TV Browsing](apple-tv-browsing.md)).
 On iPhone and iPad it says the same, and an empty Collections or Playlists with a filter says "No collections match these filters" or "No playlists match these filters"; each offers a Clear filters button under the text, which does what Clear filters in the Filter menu does.
 On Silo, Collections has its own Filter menu with Source, matched on the device: All, Server (collections set up on the server), Shared (personal collections other profiles share into a library) or Mine (this profile's own).
@@ -372,12 +386,15 @@ A library added on the server shows its collections once the row has it, for exa
 Pulling Collections down to refresh also asks for the library list, so it finds a new library straight away; that refresh gives the row new artwork links, so its artwork loads again then.
 On Apple TV, iPhone and iPad, Library also has Playlists after Collections on Emby and Jellyfin.
 Playlists shows the server's video playlists on the Collections cards, A to Z, with A–Z and no Filter, and a playlist opens on the collection page with its titles in the playlist's order.
+A collection's or playlist's page has Play at the end of its count line, which starts the first title you haven't watched and queues the rest (see [Playback queue](playback/README.md#playback-queue)).
 An episode in a playlist shows its series' poster and title and its "S1 E2 · Title" line in the year's place, and opening it opens the episode.
 Silo has no video playlists, so it has no Playlists tab, and a device left on Playlists from an Emby or Jellyfin account goes back to Watchlist.
 On iPhone and iPad, an empty Playlists says "No playlists".
 See [Playlists](server-connections.md#playlists) for what each server is asked.
 Recommendations are not a Library section.
 A library page opens its catalogue directly, with native Sort and Filter menus and an A–Z menu at the right of the same control row.
+On iPhone and iPad a round Search button beside A–Z opens Search over the page, because the tab bar is hidden there.
+It's left out when the menus leave no room for it, as with large text or long labels on iPhone, so they never move or shrink.
 Choosing a letter or All sets the sort to Title A to Z, and changing the sort keeps the selected letter.
 On iPhone and iPad, when a filter leaves a library page empty, its "No items found" state offers a Reset filters button that does what Reset filters in the Filter menu does, keeping the sort and the A–Z letter.
 The library is chosen from Library's row, so the page has no library selector.
@@ -407,7 +424,10 @@ Up to 40 Continue Watching series are kept, carried-over and caught-up ones incl
 Each series' air dates are kept on the device for that profile and looked up again after 12 hours, or after 30 minutes when TVmaze or TMDb was busy, with the saved ones still showing meanwhile.
 Every visit still reads the profile's Continue Watching, Next Up and Watchlist and rebuilds the list from them, so a series added or removed shows or goes straight away, and only new or due series are looked up.
 If one of those reads fails, that source's series from the last visit stay rather than dropping out; a failed history read keeps only last visit's caught-up shows, and never fails the list on its own.
-Watch history older than 60 days isn't used, so a series the profile watched long ago doesn't appear.
+A series finished longer ago is checked for new dates too, on every server, while it hasn't ended.
+Once a day the Calendar reads the profile's fully watched series (up to 2,000) and looks up the ten it checked longest ago.
+If that daily read fails, the shows already found stay and it's tried again after an hour.
+One with an episode in the next 90 days joins the list as a caught-up show, in up to ten places beside the 60.
 Pulling down looks every series up again.
 Trending is kept on the device too.
 It refreshes after six hours for a complete read, on the next visit after an incomplete read or about 0.7 seconds after the last change to the active filter.
@@ -609,6 +629,11 @@ Continue Watching has no play icon in its heading.
 On iPhone and iPad, a Home row resting at its first card stays at its start when another title takes the front, so the new first card shows.
 A row the viewer has scrolled, or is still scrolling, stays where it is.
 Watched posters show a small translucent pill with a white circled tick in the top-right corner.
+A film's poster offers Mark as Watched or Mark as Unwatched first in its hold menu, on iPhone, iPad and Apple TV; series don't, because one press would mark every episode.
+On iPhone and iPad, removing a card from Continue Watching or marking a film or episode watched from a card shows a glass pill at the top with Undo for five seconds, or twenty with VoiceOver or Switch Control.
+Undo puts back the watched state and the resume place, unless the title has been played since.
+Marking a whole series watched has no Undo.
+Apple TV has no Undo, so with Jellyfin, where removing clears the saved place, it asks before removing a title from Continue Watching.
 Episode cards and Continue Watching movies carry one status row along the bottom of the artwork, on iPhone, iPad and Apple TV, on Home and on the detail pages' episode cards.
 One pill in the artwork's bottom-right corner shows the minutes left, which is the full runtime before the title is started.
 Once the title is watched, the pill shows the same white circled tick on its own, with no minutes; a rewatch in progress shows its minutes left instead.
@@ -747,7 +772,7 @@ The timeline's touch area reaches past the bar, to 42 points over the video and 
 The badge for a double-tap skip adds up repeated skips (+10s, +20s, +30s); blurbery approved both on 24 December 2026, and the [playback guide](playback/README.md#iphone-and-ipad-controls) has the details.
 All control groups appear together on tap; PiP keeps its place while disabled during source preparation.
 The left brightness and right system-volume capsules appear with the controls; vertical drags adjust their levels and suspend auto-hide until release.
-With VoiceOver on, the controls don't hide by themselves, the picture is an element that shows them, and the escape gesture closes the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
+With VoiceOver or Switch Control on, the controls don't hide by themselves, the picture is an element that shows them, and the escape gesture closes the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
 A hardware keyboard has shortcuts for play or pause, skipping, volume, mute, subtitles, the picture mode and closing, with no visible change to the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
 Player unlock uses physical orientation when available, except on the iPhone Duo, where iOS turns the screen unless its Portrait Orientation Lock is on; see [iPhone Duo](#iphone-duo).
 When the iPhone player opens locked to landscape, a video that fails before the screen has turned leaves it upright, so its message doesn't flip on its side; if Retry works, the screen turns at the first picture.
@@ -802,7 +827,7 @@ On iPad, the stage extends under a floating glass sidebar and the detail column 
 Below 700 points wide, the window uses the iPhone overview.
 Both share one navigation stack, so resizing the window keeps the open page.
 Settings search on iPhone and iPad matches page titles, row titles and fixed search terms.
-Searching for “autoplay” finds Auto-Play Next Episode, “autoskip” finds both Auto-Skip controls and “buffering” finds Quality in the Streaming section.
+Searching for “autoplay” finds Auto-Play Next Episode and Still Watching, “autoskip” finds all three Auto-Skip controls and “buffering” finds Quality in the Streaming section.
 Each language has its own search terms, such as “Mobilfunk” for Download over Wi-Fi Only in German, and those lists keep the English ones too.
 A search shows up to 14 results, and when there are more, rows found only by a search term are left out before pages and rows found by name.
 It excludes saved values, profile names and server addresses.
@@ -833,7 +858,7 @@ The short server label below each avatar is separate from that address.
 Account isolation is unchanged.
 
 Group footers say who a change affects and where it applies.
-For example, playback preferences apply to the named profile on this device, Language applies to every profile on the device and poster captions sync through iCloud for the named profile.
+For example, playback preferences apply to the named profile on this device, Language applies to every profile on the device and poster titles sync through iCloud for the named profile.
 Server addresses are shared through iCloud by all profiles on that server.
 When Vivid connects directly to Simkl or Trakt, the footer explains that each device needs its own sign-in.
 For a [tracker Silo manages](server-connections.md#trackers-a-silo-server-syncs-itself), it explains that the connection applies to every app using the profile and that disconnecting keeps the history and lists.
@@ -879,6 +904,8 @@ Retry All does what each row's own Retry does, once each, so the queue starts th
 
 Download settings stay on the device.
 Settings > Downloads starts with Download over Wi-Fi Only.
+It covers Personal Hotspots and Low Data Mode as well as cellular.
+On Emby and Jellyfin, the Monitor Series sheet also offers Quality when the server can make smaller copies.
 New Series Downloads sets the defaults for future series, including Delete Watched Episodes and Storage Limit.
 Emby and Jellyfin also offer Episodes to Keep.
 Under Clean-Up, Keep Watched Downloads controls whether the Downloads tab suggests removing finished items.
@@ -944,7 +971,7 @@ Theme Music has a Play Theme Music switch and a Volume control from 5% to 100% i
 The slider on iPhone and iPad saves on release, and Apple TV uses a menu.
 Volume stays disabled while Play Theme Music is off (see [Detail pages and validation](#detail-pages-and-validation)).
 
-Episodes has Auto-Play Next Episode, the Show Next Up menu, Auto-Skip Intros & Recaps, Auto-Skip Credits, the [Hide Episode Spoilers](playback/README.md) menu (Off, Later Episodes or All Unwatched), What to Hide (Images and Descriptions, Images Only or Descriptions Only), Hide Episode Titles Too and Hide on Home Too.
+Episodes has Auto-Play Next Episode, the Still Watching menu (Off, 3, 5 or 8 episodes), the Show Next Up menu, Auto-Skip Intros, Auto-Skip Recaps, Auto-Skip Credits, the [Hide Episode Spoilers](playback/README.md) menu (Off, Later Episodes or All Unwatched), What to Hide (Images and Descriptions, Images Only or Descriptions Only), Hide Episode Titles Too and Hide on Home Too.
 The line under Hide Episode Spoilers says what the current choice covers.
 What to Hide and Hide Episode Titles Too dim while it is off, and Hide on Home Too dims unless it is All Unwatched.
 Skip Times contains Intro & Credit Skipper, which looks up times on TheIntroDB and IntroDB.
@@ -959,7 +986,7 @@ Cancelling leaves the settings alone.
 The mobile Home tab bar ignores keyboard insets from the player; search and settings utility pages retain keyboard avoidance.
 On the iPhone Duo the Search page itself doesn't move for the keyboard, and the pages inside it make room for it instead; see [iPhone Duo](#iphone-duo).
 
-Subtitles starts with Use Device Settings, followed by Language, Backup Language, Show Subtitles and Show Forced Subtitles.
+Subtitles starts with Use Device Settings, followed by Language, Backup Language, Show Subtitles, Show Forced Subtitles and Prefer SDH.
 Show Subtitles on Skip Back has its own switch.
 The backup language is used when full subtitles would play but the title has none in the main language.
 Choosing the backup's language as the main language clears the backup.
@@ -1275,7 +1302,7 @@ Upcoming shows the same placeholder until the Calendar's Upcoming list has loade
 On the Lock Screen, hidden or empty rows show "Vivid" inline, a play symbol in the circle, and the widget's name over "Open Vivid" in the rectangle.
 While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted as iOS draws private widget content; the paging chevrons stay visible.
 
-Siri, Spotlight and the Shortcuts app offer two App Shortcuts: Resume Watching ("Resume in Vivid", "Continue watching in Vivid"), which opens Vivid, and Search ("Search Vivid").
+Siri, Spotlight and the Shortcuts app offer three App Shortcuts: Resume Watching ("Resume in Vivid", "Continue watching in Vivid"), which opens Vivid, Search ("Search Vivid") and Play a Title ("Play Severance in Vivid", "Play something in Vivid").
 Search opens Search with the words in the field, as Apple TV's Siri search does.
 On iPhone and iPad it closes an open item's details first, and while the player is open on screen it waits until the player closes; a video playing on in the Picture in Picture window doesn't hold it up.
 The phrases are a published contract: add new ones rather than rewording these.

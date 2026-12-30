@@ -207,6 +207,7 @@ struct TVMainTabView: View {
             if router.path.isEmpty { TVAdaptiveAmbience.shared.carry(artwork: nil) }
         }
         .onChange(of: router.path.isEmpty) { pathEmptinessChanged() }
+        .onAppear { WhosWatchingReturn.shared.forget() }
         .onChange(of: router.path.count) { old, new in
             TVSpotlightLogoFlight.shared.pathCountChanged(from: old, to: new)
         }
@@ -307,6 +308,7 @@ struct TVMainTabView: View {
             onSelect: { selectRoot($0) },
             onSearch: openSearch,
             onProfile: openSettings,
+            onHoldProfile: TVSavedAccountStore.shared.accounts.count > 1 ? { openWhosWatching() } : nil,
             onContentHandOff: handOffToContent,
             // A closure, not the bare method: with complete concurrency
             // checking the compiler can't type-check a method reference here.
@@ -539,6 +541,15 @@ struct TVMainTabView: View {
     private func openSettings() {
         barOwnsFocusAfterPop = true
         router.navigate(to: .settings)
+    }
+
+    /// Holding the avatar. Who's watching takes the shell's place, as at
+    /// launch, so links wait for it and a PIN is asked for as usual.
+    private func openWhosWatching() {
+        let store = TVSavedAccountStore.shared
+        guard barIsUncovered, !store.busy, !store.showsSelector else { return }
+        WhosWatchingReturn.shared.opened(over: store)
+        store.showsSelector = true
     }
 
     private func pathEmptinessChanged() {

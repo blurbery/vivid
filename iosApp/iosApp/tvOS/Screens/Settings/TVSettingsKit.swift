@@ -580,7 +580,7 @@ struct TVSettingsRowLabel: View {
         switch title {
         case "Spotlight": Text("Choose up to three rows for your discovery spotlight.")
         case "Home Sections": Text("Choose which rows appear on Home and arrange their order.")
-        case "Captions": Text("Choose titles and years, titles only, or artwork only.")
+        case "Poster Titles": Text("Choose titles and years, titles only, or artwork only.")
         case "Use Profile Default": Text("Restore Title & Year captions.")
         case "Customise Tab Bar": Text("Reorder or hide tabs. Changes save automatically.")
         case "Quality": Text("Preferred playback resolution and bitrate.")
@@ -591,7 +591,8 @@ struct TVSettingsRowLabel: View {
         case "Night Mode": Text("Turn loud sounds down and quiet sounds up.")
         case "Auto-Play Next Episode": Text("Start the following episode automatically.")
         case "Show Next Up": Text("Choose when the next-episode prompt appears.")
-        case "Auto-Skip Intros & Recaps": Text("Skip intros and recaps automatically when timestamps are available.")
+        case "Auto-Skip Intros": Text("Automatically skip intros when timestamps are available.")
+        case "Auto-Skip Recaps": Text("Automatically skip recaps when timestamps are available.")
         case "Auto-Skip Credits": Text("Skip credits automatically when timestamps are available.")
         case "Language": Text("Prefer a matching subtitle track when available.")
         case "Behavior": Text("Choose when subtitles should appear.")

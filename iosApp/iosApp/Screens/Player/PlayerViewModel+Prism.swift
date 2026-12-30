@@ -80,11 +80,13 @@ extension PlayerViewModel: PrismPlaybackTarget {
         guard !isDisposed, !isPlayingCinemaIntro else { return }
         switch command {
         case .play:
+            noteViewer()
             guard !hasReachedEndOfFile else { return }
             // The group's Play is never the viewer's: refused while playback
             // is held for a call or lost headphones, and the hold stays.
             vividPlaybackController.play(origin: .automatic)
         case .pause:
+            noteViewer()
             vividPlaybackController.pause()
         case .seek(let target):
             // `commitSeek` also clears the end of the file.
@@ -205,8 +207,10 @@ extension PlayerViewModel: PrismPlaybackTarget {
         #endif
     }
 
-    /// The session ended: the viewer's own speed comes back.
+    /// The session ended: the viewer's own speed comes back, and Still
+    /// Watching starts its count again, as people were watching together.
     func prismSessionEnded() {
+        noteViewer()
         guard prismGroupRate != nil else { return }
         prismGroupRate = nil
         guard !isDisposed, !isHoldFastForwarding else { return }

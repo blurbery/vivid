@@ -56,6 +56,10 @@ struct MobileSearchPage: View {
                             case .myRequests: MyRequestsView()
                             // From Search's People row.
                             case .personDetail(let personId): PersonDetailView(personId: personId)
+                            // From the collections, studios and networks row.
+                            case .libraryCollection(let libraryId, let collectionId, let title, let kind):
+                                LibraryCollectionDetailView(libraryId: libraryId, collectionId: collectionId, title: title, kind: kind)
+                            case .studioNetwork(let brandId): PhoneStudioNetworkPage(brandId: brandId)
                             default: EmptyView()
                             }
                         }

@@ -7,6 +7,17 @@ extension Color {
         Color(.sRGB, red: red / 255, green: green / 255, blue: blue / 255, opacity: opacity)
     }
 
+    /// A text level at `opacity`, or at `increased` while the device's
+    /// Increase Contrast is on. It follows the setting as it changes.
+    private static func textLevel(_ opacity: Double, increased: Double) -> Color {
+        let level = 237.0 / 255
+        let standard = UIColor(red: level, green: level, blue: level, alpha: opacity)
+        let contrasting = UIColor(red: level, green: level, blue: level, alpha: increased)
+        return Color(uiColor: UIColor { traits in
+            traits.accessibilityContrast == .high ? contrasting : standard
+        })
+    }
+
     // Page and surface fills
     static let vividBackground = srgb(0, 0, 0)
     static let vividSurface = srgb(10, 10, 10)
@@ -16,10 +27,11 @@ extension Color {
     // Text and emphasis
     static let vividPrimary = srgb(237, 237, 237)
     static let vividOnSurface = srgb(237, 237, 237)
-    static let vividSecondaryText = srgb(237, 237, 237, opacity: 153 / 255)
+    static let vividSecondaryText = textLevel(153 / 255, increased: 0.85)
 
     // Text scale: one level per role, the same on every platform. All five
     // levels are `vividOnSurface` at an opacity, so they sit in one family.
+    // The three quiet ones are brighter while Increase Contrast is on.
     /// Titles, logo fallback titles, the "Movie" or "Series" type label, and
     /// focused or current names.
     static let vividTextPrimary = srgb(237, 237, 237)
@@ -28,14 +40,14 @@ extension Color {
     static let vividTextStrong = srgb(237, 237, 237, opacity: 0.92)
     /// Every synopsis or overview: the hero's, a season's and an episode
     /// card's. Always a clear step below names and above facts.
-    static let vividTextBody = srgb(237, 237, 237, opacity: 0.72)
+    static let vividTextBody = textLevel(0.72, increased: 0.92)
     // `vividSecondaryText` above is the fourth level, at 0.60: credit lines,
     // cast roles, a Home card's second line, counts and small uppercase
     // labels.
     /// The quietest level, for facts: genres, year and runtime on a heading
     /// line, a season's episode count and year, air and release dates,
     /// dividers or dots, and idle arrows.
-    static let vividTextTertiary = srgb(237, 237, 237, opacity: 0.50)
+    static let vividTextTertiary = textLevel(0.50, increased: 0.80)
     static let vividAccent = srgb(120, 174, 252)
     static let vividBrandOrange = srgb(253, 116, 3)
 

@@ -283,6 +283,7 @@ extension PlayerViewModel {
     }
 
     fileprivate func carryOutRemote(_ command: SiloRemote.Command) -> Bool {
+        noteViewer()
         switch command.action {
         case "pause":
             vividPlaybackController.pause()

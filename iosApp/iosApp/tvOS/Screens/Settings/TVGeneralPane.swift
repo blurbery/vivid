@@ -200,7 +200,7 @@ extension TVSettingsView {
                 TVSettingsFooter(TVSettingsScope.device)
                 TVSettingsSectionHeader("POSTERS")
                 TVSettingsGroup {
-                    ChoiceRow(title: "Captions", detail: "The text under posters in Home, Library and Search.",
+                    ChoiceRow(title: "Poster Titles", detail: "The text under posters in Home, Library and Search.",
                               value: cards.presentation.caption.title,
                               options: CardCaptionStyle.allCases.map { MenuOption(id: $0.rawValue, label: $0.title) },
                               selection: cards.presentation.caption.rawValue) { id in

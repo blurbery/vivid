@@ -52,6 +52,7 @@ struct PhonePrimaryPillButton: View {
     var queueEntry: (() -> PlaybackQueueEntry)?
 
     @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
+    @Environment(\.mobilePlayOn) private var playOn
 
     init(
         icon: String,
@@ -84,6 +85,11 @@ struct PhonePrimaryPillButton: View {
             }
             if let shuffle {
                 MobileShuffleMenuButton(action: shuffle)
+            }
+            if let playOn {
+                Button(action: playOn.open) {
+                    Label("Play on…", systemImage: "appletv")
+                }
             }
             if let queueEntry {
                 MobileQueueActions(makeEntry: queueEntry)

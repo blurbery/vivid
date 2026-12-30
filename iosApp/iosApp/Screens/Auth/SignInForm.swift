@@ -56,9 +56,35 @@ final class SignInForm {
                 }
                 await prepareHome(router: router)
             } catch {
-                message = error.localizedDescription
+                message = Self.failureMessage(for: error)
             }
             isBusy = false
+        }
+    }
+
+    /// What a failed password sign-in says, in words rather than the
+    /// transport's own. No session exists yet, so a refused password never
+    /// reads as one that ended. A server's own reason stays where it sends
+    /// one, such as a disabled Silo account or Emby's allowed hours.
+    static func failureMessage(for error: Error) -> String {
+        let refused = String(localized: "Couldn’t sign in. Check the server address, username and password, then try again.")
+        switch error {
+        case EmbyError.signInRequired, JellyfinError.signInRequired:
+            return refused
+        case HTTPError.http(let status, _):
+            if status == 401 { return refused }
+            // Silo's 500 only says that something unexpected happened.
+            if status != 500, let reason = (error as? HTTPError)?.serverMessage { return reason }
+            let state = ErrorState(error)
+            // A 403 or 404 describes a page there, not a sign-in.
+            return state.isTransient ? state.message : refused
+        case is DecodingError, is CocoaError:
+            // A reply that couldn't be read, such as a proxy's web page.
+            return ErrorState(HTTPError.invalidResponse).message
+        case is URLError, is LocalizedError:
+            return ErrorState(error).message
+        default:
+            return refused
         }
     }
 
@@ -252,7 +278,7 @@ final class SignInForm {
                     if added { self.password = "" } else { message = store.error }
                 }
             } catch {
-                if !hasLeftPage { message = error.localizedDescription }
+                if !hasLeftPage { message = Self.failureMessage(for: error) }
             }
             isBusy = false
         }

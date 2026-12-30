@@ -55,6 +55,69 @@ final class BrowseLibraryModelTests: XCTestCase {
         return model
     }
 
+    /// Titles marked while Unwatched is on leave the server's list, so the
+    /// next page starts that much earlier instead of skipping as many.
+    func testMarkingTitlesUnderAWatchedFilterDoesntSkipAny() async throws {
+        let id = library(990_231)
+        defer { BrowsePrefsStore.shared.clearState(libraryId: id) }
+        var offsets: [String] = []
+        let first = try page(["a", "b", "c"], hasMore: true), next = try page(["c", "d"])
+        let model = await pagedModel(libraryId: id, first: first) { offset in
+            offsets.append(offset)
+            return next
+        }
+        var unwatched = CatalogFilterState.none
+        unwatched.watchStatus = .unwatched
+        await model.apply(unwatched)
+        model.titleWasMarked("a", played: true)
+        model.titleWasMarked("b", played: true)
+        model.titleWasMarked("b", played: false)
+        model.titleWasMarked("elsewhere", played: true)
+        await model.load(reset: false)
+        XCTAssertEqual(offsets, ["59"], "only a, which stayed marked, has left")
+        XCTAssertEqual(model.items.map(\.contentId), ["a", "b", "c", "d"], "and a repeat shows once")
+    }
+
+    /// A mark saved while the next page is on its way moves that page's
+    /// start, so it's asked for again. In Progress loses the title too.
+    func testATitleMarkedWhileAPageLoadsDoesntSkipOne() async throws {
+        for (index, status) in [CatalogFilterState.WatchStatus.unwatched, .inProgress].enumerated() {
+            let id = library(990_233 + index)
+            defer { BrowsePrefsStore.shared.clearState(libraryId: id) }
+            var offsets: [String] = []
+            var marked: BrowseView.Model?
+            let first = try page(["a", "b"], hasMore: true)
+            let late = try page(["d"]), next = try page(["c", "d"])
+            let model = await pagedModel(libraryId: id, first: first) { offset in
+                offsets.append(offset)
+                guard offsets.count == 1 else { return next }
+                marked?.titleWasMarked("a", played: true)
+                return late
+            }
+            var filter = CatalogFilterState.none
+            filter.watchStatus = status
+            await model.apply(filter)
+            marked = model
+            await model.load(reset: false)
+            marked = nil
+            XCTAssertEqual(offsets, ["60", "59"], "\(status)")
+            XCTAssertEqual(model.items.map(\.contentId), ["a", "b", "c", "d"], "\(status)")
+            XCTAssertFalse(model.isLoading)
+        }
+    }
+
+    func testMarkingTitlesWithoutAWatchedFilterPagesAsBefore() async throws {
+        var offsets: [String] = []
+        let next = try page(["d"])
+        let model = await pagedModel(libraryId: library(990_232), first: try page(["a", "b"], hasMore: true)) { offset in
+            offsets.append(offset)
+            return next
+        }
+        model.titleWasMarked("a", played: true)
+        await model.load(reset: false)
+        XCTAssertEqual(offsets, ["60"])
+    }
+
     func testFailedLoadMoreOffersARetryThatAsksForTheSamePage() async throws {
         var offsets: [String] = []
         var failures = 1

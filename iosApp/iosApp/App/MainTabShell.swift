@@ -25,6 +25,9 @@ struct MainTabView: View {
     /// neither Search nor Settings is open, so it never includes a keyboard.
     @State private var windowBottomInset: CGFloat = 0
     @State private var selectedID: MainTabDestinationID = .app(.home)
+    @State private var pageMemory = MainTabPageMemory()
+    /// The profile chosen from the avatar's menu, while its PIN is entered.
+    @State private var pinAccount: TVSavedAccount?
     @State private var librarySnapshot: MainTabLibrarySnapshot
     @State private var libraryRefreshes = 0
     /// Why the libraries couldn't load, while none have.
@@ -178,6 +181,12 @@ struct MainTabView: View {
         .readsDuoStatusArea()
         .ignoresSafeArea(.keyboard, edges: isPageShown ? [] : .bottom)
         .tint(Color.vividOnSurface)
+        .sheet(item: $pinAccount) { account in
+            SavedAccountPINEntry(account: account) { pinAccount = nil }
+        }
+        // The PIN pad covers the tabs as Settings does, so Live's preview
+        // stops and no handoff opens under it.
+        .onChange(of: pinAccount != nil) { router.handoffOverlayPresented = isPageShown || pinAccount != nil }
     }
 
     private var tabLayout: some View {
@@ -202,14 +211,24 @@ struct MainTabView: View {
                     pushedPage(for: route)
                         .duoStripBackButton()
                 }
+                // A signed-out profile chosen from the avatar's menu.
+                .navigationDestination(for: PhoneSavedProfilesScreen.EditorTarget.self) { target in
+                    PhoneSavedProfilesScreen.AccountEditor(accountID: target.accountID)
+                        .duoStripBackButton()
+                }
         }
         .environment(\.zoomNamespace, zoomNamespace)
+        .onChange(of: router.requestsSearchPage) {
+            guard router.requestsSearchPage else { return }
+            router.requestsSearchPage = false
+            if !isPageShown { presentSearch() }
+        }
         // An open bar never waits behind a pushed page, a title's detail
         // page, the player, a tab's own sheet or another tab.
         .onChange(of: selectedID) { setTabBarExpanded(false) }
         .onChange(of: router.path.count) { setTabBarExpanded(false) }
-        .onChange(of: router.isItemDetailPresentationActive) { setTabBarExpanded(false) }
-        .onChange(of: router.presentedPlayer != nil) { setTabBarExpanded(false) }
+        .onChange(of: router.isItemDetailPresentationActive) { titleOrPlayerDidChange() }
+        .onChange(of: router.presentedPlayer != nil) { titleOrPlayerDidChange() }
         .onChange(of: router.tabSheetPresentations) { setTabBarExpanded(false) }
     }
 
@@ -253,6 +272,13 @@ struct MainTabView: View {
             .ignoresSafeArea()
     }
 
+    /// A title or video opened from outside, by a link or from Picture in
+    /// Picture, can't show until the PIN pad is gone.
+    private func titleOrPlayerDidChange() {
+        setTabBarExpanded(false)
+        pinAccount = nil
+    }
+
     private func setTabBarExpanded(_ expanded: Bool) {
         guard tabBarExpanded != expanded else { return }
         withAnimation(.easeInOut(duration: 0.25)) { tabBarExpanded = expanded }
@@ -274,6 +300,7 @@ struct MainTabView: View {
             },
             onSearch: presentSearch,
             onProfile: presentSettings,
+            onChooseAccount: { switchProfile(to: $0) },
             isVertical: isVertical,
             isCompact: true,
             isCollapsed: !tabBarExpanded,
@@ -297,12 +324,14 @@ struct MainTabView: View {
             HomeView()
         case .app(.libraries), .app(.recommendations), .libraryCategory:
             RecommendationsView(
+                selection: $pageMemory.libraryList,
+                filters: $pageMemory.libraryFilters,
                 libraries: LibraryRowOrderStore.browsable(librarySnapshot.availableLibraries(for: currentAuthority)),
                 librariesError: libraryError,
                 onRetryLibraries: { libraryRefreshes += 1 }
             )
         case .app(.calendar):
-            CalendarView()
+            CalendarView(page: $pageMemory.calendarPage)
         case .app(.downloads):
             DownloadsView()
         case .app(.live):
@@ -374,6 +403,23 @@ struct MainTabView: View {
         withAnimation(.easeInOut(duration: 0.34)) { showsSettingsPage = true }
     }
 
+    /// The avatar's menu switches as Settings > Profiles does: a signed-out
+    /// profile opens its page to sign in, one with a PIN asks for it, and the
+    /// rest switch straight away.
+    private func switchProfile(to account: TVSavedAccount) {
+        let store = TVSavedAccountStore.shared
+        setTabBarExpanded(false)
+        guard !store.busy, !store.isCurrent(account) else { return }
+        if store.needsLogin(account) {
+            router.path.append(PhoneSavedProfilesScreen.EditorTarget(accountID: account.id))
+        } else if store.hasPIN(account.id) {
+            pinAccount = account
+        } else {
+            let router = router
+            Task { await store.select(account, router: router) }
+        }
+    }
+
     private func dismissSearch() {
         withAnimation(.easeInOut(duration: 0.34), completionCriteria: .logicallyComplete) {
             showsSearchPage = false
@@ -391,7 +437,7 @@ struct MainTabView: View {
     }
 
     private func pageDismissalDidFinish() {
-        router.handoffOverlayPresented = isPageShown
+        router.handoffOverlayPresented = isPageShown || pinAccount != nil
         let orientation = PlayerOrientationCoordinator.shared
         orientation.setPortraitPagePresented(isPageShown && !orientation.rotatesBrowsing)
     }
@@ -426,8 +472,12 @@ struct MainTabView: View {
         let sameAccount = librarySnapshot.authority == requested
         let kept = sameAccount ? librarySnapshot.libraries : []
         librarySnapshot = MainTabLibrarySnapshot(authority: requested, libraries: kept)
-        // Another server or profile's error never shows for this one.
-        if !sameAccount { libraryError = nil }
+        // Another server or profile's error never shows for this one, and
+        // neither do the lists and filters chosen there.
+        if !sameAccount {
+            libraryError = nil
+            pageMemory = MainTabPageMemory()
+        }
         guard let requested else {
             libraryError = nil
             return
@@ -466,6 +516,7 @@ struct MainTabView: View {
     /// Settings. Links wait for a player before they get here.
     private func uncoverTabs() {
         router.dismissTitles()
+        pinAccount = nil
         if showsSearchPage { dismissSearch() }
         if showsSettingsPage { dismissSettings() }
     }
@@ -475,6 +526,8 @@ struct MainTabView: View {
     private func applyRequestedSearch() {
         guard let request = router.requestedSearch else { return }
         router.requestedSearch = nil
+        // Search would open under the PIN pad.
+        pinAccount = nil
         seededSearch = request
         if !showsSearchPage { presentSearch() }
     }
@@ -508,6 +561,15 @@ struct MainTabView: View {
               selectedID == .app(.home), router.requestedTab == nil else { return }
         selectedID = .app(.downloads)
     }
+}
+
+/// What was chosen on a tab's page, kept while another tab is open. Changing
+/// tab rebuilds the page, so these are the choices and not the page itself.
+/// Gone with the shell, which a profile or server switch rebuilds.
+struct MainTabPageMemory {
+    var libraryList: ForYouList = .watchlist
+    var libraryFilters: [ForYouList: PersonalListFilter] = [:]
+    var calendarPage: CalendarView.Page = .upcoming
 }
 
 /// Zooms a pushed request page out of the card that opened it, the

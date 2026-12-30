@@ -48,31 +48,29 @@ enum OtherProfileSearch {
     /// Whether the profile in use may see other profiles' rows. A Silo kids
     /// profile only sees its own library. Its live profile is nil until the
     /// profile list loads, so the saved card's copy stands in, and a Silo
-    /// profile known by neither shows no rows. Emby and Jellyfin have no kids
-    /// profiles, so they always may. Pure, for tests.
+    /// profile known by neither shows no rows. An Emby or Jellyfin account with
+    /// a parental limit only sees its own library too, and shows no rows
+    /// until `hasParentalLimit` is known. Pure, for tests.
     nonisolated static func allowsOtherProfiles(
         activeProvider: MediaServerProvider?,
         liveProfile: UserProfile?,
-        savedProfile: UserProfile?
+        savedProfile: UserProfile?,
+        hasParentalLimit: Bool?
     ) -> Bool {
         guard let activeProvider else { return false }
-        guard activeProvider == .silo else { return true }
+        guard activeProvider == .silo else { return hasParentalLimit == false }
         guard let current = liveProfile ?? savedProfile else { return false }
         return !current.isChild && savedProfile?.isChild != true
     }
 
     /// The saved profiles Search looks in, in their saved order.
     @MainActor
-    static func searchableAccounts() -> [TVSavedAccount] {
-        searchableAccounts(in: .shared)
-    }
-
-    @MainActor
-    static func searchableAccounts(in store: TVSavedAccountStore) -> [TVSavedAccount] {
+    static func searchableAccounts(in store: TVSavedAccountStore, hasParentalLimit: Bool?) -> [TVSavedAccount] {
         guard allowsOtherProfiles(
             activeProvider: store.activeAccount.map { MediaServerProvider.forServerID($0.serverID) },
             liveProfile: CurrentProfileStore.shared.profile,
-            savedProfile: store.activeAccount?.profile
+            savedProfile: store.activeAccount?.profile,
+            hasParentalLimit: hasParentalLimit
         ) else { return [] }
         return store.accounts.filter { account in
             let session = store.savedSession(for: account)
@@ -97,9 +95,16 @@ enum OtherProfileSearch {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !Task.isCancelled else { return }
         let store = TVSavedAccountStore.shared
+        guard store.accounts.count > 1, let active = store.activeAccount else { return }
+        var hasParentalLimit: Bool?
+        if MediaServerProvider.forServerID(active.serverID) != .silo {
+            hasParentalLimit = await OtherProfileParentalLimit.shared.isLimited(serverID: active.serverID)
+            // The answer is this profile's only.
+            guard !Task.isCancelled, store.activeID == active.id else { return }
+        }
         // Everything the requests need is read here, on the main actor, so
         // the network work never touches the store or the registry.
-        let targets = searchableAccounts(in: store).compactMap { account in
+        let targets = searchableAccounts(in: store, hasParentalLimit: hasParentalLimit).compactMap { account in
             Target(account, store: store).map { (account, $0) }
         }
         guard !targets.isEmpty else { return }

@@ -26,10 +26,20 @@ struct TVMediaCard: View {
     /// card outside a grid or row that already reports for its cards.
     let reportsAdaptiveFocus: Bool
     let contentId: String?
+    /// The title's type, such as "movie". A film's menu offers Mark as
+    /// Watched; without a type, or for anything else, it doesn't.
+    let mediaType: String?
+    /// Off on a page whose posters carry no watched tick, so its look stays
+    /// as it is while the menu still says which way the mark goes.
+    let showsWatchedTick: Bool
     /// Called once the server has saved a change made in the hold menu, with
     /// only the flag that was saved: the other's save can still be on its way.
     let onUserStateChanged: ((TVTitleStateChange) -> Void)?
 
+    @State private var watchedOverride: Bool?
+    /// The last mark the server took since `userState`, for a refused one to
+    /// go back to.
+    @State private var savedWatched: Bool?
     @State private var favoriteOverride: Bool?
     @State private var watchlistOverride: Bool?
     @FocusState private var isFocused: Bool
@@ -55,6 +65,8 @@ struct TVMediaCard: View {
         focusContentId: String? = nil,
         reportsAdaptiveFocus: Bool = false,
         contentId: String? = nil,
+        mediaType: String? = nil,
+        showsWatchedTick: Bool = true,
         onUserStateChanged: ((TVTitleStateChange) -> Void)? = nil
     ) {
         self.title = title
@@ -75,6 +87,8 @@ struct TVMediaCard: View {
         self.focusContentId = focusContentId
         self.reportsAdaptiveFocus = reportsAdaptiveFocus
         self.contentId = contentId
+        self.mediaType = mediaType
+        self.showsWatchedTick = showsWatchedTick
         self.onUserStateChanged = onUserStateChanged
     }
 
@@ -91,20 +105,23 @@ struct TVMediaCard: View {
         return CGSize(width: width, height: width * 1.5)
     }
 
-    private var isPlayed: Bool { userState?.played ?? false }
+    private var isPlayed: Bool { watchedOverride ?? userState?.played ?? false }
+    private var showsTick: Bool { isPlayed && showsWatchedTick }
     private var isFavorite: Bool { favoriteOverride ?? userState?.isFavorite ?? false }
     private var isOnWatchlist: Bool { watchlistOverride ?? userState?.inWatchlist ?? false }
 
     private var accessibilityText: String {
         var parts = [title]
         if let yearCaption { parts.append(yearCaption) }
-        if isPlayed { parts.append(String(localized: "Watched")) }
+        if showsTick { parts.append(String(localized: "Watched")) }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private var personalListItems: PersonalListMenuItems? {
         guard contentId != nil, userState != nil else { return nil }
         return PersonalListMenuItems(
+            watched: CardWatchedMark.isOffered(mediaType: mediaType, contentId: contentId)
+                ? WatchedMenuItem(isWatched: isPlayed, onToggle: toggleWatched) : nil,
             isFavorite: isFavorite,
             inWatchlist: isOnWatchlist,
             onToggleFavorite: toggleFavorite,
@@ -131,8 +148,15 @@ struct TVMediaCard: View {
             )
         )
         .onChange(of: userState) {
+            watchedOverride = nil
+            savedWatched = nil
             favoriteOverride = nil
             watchlistOverride = nil
+        }
+        .onChange(of: CardWatchedMarks.shared.latest) { _, mark in
+            guard let mark, mark.contentId == contentId else { return }
+            watchedOverride = mark.shown(over: userState?.played)
+            savedWatched = mark.played
         }
         .onChange(of: isFocused) {
             if isFocused, reportsAdaptiveFocus { TVAdaptiveAmbience.shared.focused(artwork: posterUrl) }
@@ -151,7 +175,7 @@ struct TVMediaCard: View {
                 )
                 .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: VividTheme.cornerRadius))
-                if isPlayed {
+                if showsTick {
                     WatchedCheckPill()
                         .padding(10)
                 }
@@ -191,6 +215,23 @@ struct TVMediaCard: View {
             }
         }
         .frame(width: width, alignment: .leading)
+    }
+
+    // MARK: Watched
+
+    private func toggleWatched() {
+        guard let contentId else { return }
+        let newValue = !isPlayed
+        watchedOverride = newValue
+        Task {
+            if await CardWatchedMark.save(contentId: contentId, played: newValue) {
+                savedWatched = newValue
+                onUserStateChanged?(TVTitleStateChange(contentId: contentId, played: newValue))
+            } else if watchedOverride == newValue {
+                // Unless it has been pressed again since.
+                watchedOverride = savedWatched
+            }
+        }
     }
 
     // MARK: Personal lists

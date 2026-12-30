@@ -9,12 +9,15 @@ struct TVServerSetupView: View {
     var provider: MediaServerProvider
 
     @State private var form = ServerAddressForm()
+    @State private var nearby = SiloServerBrowser()
     @FocusState private var focusedTarget: Target?
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Target: Hashable {
         case address, advanced, protocolChoice(ServerProtocolChoice), port, connect, cancel
         case continueDetected, dismissDetected
+        case nearby(String)
     }
 
     init(router: AppRouter, prefillCurrentServer: Bool = false, provider: MediaServerProvider = .silo) {
@@ -51,6 +54,10 @@ struct TVServerSetupView: View {
         .onAppear(perform: prepareForm)
         // Back pops the page, which stops the search here.
         .onDisappear { form.cancel() }
+        // Leaving the page ends this too.
+        .task(id: scenePhase) {
+            if (prefillCurrentServer ? .active : provider) == MediaServerProvider.silo { await nearby.follow(scenePhase) }
+        }
         .onChange(of: form.isBusy) { _, busy in
             // Cancel goes away with the search, so focus returns to Connect.
             // An offer to carry on as another type stands where Connect was.
@@ -88,6 +95,15 @@ struct TVServerSetupView: View {
                 Text("Enter the server address with the remote.")
                     .font(.vividCaption)
                     .foregroundStyle(Color.auroraInkSecondary)
+                    .opacity(nearby.servers.isEmpty ? 1 : 0)
+                    .accessibilityHidden(!nearby.servers.isEmpty)
+                    .overlay {
+                        // Up from the card reaches it anywhere across the row.
+                        NearbySiloServersRow(servers: nearby.servers, focus: $focusedTarget, target: { .nearby($0.id) }, choose: connect)
+                            .frame(width: 1100)
+                            .focusSection()
+                            .offset(y: 8)
+                    }
             }
             // Clear of the card, which is centred below and taller for its
             // logo. The title takes no focus.
@@ -95,6 +111,12 @@ struct TVServerSetupView: View {
         }
         .frame(maxHeight: .infinity)
         .defaultFocus($focusedTarget, .address, priority: .userInitiated)
+    }
+
+    private func connect(to server: NearbySiloServer) {
+        guard !form.isBusy else { return }
+        form.fill(from: server)
+        form.connect(router: router)
     }
 
     private var card: some View {
@@ -207,7 +229,7 @@ struct TVServerSetupView: View {
                 TVFieldLabel(text: String(localized: "Port"))
                 AuroraInputField(
                     text: $form.port,
-                    placeholder: Self.portPlaceholder,
+                    placeholder: String(ServerAddressForm.usualPort(for: form.provider)),
                     focus: $focusedTarget,
                     equals: .port,
                     isSecure: false,
@@ -231,8 +253,6 @@ struct TVServerSetupView: View {
             .shadow(color: Color.auroraAccent.opacity(isFocused ? 0.28 : 0), radius: 14)
             .animation(VividTheme.springAnimation, value: isFocused)
     }
-
-    private static let portPlaceholder: String = "8096"
 
     private func prepareForm() {
         form.provider = prefillCurrentServer ? .active : provider

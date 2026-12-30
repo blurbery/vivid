@@ -49,7 +49,7 @@ All of them work on iPhone, iPad and Apple TV.
     <tr><td>Apple TV</td><td>tvOS has no per-app language setting, so Vivid's own setting is the way to choose.</td></tr>
     <tr><td>Top Shelf</td><td>Follows Vivid's choice the next time it loads. Vivid saves the choice under <code>vivid.appLanguage.v1</code> in the App Group and asks tvOS to reload Top Shelf. The extension looks its rows up in that language on every load and copies the choice into its own <code>AppleLanguages</code> for anything else it shows. The time left it writes above a carousel title, such as "1 hr, 5 min", is formatted in that language with the Apple TV's region.</td></tr>
     <tr><td>Downloads Live Activity, widgets and the Resume Watching control</td><td>Their labels follow the device's language. The titles Vivid sends the Live Activity use Vivid's language, and the widgets show titles as the server names them.</td></tr>
-    <tr><td>App Shortcuts</td><td>Siri, Spotlight and the Shortcuts app use the device's language for the Resume Watching and Search phrases.</td></tr>
+    <tr><td>App Shortcuts</td><td>Siri, Spotlight and the Shortcuts app use the device's language for the Resume Watching, Search and Play a Title phrases.</td></tr>
   </tbody>
 </table>
 

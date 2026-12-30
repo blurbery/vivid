@@ -41,6 +41,9 @@ struct MediaCard: View {
     let playsSeries: Bool
     let focusedItemId: FocusState<String?>.Binding?
     let contentId: String?
+    /// The title's type, such as "movie". A film's menu on iPhone and iPad
+    /// offers Mark as Watched; without a type, or for anything else, it doesn't.
+    let mediaType: String?
     let onSetWatched: ((Bool) async -> Bool)?
     let cardWidthOverride: CGFloat?
     let episodeAccessibilityLabel: String?
@@ -56,6 +59,9 @@ struct MediaCard: View {
     let liveSource: LiveSource?
 
     @State private var watchedOverride: Bool?
+    /// The last mark the server took since `userState`, for a refused one to
+    /// go back to.
+    @State private var savedWatched: Bool?
     @State private var favoriteOverride: Bool?
     @State private var watchlistOverride: Bool?
     @Environment(\.homeCardPresentation) private var homeCardPresentation
@@ -89,6 +95,7 @@ struct MediaCard: View {
         playsSeries: Bool = false,
         focusedItemId: FocusState<String?>.Binding? = nil,
         contentId: String? = nil,
+        mediaType: String? = nil,
         onSetWatched: ((Bool) async -> Bool)? = nil,
         cardWidthOverride: CGFloat? = nil,
         episodeAccessibilityLabel: String? = nil,
@@ -112,6 +119,7 @@ struct MediaCard: View {
         self.playsSeries = playsSeries
         self.focusedItemId = focusedItemId
         self.contentId = contentId
+        self.mediaType = mediaType
         self.onSetWatched = onSetWatched
         self.cardWidthOverride = cardWidthOverride
         self.episodeAccessibilityLabel = episodeAccessibilityLabel
@@ -178,6 +186,7 @@ struct MediaCard: View {
     private var personalListItems: PersonalListMenuItems? {
         guard hasPersonalActions else { return nil }
         return PersonalListMenuItems(
+            watched: watchedMenuItem,
             isFavorite: isFavorite,
             inWatchlist: isOnWatchlist,
             onToggleFavorite: toggleFavorite,
@@ -185,14 +194,48 @@ struct MediaCard: View {
         )
     }
 
+    /// Apple TV's Home cards have their own, in `contextMenuItems`.
+    private var watchedMenuItem: WatchedMenuItem? {
+        #if os(iOS)
+        guard CardWatchedMark.isOffered(mediaType: mediaType, contentId: contentId) else { return nil }
+        return WatchedMenuItem(isWatched: isWatched, onToggle: markWatched)
+        #else
+        return nil
+        #endif
+    }
+
     var body: some View {
         card
             .onChange(of: userState) {
                 watchedOverride = nil
+                savedWatched = nil
                 favoriteOverride = nil
                 watchlistOverride = nil
             }
+            #if os(iOS)
+            .onChange(of: CardWatchedMarks.shared.latest) { _, mark in
+                guard let mark, mark.contentId == contentId else { return }
+                watchedOverride = mark.shown(over: userState?.played)
+                savedWatched = mark.played
+            }
+            #endif
     }
+
+    #if os(iOS)
+    private func markWatched() {
+        guard let contentId else { return }
+        let newValue = !isWatched
+        watchedOverride = newValue
+        Task {
+            if await CardWatchedMark.save(contentId: contentId, played: newValue) {
+                savedWatched = newValue
+            } else if watchedOverride == newValue {
+                // Unless it has been pressed again since.
+                watchedOverride = savedWatched
+            }
+        }
+    }
+    #endif
 
     // MARK: Personal lists
 

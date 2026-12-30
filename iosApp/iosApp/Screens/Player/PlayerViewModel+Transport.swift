@@ -14,6 +14,7 @@ extension PlayerViewModel {
     /// hold on playback and ends it, as their Play does.
     func retry() {
         guard let last = lastLoadRequest else { return }
+        noteViewer()
         let retryingQueueStart = failedQueueEntry?.contentId == last.contentId
         if retryingQueueStart, let entry = failedQueueEntry {
             playbackQueue.sessionChanged()

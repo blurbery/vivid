@@ -33,6 +33,7 @@ final class MovieChoiceCatalogue {
     // Sample a circular window of each filtered catalogue. The first read
     // supplies the total and any rows needed if the window wraps around.
     // Date added is a catalogue sort, not the time a viewer watched a title.
+    // Taste comes from every library, even when the choice is from one.
     private func sample(_ status: CatalogFilterState.WatchStatus) async -> [BrowseItem] {
         var state = CatalogFilterState()
         state.watchStatus = status
@@ -41,7 +42,7 @@ final class MovieChoiceCatalogue {
         func read(offset: Int, snapshot: String? = nil) async -> CatalogResponse? {
             guard !Task.isCancelled else { return nil }
             let query = CatalogQueryBuilder.build(
-                state, libraryId: libraryId, mediaType: .mixed, offset: offset, limit: limit,
+                state, libraryId: nil, mediaType: .mixed, offset: offset, limit: limit,
                 snapshot: snapshot, includeTotal: offset == 0, provider: provider
             )
             return try? await VividAPI.shared.catalog(query: query, as: CatalogResponse.self, expectedAuth: auth)

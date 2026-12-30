@@ -51,11 +51,12 @@ extension DownloadManager {
     func downloadEpisode(seriesId: String, episodeId: String, displayTitle: String?, displaySubtitle: String?,
                          seriesTitle: String? = nil, posterThumbhash: String?, preferredPosterPath: String? = nil,
                          fileId: Int? = nil, versions: [FileVersion] = [], quality: String? = nil,
-                         scope: DownloadScope? = nil) async throws {
+                         onlyAtQuality: Bool = false, scope: DownloadScope? = nil) async throws {
         try await register(DownloadEngine.Registration(
             contentId: seriesId, episodeId: episodeId, batch: false, seasonNumber: nil, fileId: fileId, quality: quality,
             type: "episode", seriesId: seriesId, seriesTitle: seriesTitle, title: displayTitle,
-            subtitle: displaySubtitle, posterThumbhash: posterThumbhash, posterPath: preferredPosterPath, versions: versions
+            subtitle: displaySubtitle, posterThumbhash: posterThumbhash, posterPath: preferredPosterPath, versions: versions,
+            onlyAtQuality: onlyAtQuality
         ), scope: scope)
     }
 
@@ -91,9 +92,11 @@ extension DownloadManager {
     /// account's limit turns away wait and are asked for again later.
     /// `stillWanted`, when given, is asked before each episode; once it says
     /// no, the rest are left (Emby and Jellyfin series monitoring uses it).
+    /// `onlyAtQuality` adds nothing rather than Original when the server has
+    /// stopped offering `quality`.
     func requestEpisodes(_ episodes: [EpisodeListItem], seriesId: String, seriesTitle: String?, posterThumbhash: String?,
                          posterPath: String?, quality: String, version: DownloadVersionPreference?,
-                         scope: DownloadScope?,
+                         scope: DownloadScope?, onlyAtQuality: Bool = false,
                          stillWanted: (@MainActor () -> Bool)? = nil) async -> DownloadManager.EpisodeRegistrationResult {
         let callScope: DownloadScope
         if let scope { callScope = scope } else { callScope = await DownloadScope.current() }
@@ -156,7 +159,7 @@ extension DownloadManager {
                     seriesId: seriesId, episodeId: episode.contentId, displayTitle: Self.episodeTitle(episode),
                     displaySubtitle: Self.episodeTag(episode), seriesTitle: seriesTitle, posterThumbhash: posterThumbhash,
                     preferredPosterPath: posterPath, fileId: version?.file(in: files)?.fileId, quality: quality,
-                    scope: callScope
+                    onlyAtQuality: onlyAtQuality, scope: callScope
                 )
                 result.added += 1
             } catch DownloadError.registrationAlreadyInFlight {
@@ -231,6 +234,9 @@ extension DownloadManager {
         }
 
         let quality: String
+        if ask.onlyAtQuality, capability?.qualityPresets.contains(ask.quality ?? "") != true {
+            throw DownloadError.unavailable
+        }
         if ask.batch, capability?.bulkQuality != true {
             quality = DownloadFormat.original.rawValue
         } else if let wanted = ask.quality, capability?.qualityPresets.contains(wanted) == true {
@@ -430,5 +436,8 @@ extension DownloadEngine {
         let posterPath: String?
         /// The files of one film or episode, to know the cut downloaded.
         var versions: [FileVersion] = []
+        /// Fails when the server no longer offers `quality`, instead of
+        /// downloading Original.
+        var onlyAtQuality = false
     }
 }

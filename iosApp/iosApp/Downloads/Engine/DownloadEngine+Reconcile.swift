@@ -157,12 +157,13 @@ extension DownloadManager {
     // kept and run on the device (`DownloadEngine.DeviceMonitoring`).
 
     func startMonitoring(seriesId: String, seriesTitle: String?, rule: MonitoringRule, seasonNumbers: [Int]?,
-                         deleteWatched: Bool, maxStorageBytes: Int64, keepUnwatched: Int? = nil) async throws {
+                         deleteWatched: Bool, maxStorageBytes: Int64, keepUnwatched: Int? = nil,
+                         quality: String? = nil) async throws {
         if monitorsOnDevice {
             try await startDeviceMonitoring(
                 seriesId: seriesId, seriesTitle: seriesTitle,
                 keepUnwatched: keepUnwatched ?? DownloadSettings.defaultKeepUnwatched,
-                deleteWatched: deleteWatched, maxStorageBytes: maxStorageBytes
+                deleteWatched: deleteWatched, maxStorageBytes: maxStorageBytes, quality: quality
             )
             return
         }
@@ -184,11 +185,12 @@ extension DownloadManager {
     }
 
     func changeMonitoring(id: String, rule: MonitoringRule?, seasonNumbers: [Int]?, deleteWatched: Bool?,
-                          maxStorageBytes: Int64?, active: Bool?, keepUnwatched: Int? = nil) async throws {
+                          maxStorageBytes: Int64?, active: Bool?, keepUnwatched: Int? = nil,
+                          quality: String? = nil) async throws {
         if monitorsOnDevice {
             try await changeDeviceMonitoring(
                 id: id, keepUnwatched: keepUnwatched, deleteWatched: deleteWatched,
-                maxStorageBytes: maxStorageBytes, active: active
+                maxStorageBytes: maxStorageBytes, active: active, quality: quality
             )
             return
         }

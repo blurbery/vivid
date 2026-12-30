@@ -393,6 +393,7 @@ extension JellyfinAdapter {
         if let watchlist, query["Ids"] == nil {
             query["Ids"] = watchlist.joined(separator: ",")
             if input["type"] == nil { query.removeValue(forKey: "IncludeItemTypes") }
+            if input["sort"] == WatchlistOrder.sort { query["SortBy"] = WatchlistOrder.requestSort }
             if query["Filters"] == "IsResumable", try !fitsResumeQuery(query) {
                 throw JellyfinError.unsupportedFeature
             }

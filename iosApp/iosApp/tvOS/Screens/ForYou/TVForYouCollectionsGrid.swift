@@ -442,8 +442,8 @@ extension TVMainTabView {
 }
 
 /// A collection's poster, or a stable colour when it has none, with its
-/// name and title count below.
-private struct CollectionPosterCard: View {
+/// name and title count below. Search shows it too.
+struct CollectionPosterCard: View {
     let collection: LibraryCollection
     let cardWidth: CGFloat
     let loadsArtwork: Bool

@@ -92,6 +92,7 @@ Emby and Jellyfin say which episodes a file holds, and downloads made before Viv
 Silo doesn't say for a download, so a file at least a quarter longer than the episode's listed runtime, or one with no runtime to compare, counts as a possible double episode.
 A download whose video or manifest is missing is passed over for the one after it, and another download of the episode playing (from another library, say) never comes next.
 On the last downloaded episode there is no Next Up prompt, and the end shows "No next episode is available."
+When Vivid has read the season's list since it opened and an aired episode follows, it names that one instead, for example "Episode 5 isn't downloaded".
 Next Up looks again as it opens and again before Play Now, so a next download deleted mid-playback (from Downloads in Picture in Picture, or by series monitoring) is never started.
 A file that is there but can't be opened shows "Couldn't start the next episode" with Try Again, as a failed streamed autoplay does.
 The episode left saves its position, and its watched state once it has reached the completion point, to the offline queue that the next download sync sends.
@@ -124,6 +125,11 @@ On a series or season page, the queue actions apply to the episode shown on Play
 On iPhone and iPad you can also press and hold Play.
 Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
+Play on a collection or playlist page starts its first unwatched title, or a series' next episode, and puts up to 100 of the titles after it at the front of the queue.
+Each series adds its next episode, and the queue stops before a twenty-first series.
+A title listed twice in a playlist plays twice.
+With everything watched it starts from the first title.
+Play on another collection takes out what the last one left; titles you queued stay, after the new ones.
 Next Up leaves queued titles alone during a hold.
 A new queue pick can end the hold, but a pick made before a later hold began stays in the queue if the sheet was still closing in the player.
 If you switch versions before adding a title to the queue, your audio choice carries over only when exactly one track matches its language and title.
@@ -245,13 +251,13 @@ Audio outputs without volume control disable the slider.
 System-volume changes require a physical device; Simulator cannot verify them.
 The existing hidden-controls gestures, transport buttons and timeline retain their behaviour, apart from the timeline's touch area and the skip badge's count described above.
 
-With VoiceOver on, the controls stay up once they're showing instead of hiding after five seconds, including when VoiceOver is turned on while they're up; the auto-hide starts again when it's turned off.
-While they're hidden, and while a title loads, the picture is one element named Player controls, and a double tap shows them.
+With VoiceOver or Switch Control on, the controls stay up once they're showing instead of hiding after five seconds, including when either is turned on while they're up; the auto-hide starts again when both are off.
+While they're hidden, and while a title loads, the picture is one element named Player controls, and a double tap, or Switch Control's select, shows them.
 The escape gesture (a two-finger scrub) closes the player as the Close button does, also on Next Up and beside a playback failure.
 From inside an open popover, sheet or the AirPlay route list the gesture belongs to that presentation and doesn't close the player.
 Next Up, the failure panel and the half-folded iPhone Duo's deck have their own buttons, so the picture isn't an element there.
 Player notices aren't announced.
-Nothing changes with VoiceOver off, and Apple TV isn't affected.
+Nothing changes with both off, and Apple TV isn't affected.
 The code is in `iosApp/iosApp/Screens/Player/iOS/MobilePlayerVoiceOver.swift`.
 
 A hardware keyboard controls the player on iPhone and iPad through the same paths as the on-screen controls, with nothing new drawn on screen.
@@ -376,6 +382,9 @@ In a Prism group, the group moving to another title also counts as finishing an 
 Auto-play next itself is left as the viewer set it.
 Once the timer has stopped playback Apple TV can go to sleep by itself, while an ordinary pause keeps it awake; see [Player engine](../cores/player-engine.md#video-and-presentation).
 A hold on playback after a call or lost headphones doesn't change the timer, and the timer never ends a hold.
+Still Watching (Settings > Playback, off by default) stops autoplay when nobody is there: after 3, 5 or 8 titles have started by themselves without a press or touch between them, Next Up waits with Play Now and no countdown, and Apple TV can sleep.
+Any press starts the count again, on the remote, the screen, a keyboard, the Lock Screen, headphones, Picture in Picture, an AirPlay receiver or an iPhone or iPad controlling the Apple TV.
+Live and Prism are never stopped, and while the sleep timer runs it decides alone.
 While a timer runs, a moon chip shows the time left, "End of Episode", "End of Movie" or the episodes left, such as "2 episodes left", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
 The timer lasts until the player closes, carrying on while Picture in Picture plays after the player has closed for it, and is never saved.
 When a movie has a queued successor, End of Movie stops autoplay at the end of the film.
@@ -470,7 +479,7 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   See [Interruptions and lost headphones](../cores/player-engine.md#interruptions-and-lost-headphones).
   Someone whose reply to a late joiner went astray answers the joiner's older state with the current one, so nobody is left playing on their own.
 - Only the viewer's own actions are sent: on-screen controls, the remote and keyboard, the system's media controls, Picture in Picture's buttons and Silo's remote commands, though not an administrator's, which stay with this device's server session.
-  Auto-Skip Intros & Recaps and Auto-Skip Credits count as the viewer's own seeks, so the group skips with them; skipped only on one device, drift correction would pull it straight back.
+  Auto-Skip Intros, Auto-Skip Recaps and Auto-Skip Credits count as the viewer's own seeks, so the group skips with them; skipped only on one device, drift correction would pull it straight back.
   A pause or a speed change made while the group's next title is still loading keeps the group's position, and a seek in the old title isn't sent.
   Actions in something that isn't the group's title, with nothing of the group's on its way, aren't sent at all.
   Every load and reload in the player (a seek outside the loaded stream, a quality or track change) takes up the group's state again once it has started.
@@ -613,12 +622,13 @@ Vivid reads the playback preferences again as soon as the server or profile chan
 If you delete the saved profile and add it again, Vivid reloads its settings even if nobody else signed in between.
 While it is on, a movie, series, season or episode page plays the title's theme song from the server (Silo, Emby or Jellyfin) quietly in the background, as described in [Detail pages and validation](../app-design.md#detail-pages-and-validation).
 The Intro & Credit Skipper toggle controls the public TheIntroDB and IntroDB lookups.
-Auto-Skip Intros & Recaps and Auto-Skip Credits are separate switches, both off by default, and stay available while it is off.
+Auto-Skip Intros, Auto-Skip Recaps and Auto-Skip Credits are separate switches, all off by default, and stay available while it is off.
+Auto-Skip Recaps was part of the intros switch, and copies its choice the first time.
 Hide Episode Spoilers is a menu, off by default, that blurs the preview and scrambles the description of episodes the viewer hasn't watched, keeping the episode title readable, in the series, season and episode page lists on iPhone, iPad and Apple TV, for Silo, Emby and Jellyfin alike.
 Later Episodes covers the episodes after the viewer’s current position, and is what the switch in earlier versions did, so anyone who had it on keeps it.
 All Unwatched covers every episode not marked watched: the one the viewer is up to, part-watched ones, upcoming ones and Specials too.
 What to Hide, under it, chooses Images and Descriptions (the default), Images Only or Descriptions Only.
-With Later Episodes, the position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
+With Later Episodes, the position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to, or the episode the series page's Play offers when that's further on; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
 A viewer who has watched every available episode is up to the season's next [upcoming episode](../cores/silo.md#upcoming-episodes-in-a-season) on Silo, so only the upcoming ones after it are covered.
 Hide Episode Titles Too, below those and off by default, shows a covered episode as its number, "Episode 5", instead of its title.
 It dims while Hide Episode Spoilers is off, keeps its own value, and has no effect until that is on again.
@@ -676,7 +686,7 @@ See [After a media services reset](../cores/player-engine.md#after-a-media-servi
 Settings > Playback > Mobile Data on iPhone and iPad picks the quality for titles started on mobile data.
 It offers Same as Wi-Fi, which is the default and follows Quality, and Quality's five choices.
 Every cellular connection counts, including 5G with Allow More Data on 5G turned on, which [iOS otherwise treats like Wi-Fi](https://developer.apple.com/videos/play/wwdc2021/10103/).
-So does a Personal Hotspot, because it uses another device's allowance.
+So does a Personal Hotspot, because it uses another device's allowance, and any network with Low Data Mode on.
 The choice stands in for the saved quality and bitrate ceiling in the request each server already gets, so it works the same on Silo, Emby and Jellyfin and also picks between a title's versions.
 Vivid doesn't use Silo's `metered` field, which Silo ignores.
 
@@ -698,6 +708,7 @@ Before loading, Vivid uses track metadata already supplied by the provider to pr
 AAC, AC-3, E-AC-3, MP3, ALAC, FLAC and PCM are eligible.
 A track labelled as an audio description or a commentary starts by itself only when its language has no normal track, even when the file marks it as the default.
 Vivid never leaves a chosen language, or the language of the file's default, to avoid one.
+When the device asks for audio description (Settings > Accessibility > Audio Descriptions), a track labelled as one starts instead, in the language that would have been chosen; a track picked by hand still wins and carries to the next episodes.
 With neither to go by, such as Original Language in a file that marks no default, the first normal track sets the language, so an English commentary listed before the Japanese soundtrack doesn't.
 The label is read from the track's titles (`AudioTrackPurpose`), because none of the servers flags these tracks: clear labels in English, German, Spanish, French, Japanese and Simplified Chinese, or AD or DVS in capitals with nothing beside it but a language or the track's format.
 An unlabelled track counts as a normal one, whatever its channel count.
@@ -715,6 +726,7 @@ The Audio menu saves the current language when known, and whether the track is a
 The Subtitles menu saves the primary subtitle language and track characteristics, including forced and hearing-impaired flags, or Off.
 Each menu's Reset to defaults removes that preference and the series' [playback speed](#playback-speed) for future starts, and leaves the current tracks and speed playing.
 When a saved subtitle choice applies, it's read once when the episode starts, so a later Remember or Reset, or a change to the device's caption settings, doesn't change the episode already playing.
+A choice that arrives from another device waits for the next episode too.
 A remembered full-dialogue subtitle never falls back to a forced (signs-only) track, even when Show Forced Subtitles is on.
 When an episode's signs track and full track match it equally well, the full track plays, unless the signs track is what was remembered.
 These choices stay on this device for the saved profile and series, including downloaded episodes on iPhone and iPad.
@@ -883,6 +895,7 @@ There the word has to be a label, in brackets, between dashes or beside only the
 With Show Forced Subtitles off, a forced track is never picked automatically, even when it's the language's only track.
 A track named only for its signs and songs, such as Signs & Songs or English Signs, isn't forced, but Vivid picks a track with the dialogue ahead of it when the two match your settings equally well.
 Language order, an exact region and the SDH preference still come first.
+Prefer SDH, off by default, picks SDH and CC tracks before plain ones in the chosen language; Use Device Settings follows the device's own preference instead.
 A region counts however the language is written, so `por-BR` is the same as `pt-BR`.
 A name that adds them to the dialogue, such as Dialogue + Signs, Full + Karaoke or English (Signs & Songs included), counts as a full track.
 On Emby and Jellyfin the file's own name for the track decides this, even when the server's name leaves it out, including on a transcode and in a smaller download.

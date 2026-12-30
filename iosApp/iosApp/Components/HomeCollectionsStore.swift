@@ -112,6 +112,9 @@ final class HomeCollectionsStore {
         isCurrent ? picks.compactMap(collection) : []
     }
 
+    /// Every loaded collection, for the current server and profile only.
+    var currentCollections: [HomeCollection] { isCurrent ? collections : [] }
+
     var showsRow: Bool { isEnabled && !rowCollections.isEmpty }
 
     func isPicked(_ id: String) -> Bool { picks.contains(id) }

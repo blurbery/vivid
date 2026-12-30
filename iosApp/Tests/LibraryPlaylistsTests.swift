@@ -261,7 +261,8 @@ final class LibraryPlaylistsTests: XCTestCase {
         XCTAssertEqual(ForYouList.offered(for: .jellyfin), ForYouList.offered(for: .emby))
         XCTAssertNil(ForYouList(rawValue: "history"), "Library has no History list")
         XCTAssertEqual(ForYouList.playlists.filterChoices, [])
-        XCTAssertEqual(ForYouList.watchlist.filterChoices, .lists)
+        XCTAssertEqual(ForYouList.watchlist.filterChoices, .watchlist, "Watchlist adds Unwatched")
+        XCTAssertEqual(ForYouList.favourites.filterChoices, .lists)
     }
 
     #if os(tvOS)
@@ -271,6 +272,8 @@ final class LibraryPlaylistsTests: XCTestCase {
         XCTAssertEqual(Tab.offered(for: .emby), [.watchlist, .favourites, .collections, .playlists])
         XCTAssertEqual(Tab.offered(for: .jellyfin), Tab.offered(for: .emby))
         XCTAssertEqual(Tab.playlists.filterChoices, [])
+        XCTAssertEqual(Tab.watchlist.filterChoices, .watchlist, "Watchlist adds Unwatched")
+        XCTAssertEqual(Tab.favourites.filterChoices, .lists)
         XCTAssertEqual(Tab.allCases.filter(\.isCatalogueList), [.watchlist, .favourites])
         XCTAssertEqual(Tab.allCases.filter(\.isCatalogueList).map(\.source), ["watchlist", "favorites"])
     }

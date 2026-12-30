@@ -77,3 +77,30 @@ func tabBarMenu(_ saved: [PrimaryMenuItem], libraryLeads: Bool) -> [PrimaryMenuI
     let others = saved.filter { !$0.isHome }
     return libraryLeads ? others + home : home + others
 }
+
+/// Who was in use when holding the avatar opened Who's watching, or is now.
+struct TVProfileInUse: Equatable {
+    let accountID: String?
+    let authority: MainTabLibraryAuthority?
+}
+
+/// Whether Back on Who's watching returns to the profile that was in use.
+/// Only when it was opened from the avatar, that profile is still the one
+/// signed in, and it certainly has no PIN (`isLocked` is nil when Vivid can't
+/// tell). Otherwise Back leaves the app, as it does at launch.
+func tvWhosWatchingBackReturns(
+    openedOver: TVProfileInUse?,
+    current: TVProfileInUse,
+    isLocked: Bool?,
+    sessionIsLive: Bool
+) -> Bool {
+    guard let openedOver, openedOver.accountID != nil, openedOver.authority != nil else { return false }
+    return openedOver == current && isLocked == false && sessionIsLive
+}
+
+/// Whether Silo has just said that a viewing profile has no PIN of its own.
+/// `profiles` is nil when it couldn't be asked, which counts as locked.
+func tvSiloProfileIsUnlocked(_ profileID: String?, in profiles: [UserProfile]?) -> Bool {
+    guard let profileID, let profile = profiles?.first(where: { $0.id == profileID }) else { return false }
+    return !profile.hasPin
+}

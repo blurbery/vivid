@@ -29,6 +29,9 @@ struct DownloadsSettingsView: View {
             )) {
                 Toggle("Download over Wi-Fi Only", isOn: $settings.wifiOnlyTransfers)
                     .homeSettingsRow()
+                    .onChange(of: settings.wifiOnlyTransfers) { _, isOn in
+                        if !isOn { manager.followWiFiOnlyTurnedOff() }
+                    }
             }
             seriesSection(scope: scope)
             HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Clean-Up"), footer: HomeSettingsCopy.footer(

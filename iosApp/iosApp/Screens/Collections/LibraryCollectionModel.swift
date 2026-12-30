@@ -37,6 +37,7 @@ extension LibraryCollectionDetailView {
         @ObservationIgnored private var morePending = false
 
         private static let pageSize = 60
+        private static let wholeListPageSize = 200
         /// Pages in a row that may add nothing new before paging waits.
         private static let repeatPageLimit = 10
 
@@ -152,6 +153,21 @@ extension LibraryCollectionDetailView {
                 requestFailed(error, source: shown.source, owner: shown.account)
                 if !items.isEmpty, !ItemDetailViewModel.isCancellation(error) { loadMoreFailed = true }
             }
+        }
+
+        /// Every title up to `limit`, read again for Play, so one finished a
+        /// moment ago counts as watched. The titles on screen stay as they are.
+        func everyTitle(limit: Int) async throws -> [BrowseItem] {
+            guard let shown else { return [] }
+            let pages = try await CatalogResponse.pages(covering: limit) { offset, snapshot in
+                let page = try await fetchPage(shown.source, offset, Self.wholeListPageSize, snapshot)
+                guard shown.account == account() else { throw HTTPError.requestIdentityChanged }
+                return page
+            }
+            // A title twice in a playlist is there on purpose, so it plays
+            // twice, though the grid shows it once.
+            let titles = pages.flatMap(\.items)
+            return shown.source.kind == .playlist ? titles : LibraryCollectionDetailView.withoutRepeats(titles, after: [])
         }
 
         /// Keeps the titles on screen, unless the server refused the list or

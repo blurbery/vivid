@@ -10,8 +10,12 @@ import OSLog
 /// rather than starting a new session, so the item stops at the Retry screen
 /// with the reason, as soon as a progress report or a replan hears it,
 /// instead of playing out what the engine has buffered and failing later.
-/// Retry starts a fresh session where playback stopped.
+/// Retry starts a fresh session where playback stopped. After a pause that
+/// was too long the screen isn't a failure: it says so, and Retry is Resume.
 extension PlayerViewModel {
+    /// Playback stopped only because Silo's paused timeout ran out.
+    var endedByLongPause: Bool { error == SiloPlaybackSessionEnd.pausedTimeoutMessage }
+
     /// Leaves playback for a session Silo ended. `expectedSessionId` is the
     /// session the answer was about: an answer about one a replan or a new
     /// load has already replaced changes nothing, and returns false. After a

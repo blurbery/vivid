@@ -127,6 +127,13 @@ enum ProviderWatchlistStore {
         defaults.stringArray(forKey: listKey(prefix)) ?? []
     }
 
+    /// When each title on the list was added. One from before changes were
+    /// dated is left out.
+    static func addedDates(prefix: String, defaults: UserDefaults = .standard) -> [String: Int64] {
+        lock.lock(); defer { lock.unlock() }
+        return load(prefix, defaults).document.filter { $0.value > ProviderWatchlistPolicy.undated }
+    }
+
     private static func load(_ prefix: String, _ defaults: UserDefaults) -> (ids: [String], document: ProviderWatchlistDocument) {
         let ids = defaults.stringArray(forKey: listKey(prefix)) ?? []
         let saved = defaults.data(forKey: changesKey(prefix)).flatMap(ProviderWatchlistPolicy.decoded) ?? [:]
@@ -160,7 +167,7 @@ enum ProviderWatchlistStore {
     }
 
     /// Merges changes from the vault into this device's list. Returns the
-    /// merged document and whether the list itself changed.
+    /// merged document and whether the list or its order changed.
     static func apply(_ remote: ProviderWatchlistDocument, prefix: String, now: Date = Date(),
                       defaults: UserDefaults = .standard) -> (document: ProviderWatchlistDocument, listChanged: Bool) {
         lock.lock(); defer { lock.unlock() }
@@ -168,7 +175,9 @@ enum ProviderWatchlistStore {
         let merged = ProviderWatchlistPolicy.pruned(ProviderWatchlistPolicy.merge(local, remote), now: now)
         let mergedIDs = ProviderWatchlistPolicy.ids(previous: ids, document: merged)
         save(prefix, ids: mergedIDs, document: merged, defaults)
-        return (merged, mergedIDs != ids)
+        // A title added again elsewhere moves up the page, so that reloads it too.
+        let dates = { (document: ProviderWatchlistDocument) in document.filter { $0.value > ProviderWatchlistPolicy.undated } }
+        return (merged, mergedIDs != ids || dates(merged) != dates(local))
     }
 
     /// Whether this device holds anything for the watchlist.

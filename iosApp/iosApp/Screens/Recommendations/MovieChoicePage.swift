@@ -35,11 +35,14 @@ struct MovieChoicePage: View {
         let mediaType: BrowseMediaType
         let studio: String?
         let network: String?
+        let libraryId: Int?
+        let contentRating: String?
     }
 
     private var criteria: Criteria {
         Criteria(source: model.source, minutes: model.minutes, genre: model.genre, language: model.languageCode,
-                 mediaType: model.mediaType, studio: model.studio, network: model.network)
+                 mediaType: model.mediaType, studio: model.studio, network: model.network,
+                 libraryId: model.libraryId, contentRating: model.contentRating)
     }
 
     var body: some View {
@@ -161,6 +164,24 @@ struct MovieChoicePage: View {
             }
         }
         .pickerStyle(.menu)
+        if model.libraries.count > 1 {
+            Picker("Library", selection: $model.libraryId) {
+                Text("Any").tag(nil as Int?)
+                ForEach(model.libraries) { library in
+                    Text(verbatim: library.name).tag(Optional(library.id))
+                }
+            }
+            .pickerStyle(.menu)
+        }
+        if !model.contentRatings.isEmpty {
+            Picker("Content Rating", selection: $model.contentRating) {
+                Text("Any").tag(nil as String?)
+                ForEach(model.contentRatings, id: \.self) { rating in
+                    Text(verbatim: rating).tag(Optional(rating))
+                }
+            }
+            .pickerStyle(.menu)
+        }
         if !model.genres.isEmpty || model.genre != nil {
             Picker("Genre", selection: $model.genre) {
                 Text("Any").tag(nil as String?)
@@ -200,6 +221,8 @@ struct MovieChoicePage: View {
             model.languageCode = nil
             model.minutes = nil
             model.genre = nil
+            model.libraryId = nil
+            model.contentRating = nil
             model.source = .library
         }
         if model.canResetHidden {
@@ -246,13 +269,25 @@ struct MovieChoicePage: View {
         }
     }
 
+    private var isFiltered: Bool {
+        if model.source != .library || model.mediaType != .mixed { return true }
+        if model.libraryId != nil || model.contentRating != nil { return true }
+        if model.minutes != nil || model.genre != nil || model.languageCode != nil { return true }
+        return model.studio != nil || model.network != nil
+    }
+
     private var criteriaLabel: String {
+        // A chosen library's name says more than "Library".
         var parts = [model.source.label]
+        if let name = model.libraryName {
+            if model.source == .library { parts = [name] } else { parts.append(name) }
+        }
         if model.mediaType == .movie { parts.append(String(localized: "Movies")) }
         if model.mediaType == .series { parts.append(String(localized: "Series")) }
         if let studio = model.studio { parts.append(studio) }
         if let network = model.network { parts.append(network) }
         if let minutes = model.minutes { parts.append(String(localized: "Up to \(minutes) minutes")) }
+        if let rating = model.contentRating { parts.append(rating) }
         if let genre = model.genre { parts.append(genre) }
         if let code = model.languageCode { parts.append(PlaybackLanguageOption.label(forCode: code)) }
         return parts.joined(separator: " · ")
@@ -286,8 +321,7 @@ struct MovieChoicePage: View {
 
     #if os(tvOS)
     private func result(_ detail: ItemDetail) -> some View {
-        let filtered = model.source != .library || model.mediaType != .mixed || model.minutes != nil ||
-            model.genre != nil || model.languageCode != nil || model.studio != nil || model.network != nil
+        let filtered = isFiltered
         let type = model.episode == nil ? String(localized: "Movie") :
             String(localized: "series.typeLabel", defaultValue: "Series", comment: "Media type label for a single series")
         return TVDetailNativeShell(

@@ -80,6 +80,10 @@ extension PlayerViewModel {
             }
         }
         let byAdmin = isAdminIssued(command)
+        // Someone is at another remote.
+        if !byAdmin, Self.realtimeCommandsThatDrivePlayback.contains(command.name) || command.name == .pause {
+            noteViewer()
+        }
         switch command.name {
         case .pause:
             vividPlaybackController.pause()

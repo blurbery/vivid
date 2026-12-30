@@ -19,11 +19,17 @@ enum VividInitialAudioPreference {
     /// never changes a language that was chosen or that the file's default
     /// sets. With neither, as for Original Language in a file that marks no
     /// default, the first normal track sets the language.
-    static func selectedOrdinal(manual: Int?, tracks: [AudioTrack], preferredLanguage: String) -> Int? {
+    ///
+    /// When the device asks for audio description (`prefersDescription`), a
+    /// track labelled as one is preferred in the language chosen this way,
+    /// unless the viewer picked another kind of track.
+    static func selectedOrdinal(manual: Int?, tracks: [AudioTrack], preferredLanguage: String,
+                                prefersDescription: Bool = AudioDescriptionPreference.isOn) -> Int? {
         if let manual { return manual }
         guard !tracks.isEmpty else { return nil }
 
-        let (language, wanted) = carriedParts(preferredLanguage)
+        let (language, picked) = carriedParts(preferredLanguage)
+        let wanted = picked ?? (prefersDescription ? .description : .main)
         func indices(matching target: String) -> [Int] {
             tracks.indices.filter { index in
                 tracks[index].language.map { SubtitleAutoResolver.languagesMatch($0, target) } == true
@@ -36,7 +42,7 @@ enum VividInitialAudioPreference {
 
         let purposes = tracks.map { AudioTrackPurpose($0) }
         /// The tracks of the wanted kind, else the normal ones, else all.
-        func preferred(_ candidates: [Int]) -> [Int] {
+        func preferred(_ candidates: [Int], wanted: AudioTrackPurpose) -> [Int] {
             for purpose in [wanted, .main] {
                 let found = candidates.filter { purposes[$0] == purpose }
                 if !found.isEmpty { return found }
@@ -46,7 +52,9 @@ enum VividInitialAudioPreference {
 
         var candidates = matching
         if matching.isEmpty {
-            let start = tracks.firstIndex(where: { $0.isDefault == true }) ?? preferred(Array(tracks.indices))[0]
+            // The device's wish never sets the language.
+            let start = tracks.firstIndex(where: { $0.isDefault == true })
+                ?? preferred(Array(tracks.indices), wanted: picked ?? .main)[0]
             let startLanguage = trimmedLanguage(tracks[start])
             candidates = tracks.indices.filter { index in
                 let candidate = trimmedLanguage(tracks[index])
@@ -54,7 +62,7 @@ enum VividInitialAudioPreference {
                     : SubtitleAutoResolver.languagesMatch(candidate, startLanguage))
             }
         }
-        candidates = preferred(candidates)
+        candidates = preferred(candidates, wanted: wanted)
         let chosen = candidates.first(where: { tracks[$0].isDefault == true }) ?? candidates[0]
         // Two commentaries are different recordings, so a codec never decides
         // between them.
@@ -68,9 +76,12 @@ enum VividInitialAudioPreference {
     /// A description or commentary adds a private-use subtag, such as
     /// `eng-x-descr`, so the same kind of track starts again where there is
     /// one. Language matching ignores the subtag, here and in versions of
-    /// Vivid that don't know it.
-    static func carriedLanguage(_ language: String, purpose: AudioTrackPurpose) -> String {
-        guard let subtag = carriedSubtags.first(where: { $0.purpose == purpose })?.subtag else { return language }
+    /// Vivid that don't know it. A normal track is only named as one where
+    /// the device asks for audio description, which it was picked over.
+    static func carriedLanguage(_ language: String, purpose: AudioTrackPurpose,
+                                prefersDescription: Bool = AudioDescriptionPreference.isOn) -> String {
+        guard purpose != .main || prefersDescription,
+              let subtag = carriedSubtags.first(where: { $0.purpose == purpose })?.subtag else { return language }
         return language + subtag
     }
 
@@ -84,12 +95,13 @@ enum VividInitialAudioPreference {
     }
 
     private static let carriedSubtags: [(purpose: AudioTrackPurpose, subtag: String)] = [
-        (.description, "-x-descr"), (.commentary, "-x-comment"),
+        (.description, "-x-descr"), (.commentary, "-x-comment"), (.main, "-x-main"),
     ]
 
-    private static func carriedParts(_ preference: String) -> (language: String, purpose: AudioTrackPurpose) {
+    /// `purpose` is nil when the preference names no kind of track.
+    private static func carriedParts(_ preference: String) -> (language: String, purpose: AudioTrackPurpose?) {
         let language = preference.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let carried = carriedSubtags.first(where: { language.hasSuffix($0.subtag) }) else { return (language, .main) }
+        guard let carried = carriedSubtags.first(where: { language.hasSuffix($0.subtag) }) else { return (language, nil) }
         return (String(language.dropLast(carried.subtag.count)), carried.purpose)
     }
 

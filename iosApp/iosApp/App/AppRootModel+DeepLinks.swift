@@ -204,6 +204,14 @@ extension AppRootModel {
             router.navigate(to: .itemDetail(contentId: contentId))
             #endif
         case "play":
+            #if os(iOS)
+            if SeriesPlayLink.matches(url) {
+                // As below: a page waiting for the player gives way to this.
+                pendingDeepLink = nil
+                playSeries(contentId, url: url, viewerStart: viewerStart)
+                return
+            }
+            #endif
             let router = router
             #if os(iOS)
             // It takes the place of the app's own player. One playing over
@@ -244,6 +252,44 @@ extension AppRootModel {
         pendingDeepLink = url
         pendingDeepLinkAccountID = selectedAccount() ?? ""
         return true
+    }
+
+    /// Finds the episode a series' page would play, without opening the page.
+    /// Tests replace it.
+    static var nextEpisode: @MainActor (_ series: String) async -> String? = { series in
+        guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth() else { return nil }
+        return await SeriesPlayEpisode.find(series: series, library: .live(auth))
+    }
+
+    /// Plays a series' next episode, or opens its page when there's none or
+    /// it isn't known within ten seconds. A newer link takes over. A lock that
+    /// comes first keeps the link waiting for the same viewer, and another
+    /// viewer, or a video opened meanwhile, ends it.
+    private func playSeries(_ series: String, url: URL, viewerStart: ViewerStartStamp?) {
+        let account = selectedAccount()
+        let (scope, wasOpen) = (VividCacheScope.current, isVideoOpen)
+        availabilityTap = Task { @MainActor [weak self] in
+            let search = Task { await Self.nextEpisode(series) }
+            let limit = Task {
+                try? await Task.sleep(for: .seconds(10))
+                search.cancel()
+            }
+            let episode = await withTaskCancellationHandler { await search.value } onCancel: { search.cancel() }
+            limit.cancel()
+            guard let self, !Task.isCancelled else { return }
+            self.availabilityTap = nil
+            guard self.selectedAccount() == account, VividCacheScope.current == scope, wasOpen || !self.isVideoOpen else { return }
+            guard self.router.authState == .authenticated, !self.returnLocked(), !self.selectingAccount() else {
+                guard self.pendingDeepLink == nil else { return }
+                self.pendingDeepLink = url
+                self.pendingDeepLinkAccountID = account
+                self.pendingLinkStart = viewerStart
+                return
+            }
+            let next = search.isCancelled ? nil : episode
+            guard let link = next.map({ HomeWidgetLink.link("play", $0) }) ?? HomeWidgetLink.link("item", series) else { return }
+            self.handleDeepLink(link, viewerStart: viewerStart)
+        }
     }
 
     /// Opens the title's page once the active server has been searched for it.

@@ -28,7 +28,19 @@ final class HomeViewModel {
     private let dismissNextUpRequest: (
         _ contentId: String, _ seriesId: String, _ auth: CapturedOrdinaryRequestAuth?
     ) async throws -> Void
-    private let setWatchedRequest: (_ contentId: String, _ played: Bool) async throws -> Void
+    private let setWatchedRequest: (
+        _ contentId: String, _ played: Bool, _ auth: CapturedOrdinaryRequestAuth?
+    ) async throws -> Void
+    #if os(iOS)
+    // Undo on iPhone and iPad. Tests put their own in.
+    @ObservationIgnored var undoDismissalRequest: @MainActor (
+        _ contentId: String, _ nextUp: Bool, _ auth: CapturedOrdinaryRequestAuth
+    ) async throws -> Void
+    @ObservationIgnored var stateBeforeWatched: (
+        _ contentId: String, _ auth: CapturedOrdinaryRequestAuth
+    ) async -> StateBeforeWatched?
+    @ObservationIgnored var showUndo: @MainActor (CardUndo.Offer) -> Void
+    #endif
     private let fetchHomeSections: () async throws -> SectionsResponse
     private let recentHomeSections: @MainActor () -> RecentHomeSections?
     private let currentScope: @MainActor () -> String?
@@ -71,9 +83,9 @@ final class HomeViewModel {
         ) async throws -> Void = { @Sendable in
             try await VividAPI.shared.dismissNextUpItem(contentId: $0, seriesId: $1, expectedAuth: $2)
         },
-        setWatched: @escaping (_ contentId: String, _ played: Bool) async throws -> Void = { @Sendable in
-            try await VividAPI.shared.setWatched(contentId: $0, played: $1)
-        },
+        setWatched: ((
+            _ contentId: String, _ played: Bool, _ auth: CapturedOrdinaryRequestAuth?
+        ) async throws -> Void)? = nil,
         fetchHomeSections: @escaping () async throws -> SectionsResponse = {
             try await StartupContentPrefetcher.fetchHomeSections()
         },
@@ -90,7 +102,17 @@ final class HomeViewModel {
         self.captureAuth = captureAuth
         dismissContinueWatchingRequest = dismissContinueWatching
         dismissNextUpRequest = dismissNextUp
-        setWatchedRequest = setWatched
+        setWatchedRequest = setWatched ?? { @Sendable in
+            try await VividAPI.shared.setWatched(contentId: $0, played: $1, expectedAuth: $2)
+        }
+        #if os(iOS)
+        undoDismissalRequest = { try await VividAPI.shared.undoDismissal(contentId: $0, nextUp: $1, expectedAuth: $2) }
+        // A stand-in for the mark reads nothing from the server either.
+        stateBeforeWatched = setWatched != nil ? { @Sendable _, _ in nil } : { @Sendable in
+            await CardWatchedMark.stateBefore(contentId: $0, auth: $1)
+        }
+        showUndo = { CardUndo.shared.show($0) }
+        #endif
         self.fetchHomeSections = fetchHomeSections
         self.recentHomeSections = recentHomeSections
         #if os(tvOS)
@@ -355,9 +377,27 @@ final class HomeViewModel {
         // this empties before its first answer wouldn't settle until the
         // fallback retry.
         if isLoading || isRefreshing { refreshPending = true }
+        let before = sections
         sections = change(contentId, sections)
         updateCachedSections { change(contentId, $0) }
         TVHomeMetadataCache.shared.store(SectionsResponse(sections: sections))
+        item.removalChangedItsPlace()
+        guard let auth else { return }
+        #if os(iOS)
+        let after = sections
+        showUndo(.removal(
+            of: contentId, nextUp: item.dismissalStamp == nil, auth: auth, scope: scope, send: undoDismissalRequest,
+            undone: { [weak self] in
+                item.removalChangedItsPlace()
+                self?.putBack(from: before, after: after)
+            }
+        ))
+        #endif
+        // Clearing several versions can take more than this card off the row.
+        if MediaServerProvider.active == .jellyfin,
+           await JellyfinClearedPlaces.shared.states(of: contentId, auth: auth)?.count ?? 0 > 1 {
+            await refreshPlaybackSections()
+        }
     }
 
     @discardableResult
@@ -367,22 +407,60 @@ final class HomeViewModel {
         defer { watchedUpdatesInFlight.remove(contentId) }
 
         actionError = nil
+        let scope = currentScope()
+        // Checked after the capture, as for a removal.
+        let auth = await captureAuth()
+        guard scope == currentScope() else { return false }
+        #if os(iOS)
+        CardUndo.shared.withdraw(contentId: contentId)
+        var saved: StateBeforeWatched?
+        // Not a series: its mark covers episodes that were watched already.
+        if played, let auth, VividMediaType.isDirectlyPlayable(item.type) {
+            saved = await stateBeforeWatched(contentId, auth)
+        }
+        #endif
         do {
-            try await setWatchedRequest(contentId, played)
+            try await setWatchedRequest(contentId, played, auth)
         } catch {
+            guard scope == currentScope() else { return false }
             actionError = ErrorState(error)
             return false
         }
+        // The rows on screen may be another profile's by now.
+        guard scope == currentScope() else { return true }
+        CardWatchedMark.dropStaleCopies(contentId: contentId, played: played)
         StartupContentPrefetcher.invalidateHomeSectionsInFlight()
         fetchGeneration &+= 1
+        #if os(iOS)
+        let before = sections
+        #endif
         if played {
             sections = HomeSectionsMutation.removingCompletedItem(contentId: contentId, from: sections)
             updateCachedSections { HomeSectionsMutation.removingCompletedItem(contentId: contentId, from: $0) }
         }
         TVHomeMetadataCache.shared.store(SectionsResponse(sections: sections))
+        #if os(iOS)
+        if let saved {
+            let after = sections
+            showUndo(CardWatchedMark.undoOffer(saved, scope: scope, undone: { [weak self] in
+                self?.putBack(from: before, after: after)
+            }))
+        }
+        #endif
         await refreshPlaybackSections()
         return true
     }
+
+    #if os(iOS)
+    /// Undo: the cards a change took off go back to their places at once.
+    /// Home is asked for again straight after, so the server has the last word.
+    private func putBack(from before: [ResolvedSection], after: [ResolvedSection]) {
+        fetchGeneration &+= 1
+        if isLoading || isRefreshing { refreshPending = true }
+        sections = HomeSectionsMutation.puttingBack(before, after: after, into: sections)
+        TVHomeMetadataCache.shared.store(SectionsResponse(sections: sections))
+    }
+    #endif
 
     private func updateCachedSections(_ change: ([ResolvedSection]) -> [ResolvedSection]) {
         ResponseCache.shared.update(CacheKey.homeSections, as: SectionsResponse.self) { response in
@@ -394,31 +472,31 @@ final class HomeViewModel {
 extension SectionItem {
     /// Whether the card's menu offers removal from Continue Watching. Silo
     /// takes any card. Emby can only hide a title that's part watched, not an
-    /// episode Next Up put there. Jellyfin has no such request.
+    /// episode Next Up put there. Jellyfin hides nothing: the title's place is
+    /// cleared, so it needs one too.
     var canLeaveContinueWatching: Bool { canLeaveContinueWatching(on: .active) }
 
     func canLeaveContinueWatching(on provider: MediaServerProvider) -> Bool {
         switch provider {
         case .silo: true
-        case .emby: (positionSeconds ?? 0) > 0
-        case .jellyfin: false
+        case .emby, .jellyfin: (positionSeconds ?? 0) > 0
         }
     }
 
     /// What a Continue Watching removal is sent with. Without one, the card
-    /// goes to Next Up's removal instead, which only Silo has. Emby reads
-    /// nothing from it and can leave the last played date out, so there a
-    /// part-watched title without one counts as having an empty one.
+    /// goes to Next Up's removal instead, which only Silo has. Emby and
+    /// Jellyfin read nothing from it and can leave the last played date out,
+    /// so there a part-watched title without one counts as having an empty one.
     var dismissalStamp: String? { dismissalStamp(on: .active) }
 
     func dismissalStamp(on provider: MediaServerProvider) -> String? {
-        progressUpdatedAt ?? (provider == .emby && canLeaveContinueWatching(on: provider) ? "" : nil)
+        progressUpdatedAt ?? (provider.usesNativeUser && canLeaveContinueWatching(on: provider) ? "" : nil)
     }
 
     /// Sends the removal from a row's own page, for the server, user and
-    /// profile the card was tapped under only.
-    @MainActor
-    func dismissFromContinueWatching(chosenIn scope: String?) async throws {
+    /// profile the card was tapped under only. Returns that sign-in, for Undo.
+    @MainActor @discardableResult
+    func dismissFromContinueWatching(chosenIn scope: String?) async throws -> CapturedOrdinaryRequestAuth? {
         let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
         guard scope == VividCacheScope.current else { throw HTTPError.requestIdentityChanged }
         if let stamp = dismissalStamp {
@@ -428,10 +506,21 @@ extension SectionItem {
         } else if let series = dismissalSeriesID {
             try await VividAPI.shared.dismissNextUpItem(contentId: contentId, seriesId: series, expectedAuth: auth)
         }
+        if scope == VividCacheScope.current { removalChangedItsPlace() }
+        return auth
+    }
+
+    /// Jellyfin's removal and its Undo change the title's saved place, so the
+    /// pages kept for it are out of date. Silo and Emby only hide the card.
+    @MainActor
+    func removalChangedItsPlace() {
+        guard MediaServerProvider.active == .jellyfin else { return }
+        CardWatchedMark.dropPagesShowingPlace(contentId: contentId, seriesId: seriesId)
     }
 
     /// Whether removing the card takes its whole show off, until it's played
-    /// again. Silo and Emby both hide by show, never one episode.
+    /// again. Silo and Emby both hide by show, never one episode. Jellyfin
+    /// clears the one episode's place.
     var dismissesShow: Bool { dismissesShow(on: .active) }
 
     func dismissesShow(on provider: MediaServerProvider) -> Bool {
@@ -464,6 +553,27 @@ enum HomeSectionsMutation {
         removing(seriesID, from: sections, inTypes: ["continue_watching", "in_progress", "next_up"], wholeShow: true)
     }
 
+    /// Undoes a removal: whatever `before` had and `after` didn't goes back
+    /// into the same row of `sections`, at the place it had. A row that has
+    /// gone since, or has the card again, is left as it is.
+    static func puttingBack(_ before: [ResolvedSection], after: [ResolvedSection],
+                            into sections: [ResolvedSection]) -> [ResolvedSection] {
+        sections.map { section in
+            guard let was = before.first(where: { $0.id == section.id }),
+                  let left = after.first(where: { $0.id == section.id }) else { return section }
+            let kept = Set(left.items.map(\.contentId))
+            var items = section.items
+            var added = 0
+            for (index, item) in was.items.enumerated()
+            where !kept.contains(item.contentId) && !items.contains(where: { $0.contentId == item.contentId }) {
+                items.insert(item, at: min(index, items.count))
+                added += 1
+            }
+            guard added > 0 else { return section }
+            return section.with(items: items, totalCount: section.totalCount.map { $0 + added })
+        }
+    }
+
     private static func removing(_ contentId: String, from sections: [ResolvedSection], inTypes types: Set<String>,
                                  wholeShow: Bool = false) -> [ResolvedSection] {
         sections.map { section in
@@ -473,17 +583,16 @@ enum HomeSectionsMutation {
             }
             let removed = section.items.count - remaining.count
             guard removed > 0 else { return section }
-            return ResolvedSection(
-                id: section.id,
-                sectionType: section.sectionType,
-                title: section.title,
-                featured: section.featured,
-                itemLimit: section.itemLimit,
-                totalCount: section.totalCount.map { max(0, $0 - removed) },
-                isCustom: section.isCustom,
-                customized: section.customized,
-                items: remaining
-            )
+            return section.with(items: remaining, totalCount: section.totalCount.map { max(0, $0 - removed) })
         }
+    }
+}
+
+private extension ResolvedSection {
+    func with(items: [SectionItem], totalCount: Int?) -> ResolvedSection {
+        ResolvedSection(
+            id: id, sectionType: sectionType, title: title, featured: featured, itemLimit: itemLimit,
+            totalCount: totalCount, isCustom: isCustom, customized: customized, items: items
+        )
     }
 }

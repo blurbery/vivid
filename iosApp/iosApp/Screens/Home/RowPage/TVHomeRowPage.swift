@@ -16,6 +16,7 @@ struct TVHomeRowPage: View {
     @State private var removed = Set<String>()
     @State private var updating = Set<String>()
     @State private var actionError: ErrorState?
+    @State private var removalQuestion = TVRemovalQuestion()
     @FocusState private var focusedID: String?
     @Namespace private var scope
     @Environment(AppRouter.self) private var router
@@ -99,6 +100,7 @@ struct TVHomeRowPage: View {
                 guard loaded, pageEnd == model.items.count, model.hasMore, model.error == nil else { return }
                 await model.loadMore()
             }
+            .modifier(TVRemovalQuestionAlert(question: removalQuestion))
             .alert("Couldn’t Update Item", isPresented: Binding(
                 get: { actionError != nil },
                 set: { if !$0 { actionError = nil } }
@@ -171,7 +173,9 @@ struct TVHomeRowPage: View {
                     },
                     remove: section.isContinueWatchingSection ? {
                         let scope = VividCacheScope.current
-                        Task { await update(item, played: nil, chosenIn: scope) }
+                        removalQuestion.removing(item) {
+                            Task { await update(item, played: nil, chosenIn: scope) }
+                        }
                     } : nil,
                     watched: { played in await update(item, played: played) }
                 )
@@ -233,7 +237,9 @@ struct TVHomeRowPage: View {
         let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
         do {
             if let played {
-                try await VividAPI.shared.setWatched(contentId: item.id, played: played)
+                let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
+                guard scope == VividCacheScope.current else { return false }
+                try await VividAPI.shared.setWatched(contentId: item.id, played: played, expectedAuth: auth)
             } else if item.dismissalStamp != nil || item.dismissalSeriesID != nil {
                 try await item.dismissFromContinueWatching(chosenIn: scope)
             } else {

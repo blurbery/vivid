@@ -162,6 +162,9 @@ final class AppRouter {
     /// A request alert asked for My Requests. The shell closes Search or
     /// Settings and pushes it.
     var requestsMyRequests = false
+    /// A page on the main stack, which hides the tab bar, asked for Search.
+    /// The shell opens it over that page.
+    var requestsSearchPage = false
     /// A page a link asked for. The shell closes what covers the tabs and
     /// pushes it.
     var requestedPage: Route?

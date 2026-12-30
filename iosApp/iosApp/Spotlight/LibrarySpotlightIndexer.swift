@@ -319,6 +319,7 @@ final class LibrarySpotlightIndexer {
     /// Brings Spotlight in line with who's watching now: removes everything,
     /// indexes this viewer's library, or leaves the items as they are.
     func revalidate() {
+        if HomeScreenSurfaces.isEnabled { PlayTitleSuggestions.shared.refresh() }
         // A Keychain that can't answer yet, as before the first unlock after
         // a restart, changes nothing rather than throwing the index away.
         if preferences.isEnabled, case .failure(.keychainUnavailable) = viewer() { return }

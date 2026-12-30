@@ -255,6 +255,115 @@ final class LongWatchlistTests: XCTestCase {
         XCTAssertEqual(page.total, 50)
     }
 
+    // MARK: - Newest first
+
+    /// Every page of a list of any length: the newest title first, then the
+    /// ones with no saved date A to Z, each once.
+    func testTheWatchlistPageShowsTheNewestFirstOnEveryPage() async throws {
+        for provider in Provider.allCases {
+            for count in [3, 100, 239, 241, 400] {
+                let server = LongWatchlistServer(count: count, ignoresCase: provider == .emby)
+                let client = client(provider, server: server)
+                // Every fourth title is from before changes were dated, some
+                // share a time, and one has left the server.
+                var document: ProviderWatchlistDocument = ["ffffffffffffffffffffffffffffffff": 9_999_999]
+                for (index, id) in server.ids.enumerated() where index % 4 != 0 {
+                    document[id] = Int64(1_000 + (index * 7_919) % 97)
+                }
+                save(server.ids + ["ffffffffffffffffffffffffffffffff"], client)
+                UserDefaults.standard.set(
+                    ProviderWatchlistPolicy.encoded(document), forKey: ProviderWatchlistStore.changesKey(client.storagePrefix)
+                )
+                let expected = server.reference(sort: "title", descending: false).enumerated().sorted {
+                    let left = document[$0.element] ?? 0, right = document[$1.element] ?? 0
+                    return left == right ? $0.offset < $1.offset : left > right
+                }.map(\.element)
+                let query = ["sort": WatchlistOrder.sort]
+                for (read, limit) in [(client.route, 100), (client.typed, 37), (client.typed, 200)] {
+                    let result = try await readAll(read, query, limit: limit)
+                    XCTAssertEqual(result.ids, expected, "\(provider) \(count) \(limit)")
+                    XCTAssertEqual(result.total, count)
+                }
+                let movies = try await readAll(client.typed, query.merging(["type": "movie"]) { _, new in new }, limit: 70)
+                let kinds = Dictionary(uniqueKeysWithValues: server.titles.map { ($0.id, $0.type) })
+                XCTAssertEqual(movies.ids, expected.filter { kinds[$0] == "Movie" })
+                XCTAssertFalse(server.refusedARequest)
+                XCTAssertFalse(server.requests.contains { $0.absoluteString.contains(WatchlistOrder.requestSort) })
+            }
+        }
+    }
+
+    func testTheNewestFirstOrderIsReadOnceForAllItsPages() async throws {
+        for provider in Provider.allCases {
+            let server = LongWatchlistServer(count: 200, ignoresCase: provider == .emby)
+            let client = client(provider, server: server)
+            save(server.ids, client)
+            _ = try await client.typed(["sort": WatchlistOrder.sort, "offset": "0", "limit": "200"])
+            XCTAssertEqual(server.requests.count, 1, "a list that fits its page is one request")
+            _ = try await readAll(client.typed, ["sort": WatchlistOrder.sort], limit: 50)
+            XCTAssertEqual(server.requests.count, 1 + 1 + 4)
+
+            // A title added since then moves to the front, with a new order.
+            ProviderWatchlistStore.set(server.ids[150], present: false, prefix: client.storagePrefix)
+            ProviderWatchlistStore.set(server.ids[150], present: true, prefix: client.storagePrefix)
+            let page = try await client.typed(["sort": WatchlistOrder.sort, "offset": "0", "limit": "50"])
+            XCTAssertEqual(page.items.first?.contentId, server.ids[150])
+        }
+    }
+
+    /// A library taken away between two pages leaves a gap as long as a
+    /// page, and takes a title already shown. What follows is still reached.
+    func testTitlesThatLeaveTheServerBetweenPagesNeverEndTheListEarly() async throws {
+        for provider in Provider.allCases {
+            let server = LongWatchlistServer(count: 230, ignoresCase: provider == .emby)
+            let client = client(provider, server: server)
+            save(server.ids, client)
+            for (index, id) in server.ids.enumerated() {
+                ProviderWatchlistStore.set(id, present: false, prefix: client.storagePrefix)
+                ProviderWatchlistStore.set(id, present: true, prefix: client.storagePrefix, now: Date(timeIntervalSince1970: 2_000_000_000 - Double(index)))
+            }
+            let read: (Int) async throws -> CatalogResponse = { offset in
+                try await client.typed(["sort": WatchlistOrder.sort, "offset": String(offset), "limit": "50"])
+            }
+            var shown = try await read(0).items.map(\.contentId)
+            XCTAssertEqual(shown, Array(server.ids[..<50]))
+            server.remove(Set(server.ids[50..<150]).union([server.ids[10]]))
+            while true {
+                let page = try await read(shown.count)
+                shown += page.items.map(\.contentId)
+                guard page.hasMore == true, !page.items.isEmpty else { break }
+            }
+            XCTAssertEqual(shown, Array(server.ids[..<50] + server.ids[150...]), "\(provider)")
+        }
+    }
+
+    /// Trackers, Live and the Calendar read the list without the sort, and
+    /// must keep getting the server's own order.
+    func testAReadWithoutTheSortIsUnchanged() async throws {
+        for provider in Provider.allCases {
+            let server = LongWatchlistServer(count: 50, ignoresCase: provider == .emby)
+            let client = client(provider, server: server)
+            for id in server.ids { ProviderWatchlistStore.set(id, present: true, prefix: client.storagePrefix) }
+            let read = try await readAll(client.route)
+            XCTAssertEqual(read.ids, server.reference(sort: "title", descending: false))
+        }
+    }
+
+    func testAFailedNewestFirstReadShowsNothingPartial() async throws {
+        for provider in Provider.allCases {
+            for fault in [LongWatchlistServer.Fault.status(500), .missingRow, .noItems, .empty] {
+                let server = LongWatchlistServer(count: 90, ignoresCase: provider == .emby)
+                let client = client(provider, server: server)
+                save(server.ids, client)
+                server.setFault(fault, onBatchWith: server.ids[10])
+                do {
+                    let page = try await client.typed(["sort": WatchlistOrder.sort, "offset": "0", "limit": "40"])
+                    XCTFail("\(provider) \(fault) gave \(page.items.count)")
+                } catch {}
+            }
+        }
+    }
+
     // MARK: - Failures
 
     func testOneBadBatchFailsTheWholeRead() async throws {
@@ -455,6 +564,7 @@ private final class LongWatchlistServer: @unchecked Sendable {
     private var asked: [URL] = []
     private var refused = false
     private var fault: (kind: Fault, id: String)?
+    private var removed = Set<String>()
 
     var ids: [String] { titles.map(\.id) }
     var requests: [URL] { lock.withLock { asked } }
@@ -490,6 +600,8 @@ private final class LongWatchlistServer: @unchecked Sendable {
     func setFault(_ kind: Fault?, onBatchWith id: String) {
         lock.withLock { fault = kind.map { ($0, id) } }
     }
+
+    func remove(_ ids: Set<String>) { lock.withLock { removed = ids } }
 
     // MARK: - Order
 
@@ -569,8 +681,9 @@ private final class LongWatchlistServer: @unchecked Sendable {
         if case .empty? = fault { return (200, Data()) }
         if case .noItems? = fault { return (200, Data("{}".utf8)) }
 
+        let removed = lock.withLock { self.removed }
         let kept = titles.filter { title in
-            ids.contains(title.id)
+            ids.contains(title.id) && !removed.contains(title.id)
                 && query["IncludeItemTypes"].map { $0.split(separator: ",").contains(Substring(title.type)) } ?? true
                 && query["Genres"].map { $0 == title.genre } ?? true
                 && query["IsPlayed"].map { $0 == String(title.played) } ?? true

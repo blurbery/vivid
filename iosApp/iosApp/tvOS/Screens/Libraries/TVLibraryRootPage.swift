@@ -35,7 +35,8 @@ extension TVMainTabView {
 
         var filterChoices: PersonalListFilter.Choices {
             switch self {
-            case .watchlist, .favourites: .lists
+            case .watchlist: .watchlist
+            case .favourites: .lists
             case .collections: .collections
             case .playlists: []
             }
@@ -307,7 +308,10 @@ extension TVMainTabView {
                     onRetry: loadMoreFailed ? { Task { await loadPage(reset: false, retry: true) } } : nil,
                     fixedColumnCount: VividTheme.Skyline.posterGridColumns,
                     isFocusElsewhere: isFocusAboveContent,
-                    onUserStateChanged: removeIfNoLongerSaved
+                    onUserStateChanged: { change in
+                        finishedTitleLeft(change)
+                        removeIfNoLongerSaved(change)
+                    }
                 )
                 // A root page, so the Adaptive backdrop is behind it.
                 .environment(\.tvPosterFocusRing, .backdrop)
@@ -441,7 +445,7 @@ extension TVMainTabView {
 
             do {
                 var pages: [CachedPage] = []
-                if requestFilter.anime != .any {
+                if requestFilter.needsWholeList {
                     var wholeListFilter = requestFilter
                     wholeListFilter.namePrefix = requestLetter
                     let all = try await PersonalListLoader.loadAll(source: requestTab.source, filter: wholeListFilter)
@@ -502,6 +506,23 @@ extension TVMainTabView {
                     loadMoreFailed = true
                 }
             }
+        }
+
+        /// Silo takes a film off the Watchlist itself once it's watched. The
+        /// card stays, with the next page starting one place earlier.
+        private func finishedTitleLeft(_ change: TVTitleStateChange) {
+            guard tab == .watchlist, change.played == true, MediaServerProvider.active == .silo,
+                  hasMore, items.contains(where: { $0.contentId == change.contentId }) else { return }
+            guard !isRefreshing else {
+                Task { await reload() }
+                return
+            }
+            nextOffset = max(0, nextOffset - 1)
+            guard isLoading else { return }
+            // An answer already on its way starts from the old place.
+            generation += 1
+            isLoading = false
+            Task { await loadPage(reset: false) }
         }
 
         /// A poster's hold menu took the title off this list. The grid gives
