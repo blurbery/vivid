@@ -164,7 +164,7 @@ actor VividAPI {
     /// items, section pages) comes through here, so image sizes are added in
     /// one place.
     func catalog(query: [String: String]) async throws -> CatalogResponse {
-        try await http.get("/api/v1/catalog", query: await withImageSize(query))
+        try await list("/api/v1/catalog", query: await withImageSize(query))
     }
 
     /// A catalogue page decoded into the caller's own shape, for fields
@@ -172,7 +172,16 @@ actor VividAPI {
     func catalog<Page: Decodable & Sendable>(
         query: [String: String], as _: Page.Type, expectedAuth: CapturedOrdinaryRequestAuth? = nil
     ) async throws -> Page {
-        try await http.get("/api/v1/catalog", query: await withImageSize(query), expectedAuth: expectedAuth)
+        try await list("/api/v1/catalog", query: await withImageSize(query), expectedAuth: expectedAuth)
+    }
+
+    /// A list whose titles know when they were asked for (`ListReadTime`).
+    func list<Page: Decodable & Sendable>(
+        _ path: String, query: [String: String], expectedAuth: CapturedOrdinaryRequestAuth? = nil
+    ) async throws -> Page {
+        try await ListReadTime.$asked.withValue(Date()) {
+            try await http.get(path, query: query, expectedAuth: expectedAuth)
+        }
     }
 
     /// `extras` asks an Emby or Jellyfin adapter for the title's own
@@ -366,11 +375,11 @@ actor VividAPI {
     // each adds image sizes itself.
 
     func favorites(offset: Int, limit: Int) async throws -> CatalogResponse {
-        try await http.get("/api/v1/favorites", query: await withImageSize(page(offset, limit)))
+        try await list("/api/v1/favorites", query: await withImageSize(page(offset, limit)))
     }
 
     func watchlist(offset: Int, limit: Int) async throws -> CatalogResponse {
-        try await http.get("/api/v1/watchlist", query: await withImageSize(page(offset, limit)))
+        try await list("/api/v1/watchlist", query: await withImageSize(page(offset, limit)))
     }
 
     /// Favourites or the watchlist, or on Emby and Jellyfin the watch

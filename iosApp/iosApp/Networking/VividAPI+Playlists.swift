@@ -12,7 +12,7 @@ extension VividAPI {
     }
 
     func playlistItems(playlistId: String, offset: Int = 0, limit: Int = 60) async throws -> CatalogResponse {
-        try await http.get(
+        try await list(
             "/api/v1/playlists/\(playlistId)/items",
             query: ["offset": String(offset), "limit": String(limit)]
         )

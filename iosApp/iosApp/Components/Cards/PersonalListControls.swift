@@ -160,6 +160,11 @@ enum PersonalListSync {
         return true
     }
 
+    /// Silo took a watched film off the Watchlist itself.
+    static func noteLeftWatchlist(contentId: String, isFavorite: Bool) {
+        store(UserItemState(isFavorite: cachedState(contentId)?.isFavorite ?? isFavorite, inWatchlist: false), for: contentId)
+    }
+
     private static func pinned(_ auth: CapturedOrdinaryRequestAuth?) async -> CapturedOrdinaryRequestAuth? {
         if let auth { return auth }
         return await TokenStore.shared.captureOrdinaryRequestAuth()

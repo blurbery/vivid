@@ -546,7 +546,7 @@ enum SettingsSearchIndex {
             let alerts = String(localized: "push notifications reminders")
             return [
                 Row(String(localized: "Language"), String(localized: "app language")),
-                Row(String(localized: "Poster Titles"), posters, String(localized: "captions")),
+                Row(String(localized: "Poster Titles"), posters, String(localized: "captions", comment: "Settings search terms for Poster Titles, which was called Captions. Words people would type, not a sentence. Keep the English aliases too.")),
                 Row(String(localized: "Use Profile Default"), posters),
                 Row(String(localized: "Episodes & Extras"), String(localized: "episode list shelves detail pages layout")),
                 Row(String(localized: "Customise Tab Bar"), String(localized: "tabs customize menu reorder hide calendar downloads"), AppTab.live.title),

@@ -120560,42 +120560,43 @@
       }
     },
     "captions" : {
+      "comment" : "Settings search terms for Poster Titles, which was called Captions. Words people would type, not a sentence. Keep the English aliases too.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beschriftung"
+            "value" : "captions Beschriftung"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "rótulos"
+            "value" : "captions rótulos"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "légendes"
+            "value" : "captions légendes"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キャプション"
+            "value" : "captions キャプション"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "bijschriften"
+            "value" : "captions bijschriften"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "说明文字"
+            "value" : "captions 说明文字"
           }
         }
       }

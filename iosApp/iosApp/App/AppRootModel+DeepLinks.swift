@@ -272,6 +272,7 @@ extension AppRootModel {
     private func playSeries(_ series: String, url: URL, viewerStart: ViewerStartStamp?) {
         let account = selectedAccount()
         let (scope, wasOpen, video) = (VividCacheScope.current, isVideoOpen, openVideoID)
+        let starts = router.playerStarts
         availabilityTap = Task { @MainActor [weak self] in
             let search = Task { await Self.nextEpisode(series) }
             let limit = Task {
@@ -282,7 +283,8 @@ extension AppRootModel {
             limit.cancel()
             guard let self, !Task.isCancelled else { return }
             self.availabilityTap = nil
-            guard self.selectedAccount() == account, VividCacheScope.current == scope,
+            // One can also have been opened and closed again.
+            guard self.selectedAccount() == account, VividCacheScope.current == scope, self.router.playerStarts == starts,
                   !self.isVideoOpen || (wasOpen && self.openVideoID == video) else { return }
             guard self.router.authState == .authenticated, !self.returnLocked(), !self.selectingAccount() else {
                 guard self.pendingDeepLink == nil else { return }

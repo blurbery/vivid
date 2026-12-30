@@ -44,14 +44,11 @@ struct ItemDetailRequests: Sendable {
 
     var setWatched: @Sendable (WatchedTarget, Bool) async throws -> Void = { target, played in
         #if os(iOS)
-        guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), let profile = auth.profileId else {
+        guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.profileId != nil else {
             throw HTTPError.requestIdentityChanged
         }
         try await VividAPI.shared.setWatched(contentId: target.contentId, played: played, expectedAuth: auth)
-        let scope = DownloadScope(serverId: auth.account.serverId, profileId: profile)
-        await DownloadManager.shared.changeState(of: scope) { state in
-            state.applyWatchedChange(target, played: played)
-        }
+        await CardWatchedMark.updateDownload(target, played: played, auth: auth)
         #else
         try await VividAPI.shared.setWatched(contentId: target.contentId, played: played)
         #endif

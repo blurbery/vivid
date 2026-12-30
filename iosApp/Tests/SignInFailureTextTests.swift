@@ -1,3 +1,4 @@
+import Network
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -40,5 +41,45 @@ final class SignInFailureTextTests: XCTestCase {
         XCTAssertThrowsError(try JSONSerialization.jsonObject(with: Data("<html>".utf8))) { XCTAssertEqual(text($0), unreadable) }
         XCTAssertThrowsError(try JSONDecoder().decode(LoginResponse.self, from: Data("{}".utf8))) { XCTAssertEqual(text($0), unreadable) }
         XCTAssertEqual(text(CancellationError()), refused)
+    }
+
+    // MARK: The page while a password is checked
+
+    /// Replacing it took what was typed, and why it was refused, with it.
+    @MainActor
+    func testTheFormStaysUpWhileItsPasswordIsChecked() async throws {
+        let suite = "sign-in-page-tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let store = TVSavedAccountStore(
+            defaults: SharedDefaults(suite: defaults, standard: defaults),
+            keychain: SharedKeychain(service: suite, accessGroup: nil, usesUserIndependentKeychain: false, allowsAppLocalFallback: false)
+        )
+        func signIn(port: UInt16) -> Task<Bool, Never> {
+            Task {
+                await store.authenticate(id: nil, serverURL: "http://127.0.0.1:\(port)", username: "me", password: "no",
+                                         router: AppRouter(), provider: .emby)
+            }
+        }
+        // Takes the connection and never answers.
+        let silent = try NWListener(using: .tcp)
+        silent.newConnectionHandler = { $0.start(queue: .main) }
+        silent.start(queue: .main)
+        defer { silent.cancel() }
+        for _ in 0..<100 where (silent.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        let waiting = signIn(port: try XCTUnwrap(silent.port?.rawValue))
+        for _ in 0..<100 where !store.isCheckingSignIn { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(store.busy)
+        XCTAssertFalse(store.replacesPages)
+        store.cancelSignInCheck()
+        let left = await waiting.value
+        XCTAssertFalse(left)
+        XCTAssertNil(store.error, "nobody is left to tell")
+        XCTAssertFalse(store.busy || store.isCheckingSignIn)
+
+        let refused = await signIn(port: 9).value
+        XCTAssertFalse(refused)
+        XCTAssertNotNil(store.error)
+        XCTAssertFalse(store.busy || store.isCheckingSignIn)
     }
 }

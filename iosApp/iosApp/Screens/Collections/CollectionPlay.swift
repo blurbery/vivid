@@ -76,6 +76,10 @@ final class CollectionPlay {
             guard scope == VividCacheScope.current else { throw CancellationError() }
             return try await Self.playable(item, hidesUnwatchedTitles: hidesTitles)
         }
+        let resolveQueued: Resolve = { item in
+            guard scope == VividCacheScope.current else { throw CancellationError() }
+            return try await Self.playable(item, hidesUnwatchedTitles: hidesTitles, forQueue: true)
+        }
         task = Task { [weak self] in
             do {
                 let ordered = Self.supported(try await titles())
@@ -89,7 +93,7 @@ final class CollectionPlay {
                 // and the player opening.
                 let films = following.prefix { !VividMediaType.isSeries($0.type) }.count
                 let ready = following.prefix(max(films, 1))
-                let playableNow = await Self.resolved(Array(ready), resolve: resolve)
+                let playableNow = await Self.resolved(Array(ready), resolve: resolveQueued)
                 guard let self, !Task.isCancelled else { return }
                 isPreparing = false
                 guard router.path == path, router.presentedPlayer == nil, scope == VividCacheScope.current,
@@ -106,10 +110,14 @@ final class CollectionPlay {
                 )
                 guard usesQueue, ready.count < following.count, let player = router.presentedPlayer?.id else { return }
                 let rest = Array(following.dropFirst(ready.count))
-                let reading = Task { await Self.resolved(rest, resolve: resolve) }
+                let reading = Task { await Self.resolved(rest, resolve: resolveQueued) }
                 let switched = NotificationCenter.default.addObserver(
                     forName: TokenStore.profileIdentityChanged, object: nil, queue: nil
                 ) { _ in reading.cancel() }
+                Task {
+                    await Self.closed(player, in: router)
+                    reading.cancel()
+                }
                 let found = await reading.value
                 NotificationCenter.default.removeObserver(switched)
                 guard router.presentedPlayer?.id == player, scope == VividCacheScope.current else { return }
@@ -120,6 +128,19 @@ final class CollectionPlay {
                 // Another account has nothing to be told about this one.
                 guard scope == VividCacheScope.current else { return }
                 failure = Self.failure(for: error)
+            }
+        }
+    }
+
+    /// Returns when that player closes or another takes its place.
+    static func closed(_ player: UUID, in router: AppRouter) async {
+        while router.presentedPlayer?.id == player {
+            await withCheckedContinuation { changed in
+                withObservationTracking {
+                    _ = router.presentedPlayer?.id
+                } onChange: {
+                    changed.resume()
+                }
             }
         }
     }
@@ -225,8 +246,13 @@ final class CollectionPlay {
     /// `hidesUnwatchedTitles` is Hide Episode Titles Too with All Unwatched,
     /// as on Home. The pages these titles come from don't say how far through
     /// a series the viewer is, so Later Episodes can't be judged here.
-    nonisolated private static func playable(_ item: BrowseItem, hidesUnwatchedTitles: Bool) async throws -> Playable? {
+    /// `forQueue` leaves out an episode that hasn't aired, as the queue does
+    /// elsewhere, though Play starts one whose file is already there.
+    nonisolated private static func playable(
+        _ item: BrowseItem, hidesUnwatchedTitles: Bool, forQueue: Bool = false
+    ) async throws -> Playable? {
         guard VividMediaType.isSeries(item.type) else {
+            if item.isEpisode, !mayPlay(airDate: item.releaseDate, forQueue: forQueue) { return nil }
             let hides = item.isEpisode && item.userState?.played != true && hidesUnwatchedTitles
             return Playable(
                 contentId: item.contentId, title: title(item.title, episode: item.episodeNumber, hides: hides),
@@ -234,7 +260,7 @@ final class CollectionPlay {
                 hidesTitle: hides
             )
         }
-        guard let episode = try await nextEpisode(ofSeries: item.contentId) else { return nil }
+        guard let episode = try await nextEpisode(ofSeries: item.contentId, forQueue: forQueue) else { return nil }
         let hides = episode.userData?.played != true && hidesUnwatchedTitles
         return Playable(
             contentId: episode.contentId, title: title(episode.title, episode: episode.episodeNumber, hides: hides),
@@ -244,7 +270,7 @@ final class CollectionPlay {
     }
 
     /// The episode the series page's Play would start.
-    nonisolated private static func nextEpisode(ofSeries id: String) async throws -> EpisodeListItem? {
+    nonisolated private static func nextEpisode(ofSeries id: String, forQueue: Bool) async throws -> EpisodeListItem? {
         let seasons = try await MetadataRequestPool.shared.seasons(seriesId: id).seasons.sortedForDisplay()
         guard let opening = ItemDetailViewModel.openingSeason(of: seasons) else { return nil }
         var finished: EpisodeListItem?
@@ -257,11 +283,17 @@ final class CollectionPlay {
             guard let episode = EpisodeShuffleQueue.defaultEpisode(ItemDetailViewModel.sortedEpisodes(page.episodes)) else {
                 continue
             }
+            // Caught up, with the next one here early: nothing to queue yet.
+            if !mayPlay(airDate: episode.airDate, forQueue: forQueue) { return nil }
             // One being watched again counts, as it does on the series' page.
             if episode.userData?.played != true || episode.userData?.isInProgress == true { return episode }
             if finished == nil { finished = episode }
         }
         return finished
+    }
+
+    nonisolated static func mayPlay(airDate: String?, forQueue: Bool, now: Date = Date()) -> Bool {
+        !forQueue || EpisodeShuffleQueue.canQueueDetail(type: "episode", airDate: airDate, hasFiles: nil, now: now)
     }
 
     nonisolated private static func title(_ title: String?, episode: Int?, hides: Bool) -> String {

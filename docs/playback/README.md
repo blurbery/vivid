@@ -127,6 +127,7 @@ Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
 Play on a collection or playlist page starts its first unwatched title, or a series' next episode, and puts up to 100 of the titles after it at the front of the queue.
 Each series adds its next episode, and the queue stops before a twenty-first series.
+An episode that hasn't aired yet isn't queued, even when its file is already there, though Play starts one.
 A title listed twice in a playlist plays twice.
 With everything watched it starts from the first title.
 Play on another collection takes out what the last one left; titles you queued stay, after the new ones.

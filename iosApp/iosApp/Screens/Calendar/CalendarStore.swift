@@ -334,6 +334,8 @@ final class CalendarStore {
 
         // Extra, so it comes after the list is up and saved.
         guard Self.finishedCheckIsDue(last: saved.finishedCheckedAt, now: Date()) else { return }
+        // A show marked unwatched from here on isn't in the answer.
+        let askedAt = Date()
         let watchedInFull = await Self.finishedSeries()
         guard self.context == context, !Task.isCancelled else { return }
         guard let finished = watchedInFull else {
@@ -359,7 +361,7 @@ final class CalendarStore {
         let listed = Set(finished)
         var checked = (saved.finished ?? [:]).filter { listed.contains($0.key) }
         // One that failed waits its turn again, so it never holds up the rest.
-        for contentId in toCheck { checked[contentId] = now }
+        for contentId in toCheck { checked[contentId] = askedAt }
         saved.finished = checked
         saved.finishedCheckedAt = now
         candidates = Self.adding(finished: checked, saved: saved.series, window: window, to: following)

@@ -176,9 +176,11 @@ struct PhoneHomeRowPage: View {
     }
 
     private func setWatched(_ item: SectionItem, played: Bool) async -> Bool {
-        await update(item) {
-            try await VividAPI.shared.setWatched(contentId: item.contentId, played: played)
+        let saved = await update(item) {
+            try await CardWatchedMark.send(contentId: item.contentId, played: played)
         }
+        if saved { item.checkWatchlistAfterMark(played: played) }
+        return saved
     }
 
     private func removeFromContinueWatching(_ item: SectionItem) {

@@ -395,7 +395,7 @@ private struct PosterRow: View, Equatable {
                     posterThumbhash: item.posterThumbhash,
                     year: item.year,
                     yearCaption: item.posterCaption,
-                    userState: item.userState,
+                    userState: CardWatchedMarks.shared.state(of: item),
                     action: { onSelect(item) },
                     playAction: isSeries || VividMediaType.isDirectlyPlayable(item.type) ? { onPlay(item) } : nil,
                     playsSeries: isSeries,

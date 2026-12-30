@@ -105,6 +105,9 @@ final class AppRouter {
     /// The newest start from Home or a play link, kept on the app's own
     /// router. One still waiting for its downloads gives way to it.
     @ObservationIgnored var newestDownloadStart: UUID?
+    /// How many players have opened, on the app's own router, so something
+    /// that waited can tell one opened and closed meanwhile.
+    @ObservationIgnored private(set) var playerStarts = 0
     /// A page `navigate(to:)` pushed on the main stack, and when the viewer
     /// asked for it if they did.
     private struct PushedPage {
@@ -595,6 +598,7 @@ final class AppRouter {
         )
         // Any player ends a start still waiting for its downloads.
         (appRouter ?? self).newestDownloadStart = nil
+        (appRouter ?? self).playerStarts += 1
         if viewerStart != nil, queueEntryID == nil, !keepsCollectionQueue { CollectionPlay.leaveCollection() }
         presentedPlayer = PlayerPresentation(
             queueEntryID: queueEntryID,
@@ -635,6 +639,7 @@ final class AppRouter {
             attrs: ["target": .string("offlinePlayer"), "action": .string("present")]
         )
         (appRouter ?? self).newestDownloadStart = nil
+        (appRouter ?? self).playerStarts += 1
         if viewerStart != nil { CollectionPlay.leaveCollection() }
         presentedPlayer = PlayerPresentation(
             contentId: contentId,

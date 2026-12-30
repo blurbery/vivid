@@ -55,6 +55,13 @@ final class TVSavedAccountStore {
     }
     var showsAnimation = false
     private(set) var busy = false
+    /// The server is being asked about a username and password, and nothing
+    /// has changed yet. The page with the form stays up meanwhile, or a
+    /// refused sign-in would take what was typed, and its reason, with it.
+    private(set) var isCheckingSignIn = false
+    /// Busy with what a page can't stay up through.
+    var replacesPages: Bool { busy && !isCheckingSignIn }
+    @ObservationIgnored private var signInCheck: Task<(VerifiedServerLogin, String), any Error>?
     private(set) var pendingProfileChoice: PendingSiloProfileChoice?
     /// The server the person last chose from server setup or the server list
     /// (see ``VividCloudRestorePolicy``), until a saved profile on it is
@@ -960,7 +967,7 @@ final class TVSavedAccountStore {
         await captureCurrent(refreshMetadata: false)
         guard !busy else { return false }
         busy = true; error = nil
-        defer { busy = false; Task { await captureCurrent() } }
+        defer { busy = false; isCheckingSignIn = false; signInCheck = nil; Task { await captureCurrent() } }
         // A device sign-in's session written to a card before it is active.
         var unfinished: (id: String, previous: TVSavedAccountSession?)?
         do {
@@ -994,9 +1001,18 @@ final class TVSavedAccountStore {
             } else if provider == .silo, let siloDeviceSignIn {
                 checked = .silo(siloDeviceSignIn)
             } else {
-                let (login, address) = try await signInTryingEachAddress(
-                    typed: normalized, saved: savedServer, provider: provider, username: username, password: password
-                )
+                let check = Task {
+                    try await signInTryingEachAddress(
+                        typed: normalized, saved: savedServer, provider: provider, username: username, password: password
+                    )
+                }
+                signInCheck = check
+                isCheckingSignIn = true
+                let (login, address) = try await check.value
+                // Left before the answer.
+                guard !check.isCancelled else { return false }
+                isCheckingSignIn = false
+                signInCheck = nil
                 checked = login
                 signedInAt = address
             }
@@ -1073,6 +1089,7 @@ final class TVSavedAccountStore {
             await finishLogin(router: router, prepareHome: true)
             return true
         } catch {
+            if isCheckingSignIn, signInCheck?.isCancelled == true { return false }
             // The approved session never became the active one, so the
             // caller signs it out: otherwise the active session, saved again
             // after this, could replace it and leave it live with no owner.
@@ -1101,6 +1118,12 @@ final class TVSavedAccountStore {
             }
             return false
         }
+    }
+
+    /// The page asking for the sign-in has gone. Nothing happens once the
+    /// server has accepted it.
+    func cancelSignInCheck() {
+        signInCheck?.cancel()
     }
 
     /// Signs in with a username and password. For a saved server with more

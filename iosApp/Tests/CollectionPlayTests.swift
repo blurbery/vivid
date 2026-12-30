@@ -113,6 +113,35 @@ final class CollectionPlayTests: XCTestCase {
         }
     }
 
+    /// Play starts an episode whose file came early; the queue waits for it.
+    func testTheQueueLeavesOutAnEpisodeThatHasNotAired() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        for (date, queues) in [("2020-01-01", true), ("2040-01-01", false), (nil, true)] as [(String?, Bool)] {
+            XCTAssertEqual(CollectionPlay.mayPlay(airDate: date, forQueue: true, now: now), queues, date ?? "no date")
+            XCTAssertTrue(CollectionPlay.mayPlay(airDate: date, forQueue: false, now: now))
+        }
+    }
+
+    func testReadingTheRestStopsWithItsPlayer() async throws {
+        for replaced in [true, false] {
+            let router = AppRouter()
+            router.presentPlayer(contentId: "1")
+            let player = try XCTUnwrap(router.presentedPlayer?.id)
+            var stops = 0
+            Task {
+                await CollectionPlay.closed(player, in: router)
+                stops += 1
+            }
+            try await Task.sleep(for: .milliseconds(20))
+            XCTAssertEqual(stops, 0)
+            if replaced { router.presentPlayer(contentId: "2") } else { router.presentedPlayer = nil }
+            try await Task.sleep(for: .milliseconds(50))
+            router.presentPlayer(contentId: "3")
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(stops, 1)
+        }
+    }
+
     /// A title put in a playlist twice plays twice; a collection's own pages
     /// can repeat one by accident, which doesn't.
     func testOnlyAPlaylistKeepsItsRepeats() async throws {

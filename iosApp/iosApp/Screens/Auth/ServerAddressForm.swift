@@ -332,6 +332,22 @@ final class ServerAddressForm {
         return [ServerRegistry.normalize(url: components.string ?? address), shortened]
     }
 
+    /// The one of `browserAddresses` that answers as `provider`, for a sign-in
+    /// that goes to a single address. The one typed when none does.
+    static func answering(
+        _ address: String, provider: MediaServerProvider,
+        identify: @Sendable (String, MediaServerProvider) async -> MediaServerProvider? = {
+            await ServerAddressProbe.identify($0, order: [$1], picked: $1)
+        }
+    ) async -> String {
+        guard withoutWebAppPath(address) != nil else { return address }
+        for candidate in browserAddresses(address) {
+            guard !Task.isCancelled else { break }
+            if await identify(candidate, provider) == provider { return candidate }
+        }
+        return address
+    }
+
     /// The addresses to try for what was typed, in order, without
     /// duplicates. `spelling` gives each address the form the server list
     /// uses. An address copied from the server's web app is tried as typed
@@ -397,8 +413,8 @@ final class ServerAddressForm {
         }
 
         // Silo's own plain HTTP fallback above isn't taken any further for
-        // an address copied with https://.
-        addresses += addresses.filter { scheme != "https" || $0.hasPrefix("https://") }.compactMap(withoutWebAppPath)
+        // an address copied with https://, unless HTTP was picked for it.
+        addresses += addresses.filter { scheme != "https" || choice == .http || $0.hasPrefix("https://") }.compactMap(withoutWebAppPath)
         var seen = Set<String>()
         return .success(addresses.map(spelling).filter { seen.insert($0).inserted })
     }

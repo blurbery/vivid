@@ -24,6 +24,9 @@ extension PhoneSavedProfilesScreen {
         @State private var message: String?
         @State private var asksToDelete = false
         @State private var isPrepared = false
+        /// A pasted address being checked before the sign-in.
+        @State private var signInTask: Task<Void, Never>?
+        @State private var checksAddress = false
         /// False when the server takes no passwords and has Device Sign-In.
         @State private var passwordSignIn = true
         /// The host and port `passwordSignIn` answers for.
@@ -87,6 +90,9 @@ extension PhoneSavedProfilesScreen {
                     if codeSignIn.isActive { codeSection }
                     if isActive, provider == .silo, let account { householdSection(account) }
                     if isActive, let accountID { pinSection(accountID) }
+                    if checksAddress || store.isCheckingSignIn {
+                        VividLoadingDots(compact: true).frame(maxWidth: .infinity)
+                    }
                     if let message {
                         Text(message).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -129,6 +135,8 @@ extension PhoneSavedProfilesScreen {
             .onDisappear {
                 codeSignIn.cancel()
                 approvalBrowser.close()
+                signInTask?.cancel()
+                store.cancelSignInCheck()
             }
             .onChange(of: codeSignIn.approval) { _, approval in
                 approvalBrowser.follow(approval)
@@ -229,7 +237,7 @@ extension PhoneSavedProfilesScreen {
                 }
                 if !codeSignIn.isActive, let service = CodeSignIn.Service(provider) {
                     Button("Use \(service.title)") { startCodeSignIn(service) }
-                        .disabled((isNew && !store.canAddAccount) || store.busy || serverURL.isEmpty)
+                        .disabled((isNew && !store.canAddAccount) || store.busy || checksAddress || serverURL.isEmpty)
                 }
             } header: { PhoneSettingsSectionHeader("Account") }
             .textInputAutocapitalization(.never)
@@ -243,7 +251,7 @@ extension PhoneSavedProfilesScreen {
         }
 
         private var submitDisabled: Bool {
-            (isNew && !store.canAddAccount) || store.busy || (provider == .silo && password.isEmpty)
+            (isNew && !store.canAddAccount) || store.busy || checksAddress || (provider == .silo && password.isEmpty)
                 || username.isEmpty || serverURL.isEmpty
         }
 
@@ -452,18 +460,54 @@ extension PhoneSavedProfilesScreen {
         }
 
         private func submit() {
-            let url = serverURL
+            message = nil
             let login = (username: username, password: password)
-            Task {
-                let signedIn = await store.authenticate(id: accountID, serverURL: url, username: login.username,
-                                                        password: login.password, router: router, provider: provider)
-                password = ""
-                if signedIn { dismiss() } else { message = store.error }
+            signInTask = Task {
+                guard let url = await answeringAddress() else { return }
+                // Not this task: signing in replaces this page, which would
+                // cancel what's left of it.
+                Task { await signIn(at: url, username: login.username, password: login.password) }
             }
+        }
+
+        private func signIn(at url: String, username: String, password entered: String) async {
+            let signedIn = await store.authenticate(id: accountID, serverURL: url, username: username,
+                                                    password: entered, router: router, provider: provider)
+            password = ""
+            if signedIn {
+                dismiss()
+            } else {
+                // Shown here, so Who's watching has nothing left to say.
+                message = store.error
+                store.error = nil
+            }
+        }
+
+        /// The address to sign in at. One copied from a server's web app is
+        /// tried as it is, then without the web app's ending. Nil once the
+        /// page has gone or its server was changed meanwhile.
+        private func answeringAddress() async -> String? {
+            let typed = serverURL, chosen = provider
+            guard isNew else { return typed }
+            let normalized = ServerRegistry.shared.normalizedUserAddress(typed)
+            guard ServerAddressForm.withoutWebAppPath(normalized) != nil else { return typed }
+            checksAddress = true
+            defer { checksAddress = false }
+            let found = await ServerAddressForm.answering(normalized, provider: chosen)
+            guard !Task.isCancelled, serverURL == typed, provider == chosen else { return nil }
+            if found != normalized { address = found }
+            return found
         }
 
         private func startCodeSignIn(_ service: CodeSignIn.Service) {
             message = nil
+            signInTask = Task {
+                guard await answeringAddress() != nil else { return }
+                requestCode(service)
+            }
+        }
+
+        private func requestCode(_ service: CodeSignIn.Service) {
             let url = registeredAddress ?? ServerRegistry.shared.normalizedUserAddress(address)
             // The code is asked for at the address this device uses for a
             // saved profile's server; the sign-in is still saved under its

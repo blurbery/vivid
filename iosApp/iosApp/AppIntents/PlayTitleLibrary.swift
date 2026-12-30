@@ -127,14 +127,17 @@ actor PlayTitleLibrary {
 
     func suggestions() async -> [Title] {
         guard let target = await source.target(), await source.suggests(target) else { return [] }
-        let titles = await answer { library in
+        // The profile can change before the library is read, so the check
+        // after it is for the one whose titles these are.
+        let (titles, owner) = await answerWithOwner { library in
             // Newest first, as a large library doesn't fit.
             Array(library.order.sorted { ($0.year ?? 0) > ($1.year ?? 0) }.prefix(Self.suggestionLimit))
         }
         // The system keeps these, so the whole library needn't stay in memory.
         loaded = nil
         // The setting can be turned off while a large library is read.
-        return await source.suggests(target) ? titles : []
+        guard let owner else { return [] }
+        return await source.suggests(owner) ? titles : []
     }
 
     /// The link that plays a title, or nil when it isn't in the library of the
@@ -153,11 +156,18 @@ actor PlayTitleLibrary {
     }
 
     private func answer(_ pick: (Loaded) -> [StudioLibraryDatabase.SearchTitle]) async -> [Title] {
-        guard let target = await source.target(), let library = library(for: target) else { return [] }
+        await answerWithOwner(pick).titles
+    }
+
+    /// The titles, and whose library they came from.
+    private func answerWithOwner(
+        _ pick: (Loaded) -> [StudioLibraryDatabase.SearchTitle]
+    ) async -> (titles: [Title], owner: LibrarySpotlightPlan.Target?) {
+        guard let target = await source.target(), let library = library(for: target) else { return ([], nil) }
         let titles = pick(library).compactMap { Title($0, domain: library.domain) }
         // A PIN or a switch can come while a large library is read.
-        guard await source.target()?.domain == target.domain else { return [] }
-        return titles
+        guard await source.target()?.domain == target.domain else { return ([], nil) }
+        return (titles, target)
     }
 
     /// Kept while the same viewer's library file stays as it is.

@@ -10,8 +10,8 @@ import XCTest
 /// answered is saved.
 @MainActor
 final class PastedServerAddressTests: XCTestCase {
-    private func candidates(_ typed: String, provider: MediaServerProvider = .emby) -> [String] {
-        let result = ServerAddressForm.candidates(typed: typed, portField: "", choice: .auto, provider: provider, spelling: { $0 })
+    private func candidates(_ typed: String, provider: MediaServerProvider = .emby, choice: ServerProtocolChoice = .auto) -> [String] {
+        let result = ServerAddressForm.candidates(typed: typed, portField: "", choice: choice, provider: provider, spelling: { $0 })
         return (try? result.get()) ?? []
     }
 
@@ -49,6 +49,23 @@ final class PastedServerAddressTests: XCTestCase {
         XCTAssertEqual(candidates("https://nas/web", provider: .silo), ["https://nas/web", "http://nas:8090/web", "https://nas"],
                        "An address copied with https:// is never shortened onto plain HTTP")
         XCTAssertEqual(candidates("https://media.example.test/jellyfin"), ["https://media.example.test/jellyfin"])
+        XCTAssertEqual(candidates("https://media.example.test/web/index.html", choice: .http),
+                       ["http://media.example.test/web/index.html", "http://media.example.test"], "HTTP was picked for it")
+    }
+
+    /// Add Profile on iPhone and iPad signs in at a single address.
+    func testAddProfileSignsInWhereTheServerAnswers() async {
+        func answer(_ typed: String, at working: String?) async -> String {
+            await ServerAddressForm.answering(typed, provider: .jellyfin) { $0 == working ? $1 : nil }
+        }
+        let pasted = "https://media.example.test/web/index.html#!/home"
+        let (root, own, none) = await (answer(pasted, at: "https://media.example.test"),
+                                       answer(pasted, at: "https://media.example.test/web/index.html"), answer(pasted, at: nil))
+        XCTAssertEqual(root, "https://media.example.test")
+        XCTAssertEqual(own, "https://media.example.test/web/index.html")
+        XCTAssertEqual(none, pasted, "the sign-in says what went wrong")
+        let plain = await answer("https://media.example.test", at: "elsewhere")
+        XCTAssertEqual(plain, "https://media.example.test")
     }
 
     func testTheAddressThatAnsweredIsSaved() async {

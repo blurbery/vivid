@@ -42,7 +42,17 @@ struct BrowseItem: Codable, Identifiable, Hashable {
     /// elsewhere (`TVLibraryGridViewModel.apply`).
     var userState: MediaItemUserState?
     let overlaySummary: OverlaySummary?
+    /// When the server was asked for this, so a mark made since is shown over
+    /// `userState`. It isn't sent or saved, and makes no two titles different.
+    var readAt = ListReadTime()
     var id: String { contentId }
+
+    private enum CodingKeys: String, CodingKey {
+        case contentId, type, title, year, genres, contentRating, status, ratingTmdb, ratingRtCritic,
+             ratingRtAudience, runtime, originalLanguage, studios, networks, showStatus, overview,
+             posterUrl, posterThumbhash, backdropUrl, backdropThumbhash, addedAt, releaseDate,
+             lastAirDate, endDate, episodeContext, userState, overlaySummary
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -75,6 +85,16 @@ struct BrowseItem: Codable, Identifiable, Hashable {
         userState = try c.decodeIfPresent(MediaItemUserState.self, forKey: .userState)
         overlaySummary = try c.decodeIfPresent(OverlaySummary.self, forKey: .overlaySummary)
     }
+}
+
+/// When a list was asked for. The answer can be older than a change made
+/// while it was on its way, so the time is taken before the request.
+struct ListReadTime: Hashable, Sendable {
+    @TaskLocal static var asked: Date?
+    let date = asked ?? Date()
+
+    static func == (_: Self, _: Self) -> Bool { true }
+    func hash(into _: inout Hasher) {}
 }
 
 /// An episode's series title and numbers on a poster card.

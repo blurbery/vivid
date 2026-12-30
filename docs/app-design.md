@@ -631,6 +631,7 @@ On iPhone and iPad, a Home row resting at its first card stays at its start when
 A row the viewer has scrolled, or is still scrolling, stays where it is.
 Watched posters show a small translucent pill with a white circled tick in the top-right corner.
 A film's poster offers Mark as Watched or Mark as Unwatched in its hold menu, first on iPhone and iPad and after Favourites and Watchlist on Apple TV, where the menu opens on its first item; series don't, because one press would mark every episode.
+Silo can take a film off the Watchlist once it's watched, so a saved film's card asks a moment later and offers Add to Watchlist again if it has gone, without leaving the list on screen.
 Episode cards and Continue Watching movies carry one status row along the bottom of the artwork, on iPhone, iPad and Apple TV, on Home and on the detail pages' episode cards.
 One pill in the artwork's bottom-right corner shows the minutes left, which is the full runtime before the title is started.
 Once the title is watched, the pill shows the same white circled tick on its own, with no minutes; a rewatch in progress shows its minutes left instead.

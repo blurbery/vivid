@@ -63,11 +63,94 @@ final class CardWatchedMarks {
         return mark.played
     }
 
-    /// A title's state in a list read at `date`, with any mark made since.
+    /// Whether nothing newer says otherwise about a mark the server took.
+    func isLatest(_ contentId: String, played: Bool) -> Bool {
+        self.played(contentId, since: .distantPast) != !played
+    }
+
+    /// A title's state in a list, with what has changed in Vivid since the
+    /// list was read, so a card made again shows what the last one did.
+    func state(of item: BrowseItem) -> MediaItemUserState? {
+        state(of: item, readAt: item.readAt.date)
+    }
+
     func state(of item: BrowseItem, readAt date: Date?) -> MediaItemUserState? {
-        guard let state = item.userState,
-              let played = played(item.contentId, since: date ?? .distantPast), played != state.played else { return item.userState }
-        return MediaItemUserState(played: played, isFavorite: state.isFavorite, inWatchlist: state.inWatchlist)
+        guard let state = item.userState else { return nil }
+        let date = date ?? .distantPast
+        let kept = ResponseCache.shared.get(CacheKey.itemUserState(item.contentId), as: UserItemState.self)
+        let lists = kept.flatMap { $0.readAt > date ? $0 : nil }
+        return MediaItemUserState(
+            played: played(item.contentId, since: date) ?? state.played,
+            isFavorite: lists?.isFavorite ?? state.isFavorite,
+            inWatchlist: lists?.inWatchlist ?? state.inWatchlist
+        )
+    }
+
+    // MARK: Silo's Watchlist
+
+    struct WatchlistExit: Equatable {
+        let id = UUID()
+        let contentId: String
+    }
+
+    /// The last film Silo took off the Watchlist because it was watched, for
+    /// the cards showing it.
+    private(set) var leftWatchlist: WatchlistExit?
+
+    /// Silo takes a watched film off the Watchlist a moment after it takes
+    /// the mark, unless the profile has that turned off, so it's asked. True
+    /// when the film has gone.
+    @discardableResult
+    func checkWatchlist(
+        contentId: String, isFavorite: Bool,
+        isListed: @Sendable (String) async throws -> Bool = { try await VividAPI.shared.isInWatchlist(contentId: $0) },
+        pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async -> Bool {
+        let current = VividCacheScope.current
+        for wait in [Duration.milliseconds(400), .seconds(2)] {
+            guard (try? await pause(wait)) != nil, current == VividCacheScope.current,
+                  isLatest(contentId, played: true) else { return false }
+            guard let listed = try? await isListed(contentId), !listed else { continue }
+            guard current == VividCacheScope.current else { return false }
+            PersonalListSync.noteLeftWatchlist(contentId: contentId, isFavorite: isFavorite)
+            leftWatchlist = WatchlistExit(contentId: contentId)
+            return true
+        }
+        return false
+    }
+}
+
+/// What a poster shows of its watched mark while presses are being saved.
+struct CardWatchedState: Equatable {
+    /// Over the server's own answer.
+    private(set) var shown: Bool?
+    private var saved: Bool?
+    private var pending = 0
+
+    mutating func press(_ played: Bool) {
+        shown = played
+        pending += 1
+    }
+
+    /// `confirmed` is the title's mark now, which another press can have
+    /// changed, or nil when the server didn't take this one. The newest press
+    /// stays on screen until it has its own answer.
+    mutating func finish(confirmed: Bool?) {
+        pending -= 1
+        if let confirmed { saved = confirmed }
+        if pending == 0 { shown = saved }
+    }
+
+    /// Marked, here or anywhere else.
+    mutating func marked(_ mark: CardWatchedMarks.Mark, over serverValue: Bool?) {
+        saved = mark.played
+        if pending == 0 { shown = mark.shown(over: serverValue) }
+    }
+
+    /// The server answered again.
+    mutating func refreshed() {
+        saved = nil
+        if pending == 0 { shown = nil }
     }
 }
 
@@ -105,31 +188,58 @@ enum CardWatchedMark {
         return saved
     }
 
-    /// False when the server didn't take it, so the card goes back.
-    static func save(contentId: String, played: Bool) async -> Bool {
+    /// Sends a mark, for the profile it was chosen in, once the title's
+    /// earlier ones are done, and brings its downloaded copy into line.
+    static func send(contentId: String, played: Bool) async throws {
         let scope = VividCacheScope.current
-        return await inOrder(contentId: contentId) {
-            guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
-                  scope == VividCacheScope.current else { return false }
-            let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
+        var failure: (any Error)?
+        _ = await inOrder(contentId: contentId) {
             do {
+                guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
+                      scope == VividCacheScope.current else { throw HTTPError.requestIdentityChanged }
                 try await VividAPI.shared.setWatched(contentId: contentId, played: played, expectedAuth: auth)
+                #if os(iOS)
+                await updateDownload(.init(contentId: contentId, seriesId: nil, seasonNumber: nil), played: played, auth: auth)
+                #endif
+                return true
             } catch {
+                failure = error
                 return false
             }
-            #if os(iOS)
-            if let profile = auth.profileId {
-                await DownloadManager.shared.changeState(of: DownloadScope(serverId: auth.account.serverId, profileId: profile)) {
-                    $0.applyWatchedChange(.init(contentId: contentId, seriesId: nil, seasonNumber: nil), played: played)
-                }
-            }
-            #endif
-            // The mark is that profile's; another one's caches aren't stale.
-            guard scope == VividCacheScope.current else { return true }
-            dropStaleCopies(contentId: contentId, played: played)
-            refreshHome()
-            return true
         }
+        if let failure { throw failure }
+    }
+
+    #if os(iOS)
+    /// A mark's tracker exports run before this, and the title can have been
+    /// marked again meanwhile: the newer mark has the last word.
+    static func updateDownload(_ target: ItemDetailRequests.WatchedTarget, played: Bool, auth: CapturedOrdinaryRequestAuth) async {
+        guard let profile = auth.profileId, CardWatchedMarks.shared.isLatest(target.contentId, played: played) else { return }
+        await DownloadManager.shared.changeState(of: DownloadScope(serverId: auth.account.serverId, profileId: profile)) {
+            $0.applyWatchedChange(target, played: played)
+        }
+    }
+    #endif
+
+    /// How the title is marked now, or nil when the server didn't take it, so
+    /// the card goes back. `lists` are what the card says about the title.
+    static func save(contentId: String, played: Bool, lists: MediaItemUserState) async -> Bool? {
+        let scope = VividCacheScope.current
+        let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
+        guard (try? await send(contentId: contentId, played: played)) != nil else { return nil }
+        // The mark is that profile's; another one's caches aren't stale.
+        guard scope == VividCacheScope.current else { return played }
+        let now = CardWatchedMarks.shared.played(contentId, since: .distantPast) ?? played
+        dropStaleCopies(contentId: contentId, played: now)
+        refreshHome()
+        checkWatchlist(contentId: contentId, played: played, lists: lists)
+        return now
+    }
+
+    /// See `CardWatchedMarks.checkWatchlist`. Only a saved film can leave.
+    static func checkWatchlist(contentId: String, played: Bool, lists: MediaItemUserState) {
+        guard played, lists.inWatchlist, MediaServerProvider.active == .silo else { return }
+        Task { await CardWatchedMarks.shared.checkWatchlist(contentId: contentId, isFavorite: lists.isFavorite) }
     }
 
     /// Drops the copies kept between visits that a watched mark made stale:
@@ -148,5 +258,14 @@ enum CardWatchedMark {
         ItemDetailCache.shared.markStaleFamily(contentId: contentId)
         ItemDetailCache.shared.titleChanges.send(TVTitleStateChange(contentId: contentId, played: played))
         #endif
+    }
+}
+
+extension SectionItem {
+    /// A film marked from Home can leave Silo's Watchlist (`checkWatchlist`).
+    @MainActor
+    func checkWatchlistAfterMark(played: Bool) {
+        guard VividMediaType.isMovieLibrary(type), let userState else { return }
+        CardWatchedMark.checkWatchlist(contentId: contentId, played: played, lists: userState)
     }
 }

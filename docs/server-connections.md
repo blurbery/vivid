@@ -122,8 +122,8 @@ The address and settings stay as typed.
 An address copied from a browser, such as `http://192.168.1.10:8096/web/index.html#!/home`, is tried as it is and then without `/web` or `/web/index.html`, keeping a reverse proxy's path before that.
 An address with any other path after `/web` is only tried as it is.
 The address that answers is the one saved.
-An address copied with `https://` is never shortened onto plain HTTP.
-Extra server addresses, and Apple TV's Add Server and Add Profile form, do the same.
+An address copied with `https://` is never shortened onto plain HTTP, unless HTTP is picked under Protocol.
+Extra server addresses, and the Add Profile form in Settings (with Add Server on Apple TV), do the same.
 In first-run setup, Connect saves the server that answers and makes it the one Vivid uses, which rebuilds the screens and closes the address page; sign-in follows anyway (or, for a Silo server that still needs administrator setup, that setup page), on every server type, iPhone, iPad and Apple TV.
 A server that had already answered when Cancel was pressed may still be saved, and sign-in or Silo's setup page then follows as Connect would have.
 When no address answers, the error shows the general "Could not reach" message.
@@ -151,7 +151,8 @@ Each address's check stops at the first request that gets no connection, and end
 Apple TV's Add Server and Add Profile form in Settings asks a new server's address the same questions, the picked type first, when the username and password are submitted, and before the password goes anywhere; a saved server's address isn't asked.
 There, a reply at the picked type's own path that could be Emby or Jellyfin counts as the picked type.
 The submit row keeps focus while it checks, and pressing it again meanwhile does nothing; Menu leaves the page and cancels the check, and nothing is sent afterwards.
-A sign-in that has started finishes even when the page goes, as before.
+The form stays up while the server is asked about the password, on iPhone and iPad too, so a refused sign-in keeps the address and username and says why beside them.
+Leaving the page before the server answers drops the sign-in; one the server has accepted finishes even though its page goes.
 Submitting again replaces an earlier offer, so it never stays beside a sign-in that went ahead as the picked type.
 A type accepted from the offer holds only for that address: editing the address checks it again.
 Continue as Emby or Jellyfin first confirms the address answers as that type at that type's own path, where its sign-in goes, and only then sends the password; if it doesn't, the form says it couldn't sign in and forgets the accepted type, so the next submit checks the address afresh.

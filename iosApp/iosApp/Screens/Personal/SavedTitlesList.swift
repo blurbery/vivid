@@ -323,7 +323,7 @@ private struct SavedTitlesGrid: View {
                     year: item.year,
                     yearCaption: item.posterYearCaption,
                     subtitle: EpisodeCardCaption.statusCardLine(for: item),
-                    userState: item.userState,
+                    userState: CardWatchedMarks.shared.state(of: item),
                     overlayData: OverlayData.from(item),
                     usesHomeCaption: true,
                     action: { router.navigate(to: .itemDetail(contentId: item.contentId)) },

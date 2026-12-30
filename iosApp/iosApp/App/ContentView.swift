@@ -251,7 +251,7 @@ struct ContentView: View {
     private var routedContent: some View {
         if TVLoginPreparation.shared.isPresented {
             TVLoginPreparationView()
-        } else if TVSavedAccountStore.shared.busy {
+        } else if TVSavedAccountStore.shared.replacesPages {
             ZStack {
                 Color.clear.ignoresSafeArea()
                 VividLoadingDots()
@@ -284,7 +284,7 @@ struct ContentView: View {
             // here too, for the profile choice and failure pages.
             TVLoginPreparationView()
                 .duoStripEnvironment()
-        } else if TVSavedAccountStore.shared.busy {
+        } else if TVSavedAccountStore.shared.replacesPages {
             ZStack {
                 VividAppBackdrop()
                 MobilePageLoadingDots()

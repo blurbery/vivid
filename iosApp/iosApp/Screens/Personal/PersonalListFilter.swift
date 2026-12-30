@@ -226,7 +226,7 @@ enum PersonalListLoader {
     /// in a list that mixes them with films. A title whose state isn't sent
     /// stays.
     static func unwatched(_ items: [BrowseItem]) -> [BrowseItem] {
-        items.filter { $0.userState?.played != true }
+        items.filter { CardWatchedMarks.shared.state(of: $0)?.played != true }
     }
 
     /// Titles tagged as anime by metadata. Japanese animation counts when the

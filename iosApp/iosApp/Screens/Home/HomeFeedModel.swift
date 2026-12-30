@@ -72,7 +72,7 @@ final class HomeViewModel {
             try await VividAPI.shared.dismissNextUpItem(contentId: $0, seriesId: $1, expectedAuth: $2)
         },
         setWatched: @escaping (_ contentId: String, _ played: Bool) async throws -> Void = { @Sendable in
-            try await VividAPI.shared.setWatched(contentId: $0, played: $1)
+            try await CardWatchedMark.send(contentId: $0, played: $1)
         },
         fetchHomeSections: @escaping () async throws -> SectionsResponse = {
             try await StartupContentPrefetcher.fetchHomeSections()
@@ -373,6 +373,7 @@ final class HomeViewModel {
             actionError = ErrorState(error)
             return false
         }
+        item.checkWatchlistAfterMark(played: played)
         StartupContentPrefetcher.invalidateHomeSectionsInFlight()
         fetchGeneration &+= 1
         if played {

@@ -14,6 +14,21 @@ final class PlayTitleTests: XCTestCase {
         Row(contentId: "book", type: "audiobook", title: "Dune", year: 2007),
     ]
 
+    private static var hostSettled = false
+
+    /// The app these run in can still be choosing its profile in its first
+    /// seconds, and a link is dropped when the profile changes under it.
+    override func setUp() async throws {
+        guard !Self.hostSettled else { return }
+        var (scope, steady) = (VividCacheScope.current, 0)
+        for _ in 0..<200 where steady < 30 {
+            try await Task.sleep(for: .milliseconds(50))
+            steady = VividCacheScope.current == scope ? steady + 1 : 0
+            scope = VividCacheScope.current
+        }
+        Self.hostSettled = true
+    }
+
     // MARK: Names
 
     func testANameFindsItsTitles() async {
@@ -57,6 +72,17 @@ final class PlayTitleTests: XCTestCase {
         let library = makeLibrary(target: { answers.next() })
         let found = await library.titles(matching: "heat")
         XCTAssertEqual(found, [])
+    }
+
+    /// Someone else's library is read between two looks at your own profile.
+    func testNamesReadForAnotherProfileAreNotSuggested() async {
+        let answers = Targets([Self.target("me"), Self.target("them"), Self.target("them"), Self.target("me")])
+        let library = PlayTitleLibrary(source: .init(
+            target: { answers.next() }, owner: { "me" }, suggests: { $0.domain == Self.target("me").domain },
+            titles: { [titles] _ in titles }
+        ))
+        let names = await library.suggestions()
+        XCTAssertEqual(names, [])
     }
 
     // MARK: Links
@@ -142,7 +168,9 @@ final class PlayTitleTests: XCTestCase {
             AppRootModel.nextEpisode = { $0 == "show" ? episode : nil }
             let model = makeModel()
             model.handleDeepLink(link)
-            try await Task.sleep(for: .milliseconds(100))
+            for _ in 0..<150 where model.router.presentedPlayer == nil && model.router.presentedItemDetail == nil {
+                try await Task.sleep(for: .milliseconds(20))
+            }
             XCTAssertEqual(model.router.presentedPlayer?.contentId, episode)
             XCTAssertEqual(model.router.presentedItemDetail != nil, !plays)
         }
@@ -179,7 +207,7 @@ final class PlayTitleTests: XCTestCase {
         model.handleDeepLink(try XCTUnwrap(SeriesPlayLink.url(series: "show")))
         XCTAssertNil(model.pendingDeepLink)
         model.openPendingDeepLink()
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<150 where model.router.presentedPlayer == nil { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(model.router.presentedPlayer?.contentId, "s2e2")
     }
 
@@ -194,7 +222,7 @@ final class PlayTitleTests: XCTestCase {
         func wait(until isDone: () -> Bool) async throws {
             for _ in 0..<200 where !isDone() { try await Task.sleep(for: .milliseconds(20)) }
         }
-        for (startsAnother, playing) in [(false, "s2e2"), (true, "second")] {
+        for (startsAnother, closesIt, playing) in [(false, false, "s2e2"), (true, false, "second"), (true, true, nil)] as [(Bool, Bool, String?)] {
             answer = nil
             let model = makeModel()
             model.router.presentPlayer(contentId: "first")
@@ -203,6 +231,7 @@ final class PlayTitleTests: XCTestCase {
             if startsAnother {
                 model.router.presentedPlayer = nil
                 model.router.presentPlayer(contentId: "second")
+                if closesIt { model.router.presentedPlayer = nil }
             }
             try XCTUnwrap(answer).resume(returning: "s2e2")
             try await wait { model.availabilityTap == nil && model.router.presentedPlayer?.contentId == playing }

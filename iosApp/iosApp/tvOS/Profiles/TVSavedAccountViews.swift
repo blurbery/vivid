@@ -427,7 +427,8 @@ struct TVSavedAccountEditor: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(SettingsBackdrop())
         .toolbar(.hidden, for: .navigationBar)
-        .disabled(store.busy)
+        // Not while a password is checked: the row pressed keeps focus.
+        .disabled(store.replacesPages)
         .confirmationDialog("Delete Profile?", isPresented: $showsDeleteConfirm,
                             titleVisibility: .visible, presenting: account) { account in
             Button("Delete Profile", role: .destructive) {
@@ -456,7 +457,7 @@ struct TVSavedAccountEditor: View {
             pinIsSet = accountID.map { store.hasPIN($0) } ?? false
             store.error = nil
         }
-        .onDisappear { password = ""; pin = ""; confirmation = ""; codeSignIn.cancel(); passwordSignInTask?.cancel(); codeCheckTask?.cancel() }
+        .onDisappear { password = ""; pin = ""; confirmation = ""; codeSignIn.cancel(); passwordSignInTask?.cancel(); codeCheckTask?.cancel(); store.cancelSignInCheck() }
         .task(id: scenePhase) {
             if addingServer, selectedServerProvider == .silo { await nearby.follow(scenePhase) }
         }
@@ -582,7 +583,7 @@ struct TVSavedAccountEditor: View {
     /// allows it. The submit row stays enabled while the type is checked, so
     /// it keeps focus; pressing it again meanwhile does nothing.
     private func startPasswordSignIn() {
-        guard !checksServerType else { return }
+        guard !checksServerType, !store.busy else { return }
         // A new check, or a sign-in going ahead, replaces an earlier offer.
         detectedProvider = nil
         codeCheckTask?.cancel()
