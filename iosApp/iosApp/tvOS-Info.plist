@@ -49,6 +49,10 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_silo._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Vivid uses your local network to connect to your media servers.</string>
 	<key>VividBuildChannel</key>

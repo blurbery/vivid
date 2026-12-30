@@ -427,6 +427,8 @@ This is covered by provider and merge tests in the iOS simulator and hasn't been
 Emby Sync jobs, server-side series subscriptions and server administration are not implemented.
 Watchlists are account-scoped: Vivid keeps its own per server and user, and syncs it between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
 Watchlists too long for one address are read in batches (see [Long watchlists](../server-connections.md#long-watchlists)).
+The Watchlist page lists the last title added first, from the dates Vivid keeps (`WatchlistOrderRequest`); trackers, Live and the Calendar still read it in the server's order.
+Search reads the account's own policy (`MaxParentalRating` and `BlockUnratedItems`) before it looks in other saved profiles, and shows none for an account with a limit.
 Jellyfin has no request for hiding a title from Continue Watching, so removing items is not offered and Continue Watching follows the server.
 Vivid syncs watchlist changes and sends newly confirmed watches directly to MDBList, Simkl or Trakt when connected.
 It uses the full list without the extra checks for hidden entries on Silo.

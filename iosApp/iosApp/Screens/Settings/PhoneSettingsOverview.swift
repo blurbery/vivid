@@ -546,7 +546,7 @@ enum SettingsSearchIndex {
             let alerts = String(localized: "push notifications reminders")
             return [
                 Row(String(localized: "Language"), String(localized: "app language")),
-                Row(String(localized: "Captions"), posters),
+                Row(String(localized: "Poster Titles"), posters, String(localized: "captions", comment: "Settings search terms for Poster Titles, which was called Captions. Words people would type, not a sentence. Keep the English aliases too.")),
                 Row(String(localized: "Use Profile Default"), posters),
                 Row(String(localized: "Episodes & Extras"), String(localized: "episode list shelves detail pages layout")),
                 Row(String(localized: "Customise Tab Bar"), String(localized: "tabs customize menu reorder hide calendar downloads"), AppTab.live.title),
@@ -591,8 +591,10 @@ enum SettingsSearchIndex {
                 Row(String(localized: "Play Theme Music")),
                 Row(String(localized: "Volume"), String(localized: "Theme Music")),
                 Row(String(localized: "Auto-Play Next Episode"), String(localized: "autoplay auto play")),
+                Row(String(localized: "Still Watching"), String(localized: "autoplay auto play")),
                 Row(String(localized: "Show Next Up"), String(localized: "timing countdown next episode")),
-                Row(String(localized: "Auto-Skip Intros & Recaps"), autoSkip),
+                Row(String(localized: "Auto-Skip Intros"), autoSkip),
+                Row(String(localized: "Auto-Skip Recaps"), autoSkip),
                 Row(String(localized: "Auto-Skip Credits"), autoSkip),
                 Row(String(localized: "Hide Episode Spoilers"), spoilers),
                 Row(String(localized: "What to Hide"), spoilers),
@@ -611,6 +613,7 @@ enum SettingsSearchIndex {
                 Row(String(localized: "Backup Language"), language),
                 Row(String(localized: "Show Subtitles"), subtitles, String(localized: "captions behaviour behavior always automatic turn on off")),
                 Row(String(localized: "Show Forced Subtitles"), subtitles),
+                Row(String(localized: "Prefer SDH"), subtitles, String(localized: "accessibility captions")),
                 Row(String(localized: "Show Subtitles on Skip Back"), subtitles, String(localized: "rewind replay"))
             ]
         case .subtitleAppearance:

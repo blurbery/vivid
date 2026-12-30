@@ -192,6 +192,12 @@ final class PlayerSettings {
         didSet { store(showForcedSubtitles, Keys.subtitleForced) }
     }
 
+    /// Prefer SDH: SDH and CC tracks before plain ones in the chosen
+    /// language. Use Device Settings has its own, from Accessibility.
+    var preferSDHSubtitles: Bool = false {
+        didSet { store(preferSDHSubtitles, Keys.subtitlePreferSDH) }
+    }
+
     /// With subtitles off, or showing only a forced track, a short skip
     /// back shows them until playback is back where the skip started.
     var replaySubtitlesOnSkipBack: Bool = true {
@@ -210,6 +216,12 @@ final class PlayerSettings {
         didSet { store(autoSkipIntro, Keys.autoSkipIntro) }
     }
 
+    /// Once the same switch as `autoSkipIntro`, so the first time it's read
+    /// it copies that choice.
+    var autoSkipRecap: Bool = false {
+        didSet { store(autoSkipRecap, Keys.autoSkipRecap) }
+    }
+
     var autoSkipCredits: Bool = false {
         didSet { store(autoSkipCredits, Keys.autoSkipCredits) }
     }
@@ -217,6 +229,15 @@ final class PlayerSettings {
     var autoPlayNextEpisode: Bool = true {
         didSet { store(autoPlayNextEpisode, Keys.autoPlayNextEpisode) }
     }
+
+    /// Still Watching: how many episodes may start by themselves, with no
+    /// press or touch, before Next Up waits. One of
+    /// ``stillWatchingChoices``; 0 is Off.
+    var stillWatchingEpisodes: Int = 0 {
+        didSet { store(stillWatchingEpisodes, Keys.stillWatchingEpisodes) }
+    }
+
+    static let stillWatchingChoices = [0, 3, 5, 8]
 
     /// Whether Hide Episode Spoilers is on at all. On its own it covers the
     /// episodes after the viewer's current position. Read
@@ -553,6 +574,7 @@ final class PlayerSettings {
 
     func setAudioLanguage(_ value: String) { audioLanguage = value }
     func setAutoSkipIntro(_ enabled: Bool) { autoSkipIntro = enabled }
+    func setAutoSkipRecap(_ enabled: Bool) { autoSkipRecap = enabled }
     func setAutoSkipCredits(_ enabled: Bool) { autoSkipCredits = enabled }
     func setAutoPlayNextEpisode(_ enabled: Bool) { autoPlayNextEpisode = enabled }
     func setNextUpPromptSeconds(_ seconds: Int) { nextUpPromptSeconds = Self.clampNextUpPromptSeconds(seconds) }
@@ -625,6 +647,7 @@ final class PlayerSettings {
         preferredSubtitleBackupLanguage = PlaybackPrefSentinel.none
         preferredSubtitleMode = "auto"
         showForcedSubtitles = true
+        preferSDHSubtitles = false
     }
 
     // MARK: - Scope and storage
@@ -663,6 +686,7 @@ final class PlayerSettings {
         preferredSubtitleBackupLanguage = savedString(Keys.subtitleBackupLanguage) ?? PlaybackPrefSentinel.none
         preferredSubtitleMode = savedString(Keys.subtitleMode) ?? "auto"
         showForcedSubtitles = savedBool(Keys.subtitleForced, default: true)
+        preferSDHSubtitles = savedBool(Keys.subtitlePreferSDH, default: false)
         replaySubtitlesOnSkipBack = savedBool(Keys.replaySubtitlesOnSkipBack, default: true)
 
         // Builds that stored a tier id wrote `1080p-high` and the like into
@@ -674,8 +698,11 @@ final class PlayerSettings {
         audioLanguage = savedString(Keys.audioLanguage) ?? ""
         introDBEnabled = (defaults.string(forKey: VividSkipSource.defaultsKey) ?? "introdb") == "introdb"
         autoSkipIntro = savedBool(Keys.autoSkipIntro, default: false)
+        autoSkipRecap = savedBool(Keys.autoSkipRecap, default: autoSkipIntro)
         autoSkipCredits = savedBool(Keys.autoSkipCredits, default: false)
         autoPlayNextEpisode = savedBool(Keys.autoPlayNextEpisode, legacyKey: Keys.legacyAutoPlayNextEpisode, default: true)
+        let stillWatching = savedInt(Keys.stillWatchingEpisodes, default: 0)
+        stillWatchingEpisodes = Self.stillWatchingChoices.contains(stillWatching) ? stillWatching : 0
         hideFutureEpisodeSpoilers = savedBool(Keys.hideFutureEpisodeSpoilers, default: false)
         hideFutureEpisodeTitles = savedBool(Keys.hideFutureEpisodeTitles, default: false)
         hideAllUnwatchedEpisodes = savedBool(Keys.hideAllUnwatchedEpisodes, default: false)
@@ -720,8 +747,10 @@ final class PlayerSettings {
         defaults.removeObject(forKey: key(Keys.mobileDataQuality))
         defaults.set("", forKey: key(Keys.audioLanguage))
         defaults.set(false, forKey: key(Keys.autoSkipIntro))
+        defaults.set(false, forKey: key(Keys.autoSkipRecap))
         defaults.set(false, forKey: key(Keys.autoSkipCredits))
         defaults.set(true, forKey: key(Keys.autoPlayNextEpisode))
+        defaults.set(0, forKey: key(Keys.stillWatchingEpisodes))
         defaults.set(false, forKey: key(Keys.hideFutureEpisodeSpoilers))
         defaults.set(false, forKey: key(Keys.hideFutureEpisodeTitles))
         defaults.set(false, forKey: key(Keys.hideAllUnwatchedEpisodes))
@@ -828,11 +857,15 @@ final class PlayerSettings {
         static let subtitleBackupLanguage = "vivid.subtitle.backupLanguage"
         static let subtitleMode = "vivid.subtitle.mode"
         static let subtitleForced = "vivid.subtitle.forced"
+        static let subtitlePreferSDH = "vivid.subtitle.preferSDH"
         static let preferredQuality = "preferredQuality"
         static let maxBitrateKbps = "playback.maxBitrateKbps"
         static let mobileDataQuality = "player.mobileDataQuality"
         static let audioLanguage = "preferredAudioLanguage"
         static let autoSkipIntro = "skipIntros"
+        /// Not registered with a default: an answer there would hide that
+        /// nothing is saved yet, and the intro choice wouldn't be copied.
+        static let autoSkipRecap = "skipRecaps"
         static let autoSkipCredits = "skipCredits"
         static let backgroundPlaybackEnabled = "player.backgroundPlaybackEnabled"
         static let preferLosslessAudio = "player.preferLosslessAudio"
@@ -858,6 +891,7 @@ final class PlayerSettings {
         static let videoGravity = "player.videoGravity"
         static let playerOrientationMode = "player.playerOrientationMode"
         static let autoPlayNextEpisode = "autoPlayNext"
+        static let stillWatchingEpisodes = "player.stillWatchingEpisodes"
         static let legacyAutoPlayNextEpisode = "player.autoPlayNextEpisode"
         static let legacyMigrationOwner = "player.legacyMigrationOwner"
         static let hideFutureEpisodeSpoilers = "player.hideFutureEpisodeSpoilers"

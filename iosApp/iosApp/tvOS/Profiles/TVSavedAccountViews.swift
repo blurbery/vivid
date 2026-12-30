@@ -64,6 +64,7 @@ struct TVSavedProfilesScreen: View {
                 }
                 .background { TVPosterWall(posters: posters.images, generation: postersGeneration) }
                 .toolbar(.hidden, for: .navigationBar)
+                .modifier(WhosWatchingBack())
                 .navigationDestination(for: TVAccountRoute.self) { route in
                     switch route {
                     case .editor(let id): TVSavedAccountEditor(accountID: id)
@@ -172,9 +173,18 @@ struct TVSavedAccountEditor: View {
     @State private var detectedProvider: MediaServerProvider?
     @State private var acceptedProvider: MediaServerProvider?
     @State private var checksServerType = false
+    /// The address the check itself put in the form, whose answer it holds.
+    @State private var shortenedAddress: String?
     /// The password sign-in in progress, stopped when the page goes away.
     @State private var passwordSignInTask: Task<Void, Never>?
+    /// A pasted address being checked before a code is asked for.
+    @State private var codeCheckTask: Task<Void, Never>?
+    /// The Silo servers on the home network, for Add Server.
+    @State private var nearby = SiloServerBrowser()
+    /// The address last filled in from that list.
+    @State private var nearbyAddress: String?
     @FocusState private var focusedRow: SignInRow?
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
     private var account: TVSavedAccount? { store.accounts.first { $0.id == accountID } }
@@ -219,6 +229,9 @@ struct TVSavedAccountEditor: View {
                             .font(.tvSettings(20)).foregroundStyle(.secondary)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Beside the title, so no row moves when a server is found.
+                .overlay(alignment: .trailing) { nearbyServers }
                 .padding(.bottom, TVSettingsLayout.scaled(12))
 
                 if account == nil {
@@ -349,7 +362,10 @@ struct TVSavedAccountEditor: View {
                             if let failure = codeSignIn.failure {
                                 TVSettingsInfoRow(title: "Status", value: failure)
                             }
-                            Button { if codeSignIn.canCancel { codeSignIn.cancel() } } label: {
+                            Button {
+                                codeCheckTask?.cancel()
+                                if codeSignIn.canCancel { codeSignIn.cancel() }
+                            } label: {
                                 TVSettingsRowLabel(title: "Cancel \(codeSignIn.service.title)")
                             }
                             .buttonStyle(TVSettingsPaneRowStyle())
@@ -411,7 +427,8 @@ struct TVSavedAccountEditor: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(SettingsBackdrop())
         .toolbar(.hidden, for: .navigationBar)
-        .disabled(store.busy)
+        // Not while a password is checked: the row pressed keeps focus.
+        .disabled(store.replacesPages)
         .confirmationDialog("Delete Profile?", isPresented: $showsDeleteConfirm,
                             titleVisibility: .visible, presenting: account) { account in
             Button("Delete Profile", role: .destructive) {
@@ -440,7 +457,10 @@ struct TVSavedAccountEditor: View {
             pinIsSet = accountID.map { store.hasPIN($0) } ?? false
             store.error = nil
         }
-        .onDisappear { password = ""; pin = ""; confirmation = ""; codeSignIn.cancel(); passwordSignInTask?.cancel() }
+        .onDisappear { password = ""; pin = ""; confirmation = ""; codeSignIn.cancel(); passwordSignInTask?.cancel(); codeCheckTask?.cancel(); store.cancelSignInCheck() }
+        .task(id: scenePhase) {
+            if addingServer, selectedServerProvider == .silo { await nearby.follow(scenePhase) }
+        }
         .task {
             // A saved server with extra addresses is signed in to at the one
             // that answers here.
@@ -455,6 +475,9 @@ struct TVSavedAccountEditor: View {
             if account == nil { serverURL = registry.address(serverURL, keptFor: selectedProvider) }
         }
         .onChange(of: serverURL) {
+            // Already checked: the offer or sign-in that follows is for it.
+            if serverURL == shortenedAddress { return }
+            shortenedAddress = nil
             // Another address is checked again, whichever type was accepted.
             detectedProvider = nil
             acceptedProvider = nil
@@ -521,13 +544,49 @@ struct TVSavedAccountEditor: View {
         }
     }
 
+    /// Choosing one fills in the address, as a saved server's row does. The
+    /// sign-in then checks it like any typed address.
+    @ViewBuilder
+    private var nearbyServers: some View {
+        if !nearby.servers.isEmpty {
+            // Always one scroll view, so a button keeps focus when more
+            // servers make the row too long.
+            ScrollView(.horizontal) { nearbyServerButtons }
+                .defaultScrollAnchor(.trailing, for: .alignment)
+                .scrollIndicators(.hidden)
+                .scrollClipDisabled()
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: TVSettingsLayout.scaled(500))
+                .focusSection()
+        }
+    }
+
+    private var nearbyServerButtons: some View {
+        HStack(spacing: TVSettingsLayout.scaled(12)) {
+            ForEach(nearby.servers) { server in
+                Button {
+                    serverURL = server.address
+                    nearbyAddress = server.address
+                    password = ""
+                } label: {
+                    Text(verbatim: server.label)
+                        .font(.tvSettings(20, weight: .medium))
+                        .lineLimit(1)
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .fixedSize()
+            }
+        }
+    }
+
     /// Signs in with the username and password once the server type check
     /// allows it. The submit row stays enabled while the type is checked, so
     /// it keeps focus; pressing it again meanwhile does nothing.
     private func startPasswordSignIn() {
-        guard !checksServerType else { return }
+        guard !checksServerType, !store.busy else { return }
         // A new check, or a sign-in going ahead, replaces an earlier offer.
         detectedProvider = nil
+        codeCheckTask?.cancel()
         passwordSignInTask = Task {
             guard await serverTypeAllowsSignIn() else { return }
             // What was checked, read in the same turn the check ended.
@@ -552,10 +611,12 @@ struct TVSavedAccountEditor: View {
               registry.savedServer(atAddress: requestAddress, provider: selectedProvider) == nil else { return true }
         let chosen = selectedProvider, address = requestAddress, accepted = acceptedProvider != nil
         checksServerType = true
-        let found = await ServerAddressProbe.identify(address, order: accepted ? [chosen] : [chosen] + ServerProduct.otherTypes(than: chosen),
-                                                      picked: chosen)
+        let order = accepted ? [chosen] : [chosen] + ServerProduct.otherTypes(than: chosen)
+        let answer = await identify(address, order: order, picked: chosen)
+        let found = answer?.provider
         checksServerType = false
         guard !Task.isCancelled, address == requestAddress, chosen == selectedProvider else { return false }
+        if let answer { takeAddress(answer.address, insteadOf: address) }
         if accepted {
             guard found == chosen else {
                 acceptedProvider = nil
@@ -568,8 +629,33 @@ struct TVSavedAccountEditor: View {
             detectedProvider = found
             return false
         }
+        // A server picked from the network list isn't trusted with a password
+        // until it answers here too.
+        if found == nil, nearbyAddress == address {
+            store.error = String(localized: "Couldn’t sign in. Check the server address, username and password, then try again.")
+            return false
+        }
         // Nothing answering, or no type claiming it, signs in as before.
         return true
+    }
+
+    /// The type of server at `address` and where it answered. An address
+    /// copied from the server's web app is asked as it is, then without the
+    /// web app's ending.
+    private func identify(_ address: String, order: [MediaServerProvider],
+                          picked: MediaServerProvider) async -> (provider: MediaServerProvider, address: String)? {
+        for candidate in ServerAddressForm.browserAddresses(address) {
+            guard !Task.isCancelled else { return nil }
+            if let found = await ServerAddressProbe.identify(candidate, order: order, picked: picked) { return (found, candidate) }
+        }
+        return nil
+    }
+
+    /// Puts the address that answered in the form, keeping what was checked.
+    private func takeAddress(_ address: String, insteadOf typed: String) {
+        guard address != typed else { return }
+        shortenedAddress = address
+        serverURL = address
     }
 
     /// Signs in only to the address and type the check allowed.
@@ -583,7 +669,26 @@ struct TVSavedAccountEditor: View {
     private func startCodeSignIn(_ service: CodeSignIn.Service) {
         // A password sign-in still checking the server type gives way.
         passwordSignInTask?.cancel()
+        codeCheckTask?.cancel()
         store.error = nil
+        // An address copied from the server's web app, checked as it is for
+        // a password sign-in, before the code is asked for.
+        if account == nil, ServerAddressForm.withoutWebAppPath(requestAddress) != nil {
+            let typed = requestAddress, chosen = selectedProvider
+            // An earlier code can't be approved while this is checked.
+            if codeSignIn.canCancel { codeSignIn.cancel() }
+            codeCheckTask = Task {
+                let answer = await identify(typed, order: [chosen], picked: chosen)
+                guard !Task.isCancelled, typed == requestAddress, chosen == selectedProvider else { return }
+                if let answer, answer.provider == chosen { takeAddress(answer.address, insteadOf: typed) }
+                requestCode(service)
+            }
+            return
+        }
+        requestCode(service)
+    }
+
+    private func requestCode(_ service: CodeSignIn.Service) {
         let address = account.flatMap { registry.entry(with: $0.serverID)?.url } ?? registry.normalizedUserAddress(serverURL)
         // The code is asked for at the address this device uses for a saved
         // profile's server; the sign-in is still saved under its main address.

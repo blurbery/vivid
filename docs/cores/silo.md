@@ -274,6 +274,7 @@ Silo ends a session that stays paused past the administrator's timeout (15 minut
 From then on the session's progress, replan and control-ticket requests answer `410`, and its media requests are refused.
 Silo's contract is that the player leaves instead of starting a new session, so Vivid stops at the Retry screen with the reason as soon as a progress report (every ten seconds) or a replan hears it.
 Retry starts a fresh session where playback stopped.
+After the paused timeout the screen is headed Paused and the button is Resume, which does the same.
 Diagnostics record that exit as `playback session ended by server`, not as a playback failure.
 The `410` answers themselves aren't recorded as app errors either; their recent-events line carries the reason code as its `error_code`, and any other `410` is still recorded.
 A replan still out for the ended session is retired, and a remote seek, play or play/pause that names it is refused, so neither can start playback again.
@@ -340,7 +341,8 @@ Embedded bitmap tracks (PGS, VobSub and DVB) aren't listed on those plans: Silo 
 A bitmap track picked while the stored file plays is therefore dropped when playback moves to one of those plans.
 This path was checked in the iPad simulator against a live Silo server on an HLS transcode; a resumed remux, a failed or busy fetch, the AirPlay hand-off, physical devices and Apple TV hardware haven't been checked.
 Server appearance settings and skip markers do not supply the player’s subtitle or chapter inventory.
-Phone-assisted Apple TV setup and its Bonjour discovery are removed.
+Phone-assisted Apple TV setup is removed.
+The Silo address page [lists Silo servers on the home network](../server-connections.md#server-type-detection), which is separate.
 Every platform opens the username/password form, which offers [Device Sign-In](#device-sign-in) when the server has it, or Device Sign-In alone when the server takes no passwords.
 A server reached through a network that knows the device's owner leads with [network sign-in](#network-sign-in) instead.
 Manual account login and the TV remote-playback receiver remain distinct active paths.
@@ -641,7 +643,7 @@ A series with an empty or unknown status shows no label.
 
 Silo's own media requests need a v2 Silo server with requests turned on; see [Silo's own requests](../server-connections.md#silos-own-requests-on-apple-tv-iphone-and-ipad).
 
-When a shared link opens a title on iPhone or iPad, Silo also lets it start on an Apple TV that has Vivid open; see [Where to Watch](../server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad).
+From a title's page on iPhone or iPad, Silo also lets it start on an Apple TV that has Vivid open; see [Where to Watch](../server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad).
 
 Theme music on detail pages needs a v2 Silo server; on a v1 server pages stay silent.
 [SiloThemeMusic](../../iosApp/iosApp/Networking/SiloThemeMusic.swift) reads `themes` from the page's own v2 item detail, where Silo has already applied inheritance (season, then series), and picks the first song.

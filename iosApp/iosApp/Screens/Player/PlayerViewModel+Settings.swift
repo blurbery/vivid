@@ -64,6 +64,7 @@ extension PlayerViewModel {
     /// go restores the viewer's speed. Does nothing while paused, since a held
     /// 2x on a paused player means nothing.
     func beginHoldFastForward(rate: Double = 2.0) {
+        noteViewer()
         // During Prism a held 2x would only pull this device out of step.
         guard !isHoldFastForwarding, isPlaying, prismGroupRate == nil, PrismCenter.shared.coordinator == nil else { return }
         isHoldFastForwarding = true
@@ -80,6 +81,7 @@ extension PlayerViewModel {
     }
 
     func setVideoGravity(_ gravity: VideoGravity) {
+        noteViewer()
         settings.setVideoGravity(gravity)
         guard backendCapabilities.supportsVideoGravity else { return }
         vividPlaybackController.engine.videoGravity = settings.videoGravity.avGravity

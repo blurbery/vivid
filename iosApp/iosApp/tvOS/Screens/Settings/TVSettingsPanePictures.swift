@@ -56,7 +56,7 @@ enum TVSettingsPanePictureKind: Equatable {
             return .detailPage(.current)
         case let key where key.hasPrefix("Episodes & Extras"):
             return .detailExtras(.current, .current)
-        case "Captions", "Use Profile Default":
+        case "Poster Titles", "Use Profile Default":
             return .posters
         case "Language" where page == "general", "Direct Connections", "Home Cache":
             return .symbol
@@ -66,11 +66,11 @@ enum TVSettingsPanePictureKind: Equatable {
                                 night: player.nightModeAvailable && player.nightModeEnabled))
         case "Play Theme Music", "Volume":
             return .film(.themeMusic(percent: player.themeMusicEnabled ? player.themeMusicVolumePercent : nil))
-        case "Auto-Play Next Episode", "Show Next Up":
+        case "Auto-Play Next Episode", "Still Watching", "Show Next Up":
             let seconds = player.nextUpPromptSeconds
             let label = seconds == 0 ? String(localized: "At end") : String(localized: "\(seconds) seconds before end")
             return .film(.nextUp(seconds: seconds, label: label, autoPlays: player.autoPlayNextEpisode))
-        case "Auto-Skip Intros & Recaps", "Auto-Skip Credits", "Intro & Credit Skipper":
+        case "Auto-Skip Intros", "Auto-Skip Recaps", "Auto-Skip Credits", "Intro & Credit Skipper":
             return .film(.skip(intro: player.autoSkipIntro, credits: player.autoSkipCredits, looksUp: player.introDBEnabled))
         case let key where key.hasPrefix("Hide Episode Spoilers")
             || ["What to Hide", "Hide Episode Titles Too", "Hide on Home Too"].contains(key):

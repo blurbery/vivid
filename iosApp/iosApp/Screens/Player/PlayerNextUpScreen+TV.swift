@@ -185,6 +185,7 @@ extension PlayerNextUpScreen {
             }
         }
         .onMoveCommand { direction in
+            player.noteViewer()
             switch direction {
             case .up:
                 // The mini player is above and to the right.

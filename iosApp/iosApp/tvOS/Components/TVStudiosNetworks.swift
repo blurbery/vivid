@@ -173,6 +173,8 @@ private struct TVStudioNetworkPageContent: View, Equatable {
     }
 
     var body: some View {
+        // Read from the saved library's file, so once and not for each card.
+        let readAt = StudiosNetworksStore.shared.libraryReadAt
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 48) {
                 StudioNetworkLogo(brand: brand, url: logoURL, fallbackName: brandId)
@@ -185,7 +187,7 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                     .accessibilityAddTraits(.isHeader)
 
                 ForEach(rows, id: \.title) { row in
-                    rail(title: row.title, items: row.items)
+                    rail(title: row.title, items: row.items, readAt: readAt)
                 }
 
                 if !all.isEmpty {
@@ -197,10 +199,14 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                         // the For You and library grid, which builds rows as
                         // they near the screen and prefetches their artwork.
                         VStack(alignment: .leading, spacing: Self.gridRowSpacing) {
-                            firstGridRow(Array(shown.prefix(Self.columns)))
+                            firstGridRow(Array(shown.prefix(Self.columns)), readAt: readAt)
                             if shown.count > Self.columns {
                                 TVCatalogGrid(
-                                    items: Array(shown.dropFirst(Self.columns)),
+                                    items: shown.dropFirst(Self.columns).map { item in
+                                        var item = item
+                                        item.userState = CardWatchedMarks.shared.state(of: item, readAt: readAt)
+                                        return item
+                                    },
                                     isLoading: false,
                                     hasMore: false,
                                     onItemTap: { router.navigate(to: .itemDetail(browseItem: $0)) },
@@ -259,7 +265,7 @@ private struct TVStudioNetworkPageContent: View, Equatable {
 
     /// Uses the same collection row as Home, which keeps left and right
     /// movement smooth by reusing cells instead of building SwiftUI cards.
-    private func rail(title: String, items: [BrowseItem]) -> some View {
+    private func rail(title: String, items: [BrowseItem], readAt: Date?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle(title)
             CollectionHStack(uniqueElements: items, layout: .selfSizingSameSize(rows: 1)) { item in
@@ -268,7 +274,7 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                     posterUrl: item.posterUrl ?? "",
                     posterThumbhash: item.posterThumbhash,
                     year: item.year,
-                    userState: item.userState,
+                    userState: CardWatchedMarks.shared.state(of: item, readAt: readAt),
                     action: { router.navigate(to: .itemDetail(browseItem: item)) },
                     playAction: seriesPlay(item),
                     playsSeries: VividMediaType.isSeries(item.type),
@@ -276,7 +282,8 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                     cardWidth: VividTheme.Skyline.densePosterCardWidth,
                     posterSize: railPosterSize,
                     reportsAdaptiveFocus: true,
-                    contentId: item.contentId
+                    contentId: item.contentId,
+                    mediaType: item.type
                 )
                 .environmentObject(overlayStore)
                 .environment(\.liveIsOn, liveIsOn)
@@ -302,7 +309,7 @@ private struct TVStudioNetworkPageContent: View, Equatable {
 
     /// Laid out like a TVCatalogGrid row: `posterGridColumns` equal columns
     /// across the inset width, cards sized to fill them.
-    private func firstGridRow(_ items: [BrowseItem]) -> some View {
+    private func firstGridRow(_ items: [BrowseItem], readAt: Date?) -> some View {
         let width = (1920 - Self.inset * 2 - Self.columnSpacing * CGFloat(Self.columns - 1)) / CGFloat(Self.columns)
             / gridPosterSize.scale
         return HStack(alignment: .top, spacing: Self.columnSpacing) {
@@ -312,14 +319,15 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                     posterUrl: item.posterUrl ?? "",
                     posterThumbhash: item.posterThumbhash,
                     year: item.year,
-                    userState: item.userState,
+                    userState: CardWatchedMarks.shared.state(of: item, readAt: readAt),
                     overlayData: OverlayData.from(item),
                     action: { router.navigate(to: .itemDetail(browseItem: item)) },
                     playAction: seriesPlay(item),
                     playsSeries: VividMediaType.isSeries(item.type),
                     cardWidth: width,
                     reportsAdaptiveFocus: true,
-                    contentId: item.contentId
+                    contentId: item.contentId,
+                    mediaType: item.type
                 )
                 .frame(maxWidth: .infinity)
             }

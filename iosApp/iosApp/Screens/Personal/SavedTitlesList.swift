@@ -41,6 +41,11 @@ struct SavedTitlesList: View {
     @State private var loadGeneration = 0
     /// Bumped when the iCloud vault changes an Emby or Jellyfin watchlist.
     @State private var cloudRevision = 0
+    /// Bumped when a watched mark calls for the Watchlist to load again.
+    @State private var markRevision = 0
+    /// A refresh of Emby's or Jellyfin's Watchlist failed. Its order can have
+    /// changed, so the next page is only read once the list has loaded again.
+    @State private var needsReload = false
     @Environment(\.forYouPageTabs) private var pageTabs
 
     var body: some View {
@@ -74,6 +79,7 @@ struct SavedTitlesList: View {
         .onReceive(NotificationCenter.default.publisher(for: VividCloudPreferences.watchlistsChanged)) { _ in
             cloudRevision += 1
         }
+        .onReceive(CardWatchedMarks.shared.made) { titleWasMarked($0) }
         .onDisappear {
             // A Watchlist load still running when the list goes away is dropped.
             if kind == .watchlist { loadGeneration += 1 }
@@ -87,7 +93,7 @@ struct SavedTitlesList: View {
         case .watchlist:
             ReloadKey(
                 filterKey: filter.cacheKey,
-                syncRevision: MDBListSyncStore.shared.watchlistRevision + SimklSyncStore.shared.watchlistRevision + TraktSyncStore.shared.watchlistRevision + cloudRevision
+                syncRevision: MDBListSyncStore.shared.watchlistRevision + SimklSyncStore.shared.watchlistRevision + TraktSyncStore.shared.watchlistRevision + cloudRevision + markRevision
             )
         }
     }
@@ -168,6 +174,7 @@ struct SavedTitlesList: View {
                 end += next.items.count
             }
             guard isCurrent() else { return }
+            needsReload = false
             ResponseCache.shared.set(pages[0], for: kind.cacheKey)
             var offset = 0
             for page in pages {
@@ -175,7 +182,14 @@ struct SavedTitlesList: View {
                 offset += page.items.count
             }
         } catch {
-            guard isCurrent(), items.isEmpty else { return }
+            guard isCurrent() else { return }
+            guard items.isEmpty else {
+                if kind == .watchlist, nextOffset != nil, MediaServerProvider.active.usesNativeUser {
+                    needsReload = true
+                    loadMoreFailed = true
+                }
+                return
+            }
             self.error = ErrorState(error)
         }
     }
@@ -203,7 +217,13 @@ struct SavedTitlesList: View {
 
     private func page(offset: Int) async throws -> CatalogResponse {
         if kind == .watchlist {
-            return try await VividAPI.shared.watchlist(offset: offset, limit: 100)
+            guard MediaServerProvider.active.usesNativeUser else {
+                return try await VividAPI.shared.watchlist(offset: offset, limit: 100)
+            }
+            // Emby and Jellyfin's is Vivid's own list, newest first.
+            return try await VividAPI.shared.catalog(query: [
+                "source": "watchlist", "sort": WatchlistOrder.sort, "offset": String(offset), "limit": "100",
+            ])
         }
         return try await VividAPI.shared.favorites(offset: offset, limit: 100)
     }
@@ -223,6 +243,10 @@ struct SavedTitlesList: View {
 
     private func loadMore() {
         guard !filter.isActive, !isLoading, !loadingMore, let offset = nextOffset else { return }
+        guard !needsReload else {
+            Task { await load() }
+            return
+        }
         let generation = loadGeneration
         loadingMore = true
         loadMoreFailed = false
@@ -236,6 +260,21 @@ struct SavedTitlesList: View {
                 guard generation == loadGeneration else { return }
                 loadMoreFailed = true
             }
+        }
+    }
+
+    /// Silo takes a film off the Watchlist itself once it's watched. The card
+    /// stays where it is, with the next page starting one place earlier.
+    private func titleWasMarked(_ mark: CardWatchedMarks.Mark) {
+        guard kind == .watchlist, mark.played, MediaServerProvider.active == .silo, !filter.isActive,
+              let offset = nextOffset, items.contains(where: { $0.contentId == mark.contentId }) else { return }
+        if isLoading {
+            markRevision += 1
+        } else {
+            // An answer already on its way starts from the old place.
+            if loadingMore { loadGeneration += 1 }
+            loadingMore = false
+            nextOffset = max(1, offset - 1)
         }
     }
 
@@ -284,11 +323,12 @@ private struct SavedTitlesGrid: View {
                     year: item.year,
                     yearCaption: item.posterYearCaption,
                     subtitle: EpisodeCardCaption.statusCardLine(for: item),
-                    userState: item.userState,
+                    userState: CardWatchedMarks.shared.state(of: item),
                     overlayData: OverlayData.from(item),
                     usesHomeCaption: true,
                     action: { router.navigate(to: .itemDetail(contentId: item.contentId)) },
                     contentId: item.contentId,
+                    mediaType: item.type,
                     cardWidthOverride: cardWidth,
                     episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item),
                     onUserStateChanged: { onRemovedState(item.contentId, $0) },

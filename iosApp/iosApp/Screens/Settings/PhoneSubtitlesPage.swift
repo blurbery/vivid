@@ -61,6 +61,10 @@ extension SettingsView {
                                                               set: { model.showsForcedSubtitles = $0 }))
                     .subtitleDisabled(model.followsDeviceCaptions || model.subtitleMode == SubtitleMode.off.rawValue)
                     .homeSettingsRow(divided: true)
+                Toggle("Prefer SDH", isOn: Binding(get: { model.prefersSDHSubtitles },
+                                                   set: { model.prefersSDHSubtitles = $0 }))
+                    .subtitleDisabled(model.followsDeviceCaptions)
+                    .homeSettingsRow(divided: true)
             }
         }
 

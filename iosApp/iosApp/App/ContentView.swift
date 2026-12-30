@@ -108,6 +108,11 @@ struct ContentView: View {
                 PlaybackQueue.shared.presentationChanged()
             }
             .onChange(of: TVSavedAccountStore.shared.showsSelector) { _, showing in
+                #if os(tvOS)
+                // Holding the avatar opened it, and Back can return to the same
+                // profile. Choosing another one ends its queue below.
+                if showing, WhosWatchingReturn.shared.isOpen { return }
+                #endif
                 PlaybackQueue.shared.sessionChanged(locked: showing || router.authState != .authenticated)
             }
             .onChange(of: TVLoginPreparation.shared.isPresented) { _, showing in
@@ -246,7 +251,7 @@ struct ContentView: View {
     private var routedContent: some View {
         if TVLoginPreparation.shared.isPresented {
             TVLoginPreparationView()
-        } else if TVSavedAccountStore.shared.busy {
+        } else if TVSavedAccountStore.shared.replacesPages {
             ZStack {
                 Color.clear.ignoresSafeArea()
                 VividLoadingDots()
@@ -279,7 +284,7 @@ struct ContentView: View {
             // here too, for the profile choice and failure pages.
             TVLoginPreparationView()
                 .duoStripEnvironment()
-        } else if TVSavedAccountStore.shared.busy {
+        } else if TVSavedAccountStore.shared.replacesPages {
             ZStack {
                 VividAppBackdrop()
                 MobilePageLoadingDots()

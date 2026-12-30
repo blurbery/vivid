@@ -200,14 +200,17 @@ actor SiloRemoteController {
             throw CancellationError()
         }
         guard auth.profileToken == nil else { throw CancellationError() }
-        let approved = try await AuthService.shared.approvedSiloSession(as: auth)
+        // Closing the panel cancels this. Silo can have made the session by
+        // then, so its answer is always heard, and ended below.
+        let approved = try await Task { try await AuthService.shared.approvedSiloSession(as: auth) }.value
         SiloRemoteLeftovers.add(serverURL: auth.account.serverURL, accessToken: approved.accessToken)
         let own = CapturedOrdinaryRequestAuth(
             account: auth.account, credentialOwner: auth.credentialOwner, accessToken: approved.accessToken,
             profileId: auth.profileId, profileToken: nil
         )
-        guard !isEnded, !Task.isCancelled,
-              await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: auth) != nil else {
+        // Asked first: the panel can close, and `end()` run, while it waits.
+        let isSameSignIn = await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: auth) != nil
+        guard isSameSignIn, !isEnded, !Task.isCancelled else {
             SiloRemoteLeftovers.release(accessToken: approved.accessToken)
             Task { await SiloRemoteLeftovers.signOut() }
             throw CancellationError()

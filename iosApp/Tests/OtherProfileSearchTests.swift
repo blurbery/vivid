@@ -12,22 +12,28 @@ import XCTest
 final class OtherProfileSearchTests: XCTestCase {
     // MARK: Which profiles
 
-    func testOnlyASiloKidsOrUnknownSiloProfileHidesOtherProfiles() {
+    func testAChildsOrUnknownProfileHidesOtherProfiles() {
         func profile(child: Bool) -> UserProfile {
             UserProfile(id: "p", name: "Member", avatarEmoji: nil, hasPin: false, isChild: child)
         }
-        // Emby and Jellyfin have no kids profiles, loaded or not.
-        XCTAssertTrue(OtherProfileSearch.allowsOtherProfiles(activeProvider: .emby, liveProfile: nil, savedProfile: nil))
-        XCTAssertTrue(OtherProfileSearch.allowsOtherProfiles(activeProvider: .jellyfin, liveProfile: nil, savedProfile: nil))
+        func allows(_ provider: MediaServerProvider?, live: UserProfile? = nil, saved: UserProfile? = nil, limit: Bool? = nil) -> Bool {
+            OtherProfileSearch.allowsOtherProfiles(activeProvider: provider, liveProfile: live, savedProfile: saved, hasParentalLimit: limit)
+        }
+        // Emby and Jellyfin have a parental limit instead of kids profiles.
+        for provider in [MediaServerProvider.emby, .jellyfin] {
+            XCTAssertTrue(allows(provider, limit: false))
+            XCTAssertFalse(allows(provider, limit: true))
+            XCTAssertFalse(allows(provider, limit: nil), "Not known yet")
+        }
         // Silo: the saved card stands in until the live profile loads.
-        XCTAssertTrue(OtherProfileSearch.allowsOtherProfiles(activeProvider: .silo, liveProfile: nil, savedProfile: profile(child: false)))
-        XCTAssertTrue(OtherProfileSearch.allowsOtherProfiles(activeProvider: .silo, liveProfile: profile(child: false), savedProfile: nil))
-        XCTAssertFalse(OtherProfileSearch.allowsOtherProfiles(activeProvider: .silo, liveProfile: nil, savedProfile: nil))
-        XCTAssertFalse(OtherProfileSearch.allowsOtherProfiles(activeProvider: .silo, liveProfile: profile(child: true), savedProfile: nil))
-        XCTAssertFalse(OtherProfileSearch.allowsOtherProfiles(activeProvider: .silo, liveProfile: nil, savedProfile: profile(child: true)))
-        XCTAssertFalse(OtherProfileSearch.allowsOtherProfiles(activeProvider: .silo, liveProfile: profile(child: false), savedProfile: profile(child: true)))
+        XCTAssertTrue(allows(.silo, live: nil, saved: profile(child: false)))
+        XCTAssertTrue(allows(.silo, live: profile(child: false), saved: nil))
+        XCTAssertFalse(allows(.silo, live: nil, saved: nil))
+        XCTAssertFalse(allows(.silo, live: profile(child: true), saved: nil))
+        XCTAssertFalse(allows(.silo, live: nil, saved: profile(child: true)))
+        XCTAssertFalse(allows(.silo, live: profile(child: false), saved: profile(child: true)))
         // No profile in use at all.
-        XCTAssertFalse(OtherProfileSearch.allowsOtherProfiles(activeProvider: nil, liveProfile: nil, savedProfile: nil))
+        XCTAssertFalse(allows(nil, live: nil, saved: nil))
     }
 
     func testSearchableTruthTable() {

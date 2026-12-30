@@ -58,9 +58,12 @@ private struct RequestDetailContent: View {
 
     #if os(tvOS)
     @FocusState private var heroFocus: TVDetailHeroFocus?
+    @FocusState private var focusedSeason: Int?
     @Namespace private var scope
     @State private var buttonHadFocus = false
     @State private var claimedFocus = false
+    /// The seasons have shown on this page.
+    @State private var hadSeasonRow = false
     #endif
 
     var body: some View {
@@ -76,7 +79,7 @@ private struct RequestDetailContent: View {
             pinsLogo: true
         ) { showcase in
             TVDetailHeroPanel(
-                layout: .showcase(height: showcase),
+                layout: .showcase(height: showcase - seasonRoom),
                 poster: TVDetailHeroPoster(url: RequestArtworkURL.poster(detail.posterPath), thumbhash: nil),
                 // The shell pins the title over the page.
                 logo: nil,
@@ -101,6 +104,8 @@ private struct RequestDetailContent: View {
             } actions: {
                 actionRow
             }
+            .padding(.bottom, seasonRoom)
+            .overlay(alignment: .bottom) { seasonRow }
         } shelves: {
             if showsCastAndCrew {
                 TVDetailSection(title: "Cast & Crew") {
@@ -114,6 +119,15 @@ private struct RequestDetailContent: View {
         .defaultFocus($heroFocus, .play, priority: .userInitiated)
         .onChange(of: heroFocus) { _, focus in
             if focus == .play { buttonHadFocus = true }
+        }
+        .onChange(of: offersSeasons, initial: true) { _, offers in
+            if offers {
+                hadSeasonRow = true
+            } else if focusedSeason != nil {
+                // The seasons are going, as when another screen's request
+                // covered them. Focus on one moves to the button first.
+                heroFocus = .play
+            }
         }
         .onAppear {
             // The page opens on the button, once, even if the system would
@@ -183,6 +197,87 @@ private struct RequestDetailContent: View {
         // Up at the top of the page must never act as Back.
         .onMoveCommand { _ in }
     }
+
+    /// Whether the seasons show under the button, to choose from.
+    private var offersSeasons: Bool {
+        model.primaryAction == .request && !model.seasons.isEmpty
+    }
+
+    private static let seasonRowHeight: CGFloat = 52
+    private static let seasonRowMargins = EdgeInsets(
+        top: 0,
+        leading: TVDetailHeroLayout.horizontalInset + TVDetailHeroLayout.posterInset,
+        bottom: 0,
+        trailing: TVDetailHeroLayout.horizontalInset
+    )
+
+    /// Kept clear at the bottom of the hero for the seasons. It stays while
+    /// a request is sent and after, so the page doesn't move when they go.
+    private var seasonRoom: CGFloat {
+        offersSeasons || hadSeasonRow ? Self.seasonRowHeight + 8 : 0
+    }
+
+    /// A series' seasons under the request button, in the season page's
+    /// chips. As on iPhone they all start chosen.
+    @ViewBuilder
+    private var seasonRow: some View {
+        // A chip with focus stays until the button has it.
+        if offersSeasons || focusedSeason != nil {
+            ScrollView(.horizontal) {
+                HStack(spacing: 14) {
+                    ForEach(model.seasons) { season in
+                        seasonChip(season)
+                    }
+                }
+                .frame(height: Self.seasonRowHeight)
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            // The first season lines up with the button.
+            .contentMargins(.horizontal, Self.seasonRowMargins, for: .scrollContent)
+            .focusSection()
+        }
+    }
+
+    /// A season that can't be chosen stays focusable, dimmed, and ignores
+    /// Select: a disabled one couldn't be read, and would drop focus if it
+    /// was taken while focused.
+    private func seasonChip(_ season: RequestMediaSeason) -> some View {
+        let isChosen = model.selectedSeasons.contains(season.seasonNumber)
+        let mark = seasonMark(season, isChosen: isChosen)
+        return Button {
+            model.toggleSeason(season.seasonNumber)
+        } label: {
+            // As wide as it is when chosen, so a press never moves the rest.
+            seasonLabel(season, mark: mark ?? "plus", isChosen: true)
+                .hidden()
+                .overlay { seasonLabel(season, mark: mark, isChosen: isChosen) }
+        }
+        .buttonStyle(TVRequestSeasonChipStyle(isChosen: isChosen, isAvailable: season.isRequestable))
+        .focused($focusedSeason, equals: season.seasonNumber)
+        .accessibilityLabel(Text("Season \(String(season.seasonNumber))"))
+        // Says why a season can't be chosen, which nothing else does here:
+        // the button isn't disabled.
+        .accessibilityValue(Text(verbatim: unavailableState(season)))
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private func unavailableState(_ season: RequestMediaSeason) -> String {
+        let state = seasonState(season)
+        return state.isEmpty && !season.isRequestable ? String(localized: "Unavailable") : state
+    }
+
+    private func seasonLabel(_ season: RequestMediaSeason, mark: String?, isChosen: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text("Season \(String(season.seasonNumber))")
+                .font(.system(size: 20, weight: isChosen ? .semibold : .medium))
+            if let mark {
+                Image(systemName: mark)
+                    .font(.system(size: 16, weight: .bold))
+            }
+        }
+        .fixedSize()
+    }
     #else
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -247,6 +342,7 @@ private struct RequestDetailContent: View {
         .frame(maxWidth: .infinity, alignment: usesLeadingHero ? .leading : .center)
         .padding(.top, 4)
     }
+    #endif
 
     /// Why a season can't be chosen, in the request badges' words.
     private func seasonState(_ season: RequestMediaSeason) -> String {
@@ -264,6 +360,7 @@ private struct RequestDetailContent: View {
         return isChosen ? "plus" : nil
     }
 
+    #if !os(tvOS)
     private func seasonChip(_ season: RequestMediaSeason) -> some View {
         let isChosen = model.selectedSeasons.contains(season.seasonNumber)
         let number = String(season.seasonNumber)
@@ -368,6 +465,49 @@ private struct RequestDetailContent: View {
         return crew
     }
 }
+
+#if os(tvOS)
+/// The season page's chip (`TVSeasonChipRow`), dimmed and still under a
+/// press when its season can't be chosen.
+private struct TVRequestSeasonChipStyle: ButtonStyle {
+    let isChosen: Bool
+    let isAvailable: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        TVRequestSeasonChipBody(configuration: configuration, isChosen: isChosen, isAvailable: isAvailable)
+    }
+}
+
+private struct TVRequestSeasonChipBody: View {
+    let configuration: ButtonStyleConfiguration
+    let isChosen: Bool
+    let isAvailable: Bool
+
+    @Environment(\.isFocused) private var isFocused
+
+    private var isPressed: Bool { configuration.isPressed && isAvailable }
+
+    var body: some View {
+        configuration.label
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .foregroundStyle((isFocused ? Color.black : Color.white).opacity(isAvailable ? 1 : 0.5))
+            .background {
+                // Separate capsules, so a focus change cross-fades them
+                // rather than tweening one colour.
+                if isFocused {
+                    Capsule().fill(Color.white)
+                } else {
+                    Capsule().fill(Color.white.opacity(isChosen ? 0.20 : 0.05))
+                }
+            }
+            .scaleEffect((isFocused ? 1.04 : 1) * (isPressed ? 0.97 : 1))
+            .focusEffectDisabled()
+            .animation(.easeOut(duration: VividTheme.fastDuration), value: isFocused)
+            .animation(.easeOut(duration: VividTheme.fastDuration), value: isPressed)
+    }
+}
+#endif
 
 /// The request page's main button. It stays one button while it moves from
 /// request to requesting to the resulting state, so focus never jumps.

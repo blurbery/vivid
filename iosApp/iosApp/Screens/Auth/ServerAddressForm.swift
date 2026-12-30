@@ -33,8 +33,7 @@ final class ServerAddressForm {
 
         var message: String {
             switch self {
-            case .missingHost: String(localized: "Please enter a server host.")
-            case .invalidHost: String(localized: "Please enter a valid server host.")
+            case .missingHost, .invalidHost: String(localized: "Enter a valid server address.")
             case .invalidPort: String(localized: "Port must be a number between 1 and 65535.")
             }
         }
@@ -175,6 +174,14 @@ final class ServerAddressForm {
         isBusy = false
     }
 
+    /// Fills in a server found on the home network, whose address has its
+    /// scheme and port. It's then checked like any typed address.
+    func fill(from server: NearbySiloServer) {
+        address = server.address
+        port = ""
+        protocolChoice = .auto
+    }
+
     /// Drops the offer to carry on as another type of server, as Cancel or
     /// editing the address, port or protocol does.
     func dismissDetectedServer() {
@@ -254,12 +261,24 @@ final class ServerAddressForm {
         let tried = candidates.joined(separator: ", ")
         let reason = search.failures.last?.error.localizedDescription ?? ""
         Self.log.error("No server answered at \(tried, privacy: .private): \(reason, privacy: .private)")
-        if Self.autoSkippedPlainHTTP(candidates: candidates, choice: choice, typed: typed) {
-            message = String(localized: "Could not reach a \(provider.name) server at that address. If it uses plain HTTP, choose HTTP or type the address with http://.")
-        } else {
-            message = String(localized: "Could not reach a \(provider.name) server at that address.")
-        }
+        message = Self.unreachableMessage(
+            for: provider, skippedPlainHTTP: Self.autoSkippedPlainHTTP(candidates: candidates, choice: choice, typed: typed)
+        )
         return nil
+    }
+
+    /// Emby has its own sentences, as the article differs.
+    nonisolated static func unreachableMessage(for provider: MediaServerProvider, skippedPlainHTTP: Bool) -> String {
+        switch (provider, skippedPlainHTTP) {
+        case (.emby, true):
+            String(localized: "Could not reach an Emby server at that address. If it uses plain HTTP, choose HTTP or type the address with http://.")
+        case (.emby, false):
+            String(localized: "Could not reach an Emby server at that address.")
+        case (_, true):
+            String(localized: "Could not reach a \(provider.name) server at that address. If it uses plain HTTP, choose HTTP or type the address with http://.")
+        case (_, false):
+            String(localized: "Could not reach a \(provider.name) server at that address.")
+        }
     }
 
     /// Whether a failed check still heard from the host: an HTTP status or a
@@ -280,9 +299,60 @@ final class ServerAddressForm {
             && candidates.allSatisfy { $0.lowercased().hasPrefix("https://") }
     }
 
+    /// The port a server of this type uses unless it was changed.
+    nonisolated static func usualPort(for provider: MediaServerProvider) -> Int {
+        provider == .silo ? 8090 : 8096
+    }
+
+    /// An address copied from a browser without the web app's own ending:
+    /// `/web` or `/web/index.html`, and any query or fragment. The last `web` in
+    /// the path is the app's, so a reverse proxy's path before it stays. Nil
+    /// when there's no such ending.
+    nonisolated static func withoutWebAppPath(_ address: String) -> String? {
+        guard var components = URLComponents(string: address) else { return nil }
+        let parts = components.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
+        guard let web = parts.lastIndex(where: { $0.lowercased() == "web" }) else { return nil }
+        // Anything else after it is a path of its own, such as /web/family,
+        // and what's left without it can be another server.
+        let rest = parts[(web + 1)...].filter { !$0.isEmpty }
+        guard rest.isEmpty || (rest.count == 1 && rest[0].lowercased() == "index.html") else { return nil }
+        components.percentEncodedPath = parts[..<web].joined(separator: "/")
+        components.percentEncodedQuery = nil
+        components.percentEncodedFragment = nil
+        return components.string
+    }
+
+    /// The addresses one copied from a browser may stand for, in the order to
+    /// ask them: its own path, then without the web app's ending. Neither has
+    /// the page the browser was on. Any other address is returned as it is.
+    nonisolated static func browserAddresses(_ address: String) -> [String] {
+        guard let shortened = withoutWebAppPath(address), var components = URLComponents(string: address) else { return [address] }
+        components.percentEncodedQuery = nil
+        components.percentEncodedFragment = nil
+        return [ServerRegistry.normalize(url: components.string ?? address), shortened]
+    }
+
+    /// The one of `browserAddresses` that answers as `provider`, for a sign-in
+    /// that goes to a single address. The one typed when none does.
+    static func answering(
+        _ address: String, provider: MediaServerProvider,
+        identify: @Sendable (String, MediaServerProvider) async -> MediaServerProvider? = {
+            await ServerAddressProbe.identify($0, order: [$1], picked: $1)
+        }
+    ) async -> String {
+        guard withoutWebAppPath(address) != nil else { return address }
+        for candidate in browserAddresses(address) {
+            guard !Task.isCancelled else { break }
+            if await identify(candidate, provider) == provider { return candidate }
+        }
+        return address
+    }
+
     /// The addresses to try for what was typed, in order, without
     /// duplicates. `spelling` gives each address the form the server list
-    /// uses.
+    /// uses. An address copied from the server's web app is tried as typed
+    /// first, in case a reverse proxy serves it there, then again without
+    /// the web app's ending on the same schemes and ports.
     static func candidates(
         typed: String, portField: String, choice: ServerProtocolChoice, provider: MediaServerProvider,
         spelling: (String) -> String
@@ -338,10 +408,13 @@ final class ServerAddressForm {
             addresses.append(built)
         }
         if choice == .auto, port == nil, provider == .silo || scheme == nil, plainFallback {
-            guard let fallback = address(scheme: "http", port: provider == .silo ? 8090 : 8096) else { return .failure(.invalidHost) }
+            guard let fallback = address(scheme: "http", port: usualPort(for: provider)) else { return .failure(.invalidHost) }
             addresses.append(fallback)
         }
 
+        // Silo's own plain HTTP fallback above isn't taken any further for
+        // an address copied with https://, unless HTTP was picked for it.
+        addresses += addresses.filter { scheme != "https" || choice == .http || $0.hasPrefix("https://") }.compactMap(withoutWebAppPath)
         var seen = Set<String>()
         return .success(addresses.map(spelling).filter { seen.insert($0).inserted })
     }

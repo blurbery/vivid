@@ -21,6 +21,7 @@ struct TVHomeDiscoveryFeed: View {
     /// Opens a Spotlight slide with the zoom source of its card.
     var onSpotlightTap: ((String, SectionItem, String) -> Void)? = nil
 
+    @Environment(AppRouter.self) private var router
     @State private var homeCards = TVHomeCardPreferences.shared
     @State private var spotlightEnterRequest = 0
     @State private var rowFocusOwnership = TVHomeFocusOwnership()
@@ -93,7 +94,8 @@ struct TVHomeDiscoveryFeed: View {
                                 } else {
                                     onItemTap(destination, slide.item)
                                 }
-                            }
+                            },
+                            onPlay: play
                         )
                         .id(Self.spotlightAnchor)
                         // The rows start below the first screen, so the card
@@ -245,6 +247,16 @@ struct TVHomeDiscoveryFeed: View {
         // Loads Studios & Networks, and again once TMDb is available for the account.
         .task(id: TVTMDbStore.shared.isConfigured) { await StudiosNetworksStore.shared.loadIfNeeded() }
         .ignoresSafeArea()
+    }
+
+    /// Play/Pause on a slide starts what its poster in the slide's own row
+    /// does. Home can hide that row, and then a part-watched title counts as
+    /// one from Continue Watching.
+    private func play(_ slide: TVHomeSpotlightSlide, open: @escaping () -> Void) {
+        let item = slide.item
+        let row = sections.first { $0.id == slide.rowID }
+        SectionRow.play(item, prefersLastUsedVersion: row?.isContinueWatchingSection ?? ((item.positionSeconds ?? 0) > 0),
+                        router: router, open: open)
     }
 
     /// Theme Mode Adaptive: the Spotlight's colour while it has focus.

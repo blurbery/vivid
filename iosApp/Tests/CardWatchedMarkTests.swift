@@ -1,0 +1,176 @@
+import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
+@testable import Vivid
+#endif
+
+/// Mark as Watched on posters.
+@MainActor
+final class CardWatchedMarkTests: XCTestCase {
+    func testOnlyFilmsOfferMarkAsWatched() {
+        XCTAssertTrue(CardWatchedMark.isOffered(mediaType: "movie", contentId: "1"))
+        for type in ["series", "episode", "season", "collection", "boxset", ""] {
+            XCTAssertFalse(CardWatchedMark.isOffered(mediaType: type, contentId: "1"), type)
+        }
+        XCTAssertFalse(CardWatchedMark.isOffered(mediaType: nil, contentId: "1"))
+        XCTAssertFalse(CardWatchedMark.isOffered(mediaType: "movie", contentId: nil))
+    }
+
+    /// Two that land before the screen updates both count.
+    func testEveryMarkIsHeardNotOnlyTheLast() async throws {
+        let center = NotificationCenter()
+        let marks = CardWatchedMarks(center: center, isCurrent: { _, _ in true })
+        var heard: [String] = []
+        let listening = marks.made.sink { heard.append($0.contentId) }
+        for id in ["1", "2"] {
+            center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: id, played: true, serverId: "s", profileId: "p"))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        listening.cancel()
+        XCTAssertEqual(heard, ["1", "2"])
+    }
+
+    func testAnotherProfilesMarkChangesNoCard() async throws {
+        let center = NotificationCenter()
+        let marks = CardWatchedMarks(center: center, isCurrent: { $0 == "server" && $1 == "me" })
+        let start = Date()
+        func post(_ id: String, server: String?, profile: String?) async throws {
+            center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(
+                contentId: id, played: true, serverId: server, profileId: profile
+            ))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await post("1", server: "server", profile: "someone")
+        try await post("2", server: nil, profile: nil)
+        XCTAssertNil(marks.latest)
+        try await post("3", server: "server", profile: "me")
+        let mark = try XCTUnwrap(marks.latest)
+        XCTAssertEqual(mark.contentId, "3")
+        XCTAssertEqual(mark.shown(over: false), true)
+        XCTAssertNil(mark.shown(over: true), "The server already says so")
+        XCTAssertEqual(marks.played("3", since: start), true)
+        XCTAssertNil(marks.played("3", since: Date()), "A later answer from the server wins")
+    }
+
+    // MARK: Quick presses
+
+    private func mark(_ played: Bool) -> CardWatchedMarks.Mark { .init(contentId: "1", played: played) }
+
+    /// Watched, then Unwatched before the first is saved.
+    func testTheNewestPressStaysOnScreenUntilItsOwnAnswer() {
+        var card = CardWatchedState()
+        card.press(true)
+        card.press(false)
+        card.marked(mark(true), over: false)
+        XCTAssertEqual(card.shown, false)
+        card.finish(confirmed: true)
+        XCTAssertEqual(card.shown, false)
+        var refused = card
+        card.marked(mark(false), over: false)
+        card.finish(confirmed: false)
+        XCTAssertEqual(card.shown, false)
+        refused.finish(confirmed: nil)
+        XCTAssertEqual(refused.shown, true, "back to what the server did take")
+    }
+
+    func testARefusedPressGoesBackAndAMarkMadeElsewhereShows() {
+        var card = CardWatchedState()
+        card.press(true)
+        card.finish(confirmed: nil)
+        XCTAssertNil(card.shown)
+        card.marked(mark(true), over: false)
+        XCTAssertEqual(card.shown, true)
+        card.refreshed()
+        XCTAssertNil(card.shown, "the server's own answer")
+    }
+
+    // MARK: Lists read before a mark
+
+    private func item(askedAt date: Date, played: Bool = false, inWatchlist: Bool = false) throws -> BrowseItem {
+        let row: [String: Any] = ["contentId": "film", "type": "movie", "title": "Film",
+                                  "userState": ["played": played, "isFavorite": false, "inWatchlist": inWatchlist]]
+        let data = try JSONSerialization.data(withJSONObject: row)
+        return try ListReadTime.$asked.withValue(date) { try JSONDecoder().decode(BrowseItem.self, from: data) }
+    }
+
+    private func marks(_ changes: [(String, Bool)]) async throws -> CardWatchedMarks {
+        let center = NotificationCenter()
+        let marks = CardWatchedMarks(center: center, isCurrent: { _, _ in true })
+        for (id, played) in changes {
+            center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: id, played: played, serverId: "s", profileId: "p"))
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        return marks
+    }
+
+    /// The answer was on its way when the title was marked.
+    func testAMarkMadeAfterAListWasAskedForShowsOnIt() async throws {
+        let before = Date()
+        let marks = try await marks([("film", true)])
+        let older = try item(askedAt: before), newer = try item(askedAt: Date())
+        XCTAssertEqual(marks.state(of: older)?.played, true)
+        XCTAssertEqual(marks.state(of: newer)?.played, false, "asked for since, so the server knows")
+        XCTAssertEqual(older, newer, "the time makes no two titles different")
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(older)) as? [String: Any])
+        XCTAssertNil(saved["readAt"])
+        XCTAssertEqual(saved["contentId"] as? String, "film")
+    }
+
+    func testOnlyTheNewestMarkCounts() async throws {
+        let marks = try await marks([("film", true), ("film", false)])
+        XCTAssertFalse(marks.isLatest("film", played: true))
+        XCTAssertTrue(marks.isLatest("film", played: false))
+        XCTAssertTrue(marks.isLatest("other", played: true))
+    }
+
+    /// The save that ends late can belong to a profile no longer in use.
+    func testAnotherProfilesNewestMarkIsStillKnown() async throws {
+        let center = NotificationCenter()
+        let marks = CardWatchedMarks(center: center, isCurrent: { _, profile in profile == "b" })
+        for (played, profile) in [(true, "a"), (false, "a"), (true, "b")] {
+            center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "film", played: played, serverId: "s", profileId: profile))
+        }
+        // However many others come after it.
+        for id in 0..<600 {
+            center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "\(id)", played: true, serverId: "s", profileId: "b"))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertFalse(marks.isLatest("film", played: true, server: "s", profile: "a"))
+        XCTAssertTrue(marks.isLatest("film", played: false, server: "s", profile: "a"))
+        XCTAssertTrue(marks.isLatest("film", played: true, server: "s", profile: "b"))
+        XCTAssertTrue(marks.isLatest("film", played: true, server: "other", profile: "a"))
+    }
+
+    // MARK: Silo's Watchlist
+
+    func testAFilmSiloTookOffTheWatchlistSaysSo() async throws {
+        let key = CacheKey.itemUserState("film")
+        defer { ResponseCache.shared.remove(key) }
+        let asked = try item(askedAt: Date(), inWatchlist: true)
+        // Still there at first: Silo takes it off after it has replied.
+        for (answers, leaves) in [([true, false], true), ([true, true], false)] {
+            ResponseCache.shared.remove(key)
+            let marks = try await marks([("film", true)])
+            let listed = Answers(answers)
+            let left = await marks.checkWatchlist(contentId: "film", isFavorite: true, isListed: { _ in listed.next() }, pause: { _ in })
+            XCTAssertEqual(left, leaves)
+            XCTAssertEqual(marks.leftWatchlist?.contentId, leaves ? "film" : nil)
+            XCTAssertEqual(marks.state(of: asked)?.inWatchlist, !leaves)
+        }
+    }
+
+    func testAFilmMarkedUnwatchedAgainKeepsItsPlace() async throws {
+        let marks = try await marks([("film", true), ("film", false)])
+        let left = await marks.checkWatchlist(contentId: "film", isFavorite: false, isListed: { _ in false }, pause: { _ in })
+        XCTAssertFalse(left)
+        XCTAssertNil(marks.leftWatchlist)
+    }
+
+    private final class Answers: @unchecked Sendable {
+        private let lock = NSLock()
+        private var left: [Bool]
+        init(_ answers: [Bool]) { left = answers }
+        func next() -> Bool { lock.withLock { left.isEmpty ? false : left.removeFirst() } }
+    }
+}

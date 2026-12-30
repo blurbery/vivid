@@ -57,6 +57,18 @@ extension ItemDetailViewModel {
                                  for: CacheKey.itemUserState(contentId))
     }
 
+    /// Silo can take a film off the Watchlist once it's watched (see
+    /// `CardWatchedMarks.checkWatchlist`), so the button follows.
+    private func checkWatchlist(_ contentId: String) {
+        guard MediaServerProvider.active == .silo else { return }
+        let (turn, favorite, isListed) = (localChangeTurn, isFavorite, requests.isInWatchlist)
+        Task { [weak self] in
+            guard await CardWatchedMarks.shared.checkWatchlist(contentId: contentId, isFavorite: favorite, isListed: isListed),
+                  let self, detail?.contentId == contentId, localChangeTurn == turn else { return }
+            inWatchlist = false
+        }
+    }
+
     // MARK: - Watched
 
     func toggleWatched() async {
@@ -208,6 +220,7 @@ extension ItemDetailViewModel {
             }
             #endif
             refreshHome()
+            if played, inWatchlist, detail?.type == "movie", target == detail?.contentId { checkWatchlist(target) }
             succeeded = true
         } catch {
             // Only what this write changed goes back, so pages read meanwhile

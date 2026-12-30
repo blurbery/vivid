@@ -143,8 +143,9 @@ final class WhereToWatchModel {
 }
 
 /// Offers the Apple TVs with Vivid open when a title's page was opened from
-/// a shared link. With none open, or on a server without Silo Control, the
-/// page is all there is.
+/// a shared link, or from Play on… in the menu that opens when Play is held.
+/// From a link, with none open, the page is all there is. The menu's row is
+/// left out on a server without Silo Control, or for a profile with a PIN.
 struct WhereToWatchPresenter: ViewModifier {
     let contentID: String
     let session: MobileDetailSession
@@ -154,9 +155,18 @@ struct WhereToWatchPresenter: ViewModifier {
     @State private var model: WhereToWatchModel?
     @State private var isShown = false
     @State private var start: Task<Void, Never>?
+    /// The server lets this profile start a title on an Apple TV. Asking opens
+    /// no sign-in of its own: only the panel does.
+    @State private var isSupported = false
 
     func body(content: Content) -> some View {
         content
+            .environment(\.mobilePlayOn, isSupported && session.hasRemoteStart
+                ? PlayOnAction(contentID: contentID, open: open) : nil)
+            .task(id: session.model.detail?.contentId == contentID) {
+                guard session.model.detail?.contentId == contentID, MediaServerProvider.active == .silo else { return }
+                isSupported = await PlayOnSupport.shared.check()
+            }
             .overlay {
                 if isShown, let model {
                     WhereToWatchPanel(model: model, close: close) { screen in
@@ -170,7 +180,7 @@ struct WhereToWatchPresenter: ViewModifier {
                 guard session.model.detail?.contentId == contentID, router.whereToWatchOffer == contentID else { return }
                 router.whereToWatchOffer = nil
                 let model = WhereToWatchModel()
-                guard await model.load(), !Task.isCancelled, router.presentedPlayer == nil else {
+                guard await model.load(), !Task.isCancelled, router.presentedPlayer == nil, !isShown else {
                     model.end()
                     return
                 }
@@ -189,6 +199,13 @@ struct WhereToWatchPresenter: ViewModifier {
     }
 
     private var motion: Animation { reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.18) }
+
+    /// Opens at once, and lists the Apple TVs as Silo names them.
+    private func open() {
+        guard !isShown, router.presentedPlayer == nil else { return }
+        model = WhereToWatchModel()
+        withAnimation(motion) { isShown = true }
+    }
 
     /// Also ends a start that hasn't been sent. One the Apple TV has goes on.
     private func close() {
@@ -211,12 +228,65 @@ struct WhereToWatchPresenter: ViewModifier {
     }
 }
 
+/// Whether title pages offer Play on…. The server is asked once a profile and
+/// launch, and again only when it couldn't answer.
+@MainActor
+final class PlayOnSupport {
+    static let shared = PlayOnSupport()
+
+    private var answers: [String: Bool] = [:]
+    private let scope: @MainActor () -> String?
+    private let canOpen: @MainActor () async -> Bool
+    private let isAvailable: @MainActor () async throws -> Bool
+
+    init(scope: @escaping @MainActor () -> String? = { VividCacheScope.current },
+         canOpen: @escaping @MainActor () async -> Bool = { await SiloRemoteController().canOpen() },
+         isAvailable: @escaping @MainActor () async throws -> Bool = { try await SiloRemoteClient(controller: nil).isAvailable() }) {
+        self.scope = scope
+        self.canOpen = canOpen
+        self.isAvailable = isAvailable
+    }
+
+    /// A PIN is checked for every time, and nothing is asked with one.
+    func check() async -> Bool {
+        guard await canOpen(), let asked = scope() else { return false }
+        if let known = answers[asked] { return known }
+        guard let answer = try? await isAvailable(), scope() == asked else { return false }
+        answers[asked] = answer
+        return answer
+    }
+}
+
+/// Opens Where to watch from Play's menu. The same page's is the same one, so
+/// Play isn't drawn again for it.
+struct PlayOnAction: Equatable {
+    let contentID: String
+    let open: () -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.contentID == rhs.contentID }
+}
+
+extension EnvironmentValues {
+    /// Nil leaves the row out.
+    @Entry var mobilePlayOn: PlayOnAction? = nil
+}
+
 extension MobileDetailSession {
+    /// Whether the page's Play has something to start. `remoteStart` can still
+    /// be waiting for an episode's files.
+    var hasRemoteStart: Bool {
+        guard let detail = model.detail else { return false }
+        if VividMediaType.isSeries(detail.type) { return playbackEpisode(isSeries: true) != nil }
+        if detail.type == "season" { return playbackEpisode(isSeries: false) != nil }
+        return effectiveMovieVersion(detail) != nil
+    }
+
     /// Nil until the page knows the file its Play would open.
     var remoteStart: SiloRemote.Launch? {
         guard let detail = model.detail else { return nil }
-        if VividMediaType.isSeries(detail.type) {
-            guard let episode = playbackEpisode(isSeries: true), nextUpDetail?.contentId == episode.contentId,
+        let isSeries = VividMediaType.isSeries(detail.type)
+        if isSeries || detail.type == "season" {
+            guard let episode = playbackEpisode(isSeries: isSeries), nextUpDetail?.contentId == episode.contentId,
                   let file = effectiveNextUpVersion else { return nil }
             return .init(contentId: episode.contentId, fileId: file.fileId, position: resumePosition(episode) ?? 0)
         }

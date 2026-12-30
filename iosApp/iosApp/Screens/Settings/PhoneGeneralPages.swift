@@ -160,8 +160,8 @@ extension SettingsView {
                     SettingsPosterPreview()
                         .padding(EdgeInsets(top: 18, leading: 12, bottom: 14, trailing: 12))
                         .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.08)).frame(height: 1) }
-                    LabeledContent("Captions") {
-                        Picker("Captions", selection: Binding(get: { cards.presentation.caption },
+                    LabeledContent("Poster Titles") {
+                        Picker("Poster Titles", selection: Binding(get: { cards.presentation.caption },
                                                               set: { cards.setCaptionStyle($0) })) {
                             ForEach(CardCaptionStyle.allCases) { Text(verbatim: $0.title).tag($0) }
                         }

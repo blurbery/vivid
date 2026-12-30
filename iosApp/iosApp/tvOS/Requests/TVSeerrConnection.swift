@@ -149,17 +149,11 @@ actor TVSeerrClient {
     private func stateAllowingMoreSeasons(
         _ state: RequestState, info: SeerrMediaInfo?, seasons: [RequestMediaSeason]?
     ) -> RequestState {
-        // Apple TV has no season choice to show which seasons are already
-        // asked for, so there the open request keeps its state.
-        #if os(tvOS)
-        return state
-        #else
         guard state.status != nil, !state.requestable,
               seasons?.contains(where: \.requested) == true, seasons?.contains(where: \.isRequestable) == true,
               permissions & SeerrPermission.requests(for: .series) != 0,
               info?.status != SeerrMediaInfo.blocked, info?.status != SeerrMediaInfo.available else { return state }
         return RequestState(status: nil, requestable: true, reason: nil, requestId: nil)
-        #endif
     }
 
     /// The regular seasons, with what Seerr knows of each: in the library

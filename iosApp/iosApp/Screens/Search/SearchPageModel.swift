@@ -41,6 +41,8 @@ final class SearchViewModel {
     /// content IDs it finds.
     typealias LibraryIndex = @MainActor () -> LibrarySearchIndex?
     typealias LibraryItems = ([String]) async -> [BrowseItem]
+    /// The collections, playlists, studios and networks there are to match.
+    typealias KnownGroups = @MainActor () -> [SearchGroup]
 
     var query = ""
     var mediaType: SearchMediaType = .all
@@ -63,6 +65,13 @@ final class SearchViewModel {
     private(set) var people: [PersonSearchResult] = []
     /// The query that found `people`.
     @ObservationIgnored private(set) var peopleQuery = ""
+    /// The collections, playlists, studios and networks whose names match,
+    /// for the row above People. Worked out on the device once per search,
+    /// before anything is asked of the server, so the row is in place before
+    /// the titles under it and never changes while they arrive (`groupListsDidLoad`).
+    private(set) var groups: [SearchGroup] = []
+    /// The query that found `groups`.
+    @ObservationIgnored private(set) var groupsQuery = ""
     /// The text that found the results on screen, which Recent Searches
     /// keeps when one is opened. It changes only when a new search's results
     /// are shown, so a newer query still loading never takes the place of
@@ -90,6 +99,7 @@ final class SearchViewModel {
     private let fetchPeople: PeopleFetch
     private let libraryIndex: LibraryIndex
     private let libraryItems: LibraryItems
+    private let knownGroups: KnownGroups
     /// Whether the other saved profiles are searched too. The app's own
     /// setting unless a test supplies one.
     private let otherProfileSettings: OtherProfileSearchSettings
@@ -103,6 +113,7 @@ final class SearchViewModel {
         fetchPeople: @escaping PeopleFetch = { @Sendable in try await VividAPI.shared.searchPeople($0) },
         libraryIndex: @escaping LibraryIndex = { @MainActor in StudiosNetworksStore.shared.searchIndex() },
         libraryItems: @escaping LibraryItems = { @Sendable in await StudiosNetworksStore.shared.libraryItems($0) },
+        knownGroups: @escaping KnownGroups = { @MainActor in SearchGroups.known() },
         otherProfileSettings: OtherProfileSearchSettings = .shared
     ) {
         self.fetchCatalog = fetchCatalog
@@ -110,6 +121,7 @@ final class SearchViewModel {
         self.fetchPeople = fetchPeople
         self.libraryIndex = libraryIndex
         self.libraryItems = libraryItems
+        self.knownGroups = knownGroups
         self.otherProfileSettings = otherProfileSettings
     }
 
@@ -174,11 +186,31 @@ final class SearchViewModel {
         searchOtherProfiles(trimmedQuery, type: mediaType.queryValue, token: generation)
     }
 
-    /// Starts loading the library index so the first search can use it.
+    /// Starts loading the library index and the lists the first search
+    /// matches, for any that aren't kept yet.
     func warmUp() {
+        Task { [weak self] in
+            await SearchGroups.warmUp()
+            #if os(iOS)
+            self?.groupListsDidLoad()
+            // Studios and networks can still be on their way.
+            await StudiosNetworksStore.shared.loadIfNeeded()
+            self?.groupListsDidLoad()
+            #endif
+        }
         Task { @MainActor in
             _ = StudiosNetworksStore.shared.searchIndex()
         }
+    }
+
+    /// The lists arrived after a search had looked in them, as when Search
+    /// is the first thing opened, so that search looks again. Never on Apple
+    /// TV, where focus could be on anything under the row: the next letter
+    /// typed looks in the new lists.
+    func groupListsDidLoad() {
+        guard !groupsQuery.isEmpty, groupsQuery == trimmedQuery else { return }
+        let found = SearchGroups.matches(groupsQuery, in: knownGroups())
+        if found != groups { groups = found }
     }
 
     func search(reset isReset: Bool) async {
@@ -214,6 +246,9 @@ final class SearchViewModel {
                 index?.search(text, types: types, limit: Self.indexLimit) ?? []
             }.value
             guard isCurrent(token) else { return }
+            let found = SearchGroups.matches(text, in: knownGroups())
+            if found != groups { groups = found }
+            groupsQuery = text
             for item in await libraryItems(indexMatches.map(\.contentId)) {
                 matchedItems[item.contentId] = item
             }
@@ -377,6 +412,8 @@ final class SearchViewModel {
         peopleSearch = nil
         people = []
         peopleQuery = ""
+        groups = []
+        groupsQuery = ""
     }
 
     /// Titles found through the query's pieces: every piece is asked for at

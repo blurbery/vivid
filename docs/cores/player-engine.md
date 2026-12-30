@@ -20,6 +20,7 @@ The iOS bridge retains its media-time presentation path; the tvOS host-clock pre
 
 On Apple TV, the visible player disables the app's idle timer while Vivid is active, including during an ordinary pause.
 It enables the timer again, so Apple TV can sleep, once a timed sleep timer has run out, or once playback has ended with no Next Up countdown running and no next episode still being looked up that could start one (`PlayerViewModel.allowsDeviceSleep`).
+It can also sleep on the screen left when Silo ends a session that was paused for too long.
 End of Episode, After 2 or 3 Episodes, a film or last episode that finishes, and a next episode that fails to start from Next Up all count as ended.
 A title from the queue that fails to start stops at the Retry screen instead, which keeps the screen awake.
 Pressing Play or seeking, or starting something else, disables the timer again; a recovery that reopens a title the sleep timer paused doesn't.

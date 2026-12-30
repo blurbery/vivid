@@ -455,18 +455,36 @@ struct JellyfinAdapter {
     }
 
     /// The reply for a page of items. A list of IDs too long for one address,
-    /// as a long watchlist's is, is read in batches (``LongIDListRequest``).
+    /// as a long watchlist's is, is read in batches (``LongIDListRequest``),
+    /// and the Watchlist page's own order is made here (``WatchlistOrderRequest``).
     func itemsData(_ path: String?, query: [String: String]) async throws -> Data {
         let itemsPath = "/Items"
         guard path == nil, query["Ids"] != nil else { return try await connection.data("GET", path ?? itemsPath, query: query) }
         let connection = connection
-        let request = LongIDListRequest(
-            query: query, identity: connection.identity, sortFields: Self.longListSorts,
-            unsupportedSort: JellyfinError.unsupportedFeature, invalidResponse: JellyfinError.invalidResponse,
-            url: { try JellyfinConnection.url(serverURL: connection.serverURL, path: itemsPath, query: $0) },
-            fetch: { try await connection.data("GET", itemsPath, query: $0) }
-        )
-        let data = try await request.page(listings: longLists)
+        let listings = longLists
+        let read: @Sendable ([String: String]) async throws -> Data = { query in
+            try await LongIDListRequest(
+                query: query, identity: connection.identity, sortFields: Self.longListSorts,
+                unsupportedSort: JellyfinError.unsupportedFeature, invalidResponse: JellyfinError.invalidResponse,
+                url: { try JellyfinConnection.url(serverURL: connection.serverURL, path: itemsPath, query: $0) },
+                fetch: { try await connection.data("GET", itemsPath, query: $0) }
+            ).page(listings: listings)
+        }
+        let data: Data
+        if query["SortBy"] == WatchlistOrder.requestSort {
+            let added = ProviderWatchlistStore.addedDates(prefix: storagePrefix)
+            var newest = query
+            newest["Ids"] = WatchlistOrderRequest.ids(
+                (query["Ids"] ?? "").split(separator: ",").map(String.init), added: added
+            ).joined(separator: ",")
+            data = try await WatchlistOrderRequest(
+                query: newest, added: added, identity: connection.identity,
+                address: JellyfinConnection.url(serverURL: connection.serverURL, path: itemsPath, query: [:]),
+                invalidResponse: JellyfinError.invalidResponse, fetch: read
+            ).page(listings: listings)
+        } else {
+            data = try await read(query)
+        }
         try await connection.validate()
         return data
     }

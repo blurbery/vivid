@@ -47,7 +47,7 @@ iPhone, iPad and Apple TV share the same translations, so one fix covers every d
     <tr><td><code>translate/build.mjs</code></td><td>Reads the String Catalogs and <code>VividAppLanguage</code>, leaves out strings the app no longer uses, and groups the rest by the Swift files that show them</td></tr>
     <tr><td><code>translate/worker.mjs</code></td><td>Serves the pages, signs people in and saves fixes to Crowdin</td></tr>
     <tr><td><code>translate/public/rules.js</code></td><td>Checks that a suggestion keeps what the app fills in, such as <code>%@</code>, in the page and again in the Worker</td></tr>
-    <tr><td><code>translate/public/screens.js</code></td><td>The iPhone and Apple TV screens under In the app, which name strings by their catalog key; a key that no longer exists is skipped</td></tr>
+    <tr><td><code>translate/public/screens.js</code></td><td>The iPhone and Apple TV screens under In the app, which name strings by their catalog key; a key that no longer exists is skipped, so update it when a setting is renamed or added</td></tr>
     <tr><td><code>translate/apply.mjs</code></td><td>Puts accepted wording into the String Catalogs</td></tr>
     <tr><td><code>translate/preview.mjs</code></td><td>Runs the site locally with a pretend GitHub and Crowdin</td></tr>
   </tbody>

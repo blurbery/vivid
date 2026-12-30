@@ -110,13 +110,8 @@ final class MoreSeasonsLookupTests: XCTestCase {
             season(1, .available, requestable: false), season(2, .missing, requestable: true),
             season(3, .missing, requestable: true),
         ])
-        // Seerr takes a second request for the rest, which iPhone and iPad offer.
-        #if os(tvOS)
-        let offersRest = [false, false]
-        #else
-        let offersRest = [false, true]
-        #endif
-        for (title, offersRest) in zip([silo, seerr], offersRest) {
+        // Seerr takes a second request for the rest.
+        for (title, offersRest) in [(silo, false), (seerr, true)] {
             var isReloadFailing = false
             var sent: [CreateRequestInput] = []
             let model = RequestDetailModel(mediaType: .series, tmdbId: 7, source: .init(
@@ -144,7 +139,14 @@ final class MoreSeasonsLookupTests: XCTestCase {
             XCTAssertEqual(sent.map(\.seasons), [[2]])
             XCTAssertEqual(model.primaryAction, offersRest ? .request : .status(.pending))
             XCTAssertEqual(model.detail?.requestableSeasons, [3])
+            #if os(tvOS)
+            // Its button keeps focus, so what was left out isn't chosen again.
+            XCTAssertEqual(model.selectedSeasons, [])
+            model.toggleSeason(3)
+            XCTAssertEqual(model.selectedSeasons, offersRest ? [3] : [])
+            #else
             XCTAssertEqual(model.selectedSeasons, [3])
+            #endif
             await model.submit()
             XCTAssertEqual(sent.map(\.seasons), offersRest ? [[2], [3]] : [[2]], "No season is sent twice")
             // Fresh detail takes over.

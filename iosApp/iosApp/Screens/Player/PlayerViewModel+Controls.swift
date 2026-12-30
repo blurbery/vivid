@@ -26,7 +26,7 @@ enum PlayerControlsCause: String {
 /// Visible controls hide five seconds after the last interaction while
 /// playing. They stay up while scrubbing, while paused, while a control is
 /// held, and while the HUD or a pinning menu is open. On iPhone and iPad
-/// they also stay up while VoiceOver is running.
+/// they also stay up while VoiceOver or Switch Control is running.
 extension PlayerViewModel {
     /// How long the controls stay up after the last interaction.
     private static let autoHideSeconds: UInt64 = 5
@@ -40,6 +40,7 @@ extension PlayerViewModel {
     }
 
     func toggleControls(cause: PlayerControlsCause = .other) {
+        noteViewer()
         setControlsVisible(!showControls, cause: cause)
         if showControls {
             scheduleHideControls()
@@ -53,6 +54,7 @@ extension PlayerViewModel {
     /// Shows the controls and restarts the auto-hide. `cause` is what showed
     /// them, when this call is the one that does.
     func scheduleHideControls(revealedBy cause: PlayerControlsCause = .control) {
+        noteViewer()
         #if os(iOS)
         if touchControlPressed {
             hideControlsTask?.cancel()
@@ -75,9 +77,10 @@ extension PlayerViewModel {
         hideControlsTask?.cancel()
         setControlsVisible(true, cause: cause)
         #if os(iOS)
-        // Moving the VoiceOver cursor isn't an interaction the timer sees,
-        // so the controls would go while they're being read out.
-        if isVoiceOverRunning() {
+        // Moving the VoiceOver cursor, or Switch Control's scanning, isn't an
+        // interaction the timer sees, so the controls would go while they're
+        // being read out or stepped through.
+        if screenIsSteppedThrough {
             hideControlsTask = nil
             voiceOverHoldsControls = true
             return
@@ -88,9 +91,9 @@ extension PlayerViewModel {
             try? await Task.sleep(nanoseconds: Self.autoHideSeconds * 1_000_000_000)
             guard !Task.isCancelled, let self, !self.isScrubbing, self.isPlaying else { return }
             #if os(iOS)
-            // VoiceOver can turn on with no cover up to notice, as in
-            // Picture in Picture.
-            if self.isVoiceOverRunning() {
+            // Either can turn on with no cover up to notice, as in Picture
+            // in Picture.
+            if self.screenIsSteppedThrough {
                 self.voiceOverHoldsControls = true
                 return
             }
@@ -102,6 +105,7 @@ extension PlayerViewModel {
     /// Hides the controls at once, cancelling the auto-hide. The Siri Remote's
     /// Menu button uses it, and pressing Menu again closes the player.
     func dismissControls() {
+        noteViewer()
         if isHoldSeeking {
             cancelHoldSeek()
         }
@@ -112,6 +116,7 @@ extension PlayerViewModel {
     /// Keeps the controls up with no auto-hide, while a menu or the HUD is
     /// open; otherwise the auto-hide would pull their host out from under it.
     func pinControlsVisible() {
+        noteViewer()
         #if os(iOS)
         touchControlsPinned = true
         #endif
@@ -161,9 +166,13 @@ extension PlayerViewModel {
         }
     }
 
-    // MARK: - VoiceOver
+    // MARK: - VoiceOver and Switch Control
 
-    /// Whether nothing on screen lets VoiceOver bring the controls up. Next
+    /// Whether VoiceOver or Switch Control is moving through the screen one
+    /// element at a time.
+    var screenIsSteppedThrough: Bool { isVoiceOverRunning() || isSwitchControlRunning() }
+
+    /// Whether nothing on screen lets them bring the controls up. Next
     /// Up and the failure panel have buttons of their own, and the
     /// half-folded iPhone Duo's deck never hides.
     func needsVoiceOverReveal(isHalfFolded: Bool) -> Bool {
@@ -181,23 +190,24 @@ extension PlayerViewModel {
         toggleControls(cause: isLoading ? .loadingTap : .videoTap)
     }
 
-    /// VoiceOver's escape gesture on the player itself. From inside an
-    /// open popover or sheet the gesture stays in that presentation and
-    /// never gets here, so this doesn't ask `touchControlsPinned`.
+    /// The escape gesture, which Switch Control has too, on the player
+    /// itself. From inside an open popover or sheet the gesture stays in that
+    /// presentation and never gets here, so this doesn't ask
+    /// `touchControlsPinned`.
     /// Returns whether it closed the player.
     @discardableResult
     func voiceOverEscaped(close: () -> Void) -> Bool {
-        guard isVoiceOverRunning() else { return false }
+        guard screenIsSteppedThrough else { return false }
         close()
         return true
     }
 
-    /// VoiceOver turned on or off, or may have while no cover was up.
-    /// Controls already showing stay up from then on. With it off, the
-    /// auto-hide starts again only if VoiceOver was what held it back.
+    /// VoiceOver or Switch Control turned on or off, or may have while no
+    /// cover was up. Controls already showing stay up from then on. With both
+    /// off, the auto-hide starts again only if one of them held it back.
     func voiceOverStatusChanged() {
         guard showControls else { return }
-        if isVoiceOverRunning() {
+        if screenIsSteppedThrough {
             hideControlsTask?.cancel()
             hideControlsTask = nil
             voiceOverHoldsControls = true

@@ -290,8 +290,14 @@ final class CalendarStore {
         }
         guard self.context == context, !Task.isCancelled else { return }
         upcomingReadIncomplete = !read.failed.isEmpty
-        let candidates = Self.candidates(read.candidates, carryingOver: saved.candidates, from: read.failed)
+        // Finished shows are added below, beside the list's own places. Carried
+        // over with a source that failed, they would take a place each.
+        let own = (saved.candidates ?? []).filter { $0.source != .caughtUp || saved.finished?[$0.contentId] == nil }
+        let following = Self.candidates(read.candidates, carryingOver: own, from: read.failed)
+        // One marked unwatched since it was found isn't finished any more.
+        saved.finished = saved.finished?.filter { CardWatchedMarks.shared.played($0.key, since: $0.value) != false }
         let window = Self.upcomingWindow()
+        var candidates = Self.adding(finished: saved.finished, saved: saved.series, window: window, to: following)
         saved.candidates = candidates
         saved.upcomingLoadedAt = Date()
         upcomingIsKnown = true
@@ -323,12 +329,146 @@ final class CalendarStore {
             upcoming = Self.upcoming(for: candidates, saved: saved.series, window: Self.upcomingWindow())
         }
         fetchedContext = context
-        // Keeps the file small: a series that's gone and due would be looked
-        // up again anyway.
+        dropUnusedSeries(keeping: candidates)
+        save()
+
+        // Extra, so it comes after the list is up and saved.
+        guard Self.finishedCheckIsDue(last: saved.finishedCheckedAt, now: Date()) else { return }
+        // A show marked unwatched from here on isn't in the answer.
+        let askedAt = Date()
+        let watchedInFull = await Self.finishedSeries()
+        guard self.context == context, !Task.isCancelled else { return }
+        guard let finished = watchedInFull else {
+            // Keeps what's known, and asks again in an hour, not every visit.
+            saved.finishedCheckedAt = Self.finishedRetryDate(after: Date())
+            save()
+            return
+        }
+        let toCheck = Self.finishedToCheck(
+            finished, checked: saved.finished ?? [:], following: Set(candidates.map(\.contentId))
+        )
+        let found = await lookUp(toCheck.map { Candidate(contentId: $0, source: .caughtUp) }, context: context)
+        guard self.context == context, !Task.isCancelled else { return }
+        for (contentId, lookup) in found {
+            switch lookup {
+            case .complete(let series), .partial(let series):
+                if series.episodes.contains(where: { window.contains($0.day) }) { saved.series[contentId] = series }
+            case .failed:
+                break
+            }
+        }
+        let now = Date()
+        let listed = Set(finished)
+        var checked = (saved.finished ?? [:]).filter { listed.contains($0.key) }
+        // One that failed waits its turn again, so it never holds up the rest.
+        for contentId in toCheck { checked[contentId] = askedAt }
+        saved.finished = checked
+        saved.finishedCheckedAt = now
+        candidates = Self.adding(finished: checked, saved: saved.series, window: window, to: following)
+        saved.candidates = candidates
+        upcoming = Self.upcoming(for: candidates, saved: saved.series, window: Self.upcomingWindow())
+        dropUnusedSeries(keeping: candidates)
+        save()
+    }
+
+    /// Keeps the file small: a series that's gone and due would be looked up
+    /// again anyway.
+    private func dropUnusedSeries(keeping candidates: [Candidate]) {
         let current = Set(candidates.map(\.contentId))
         let now = Date()
         saved.series = saved.series.filter { current.contains($0.key) || $0.value.refreshAfter > now }
-        save()
+    }
+
+    // MARK: Finished shows
+
+    /// Shows the profile finished longer ago than `caughtUpDays` are looked
+    /// up a few at a time, the longest unchecked first, once a day. A new
+    /// season is dated months ahead, so a few a day is soon enough, and the
+    /// relay's TVmaze limit is shared by every device.
+    nonisolated static let finishedPerDay = 10
+    nonisolated static let finishedInterval: TimeInterval = 24 * 60 * 60
+    nonisolated static let finishedRetry: TimeInterval = 60 * 60
+    /// Pages of finished shows read at most, of 200 each. Nearly every
+    /// library needs one.
+    nonisolated static let finishedPages = 10
+    /// Places for finished shows with a date, beside the list's own 60, so a
+    /// full Continue Watching never hides a show that's coming back.
+    nonisolated static let finishedPlaces = 10
+
+    nonisolated static func finishedCheckIsDue(last: Date?, now: Date) -> Bool {
+        guard let last, last <= now else { return true }
+        return now.timeIntervalSince(last) >= finishedInterval
+    }
+
+    /// What to save as the last check when one fails, so the next is due
+    /// after `finishedRetry`.
+    nonisolated static func finishedRetryDate(after failure: Date) -> Date {
+        failure.addingTimeInterval(finishedRetry - finishedInterval)
+    }
+
+    /// The next finished shows to look up, never one the list already follows.
+    nonisolated static func finishedToCheck(
+        _ finished: [String], checked: [String: Date], following: Set<String>
+    ) -> [String] {
+        let waiting = finished.enumerated().filter { !following.contains($0.element) }
+        let ordered = waiting.sorted { lhs, rhs in
+            let left = checked[lhs.element] ?? .distantPast
+            let right = checked[rhs.element] ?? .distantPast
+            return left == right ? lhs.offset < rhs.offset : left < right
+        }
+        return ordered.prefix(finishedPerDay).map(\.element)
+    }
+
+    /// The list with every finished show that has an episode coming, as a
+    /// caught-up show. It's then looked up as often as the others.
+    nonisolated static func adding(
+        finished: [String: Date]?, saved: [String: SavedSeries], window: DateInterval, to candidates: [Candidate]
+    ) -> [Candidate] {
+        let known = Set(candidates.map(\.contentId))
+        let returning = (finished ?? [:]).keys.compactMap { id -> (id: String, day: Date)? in
+            guard !known.contains(id), let next = saved[id]?.episodes.map(\.day).filter(window.contains).min() else { return nil }
+            return (id, next)
+        }
+        guard !returning.isEmpty else { return candidates }
+        let soonest = returning.sorted { $0.day == $1.day ? $0.id < $1.id : $0.day < $1.day }.prefix(finishedPlaces)
+        var list = candidates
+        let place = list.firstIndex { !$0.source.isWatching } ?? list.count
+        list.insert(contentsOf: soonest.map { Candidate(contentId: $0.id, source: .caughtUp) }, at: place)
+        return list
+    }
+
+    nonisolated static func hasEnded(_ status: String?) -> Bool {
+        ["ended", "canceled", "cancelled"].contains(status?.lowercased() ?? "")
+    }
+
+    private struct FinishedPage: Decodable, Sendable {
+        struct Entry: Decodable, Sendable {
+            let contentId: String
+            let showStatus: String?
+            let userState: MediaItemUserState?
+        }
+
+        let items: [Entry]
+        let hasMore: Bool?
+    }
+
+    /// Every series the profile has watched all of that hasn't ended, from
+    /// the filter the libraries offer, or nil when any of it can't be read:
+    /// a show missing from the list is taken as no longer finished.
+    private static func finishedSeries() async -> [String]? {
+        var filter = CatalogFilterState()
+        filter.watchStatus = .watched
+        filter.sort = .title
+        var ids: [String] = []
+        for page in 0..<finishedPages {
+            let query = CatalogQueryBuilder.build(
+                filter, libraryId: nil, mediaType: .series, offset: page * 200, limit: 200, includeTotal: false
+            )
+            guard let answer = try? await VividAPI.shared.catalog(query: query, as: FinishedPage.self) else { return nil }
+            ids += answer.items.filter { !hasEnded($0.showStatus) && $0.userState?.played != false }.map(\.contentId)
+            guard answer.hasMore == true, !answer.items.isEmpty else { break }
+        }
+        return ids
     }
 
     struct Candidate: Codable, Hashable, Sendable {
@@ -434,6 +574,8 @@ final class CalendarStore {
     }
 
     /// How far back a watched show counts as one the profile is following.
+    /// One finished before that is checked for new dates once in a while
+    /// (`finishedPerDay`).
     nonisolated static let caughtUpDays = 60
     /// Places within Continue Watching's 40 kept for caught-up shows, so a
     /// long Next Up doesn't leave none.
@@ -867,7 +1009,7 @@ final class CalendarStore {
             return complete ? .complete(saved) : .partial(saved)
         }
         guard VividMediaType.isSeries(detail.type) else { return series([], complete: true) }
-        if let status = detail.showStatus?.lowercased(), ["ended", "canceled", "cancelled"].contains(status) {
+        if Self.hasEnded(detail.showStatus) {
             return series([], complete: true)
         }
 
@@ -1540,6 +1682,10 @@ final class CalendarStore {
         /// Trending visit alone has none, so the Upcoming widget doesn't take
         /// its empty list as "nothing coming". Optional for older files.
         var upcomingLoadedAt: Date?
+        /// Finished shows still running, and when each was last looked up,
+        /// and when that was last done. Optional for older files.
+        var finished: [String: Date]?
+        var finishedCheckedAt: Date?
         /// Earlier builds read TMDb's and TVmaze's dates in the device's own
         /// calendar, which gave wrong days unless it was Gregorian. Their
         /// files don't have this.

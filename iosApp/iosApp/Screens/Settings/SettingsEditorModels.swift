@@ -18,6 +18,13 @@ enum AudioSettingsCopy {
     }
 }
 
+/// The Still Watching choices, worded alike on iPhone, iPad and Apple TV.
+enum StillWatchingCopy {
+    static func label(_ episodes: Int) -> String {
+        episodes == 0 ? String(localized: "Off") : String(localized: "\(episodes) episodes")
+    }
+}
+
 /// Reads and choices shared by the iPhone, iPad and Apple TV settings
 /// models. Everything is stored by `PlayerSettings`; nothing here keeps a
 /// value of its own.
@@ -144,6 +151,21 @@ final class SettingsViewModel {
     var showsForcedSubtitles: Bool {
         get { settings.showForcedSubtitles }
         set { settings.showForcedSubtitles = newValue }
+    }
+
+    var prefersSDHSubtitles: Bool {
+        get { settings.preferSDHSubtitles }
+        set { settings.preferSDHSubtitles = newValue }
+    }
+
+    var autoSkipRecap: Bool {
+        get { settings.autoSkipRecap }
+        set { settings.setAutoSkipRecap(newValue) }
+    }
+
+    var stillWatchingEpisodes: Int {
+        get { settings.stillWatchingEpisodes }
+        set { settings.stillWatchingEpisodes = newValue }
     }
 
     var subtitleSDRBrightness: Int {
@@ -387,6 +409,21 @@ final class TVSettingsViewModel {
     var showsForcedSubtitles: Bool {
         get { settings.showForcedSubtitles }
         set { settings.showForcedSubtitles = newValue }
+    }
+
+    var prefersSDHSubtitles: Bool {
+        get { settings.preferSDHSubtitles }
+        set { settings.preferSDHSubtitles = newValue }
+    }
+
+    var autoSkipRecap: Bool {
+        get { settings.autoSkipRecap }
+        set { settings.setAutoSkipRecap(newValue) }
+    }
+
+    var stillWatchingEpisodes: Int {
+        get { settings.stillWatchingEpisodes }
+        set { settings.stillWatchingEpisodes = newValue }
     }
 
     var subtitleSDRBrightness: Int {

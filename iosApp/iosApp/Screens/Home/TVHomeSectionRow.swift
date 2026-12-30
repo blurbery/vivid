@@ -99,6 +99,11 @@ struct SectionRow: View {
     /// page when it can't.
     static func play(_ item: SectionItem, in section: ResolvedSection, router: AppRouter,
                      open: @escaping () -> Void) {
+        play(item, prefersLastUsedVersion: section.isContinueWatchingSection, router: router, open: open)
+    }
+
+    static func play(_ item: SectionItem, prefersLastUsedVersion: Bool, router: AppRouter,
+                     open: @escaping () -> Void) {
         if VividMediaType.isSeries(item.type) {
             TVSeriesPosterPlay.shared.press(contentId: item.contentId, posterURL: item.posterUrl,
                                             backdropURL: item.backdropUrl, router: router, open: open)
@@ -107,7 +112,7 @@ struct SectionRow: View {
         router.presentPlayer(
             contentId: item.contentId,
             cardPosition: item.positionSeconds,
-            prefersLastUsedVersion: section.isContinueWatchingSection,
+            prefersLastUsedVersion: prefersLastUsedVersion,
             posterURL: item.posterUrl,
             backdropURL: item.backdropUrl,
             viewerStart: VividPlaybackHold.shared.viewerStamp()

@@ -148,8 +148,10 @@ function settings(kit) {
       panel(kit, 'Theme Music', [big(kit, 'Play Theme Music'), row(e, t('Volume'), e('span.slider', e('i')))], foot(kit, t('Theme songs come from your server and stop when a video starts.'), mine())),
       panel(kit, 'Episodes', [
         big(kit, 'Auto-Play Next Episode'),
+        menu(kit, 'Still Watching', t('Off')),
         menu(kit, 'Show Next Up', t('30 seconds before end')),
-        big(kit, 'Auto-Skip Intros & Recaps'),
+        big(kit, 'Auto-Skip Intros'),
+        big(kit, 'Auto-Skip Recaps'),
         big(kit, 'Auto-Skip Credits', false),
         big(kit, 'Hide Episode Spoilers', false),
       ], foot(kit, mine())),
@@ -348,6 +350,7 @@ function subtitles(kit) {
         (line => line && (line.classList.add('is-dim'), line))(value(kit, 'Backup Language', t('None'))),
         menu(kit, 'Show Subtitles', t('Auto')),
         big(kit, 'Show Forced Subtitles'),
+        big(kit, 'Prefer SDH', false),
       ], foot(kit, mine())),
       panel(kit, null, [explained(kit, 'Show Subtitles on Skip Back', 'When subtitles are off, skipping back up to a minute shows them until playback returns to where you were.')]),
       panel(kit, 'Appearance', [value(kit, 'Appearance', t('Default'))], foot(kit, mine()))));
@@ -495,7 +498,7 @@ const tvSettingsPage = (active, lead, body) => kit => {
 const tvGeneral = tvSettingsPage('General', 'App-level options for this Apple TV.', k => [
   k.head('LANGUAGE'), k.choice('Language', 'The language Vivid uses for its own text.', 'Nederlands'), k.note('Takes effect after you reopen Vivid.', k.all()),
   k.head('APPEARANCE'), k.choice('Theme Mode', null, null),
-  k.head('POSTERS'), k.choice('Captions', 'The text under posters in Home, Library and Search.', k.t('Title & Year')), k.choice('Use Profile Default', 'Go back to Title & Year.'),
+  k.head('POSTERS'), k.choice('Poster Titles', 'The text under posters in Home, Library and Search.', k.t('Title & Year')), k.choice('Use Profile Default', 'Go back to Title & Year.'),
   k.head('TAB BAR'), k.choice('Customise Tab Bar', null, null),
 ]);
 const tvHomeSettings = tvSettingsPage('Home', 'Spotlight, Home sections, studios and collections.', k => [
@@ -516,8 +519,8 @@ const tvPlayback = tvSettingsPage('Playback', 'Streaming quality, audio and epis
   k.flip('Volume Boost', 'Play louder than Vivid’s standard volume.', false), k.choice('Boost Level', 'How much louder Volume Boost makes audio.', k.t('%lld%%', {args: [150]})),
   k.flip('Enhanced Dialogue', 'Lower music and effects so voices are easier to hear.', false),
   k.head('THEME MUSIC'), k.flip('Play Theme Music', 'Play a title’s theme song quietly while its page is open.'), k.choice('Volume', 'How loud theme music plays.', k.t('%lld%%', {args: [30]})),
-  k.head('EPISODES'), k.flip('Auto-Play Next Episode', 'Start the next episode when one finishes.'), k.choice('Show Next Up', 'When the next episode card appears.', k.t('30 seconds before end')),
-  k.flip('Auto-Skip Intros & Recaps', 'Automatically skip intros and recaps when timestamps are available.'), k.flip('Auto-Skip Credits', 'Automatically skip credits when timestamps are available.', false),
+  k.head('EPISODES'), k.flip('Auto-Play Next Episode', 'Start the next episode when one finishes.'), k.choice('Still Watching', 'Next Up waits for you after this many episodes play in a row without a press or touch.', k.t('Off')), k.choice('Show Next Up', 'When the next episode card appears.', k.t('30 seconds before end')),
+  k.flip('Auto-Skip Intros', 'Automatically skip intros when timestamps are available.'), k.flip('Auto-Skip Recaps', 'Automatically skip recaps when timestamps are available.'), k.flip('Auto-Skip Credits', 'Automatically skip credits when timestamps are available.', false),
   k.flip('Hide Episode Spoilers', 'Blur the preview and scramble the description of episodes you haven’t reached yet.', false), k.note(k.mine()),
 ]);
 const tvSubtitles = tvSettingsPage('Subtitles', 'Language, behavior, and on-screen appearance.', k => [
@@ -525,7 +528,7 @@ const tvSubtitles = tvSettingsPage('Subtitles', 'Language, behavior, and on-scre
   k.head('LANGUAGE'), k.choice('Language', 'The language Vivid picks first for subtitles.', k.t('No preference')),
   k.choice('Backup Language', 'Used when a title has no subtitles in your first language.', k.t('None')),
   k.choice('Show Subtitles', 'Auto shows subtitles when the audio isn’t in your language.', k.t('Auto')),
-  k.flip('Show Forced Subtitles', 'Subtitles for foreign-language lines and signs.'), k.note(k.mine()),
+  k.flip('Show Forced Subtitles', 'Subtitles for foreign-language lines and signs.'), k.flip('Prefer SDH', 'Choose subtitles that also describe sounds when a title has them.', false), k.note(k.mine()),
   k.flip('Show Subtitles on Skip Back', 'When subtitles are off, skipping back up to a minute shows them until playback returns to where you were.'),
   k.head('APPEARANCE'), k.choice('Appearance', 'Font, size, colour, outline, background and position.', k.t('Default')), k.note(k.mine()),
 ]);

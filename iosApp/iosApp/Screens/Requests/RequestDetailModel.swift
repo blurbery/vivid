@@ -74,11 +74,9 @@ extension RequestMediaDetail {
             season.requestApproved = record.status != .pending
             return season
         }
-        #if !os(tvOS)
         // Seerr, which rules on each season itself, takes another request
         // for the seasons left, as its fresh detail would say.
         if title.seasons?.contains(where: { $0.requestable == true }) == true { title.request = request }
-        #endif
         return title
     }
 }
@@ -125,6 +123,11 @@ final class RequestDetailModel {
     /// The seasons of a series that will be requested. Every season that
     /// can be requested starts chosen.
     private(set) var selectedSeasons: Set<Int> = []
+    #if os(tvOS)
+    /// Seasons were left out of a request just accepted. The button keeps
+    /// focus, so none is chosen for a second press to send.
+    private var leftSeasonsOut = false
+    #endif
 
     /// The request backend and account the shown detail was loaded through.
     @ObservationIgnored private var loadedIdentity: String?
@@ -216,8 +219,15 @@ final class RequestDetailModel {
             loadedIdentity = identity
             // A choice already made is kept unless the seasons on offer
             // changed. With none chosen, they're all chosen again.
-            if requestableSeasons != before || selectedSeasons.isEmpty {
+            #if os(tvOS)
+            let choosesAll = !leftSeasonsOut
+            #else
+            let choosesAll = true
+            #endif
+            if choosesAll, requestableSeasons != before || selectedSeasons.isEmpty {
                 selectedSeasons = requestableSeasons
+            } else {
+                selectedSeasons.formIntersection(requestableSeasons)
             }
         } catch {
             guard !Task.isCancelled, detail == nil else { return }
@@ -325,7 +335,12 @@ final class RequestDetailModel {
         // ready to send the same request again.
         acceptedCount += 1
         self.detail = detail.accepting(record, naming: named)
+        #if os(tvOS)
+        leftSeasonsOut = !requestableSeasons.isEmpty
+        selectedSeasons = []
+        #else
         selectedSeasons = requestableSeasons
+        #endif
         source.publish(record)
         await load()
     }

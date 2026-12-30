@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// The panel shown over the player when playback has failed, with Retry
-/// and Back.
+/// and Back. After a pause that was too long for the server nothing failed,
+/// so it's headed Paused and Retry is Resume.
 struct PlaybackFailurePanel: View {
     let error: String
+    var isLongPause = false
     let onRetry: () -> Void
     let onBack: () -> Void
 
@@ -52,12 +54,12 @@ struct PlaybackFailurePanel: View {
 
     private var heading: some View {
         VStack(spacing: 12) {
-            Image(systemName: "play.slash")
+            Image(systemName: isLongPause ? "pause" : "play.slash")
                 .font(.system(size: 32, weight: .light))
                 .foregroundStyle(.white.opacity(0.8))
                 .accessibilityHidden(true)
 
-            Text("Unable to Play")
+            Text(isLongPause ? "Paused" : "Unable to Play")
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
@@ -66,7 +68,8 @@ struct PlaybackFailurePanel: View {
 
     private var actions: some View {
         HStack(spacing: 16) {
-            actionButton("Retry", icon: "arrow.clockwise", primary: true, identifier: "playbackFailure.retry", perform: onRetry)
+            actionButton(isLongPause ? "Resume" : "Retry", icon: isLongPause ? "play.fill" : "arrow.clockwise",
+                         primary: true, identifier: "playbackFailure.retry", perform: onRetry)
                 #if os(tvOS)
                 .prefersDefaultFocus(true, in: focusNamespace)
                 #endif

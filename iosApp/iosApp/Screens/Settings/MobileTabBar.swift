@@ -18,6 +18,9 @@ struct MobileGlassNavigationBar: View {
     let onSelect: (String) -> Void
     let onSearch: () -> Void
     let onProfile: () -> Void
+    /// Switches to a saved profile chosen from the avatar's menu. Nil leaves
+    /// the avatar without one, as in Settings' preview of the bar.
+    let onChooseAccount: ((TVSavedAccount) -> Void)?
     let isVertical: Bool
     /// The app's own bar: only as long as what it shows, with a round
     /// highlight on the selected tab. The full-width bar stretches its tabs
@@ -37,13 +40,15 @@ struct MobileGlassNavigationBar: View {
     @State private var accounts = TVSavedAccountStore.shared
 
     init(items: [Item], selectedID: String?, onSelect: @escaping (String) -> Void,
-         onSearch: @escaping () -> Void = {}, onProfile: @escaping () -> Void = {}, isVertical: Bool = false,
+         onSearch: @escaping () -> Void = {}, onProfile: @escaping () -> Void = {},
+         onChooseAccount: ((TVSavedAccount) -> Void)? = nil, isVertical: Bool = false,
          isCompact: Bool = false, isCollapsed: Bool = false, onExpand: @escaping () -> Void = {}) {
         self.items = items
         self.selectedID = selectedID
         self.onSelect = onSelect
         self.onSearch = onSearch
         self.onProfile = onProfile
+        self.onChooseAccount = onChooseAccount
         self.isVertical = isVertical
         self.isCompact = isCompact
         self.isCollapsed = isCollapsed
@@ -220,16 +225,68 @@ struct MobileGlassNavigationBar: View {
         .accessibilityShowsLargeContentViewer { Label("Search", systemImage: "magnifyingglass") }
     }
 
+    /// A tap opens Settings. With more than one saved profile, a touch and
+    /// hold lists them to switch to. That menu takes the place of the Large
+    /// Content Viewer, which also opens on a hold; its own text is large at
+    /// those sizes.
+    @ViewBuilder
     private var profileButton: some View {
-        let profile = currentProfile.profile ?? accounts.activeAccount?.profile
-        return Button(action: onProfile) {
-            ProfileAvatarView(avatar: profile?.avatarEmoji, imageUrl: profile?.avatarImageUrl,
-                              name: profile?.name ?? "", size: 32)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+        if let onChooseAccount, accounts.accounts.count > 1 {
+            Menu {
+                ForEach(accounts.accounts) { account in
+                    Toggle(isOn: Binding(
+                        get: { accounts.isCurrent(account) },
+                        set: { _ in onChooseAccount(account) }
+                    )) {
+                        Text(verbatim: menuName(account))
+                    }
+                }
+            } label: {
+                avatar
+            } primaryAction: {
+                onProfile()
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .menuOrder(.fixed)
+            .accessibilityLabel("Profile settings")
+            .accessibilityActions {
+                ForEach(accounts.otherAccounts) { account in
+                    Button("Switch to \(menuName(account))") { onChooseAccount(account) }
+                }
+            }
+        } else {
+            Button(action: onProfile) { avatar }
+                .accessibilityLabel("Profile settings")
+                .accessibilityShowsLargeContentViewer { Label("Profile settings", systemImage: "person.crop.circle") }
         }
-        .accessibilityLabel("Profile settings")
-        .accessibilityShowsLargeContentViewer { Label("Profile settings", systemImage: "person.crop.circle") }
+    }
+
+    private var avatar: some View {
+        let profile = currentProfile.profile ?? accounts.activeAccount?.profile
+        return ProfileAvatarView(avatar: profile?.avatarEmoji, imageUrl: profile?.avatarImageUrl,
+                                 name: profile?.name ?? "", size: 32)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    /// Profiles sharing a name are told apart by their server, as in Settings.
+    /// Two Emby or Jellyfin servers can share a label too ("Emby"), so then
+    /// it's the server's own name when it has one, never its address.
+    private func menuName(_ account: TVSavedAccount) -> String {
+        let name = account.displayName
+        let namesakes = accounts.accounts.filter { $0.id != account.id && $0.displayName == name }
+        guard !namesakes.isEmpty else { return name }
+        let entry = ServerRegistry.shared.entry(with: account.serverID)
+        var server = account.serverLabel
+        // A Silo server that hasn't given its name has its address there.
+        if server == entry?.url { server = MediaServerProvider.forServerID(account.serverID).name }
+        if namesakes.contains(where: { $0.serverLabel == server }),
+           let ownName = entry?.fetchedName, !ownName.isEmpty {
+            server = ownName
+        }
+        return String(localized: "\(name) (\(server))",
+                      comment: "A saved profile's name with its server, when two profiles share a name")
     }
 }
 #endif

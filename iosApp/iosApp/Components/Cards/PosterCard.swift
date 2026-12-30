@@ -41,6 +41,9 @@ struct MediaCard: View {
     let playsSeries: Bool
     let focusedItemId: FocusState<String?>.Binding?
     let contentId: String?
+    /// The title's type, such as "movie". A film's menu on iPhone and iPad
+    /// offers Mark as Watched; without a type, or for anything else, it doesn't.
+    let mediaType: String?
     let onSetWatched: ((Bool) async -> Bool)?
     let cardWidthOverride: CGFloat?
     let episodeAccessibilityLabel: String?
@@ -55,7 +58,7 @@ struct MediaCard: View {
     /// card stands for. Nil for a film or an episode, which offer nothing.
     let liveSource: LiveSource?
 
-    @State private var watchedOverride: Bool?
+    @State private var watched = CardWatchedState()
     @State private var favoriteOverride: Bool?
     @State private var watchlistOverride: Bool?
     @Environment(\.homeCardPresentation) private var homeCardPresentation
@@ -89,6 +92,7 @@ struct MediaCard: View {
         playsSeries: Bool = false,
         focusedItemId: FocusState<String?>.Binding? = nil,
         contentId: String? = nil,
+        mediaType: String? = nil,
         onSetWatched: ((Bool) async -> Bool)? = nil,
         cardWidthOverride: CGFloat? = nil,
         episodeAccessibilityLabel: String? = nil,
@@ -112,6 +116,7 @@ struct MediaCard: View {
         self.playsSeries = playsSeries
         self.focusedItemId = focusedItemId
         self.contentId = contentId
+        self.mediaType = mediaType
         self.onSetWatched = onSetWatched
         self.cardWidthOverride = cardWidthOverride
         self.episodeAccessibilityLabel = episodeAccessibilityLabel
@@ -131,7 +136,7 @@ struct MediaCard: View {
 
     // MARK: State
 
-    private var isWatched: Bool { watchedOverride ?? userState?.played ?? false }
+    private var isWatched: Bool { watched.shown ?? userState?.played ?? false }
     private var isFavorite: Bool { favoriteOverride ?? userState?.isFavorite ?? false }
     private var isOnWatchlist: Bool { watchlistOverride ?? userState?.inWatchlist ?? false }
     private var hasPersonalActions: Bool { contentId != nil && userState != nil }
@@ -178,6 +183,7 @@ struct MediaCard: View {
     private var personalListItems: PersonalListMenuItems? {
         guard hasPersonalActions else { return nil }
         return PersonalListMenuItems(
+            watched: watchedMenuItem,
             isFavorite: isFavorite,
             inWatchlist: isOnWatchlist,
             onToggleFavorite: toggleFavorite,
@@ -185,14 +191,43 @@ struct MediaCard: View {
         )
     }
 
+    /// Apple TV's Home cards have their own, in `contextMenuItems`.
+    private var watchedMenuItem: WatchedMenuItem? {
+        #if os(iOS)
+        guard CardWatchedMark.isOffered(mediaType: mediaType, contentId: contentId) else { return nil }
+        return WatchedMenuItem(isWatched: isWatched, onToggle: markWatched)
+        #else
+        return nil
+        #endif
+    }
+
     var body: some View {
         card
             .onChange(of: userState) {
-                watchedOverride = nil
+                watched.refreshed()
                 favoriteOverride = nil
                 watchlistOverride = nil
             }
+            #if os(iOS)
+            .onChange(of: CardWatchedMarks.shared.latest) { _, mark in
+                guard let mark, mark.contentId == contentId else { return }
+                watched.marked(mark, over: userState?.played)
+            }
+            #endif
+            .onChange(of: CardWatchedMarks.shared.leftWatchlist) { _, left in
+                if let left, left.contentId == contentId { watchlistOverride = false }
+            }
     }
+
+    #if os(iOS)
+    private func markWatched() {
+        guard let contentId else { return }
+        let newValue = !isWatched
+        let lists = MediaItemUserState(isFavorite: isFavorite, inWatchlist: isOnWatchlist)
+        watched.press(newValue)
+        Task { watched.finish(confirmed: await CardWatchedMark.save(contentId: contentId, played: newValue, lists: lists)) }
+    }
+    #endif
 
     // MARK: Personal lists
 
@@ -404,12 +439,8 @@ struct MediaCard: View {
     private func toggleWatched() {
         guard let onSetWatched else { return }
         let newValue = !isWatched
-        watchedOverride = newValue
-        Task {
-            if !(await onSetWatched(newValue)) {
-                watchedOverride = nil
-            }
-        }
+        watched.press(newValue)
+        Task { watched.finish(confirmed: await onSetWatched(newValue) ? newValue : nil) }
     }
 
     private func tvCaption(width: CGFloat, caption: CardCaptionStyle) -> some View {

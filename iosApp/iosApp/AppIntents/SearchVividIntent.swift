@@ -77,6 +77,15 @@ struct VividAppShortcuts: AppShortcutsProvider {
             shortTitle: "Search",
             systemImageName: "magnifyingglass"
         )
+        AppShortcut(
+            intent: PlayTitleIntent(),
+            phrases: [
+                "Play \(\.$target) in \(.applicationName)",
+                "Play something in \(.applicationName)",
+            ],
+            shortTitle: "Play a Title",
+            systemImageName: "play.rectangle"
+        )
     }
 }
 #endif

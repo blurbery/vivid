@@ -155,6 +155,7 @@ struct PlayerNextUpScreen: View {
         .focused($focus, equals: .preview)
         .prefersDefaultFocus(!hasNextEpisode && !videoEnded, in: defaultFocusNamespace)
         .onMoveCommand { direction in
+            player.noteViewer()
             // The actions sit below and to the left of the mini player, out
             // of the focus engine's straight-line reach.
             if direction == .down || direction == .left {
@@ -219,6 +220,7 @@ struct PlayerNextUpScreen: View {
         #if os(tvOS)
         .focused($focus, equals: .autoPlay)
         .onMoveCommand { direction in
+            player.noteViewer()
             // Nothing sits below the toggle on Apple TV.
             if direction == .up {
                 focus = actionFocus
@@ -234,6 +236,7 @@ struct PlayerNextUpScreen: View {
         if player.nextUpLookupError != nil {
             return String(localized: "Couldn't load the next episode. Go back to choose something else.")
         }
+        if let missing = player.nextEpisodeNotDownloaded { return missing.message }
         return String(localized: "No next episode is available.")
     }
 

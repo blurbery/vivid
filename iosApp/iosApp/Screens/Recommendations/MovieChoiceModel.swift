@@ -17,6 +17,14 @@ final class MovieChoiceModel {
     var networks: [String] { brands.labels(.network) }
     private(set) var episode: ItemDetail?
     var genre: String?
+    /// One of `libraries`, or nil for all of them.
+    var libraryId: Int?
+    /// A rating the server reports, as it writes it.
+    var contentRating: String?
+    /// The profile's film and series libraries, in the order it arranged.
+    private(set) var libraries: [Library] = []
+    var libraryName: String? { libraries.first { $0.id == libraryId }?.name }
+    private(set) var contentRatings: [String] = []
     var languageCode: String?
     private var originalCodes = Set<String>()
     private var audioCodes = Set<String>()
@@ -37,7 +45,10 @@ final class MovieChoiceModel {
     }
     var source = MovieChoiceSource.library
     private var loadedFacets = false
+    /// The library the filter options were read for.
+    private var facetsLibraryId: Int?
     @ObservationIgnored private var facetTask: Task<Void, Never>?
+    @ObservationIgnored private var libraryTask: Task<Void, Never>?
     private(set) var genres: [String] = []
     private(set) var detail: ItemDetail?
     private(set) var runtimeMinutes: Int?
@@ -102,6 +113,8 @@ final class MovieChoiceModel {
     }
     private var generation = 0
     private var lastSource: MovieChoiceSource?
+    private var lastLibraryId: Int?
+    private var lastContentRating: String?
     private var shown = false
     private var pending: BrowseItem?
     private(set) var expired = false
@@ -126,6 +139,8 @@ final class MovieChoiceModel {
             cancelFacets()
             catalogue = nil
             genres = []
+            libraries = []
+            contentRatings = []
             brands = .init()
             episode = nil
             originalCodes = []
@@ -146,7 +161,8 @@ final class MovieChoiceModel {
 
     private var sameFilters: Bool {
         choice.mediaType == mediaType && choice.studio == studio && choice.network == network &&
-        lastSource == source && choice.genre == genre && choice.maxMinutes == minutes && choice.language == language
+        lastSource == source && lastLibraryId == libraryId && lastContentRating == contentRating &&
+        choice.genre == genre && choice.maxMinutes == minutes && choice.language == language
     }
 
     func start() async {
@@ -176,6 +192,16 @@ final class MovieChoiceModel {
         cancelFacets()
         catalogue = nil
         lastSource = source
+        lastLibraryId = libraryId
+        lastContentRating = contentRating
+        // Each library has its own genres and ratings, so the last one's
+        // aren't offered while these load, or if they can't be read.
+        if facetsLibraryId != libraryId {
+            loadedFacets = false
+            facetsLibraryId = libraryId
+            genres = [genre].compactMap { $0 }
+            contentRatings = [contentRating].compactMap { $0 }
+        }
         episode = nil
         choice = MovieChoice(maxMinutes: minutes, genre: genre, unwatched: source == .unwatched,
                              language: language, mediaType: mediaType, studio: studio, network: network)
@@ -222,6 +248,7 @@ final class MovieChoiceModel {
             choice.networkMatches = Set(cached[id] ?? [])
         }
         if let genre { filters.genres = [genre] }
+        if let contentRating { filters.contentRatings = [contentRating] }
         if case .original(let code) = language, !MediaServerProvider.active.usesNativeUser {
             filters.originalLanguages = [code]
         }
@@ -231,7 +258,8 @@ final class MovieChoiceModel {
         case .favourites: filters.watchStatus = .favorited
         case .unwatched: filters.watchStatus = .unwatched
         }
-        let pages = MovieChoiceCatalogue(auth: current, provider: .active, filters: filters, mediaType: mediaType)
+        let pages = MovieChoiceCatalogue(auth: current, provider: .active, filters: filters, mediaType: mediaType,
+                                         libraryId: libraryId)
         catalogue = pages
         await search(turn: turn, pages: pages, auth: current)
     }
@@ -239,11 +267,20 @@ final class MovieChoiceModel {
     func cancelFacets() {
         facetTask?.cancel()
         facetTask = nil
+        libraryTask?.cancel()
+        libraryTask = nil
     }
 
     // Filter options are optional. A slow retry must not keep the page's
     // Play, Another or Save actions locked after a suggestion is ready.
     private func loadFacets(for pages: MovieChoiceCatalogue) {
+        // On its own, so a slow or failed one doesn't hold up the rest.
+        if libraries.isEmpty, libraryTask == nil, catalogue === pages, !Task.isCancelled {
+            libraryTask = Task { [weak self] in
+                await self?.loadLibraries(for: pages)
+                if !Task.isCancelled { self?.libraryTask = nil }
+            }
+        }
         guard !loadedFacets, facetTask == nil, catalogue === pages, !Task.isCancelled else { return }
         facetTask = Task { [weak self] in
             let values = try? await pages.facets()
@@ -255,6 +292,21 @@ final class MovieChoiceModel {
         }
     }
 
+    /// The Library menu is optional too, and only useful with a choice.
+    private func loadLibraries(for pages: MovieChoiceCatalogue) async {
+        guard libraries.isEmpty, let auth else { return }
+        let found: [Library]
+        if let cached = ResponseCache.shared.get(CacheKey.userLibraries, as: LibrariesResponse.self) {
+            found = cached.libraries
+        } else {
+            found = (try? await VividAPI.shared.libraries(expectedAuth: auth))?.libraries ?? []
+        }
+        guard !Task.isCancelled, await validateViewer(), catalogue === pages else { return }
+        libraries = LibraryRowOrderStore.shared.ordered(found).filter {
+            $0.isMovieLibrary || $0.isSeriesLibrary || $0.isMixedLibrary
+        }
+    }
+
     private func applyFacets(_ values: CatalogFilters) {
         loadedFacets = true
         if !MediaServerProvider.active.usesNativeUser {
@@ -263,7 +315,12 @@ final class MovieChoiceModel {
             originalCodes = Set(codes)
             if let languageCode { originalCodes.insert(languageCode) }
         }
-        genres = Array(Set(values.genres)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        // A choice made in another library stays listed, so it can be cleared.
+        genres = Array(Set(values.genres + [genre].compactMap { $0 }))
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        var ratings = values.contentRatings.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        if let contentRating, !ratings.contains(contentRating) { ratings.append(contentRating) }
+        contentRatings = ratings
     }
 
     func another() async {
@@ -477,6 +534,8 @@ final class MovieChoiceModel {
     /// finished search with the current filters leaves it.
     func debugShow(_ detail: ItemDetail, version: FileVersion) {
         lastSource = source
+        lastLibraryId = libraryId
+        lastContentRating = contentRating
         choice = MovieChoice(maxMinutes: minutes, genre: genre, unwatched: source == .unwatched,
                              language: language, mediaType: mediaType, studio: studio, network: network)
         self.detail = detail

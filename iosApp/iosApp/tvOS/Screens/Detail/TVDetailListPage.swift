@@ -216,7 +216,7 @@ struct TVDetailListPage<Episodes: View>: View {
             TVDetailListPeople(cast: detail.cast ?? [], crew: detail.crew ?? [], focus: focus, currentId: $personId,
                                onSelect: actions.selectPerson)
         case .similar:
-            posters(similar, focus: focus, place: $similarId) { actions.selectItem($0.contentId) }
+            posters(similar, focus: focus, place: $similarId, offersMenu: true) { actions.selectItem($0.contentId) }
         case .collection:
             if let collection {
                 VStack(alignment: .leading, spacing: 18) {
@@ -235,9 +235,10 @@ struct TVDetailListPage<Episodes: View>: View {
     }
 
     private func posters(_ items: [SimilarPosterItem], focus: TVDetailListFocus, place: Binding<String?>,
-                         onSelect: @escaping (SimilarPosterItem) -> Void) -> some View {
+                         offersMenu: Bool = false, onSelect: @escaping (SimilarPosterItem) -> Void) -> some View {
         TVPosterRail(items: items, onSelect: onSelect, onFocusChange: { if $0 { focus.onFocus() } },
-                     cardWidth: Layout.posterWidth, posterSize: .standard, place: place, entries: focus.entries)
+                     cardWidth: Layout.posterWidth, posterSize: .standard, place: place, entries: focus.entries,
+                     offersMenu: offersMenu)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.leading, TVDetailHeroLayout.horizontalInset)
             .disabled(focus.area == .hero && !TVDetailListFocus.opensEverything)

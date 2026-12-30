@@ -233,7 +233,8 @@ struct TVHomeRowPage: View {
         let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
         do {
             if let played {
-                try await VividAPI.shared.setWatched(contentId: item.id, played: played)
+                try await CardWatchedMark.send(contentId: item.id, played: played)
+                item.checkWatchlistAfterMark(played: played)
             } else if item.dismissalStamp != nil || item.dismissalSeriesID != nil {
                 try await item.dismissFromContinueWatching(chosenIn: scope)
             } else {

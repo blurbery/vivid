@@ -1,8 +1,27 @@
 import SwiftUI
 
-/// Favourite and watchlist buttons for a card's context menu. They only
-/// forward taps; the caller updates its state and the server.
+/// Mark as Watched or Unwatched in a card's context menu, worded as on Home.
+struct WatchedMenuItem: View {
+    let isWatched: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        Button(action: onToggle) {
+            if isWatched {
+                Label("Mark as Unwatched", systemImage: "circle")
+            } else {
+                Label("Mark as Watched", systemImage: "checkmark.circle")
+            }
+        }
+    }
+}
+
+/// Favourite and watchlist buttons for a card's context menu, with its
+/// watched one when it has one. They only forward taps; the caller updates
+/// its state and the server.
 struct PersonalListMenuItems: View {
+    /// Set on a film's poster only.
+    var watched: WatchedMenuItem? = nil
     let isFavorite: Bool
     let inWatchlist: Bool
     let onToggleFavorite: () -> Void
@@ -10,6 +29,9 @@ struct PersonalListMenuItems: View {
 
     var body: some View {
         Group {
+            #if os(iOS)
+            if let watched { watched }
+            #endif
             Button(action: onToggleFavorite) {
                 if isFavorite {
                     Label("Remove from Favourites", systemImage: "heart.slash")
@@ -24,6 +46,10 @@ struct PersonalListMenuItems: View {
                     Label("Add to Watchlist", systemImage: "bookmark")
                 }
             }
+            #if os(tvOS)
+            // Last, as the menu opens with its first item in focus.
+            if let watched { watched }
+            #endif
         }
     }
 }
@@ -88,11 +114,14 @@ enum PersonalListSync {
         return saved
     }
 
-    /// With `expectedAuth`, the cached copy is only written while that
-    /// profile is still the one in use.
+    /// Sent only for the profile in use when it was asked for, or for
+    /// `expectedAuth`, and the cached copy is only written while that profile
+    /// is still the one in use.
     static func setFavorite(contentId: String, isFavorite: Bool, inWatchlist: Bool,
                             expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> Bool {
         let scope = VividCacheScope.current
+        let expectedAuth = await pinned(expectedAuth)
+        guard scope == VividCacheScope.current else { return false }
         do {
             try await VividAPI.shared.toggleFavorite(contentId: contentId, isFavorite: isFavorite,
                                                      expectedAuth: expectedAuth)
@@ -112,6 +141,8 @@ enum PersonalListSync {
     static func setWatchlist(contentId: String, isFavorite: Bool, inWatchlist: Bool,
                              expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> Bool {
         let scope = VividCacheScope.current
+        let expectedAuth = await pinned(expectedAuth)
+        guard scope == VividCacheScope.current else { return false }
         do {
             try await VividAPI.shared.toggleWatchlist(contentId: contentId, isInWatchlist: inWatchlist,
                                                       expectedAuth: expectedAuth)
@@ -127,6 +158,16 @@ enum PersonalListSync {
         let cached = cachedState(contentId)
         store(UserItemState(isFavorite: cached?.isFavorite ?? isFavorite, inWatchlist: inWatchlist), for: contentId)
         return true
+    }
+
+    /// Silo took a watched film off the Watchlist itself.
+    static func noteLeftWatchlist(contentId: String, isFavorite: Bool) {
+        store(UserItemState(isFavorite: cachedState(contentId)?.isFavorite ?? isFavorite, inWatchlist: false), for: contentId)
+    }
+
+    private static func pinned(_ auth: CapturedOrdinaryRequestAuth?) async -> CapturedOrdinaryRequestAuth? {
+        if let auth { return auth }
+        return await TokenStore.shared.captureOrdinaryRequestAuth()
     }
 
     private static func cachedState(_ contentId: String) -> UserItemState? {

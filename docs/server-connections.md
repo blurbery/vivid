@@ -42,7 +42,7 @@ These are the main differences:
     <tr><td>Skip markers from the server</td><td>Intro, credits and recap</td><td>Intro and credits</td><td>Intro, credits and recap</td></tr>
     <tr><td>Remove from Continue Watching</td><td>Yes</td><td>Titles you've started</td><td>No</td></tr>
     <tr><td><a href="playback/README.md#cinema-intros">Cinema intros</a></td><td>No</td><td>Yes</td><td>Yes</td></tr>
-    <tr><td>Starting a shared title on Apple TV (<a href="#widgets-siri-and-spotlight-on-iphone-and-ipad">Where to Watch</a>)</td><td>When the server supports it</td><td>No</td><td>No</td></tr>
+    <tr><td>Starting a title on Apple TV from an iPhone or iPad (<a href="#widgets-siri-and-spotlight-on-iphone-and-ipad">Where to Watch</a>)</td><td>When the server supports it</td><td>No</td><td>No</td></tr>
     <tr><td><a href="cores/silo.md#direct-connections">Direct connections</a></td><td>When the server offers them</td><td>No</td><td>No</td></tr>
     <tr><td><a href="cores/silo.md#shared-player-boundary">Subtitle translation</a> in the player</td><td>When it's turned on for the server</td><td>No</td><td>No</td></tr>
   </tbody>
@@ -106,7 +106,7 @@ Emby's and Jellyfin's API requests don't follow redirects at all, and nor does a
 A download from a plain-HTTP Silo server also saves artwork that Silo signed onto plain-HTTP storage; with an HTTPS server, those storage links still have to be HTTPS.
 A download's media file transfers run in a background session, which follows redirects without asking Vivid (see [Playback architecture](playback/architecture.md)), so they have no such check; its artwork and subtitle files are fetched separately and do.
 
-The address form tries up to three addresses, in order of preference.
+The address form tries up to three addresses, in order of preference, and up to three more for an address copied from the server's web app.
 It asks the next one as soon as the latest one asked fails, or after two seconds without an answer from it.
 The earliest address in the order that answers is used, however late it is: a later one that has already answered waits until every address before it has failed, so plain HTTP is used only when HTTPS doesn't work.
 A port that silently drops the connection is still waited for until its own time limit, but the waits for several of them overlap instead of adding up.
@@ -119,6 +119,11 @@ A host that doesn't answer can keep it busy for about half a minute, or longer w
 Cancel, Back and leaving the page all stop the search: the form is free again straight away, no further address is tried, and a stopped search shows no error afterwards, and only moves on to sign-in when the server had already answered (see below).
 A request already on its way is cancelled where it can be; one that can't be, such as Silo's shared API version check, is left to finish and its answer is ignored.
 The address and settings stay as typed.
+An address copied from a browser, such as `http://192.168.1.10:8096/web/index.html#!/home`, is tried as it is and then without `/web` or `/web/index.html`, keeping a reverse proxy's path before that.
+An address with any other path after `/web` is only tried as it is.
+The address that answers is the one saved.
+An address copied with `https://` is never shortened onto plain HTTP, unless HTTP is picked under Protocol.
+Extra server addresses, and the Add Profile form in Settings (with Add Server on Apple TV), do the same.
 In first-run setup, Connect saves the server that answers and makes it the one Vivid uses, which rebuilds the screens and closes the address page; sign-in follows anyway (or, for a Silo server that still needs administrator setup, that setup page), on every server type, iPhone, iPad and Apple TV.
 A server that had already answered when Cancel was pressed may still be saved, and sign-in or Silo's setup page then follows as Connect would have.
 When no address answers, the error shows the general "Could not reach" message.
@@ -146,7 +151,8 @@ Each address's check stops at the first request that gets no connection, and end
 Apple TV's Add Server and Add Profile form in Settings asks a new server's address the same questions, the picked type first, when the username and password are submitted, and before the password goes anywhere; a saved server's address isn't asked.
 There, a reply at the picked type's own path that could be Emby or Jellyfin counts as the picked type.
 The submit row keeps focus while it checks, and pressing it again meanwhile does nothing; Menu leaves the page and cancels the check, and nothing is sent afterwards.
-A sign-in that has started finishes even when the page goes, as before.
+The form stays up while the server is asked about the password, on iPhone and iPad too, so a refused sign-in keeps the address and username and says why beside them.
+Leaving the page before the server answers drops the sign-in; one the server has accepted finishes even though its page goes.
 Submitting again replaces an earlier offer, so it never stays beside a sign-in that went ahead as the picked type.
 A type accepted from the offer holds only for that address: editing the address checks it again.
 Continue as Emby or Jellyfin first confirms the address answers as that type at that type's own path, where its sign-in goes, and only then sends the password; if it doesn't, the form says it couldn't sign in and forgets the accepted type, so the next submit checks the address afresh.
@@ -155,7 +161,13 @@ Starting a code sign-in (Quick Connect, Emby Connect or Device Sign-In) stops a 
 The sign-in uses the address and type the check allowed, and doesn't start if either changed meanwhile.
 For the type that was picked (not one accepted from the offer), when nothing answers there, or no type claims the address, sign-in goes ahead as before, after up to 5 seconds more when the address doesn't answer at all (the first request's timeout).
 A server saved as the wrong type before this keeps its saved entry; setting it up again offers the right type and saves it as a new server.
-Finding servers on the local network (Emby and Jellyfin's UDP discovery on port 7359, or Bonjour) isn't implemented: it needs Apple's multicast networking entitlement.
+Emby and Jellyfin servers on the local network aren't found by themselves: their UDP discovery on port 7359 needs Apple's multicast networking entitlement.
+Silo servers are, as Silo announces `_silo._tcp` over Bonjour, which needs no entitlement.
+While the Silo address page is open, in setup and Add Server, the servers found show in place of the line under the title, or beside the title in Apple TV's Settings, so nothing else moves and focus stays put.
+A server is listed only when it's at a private IPv4 address and answers Silo's identity check with the ID it announced, and choosing one is the same as typing its address.
+Up to eight are listed, each stays until the page closes or Vivid goes to the background, and looking stops when either happens.
+On iPhone and iPad opening that page can bring up the Local Network question.
+Refusing it leaves the list out, and as for any app also stops Vivid reaching a server by its home network address until it's allowed in Settings > Privacy & Security > Local Network.
 
 The first-run marker belongs to the installation.
 Removing the app removes its sandbox, preferences, caches and downloads.
@@ -309,7 +321,7 @@ Jellyfin uses its own [native core](cores/jellyfin.md).
 Setup and sign-in use the black canvas and the shared Vivid footer.
 See [appearance and startup](app-design.md#settings-and-startup) for the shared presentation.
 Apple TV opens the same username/password form for all three providers, except a Silo server with password sign-in turned off, which shows only Device Sign-In, and one that offers network sign-in (see below).
-Phone-assisted setup and its Bonjour discovery stay removed; a code approved somewhere else is a second way to sign in from that form.
+Phone-assisted setup stays removed, and the Bonjour list of Silo servers isn't part of it; a code approved somewhere else is a second way to sign in from that form.
 A Jellyfin server with Quick Connect turned on also offers [Quick Connect](cores/jellyfin.md#quick-connect) there and in Add Profile, Sign In and Update Login, on mobile and Apple TV.
 An Emby server offers [Emby Connect](cores/emby.md#emby-connect) in the same places.
 A Silo server with device sign-in set up offers [Device Sign-In](cores/silo.md#device-sign-in) in the same places, for accounts that sign in with OIDC or a passkey and have no password: Apple TV shows a QR code and a code, and iPhone and iPad open the server's approval page in the system browser sheet.
@@ -358,7 +370,7 @@ An unreadable PIN counts as a PIN.
 
 ### Widgets, Siri and Spotlight on iPhone and iPad
 
-The Continue Watching and Upcoming widgets, the Resume Watching App Shortcut and Spotlight follow Top Shelf's rules above: they show the last active viewer's rows only when that viewer passes every rule Top Shelf checks.
+The Continue Watching and Upcoming widgets, the Resume Watching and Play a Title App Shortcuts and Spotlight follow Top Shelf's rules above: they show the last active viewer's rows only when that viewer passes every rule Top Shelf checks.
 So a profile with a PIN, a signed-out profile, a launch that asks who's watching every time, an expired time-away lock or a pending profile choice keeps them on their placeholder.
 Vivid saves each Silo account's viewing profiles, and which have a PIN, on iPhone and iPad too, so a Silo viewer appears only once that list is saved.
 
@@ -400,7 +412,8 @@ The website's page for a link, `vividapp.co/title/…`, reads the title's name a
 On Silo, the title's page then offers Where to Watch: this iPhone or iPad, and each Apple TV on the same account and profile that has Vivid open.
 It uses Silo Control (`/api/v2/playback/remote/*`), on a server that advertises `playback_launch_v1`, which needs Redis; elsewhere, or with no Apple TV open, the page opens by itself.
 While Vivid is in front on Apple TV it keeps one waiting request open to Silo, starting five seconds after Home, to say it's there, what it plays and where it's up to.
-The iPhone or iPad asks only when a shared link opens a title, and while the panel is up.
+The iPhone or iPad asks for the list only when a shared link opens a title, and while the panel is up.
+Play on… opens the same panel from any title page, and is left out when the server has no Silo Control, for a Silo profile with a PIN and when there's nothing to play.
 Silo tells devices apart by their sign-in, and the iCloud vault gives a person's devices the same one, so the iPhone or iPad opens a sign-in of its own for the panel (`SiloRemoteController`), approved by the profile in use, and signs it out as the panel closes.
 Its access token stays in that device's Keychain, outside the iCloud vault, until Silo has ended it, so one left by a crash or a lost connection is signed out on a later launch.
 A Silo profile with a PIN isn't offered the panel: Silo ties the PIN's proof to the sign-in it was typed in.
@@ -418,6 +431,8 @@ While an Upcoming widget is on the Home Screen or Lock Screen, Vivid fills it fr
 
 Resume Watching opens Vivid and plays the first Continue Watching entry in the same snapshot, or only opens Vivid when the rules hide it.
 The Resume Watching control in Control Centre and on the Lock Screen runs that same action in the app, with the same checks.
+Play a Title finds a movie or series in the active viewer's library index and hands `vivid://play/<id>` to the app, with `?series` for a series, whose episode is found once nothing is locked.
+Siri is given the newest 400 titles' names while Show Library in iPhone Search is on, and Vivid asks it to read them again when the viewer, the library or that setting changes.
 The control itself reads nothing saved, so it shows only its name and symbol, whoever is watching.
 Search Vivid hands the words to `vivid://search?q=`, as Apple TV's Siri search does.
 
@@ -587,6 +602,7 @@ Requests refused together share one check, which takes at most ten seconds, and 
 A server set up again at the same address reports a new identity, so its old sign-in stays and the page says the server can't be reached until you sign in to it again.
 Emby's parental controls refuse an account outside its allowed hours with a 401 marked `X-Application-Error-Code: ParentalControl`; the sign-in stays and the page says the account can't be used right now.
 A 401 to a sign-in itself, such as a wrong password, isn't checked and reads as before.
+On the first sign-in page and iPhone and iPad's Add Server it asks to check the address, username and password.
 `NativeSignInCheckTests` covers these with simulated responses; no live server, proxy or access schedule has been tested.
 
 ### Silo direct connections
@@ -799,7 +815,7 @@ Silo's realtime connection belongs to a playback session, and Emby and Jellyfin 
 The fallback reloads the whole Home response, as every other Home refresh does.
 The schedule is in [HomeRefreshSchedule](../iosApp/iosApp/Screens/Home/HomeRefreshSchedule.swift), with `HomeRefreshScheduleTests` on iPhone and Apple TV.
 
-Successful final playback-progress writes and detail-page watched/unwatched changes also request a Home refresh.
+Successful final playback-progress writes and watched/unwatched changes from a title's page or a poster's menu also request a Home refresh.
 Hidden Apple TV refresh requests wait until return.
 Overlapping requests are coalesced and stale responses cannot replace newer state.
 Continue Watching changes when the server response reflects the update; this is separate from the private iCloud account vault and does not guarantee immediate server-push invalidation.
@@ -995,6 +1011,15 @@ The Silo and Jellyfin rows come from their source code.
 In the app on simulators (an iPad Pro 13-inch with a Silo account, and an iPhone 18 Pro with Emby and Jellyfin accounts), the index found `spiderman`, `xmen`, `interstelar` and `harry poter goblet` on all three servers, including where the server itself returned nothing (Emby for all four), and a query the index couldn't match fell back to the pieces and the hyphen step.
 Apple TV and physical devices haven't been tried yet.
 
+### Collections, playlists and studios
+
+Typing a name also finds collections, Emby and Jellyfin playlists, and studios and networks with a title in the library, in one row above People on iPhone, iPad and Apple TV.
+They're matched on the device, in the lists Home and Library already keep for the active profile, so typing sends nothing extra.
+Opening Search reads those lists once if they haven't loaded yet; if they arrive after a search, iPhone and iPad add the row then, and Apple TV shows it at the next letter so nothing moves under focus.
+A name matches from the start of a word, with the words in any order and without accents or punctuation, and up to 20 show.
+The row is left out when nothing matches, and on Silo it leaves out collections other profiles share.
+The matching is in [SearchGroups](../iosApp/iosApp/Screens/Search/SearchGroups.swift) and covered by `SearchGroupsTests`.
+
 ### People
 
 Typing a person's name also finds them, on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike.
@@ -1029,7 +1054,8 @@ Each row holds up to 20 titles from that profile's own server, follows the All, 
 Each row shows as soon as its profile answers, after the rows already shown, so a slow server only holds back its own row and a shown row never moves.
 Nothing changes for someone with one saved profile.
 A profile with a Vivid PIN or a Silo profile PIN, or one that needs signing in again, is never searched.
-A Silo kids profile only sees its own results, with no other profiles' rows, and neither does a Silo profile whose details haven't loaded yet; Emby and Jellyfin have no kids profiles.
+A Silo kids profile only sees its own results, with no other profiles' rows, and neither does a Silo profile whose details haven't loaded yet; an Emby or Jellyfin account with a parental rating limit, or one that blocks unrated titles, is treated the same way, and so is one whose limit isn't known yet.
+The limit comes from the account's own user record, which Vivid reads before each search; only a reported limit is kept, in memory for 30 seconds.
 
 Each profile is searched with its own saved session, straight to its own server, without switching to it.
 These searches never touch the current session: they don't go through its sign-in retry, a refreshed access token stays in memory only, and a refused one leaves the profile's row out rather than signing anything out.
@@ -1231,6 +1257,8 @@ Watched and resume state continues to sync through the selected media server’s
 
 The Library picker uses the active profile's movie and series catalogue on Silo, Emby and Jellyfin.
 It applies the existing provider filters for genre, watched status, Watchlist and Favourites.
+Library limits it to one film or series library, offered when there are two or more, and Content Rating to one of the ratings the server reports for it.
+What you've saved and watched in every library still shapes the suggestions.
 Silo handles Original Language through its catalogue rules.
 For Emby and Jellyfin, Vivid checks the original language returned on catalogue rows or details.
 If the titles read so far have no original-language data, the menu offers Audio Language instead and checks the selected file's tracks.
@@ -1295,6 +1323,7 @@ If Simkl matches it in that one sync and still plans it, it follows Simkl's usua
 Before MDBList, Simkl or Trakt compares watchlists on Emby or Jellyfin, Vivid runs an iCloud sync, so a title removed on another device isn't read as still wanted and sent back, and a title another device already sent isn't sent twice.
 A device that is offline from iCloud can still miss a removal until its next sync; MDBList, Simkl and Trakt then treat its copy as they would any device's.
 When the vault changes a list, Vivid clears the cached watchlist and item states, and an open Watchlist reloads on iPhone, iPad and Apple TV.
+A title taken off and added again on another device reloads it too, because its place changes.
 
 The entry holds at most 400 titles (newest first) and 200 removals, and drops removals after a year.
 A title left out stays on the device that has it.
@@ -1324,6 +1353,7 @@ Jellyfin lists copies of one title as one when they share a request, so copies s
 
 Later pages reuse the merged list for up to a minute, only for the same sign-in, address, filters, sort and watchlist.
 The first page always reads the server again.
+If titles have left the server since the Watchlist's order was read, Vivid reads it again and carries on after the titles already shown.
 `LongWatchlistTests` compare both servers' batched pages with one full list, on iPhone and Apple TV, using a simulated server.
 This hasn't been checked against a live server or proxy.
 
@@ -1335,6 +1365,10 @@ Servers remains a separate Settings category for registered connections.
 Mobile Sign Out is in the account editor, not Servers.
 Saved Emby sessions additionally preserve the native user ID; the Emby adapter implements its API translation.
 Saved-account storage alone does not establish provider compatibility.
+
+The Watchlist page asks for its own order, newest first, which only Vivid knows.
+[WatchlistOrderRequest](../iosApp/iosApp/Networking/WatchlistOrderRequest.swift) puts a list that fits one page in order on the device; for a longer one it reads the IDs first, then each page's titles, and keeps that order for up to a minute.
+Tracker sync reads the list without it, in the server's order.
 
 ### Live channels
 
@@ -1822,10 +1856,9 @@ Any other failure keeps an answer the server already gave, or else counts as a f
 The answer starts unknown after every reset, so a Silo account shows no request results until the first check answers or fails.
 
 Search, the request page and Request use `GET /api/v2/requests/search` (with the Search page's media type), `GET /api/v2/requests/detail/{media_type}/{tmdb_id}` and `POST /api/v2/requests`.
-On iPhone and iPad a series request names the seasons chosen when some are left out.
+A series request names the seasons chosen when some are left out.
 With every season chosen and none already requested it names none, so Silo asks for every aired season the library doesn't have yet.
 For a series the library already has part of, it always names them, on every platform, because Silo refuses the unnamed kind when only seasons still to air are missing.
-Apple TV has no season choice and otherwise names none either, unless a season is already requested, when it names the rest.
 Approval, quotas, rating limits and where each request is sent stay with Silo.
 A title Silo already says can't be requested shows Vivid's own words for its reason (such as Already requested or Request limit reached), and a refusal when you press Request shows the server's own wording.
 A 409 or 429 also reloads the page, which then shows what the server reports: requested, unavailable, or the Request button again if the title is still requestable; if the reload fails, the page keeps what it showed.
@@ -1834,7 +1867,7 @@ Search, detail, Request, My Requests and Cancel run only after the status check 
 Older v1-only Silo servers have no requests in Vivid; their `/api/v1/requests` routes are no longer used.
 An answer from Silo or Seerr that arrives after the account, profile or request source changed is dropped.
 
-Following another profile's request and Silo's Discover rows aren't in Vivid yet, and season picking is on iPhone and iPad only, not Apple TV.
+Following another profile's request and Silo's Discover rows aren't in Vivid yet.
 Silo's search lists a series already in the library as available, and Search leaves available titles out, so its missing seasons are asked for from its own page.
 Request More Seasons in a series page's More menu opens the request page, on iPhone, iPad and Apple TV, for Silo's own requests and Seerr.
 It shows only when that page would let the viewer ask for at least one season: both read the same rule (`RequestMediaDetail.offersMoreSeasons`), and neither lists specials.
@@ -1844,7 +1877,7 @@ The page shows an accepted request at once, and keeps its seasons from being ask
 Once the library has the requested seasons, or the request is declined, cancelled or fails, the page shows Request Series again if a season can still be requested, and otherwise In your library.
 `MoreSeasonsLookup` finds this out with one request for the series' detail, after the page's episodes have loaded and only if the series has a TMDb ID.
 The answer is kept in memory for five minutes for that account, profile and request source, replaced whenever the series' request page loads, and dropped when a request for the series is made or cancelled; a page left open with the item showing asks again then (once the player closes, if it covers the page), keeping the item until the new answer, while one without it waits for the next visit, and if the request fails the item is hidden and nothing else is shown.
-`SiloRequestsCodingTests` decode the status, search, detail and created-request replies and check the request body, and `MoreSeasonsLookupTests` cover the shared rule, the seasons a request names and when the lookup asks again.
+`SiloRequestsCodingTests` decode the status, search, detail and created-request replies and check the request body, `MoreSeasonsLookupTests` cover the shared rule, the seasons a request names and when the lookup asks again, and `TVRequestSeasonChoiceTests` cover choosing seasons on Seerr and that none is asked for twice.
 
 ### My Requests
 
@@ -1892,8 +1925,7 @@ A saved password can only be reused when both URL and username are unchanged.
 
 Search, request details and [My Requests](#my-requests) use Seerr’s `/api/v1` endpoints.
 Vivid escapes everything in a query's names and values except ASCII letters, digits and `-._~`, because Seerr refuses a search with a reserved character such as a colon or comma left as it is.
-Movie requests use the default non-4K destination; series requests ask for all seasons, or for named ones: on iPhone and iPad the seasons chosen when some are left out, and the rest of a series with a season already requested.
-Apple TV keeps that open request's state there and sends nothing more.
+Movie requests use the default non-4K destination; series requests ask for all seasons, or for named ones: the seasons chosen when some are left out, and the rest of a series with a season already requested.
 Permissions, quotas and destination configuration remain enforced by Seerr.
 Without a configured connection, request results are hidden.
 On a Silo account, the connection is used only once the server's status check has said [its own requests](#silos-own-requests-on-apple-tv-iphone-and-ipad) are off, not set up or unsupported, or the check has failed.

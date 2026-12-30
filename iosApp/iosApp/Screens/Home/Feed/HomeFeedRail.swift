@@ -599,6 +599,9 @@ private struct HomeCardMenu: ViewModifier {
                     favoriteOverride = nil
                     watchlistOverride = nil
                 }
+                .onChange(of: CardWatchedMarks.shared.leftWatchlist) { _, left in
+                    if let left, left.contentId == item.contentId { watchlistOverride = false }
+                }
         } else {
             content.addToLiveMenu(liveCandidate) { router.presentItemDetail(contentId: item.contentId) }
         }

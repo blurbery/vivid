@@ -759,8 +759,10 @@ class PlayerViewModel {
     /// Asked each time, as VoiceOver can turn on or off mid-title. Tests
     /// replace it.
     @ObservationIgnored var isVoiceOverRunning: @MainActor () -> Bool = { UIAccessibility.isVoiceOverRunning }
-    /// VoiceOver, rather than the viewer or a pin, is why the controls have
-    /// no auto-hide.
+    /// The same for Switch Control.
+    @ObservationIgnored var isSwitchControlRunning: @MainActor () -> Bool = { UIAccessibility.isSwitchControlRunning }
+    /// VoiceOver or Switch Control, rather than the viewer or a pin, is why
+    /// the controls have no auto-hide.
     @ObservationIgnored var voiceOverHoldsControls = false
     #endif
     var noticeDismissTask: Task<Void, Never>?
@@ -1059,6 +1061,11 @@ class PlayerViewModel {
     static let nextUpHUDCountdownThresholdSeconds: Double = 100
     static let introAutoSkipCountdownDefaultSeconds = 5
     var nextUpAutoplayCancelled = false
+    /// Titles in a row that Next Up started by itself with nobody touching
+    /// anything. See `noteViewer()`.
+    @ObservationIgnored var unattendedStarts = 0
+    /// Set by `withoutNotingViewer(_:)`.
+    @ObservationIgnored var playerActsAlone = false
     /// Set when the viewer taps Keep Watching. Stops the pre-end Next Up
     /// prompt coming back while the playhead stays inside its window.
     /// Cleared when the playhead leaves the window (a seek back) or a new
@@ -1205,9 +1212,11 @@ class PlayerViewModel {
             self?.sleepTimerStoppedPlayback = false
             self?.forgetPausedPlace()
         }
+        vividPlaybackController.onPictureInPictureTransport = { [weak self] in self?.noteViewer() }
         #if os(iOS)
         vividPlaybackController.onPictureInPictureSkip = { [weak self] epoch, seconds in
             guard let self, !self.isDisposed, self.activeVividLoadEpoch == epoch else { return }
+            self.noteViewer()
             self.commitSeek(to: self.currentTime + seconds, source: "pictureInPicture")
         }
         #endif

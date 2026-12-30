@@ -10,6 +10,10 @@ struct LibraryCollectionDetailView: View {
     let kind: LibraryCollectionKind?
 
     @State private var model = Model()
+    @State private var play = CollectionPlay()
+    #if os(tvOS)
+    @FocusState private var playIsFocused: Bool
+    #endif
     @Environment(AppRouter.self) private var router
 
     init(libraryId: Int, collectionId: String, title: String?, kind: LibraryCollectionKind?) {
@@ -37,6 +41,16 @@ struct LibraryCollectionDetailView: View {
             .refreshable { await model.refresh(source) }
             #endif
             .task(id: source) { await model.refresh(source) }
+            .onDisappear { play.cancel() }
+            .alert(
+                play.failure?.title ?? "",
+                isPresented: Binding(get: { play.failure != nil }, set: { if !$0 { play.failure = nil } }),
+                presenting: play.failure
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { failure in
+                if let message = failure.message { Text(verbatim: message) }
+            }
     }
 
     @ViewBuilder
@@ -44,9 +58,17 @@ struct LibraryCollectionDetailView: View {
         if !model.items.isEmpty {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: VividTheme.padding) {
-                    Text(countLabel)
-                        .vividFont(.caption)
-                        .foregroundStyle(Color.vividSecondaryText)
+                    HStack {
+                        Text(countLabel)
+                            .vividFont(.caption)
+                            .foregroundStyle(Color.vividSecondaryText)
+                        Spacer()
+                        playButton
+                    }
+                    #if os(tvOS)
+                    // The whole line, so Up reaches Play from any column.
+                    .focusSection()
+                    #endif
                     grid
                 }
                 #if os(iOS)
@@ -86,6 +108,38 @@ struct LibraryCollectionDetailView: View {
         }
     }
 
+    /// Starts the first title not watched and queues the rest.
+    private var playButton: some View {
+        Button {
+            play.press(router: router) { try await model.everyTitle(limit: CollectionPlay.titleLimit) }
+        } label: {
+            Label {
+                Text("Play")
+            } icon: {
+                Image(systemName: "play.fill")
+                    .opacity(play.isPreparing ? 0 : 1)
+                    .overlay { if play.isPreparing { ProgressView() } }
+            }
+            #if os(iOS)
+            // The same pill as Choose for me above the library lists.
+            .vividFont(size: 14, weight: .semibold)
+            .foregroundStyle(Color.vividOnSurface)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .vividGlass(in: Capsule())
+            #endif
+        }
+        #if os(tvOS)
+        .buttonStyle(TVBrowseControlPillStyle())
+        .focusEffectDisabled()
+        .focused($playIsFocused)
+        // Moving off it gives up its Play, as on a poster, so it can't win
+        // over one pressed later.
+        .onChange(of: playIsFocused) { if !playIsFocused { play.cancel() } }
+        #endif
+    }
+
     @ViewBuilder
     private var grid: some View {
         #if os(iOS)
@@ -104,7 +158,9 @@ struct LibraryCollectionDetailView: View {
             onItemTap: open,
             onNearEnd: { _ in if !model.loadMoreFailed { loadNextPage() } },
             onRetry: model.loadMoreFailed ? { loadNextPage() } : nil,
-            fixedColumnCount: VividTheme.Skyline.posterGridColumns
+            fixedColumnCount: VividTheme.Skyline.posterGridColumns,
+            // Play sits above the grid, which still takes focus first.
+            prefersDefaultFocusOnFirstItem: true
         )
         #endif
     }

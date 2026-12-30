@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The Search tab: people whose names match in a People row, library titles
+/// The Search tab: collections, playlists, studios and networks whose names
+/// match in one row, people in a People row, library titles
 /// from the server and the on-device index, then the other saved profiles'
 /// titles a row each, with titles to request
 /// and the way to My Requests below them when the account has a request
@@ -106,6 +107,13 @@ struct SearchView: View {
         router.navigate(to: .personDetail(personId: id))
     }
 
+    /// Opens a collection, playlist, studio or network on its own page,
+    /// keeping the search that found it.
+    private func open(_ group: SearchGroup) {
+        rememberSearch(model.groupsQuery)
+        router.navigate(to: group.route)
+    }
+
     // MARK: Recent searches
 
     /// Recent searches belong to the saved profile in use.
@@ -142,9 +150,9 @@ struct SearchView: View {
             // A failed next page keeps the results already on screen.
             centredOnScreen(ErrorView(state: error, onRetry: { Task { await model.search(reset: true) } }))
         } else if model.hasSearched && model.results.isEmpty {
-            // People found by name are results too, so the message only
-            // shows when nobody matched either.
-            if model.people.isEmpty {
+            // People and collections found by name are results too, so the
+            // message only shows when none matched either.
+            if model.people.isEmpty, model.groups.isEmpty {
                 emptyState(title: "No results", subtitle: "Try a different search term")
             }
         } else if model.results.isEmpty {
@@ -169,6 +177,16 @@ struct SearchView: View {
                 query: model.otherProfilesQuery,
                 onLeave: { rememberSearch(model.otherProfilesQuery) }
             )
+        }
+    }
+
+    /// Collections, playlists, studios and networks whose names match, above
+    /// the People row: it's known first, so nothing lands above it later.
+    /// Left out when none match.
+    @ViewBuilder
+    private var groupsRow: some View {
+        if !model.isQueryBlank, !model.groups.isEmpty {
+            SearchGroupsRow(groups: model.groups, onOpen: { open($0) })
         }
     }
 
@@ -324,6 +342,7 @@ struct SearchView: View {
                     if !usesDuoSideTabBar {
                         typeTabs
                     }
+                    groupsRow
                     peopleRow
                     content
                     otherProfileRows
@@ -443,6 +462,7 @@ struct SearchView: View {
                 if showsTypeTabs {
                     typeTabs
                 }
+                groupsRow
                 peopleRow
                 content
                 otherProfileRows
@@ -652,6 +672,7 @@ struct SearchView: View {
                     .padding(.horizontal, 48)
                     .frame(maxWidth: .infinity)
                     .focusSection()
+                groupsRow
                 peopleRow
                 content
                 otherProfileRows

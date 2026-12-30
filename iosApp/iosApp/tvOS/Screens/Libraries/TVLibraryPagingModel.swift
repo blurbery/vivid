@@ -27,6 +27,8 @@ final class TVLibraryGridViewModel {
     private let sendsMediaType: Bool
     private let requestCatalog: ([String: String]) async throws -> CatalogResponse
     @ObservationIgnored private var nextOffset = 0
+    /// Moves on with every mark that moved `nextOffset`.
+    @ObservationIgnored private var markRevision = 0
     @ObservationIgnored private var snapshot: String?
     @ObservationIgnored private var hasLoadedLaterPage = false
     /// Changes made while the first page is read again, whose answer can be
@@ -98,7 +100,22 @@ final class TVLibraryGridViewModel {
             isFavorite: change.isFavorite ?? state.isFavorite,
             inWatchlist: change.inWatchlist ?? state.inWatchlist
         )
-        if changed != state { items[index].userState = changed }
+        guard changed != state else { return }
+        items[index].userState = changed
+        // The title stays on screen, but a watched filter that leaves it out
+        // makes the server's own list one shorter, so the next page starts
+        // one place earlier. A snapshot keeps its list as it was.
+        guard snapshot == nil, changed.played != state.played else { return }
+        markRevision += 1
+        switch filter.watchStatus {
+        case .unwatched: nextOffset = max(0, nextOffset + (changed.played ? -1 : 1))
+        case .watched: nextOffset = max(0, nextOffset + (changed.played ? 1 : -1))
+        // Marking it unwatched doesn't bring its place back, so it stays off.
+        case .inProgress where changed.played: nextOffset = max(0, nextOffset - 1)
+        // Silo takes a film off the Watchlist once it's watched.
+        case .watchlist where changed.played && MediaServerProvider.active == .silo: nextOffset = max(0, nextOffset - 1)
+        default: break
+        }
     }
 
     // MARK: Filter
@@ -203,30 +220,38 @@ final class TVLibraryGridViewModel {
         }
 
         let cacheKey = firstPageKey
-        let query = CatalogQueryBuilder.build(
-            filter,
-            libraryId: libraryId,
-            mediaType: mediaType,
-            offset: reset ? 0 : nextOffset,
-            limit: Self.pageSize,
-            snapshot: reset ? nil : snapshot,
-            includeTotal: false,
-            includeType: sendsMediaType
-        )
         do {
-            let response = try await requestCatalog(query)
-            guard requestGeneration == generation else { return }
+            var revision: Int
+            var response: CatalogResponse
+            repeat {
+                revision = markRevision
+                response = try await requestCatalog(CatalogQueryBuilder.build(
+                    filter,
+                    libraryId: libraryId,
+                    mediaType: mediaType,
+                    offset: reset ? 0 : nextOffset,
+                    limit: Self.pageSize,
+                    snapshot: reset ? nil : snapshot,
+                    includeTotal: false,
+                    includeType: sendsMediaType
+                ))
+                guard requestGeneration == generation else { return }
+                // A title marked meanwhile moved the page's start, so the
+                // page is asked for again from there.
+            } while !reset && revision != markRevision
             loadMoreFailed = false
             if reset {
                 items = response.items
+                nextOffset = response.items.count
+                snapshot = response.snapshot
+                // After the two above, which a watched mark moves on from.
                 let changes = changesDuringRefresh
                 changesDuringRefresh = []
                 for change in changes { apply(change) }
                 ResponseCache.shared.set(response, for: cacheKey)
-                nextOffset = response.items.count
-                snapshot = response.snapshot
             } else {
-                items.append(contentsOf: response.items)
+                var shown = Set(items.map(\.contentId))
+                items.append(contentsOf: response.items.filter { shown.insert($0.contentId).inserted })
                 nextOffset += response.items.count
                 if snapshot == nil { snapshot = response.snapshot }
                 hasLoadedLaterPage = true

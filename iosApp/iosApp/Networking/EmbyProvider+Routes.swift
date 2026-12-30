@@ -392,6 +392,7 @@ extension EmbyAdapter {
             guard !ids.isEmpty else { return .emptyWatchlist }
             query["Ids"] = ids.joined(separator: ",")
             if input["type"] == nil { query.removeValue(forKey: "IncludeItemTypes") }
+            if input["sort"] == WatchlistOrder.sort { query["SortBy"] = WatchlistOrder.requestSort }
         default:
             break
         }

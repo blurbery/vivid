@@ -940,9 +940,12 @@ final class StudiosNetworksStore {
         return database
     }
 
-    /// When the saved library was read. A mark made since isn't in it.
+    /// When the saved library began to be read. It takes a while, and a mark
+    /// made meanwhile can be missing from a page already read.
     var libraryReadAt: Date? {
-        Scope.current.flatMap(openLibrary)?.meta("savedAt").flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
+        guard let library = Scope.current.flatMap(openLibrary) else { return nil }
+        return (library.meta("startedAt") ?? library.meta("savedAt"))
+            .flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
     }
 
     /// Reads every library title from the server into a new library file,

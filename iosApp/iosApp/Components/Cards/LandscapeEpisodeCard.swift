@@ -44,6 +44,13 @@ struct LandscapeListToggle {
         accepted = change
     }
 
+    /// The server took the title off the list itself.
+    mutating func leftList(_ contentId: String) {
+        nextOrder += 1
+        accepted = Change(contentId: contentId, value: false, order: nextOrder)
+        current = accepted
+    }
+
     /// The server sent a new value. The tap order carries on, so a late
     /// reply to an earlier tap still can't replace a newer one.
     mutating func serverValueChanged() {
@@ -228,6 +235,9 @@ struct EpisodeThumbCard: View {
         }
         .onChange(of: item.userState?.isFavorite) { favoriteToggle.serverValueChanged() }
         .onChange(of: item.userState?.inWatchlist) { watchlistToggle.serverValueChanged() }
+        .onChange(of: CardWatchedMarks.shared.leftWatchlist) { _, left in
+            if let left, left.contentId == item.contentId { watchlistToggle.leftList(item.contentId) }
+        }
         .onChange(of: item.positionSeconds) { watchedOverride = nil }
     }
 

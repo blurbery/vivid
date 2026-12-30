@@ -11,6 +11,34 @@ struct SimilarPosterItem: Identifiable, Hashable, Codable {
     let posterThumbhash: String?
     let year: Int?
 
+    /// What the poster's hold menu starts from on Apple TV: the title's type
+    /// and lists as the server last gave them, and when that was. It isn't
+    /// saved and doesn't make two posters different.
+    var listState: ListState? = nil
+
+    struct ListState: Sendable {
+        let type: String
+        let userState: MediaItemUserState
+        let readAt: Date
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case contentId, title, posterUrl, posterThumbhash, year
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.contentId == rhs.contentId && lhs.title == rhs.title && lhs.posterUrl == rhs.posterUrl
+            && lhs.posterThumbhash == rhs.posterThumbhash && lhs.year == rhs.year
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(contentId)
+        hasher.combine(title)
+        hasher.combine(posterUrl)
+        hasher.combine(posterThumbhash)
+        hasher.combine(year)
+    }
+
     var id: String { contentId }
 
     init(item: BrowseItem) {
@@ -19,6 +47,7 @@ struct SimilarPosterItem: Identifiable, Hashable, Codable {
         posterUrl = item.posterUrl
         posterThumbhash = item.posterThumbhash
         year = item.year
+        listState = item.userState.map { ListState(type: item.type, userState: $0, readAt: Date()) }
     }
 
     init(detail: ItemDetail) {
@@ -52,7 +81,7 @@ struct TVMoreLikeThisSection: View {
                 TVPosterRailPlaceholder()
             } else if !items.isEmpty, itemsContext == contextKey {
                 TVDetailSectionHeader("More Like This")
-                TVPosterRail(items: items, onSelect: { onSelect($0.contentId) }, onFocusChange: onFocusChange)
+                TVPosterRail(items: items, onSelect: { onSelect($0.contentId) }, onFocusChange: onFocusChange, offersMenu: true)
             }
         }
         .task(id: "\(sourceId)|\(contextKey)", priority: .userInitiated) {
@@ -103,6 +132,10 @@ struct TVPosterRail: View {
     var place: Binding<String?>? = nil
     /// Moves focus to that poster each time it goes up.
     var entries = 0
+    /// Gives each poster the ordinary hold menu. Only for titles the server
+    /// has just listed: a collection's come from an index up to a day old,
+    /// which can't say what's watched or saved now.
+    var offersMenu = false
 
     @State private var homeCards = TVHomeCardPreferences.shared
     @FocusState private var focusedId: String?
@@ -124,17 +157,23 @@ struct TVPosterRail: View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 44) {
                 ForEach(items) { item in
+                    let menu = offersMenu ? item.listState : nil
                     TVMediaCard(
                         title: item.title,
                         posterUrl: item.posterUrl ?? "",
                         posterThumbhash: item.posterThumbhash,
                         year: item.year,
+                        userState: menu.map { menuState(of: item.contentId, from: $0) },
                         action: { onSelect(item) },
                         cardWidth: cardWidth,
                         posterSize: posterSize,
                         leadingCaption: true,
                         focusBinding: $focusedId,
-                        focusContentId: item.contentId
+                        focusContentId: item.contentId,
+                        contentId: menu == nil ? nil : item.contentId,
+                        mediaType: menu?.type,
+                        // These posters have never shown one.
+                        showsWatchedTick: false
                     )
                 }
             }
@@ -152,6 +191,18 @@ struct TVPosterRail: View {
             onFocusChange?(newValue != nil)
         }
         .onChange(of: entries) { _, _ in focusedId = entryId }
+    }
+
+    /// The server's answer with what has been changed in Vivid since: the
+    /// suggestions are kept for half an hour.
+    private func menuState(of contentId: String, from state: SimilarPosterItem.ListState) -> MediaItemUserState {
+        let kept = ResponseCache.shared.get(CacheKey.itemUserState(contentId), as: UserItemState.self)
+        let lists = kept.flatMap { $0.readAt > state.readAt ? $0 : nil }
+        return MediaItemUserState(
+            played: CardWatchedMarks.shared.played(contentId, since: state.readAt) ?? state.userState.played,
+            isFavorite: lists?.isFavorite ?? state.userState.isFavorite,
+            inWatchlist: lists?.inWatchlist ?? state.userState.inWatchlist
+        )
     }
 }
 

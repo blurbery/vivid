@@ -67,10 +67,11 @@ struct CatalogGrid: View {
                     year: item.year,
                     yearCaption: item.posterYearCaption,
                     subtitle: EpisodeCardCaption.statusCardLine(for: item),
-                    userState: item.userState,
+                    userState: CardWatchedMarks.shared.state(of: item),
                     // Unused: a card with a content id opens detail itself.
                     action: {},
                     contentId: item.contentId,
+                    mediaType: item.type,
                     cardWidthOverride: cardWidth,
                     episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item),
                     onOpen: onItemOpen.map { onItemOpen in { onItemOpen(item) } },

@@ -45,6 +45,10 @@ extension TVSettingsView {
             ]
         }
 
+        private static var stillWatchingOptions: [MenuOption] {
+            PlayerSettings.stillWatchingChoices.map { MenuOption(id: String($0), label: StillWatchingCopy.label($0)) }
+        }
+
         var body: some View {
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
                 TVSettingsSectionHeader("STREAMING")
@@ -165,6 +169,14 @@ extension TVSettingsView {
                     model.autoPlayNextEpisode = enabled
                     Task { model.setAutoPlayNextEpisode(enabled) }
                 }
+                ChoiceRow(title: "Still Watching",
+                          detail: "Next Up waits for you after this many episodes play in a row without a press or touch.",
+                          value: StillWatchingCopy.label(model.stillWatchingEpisodes),
+                          options: Self.stillWatchingOptions, selection: String(model.stillWatchingEpisodes)) { id in
+                    guard let episodes = Int(id) else { return }
+                    model.stillWatchingEpisodes = episodes
+                }
+                .tvSettingsEnabled(model.autoPlayNextEpisode)
                 ChoiceRow(title: "Show Next Up", detail: "When the next episode card appears.",
                           value: TVSettingsView.optionLabel(Self.nextUpOptions, String(model.nextUpPromptSeconds)),
                           options: Self.nextUpOptions, selection: String(model.nextUpPromptSeconds)) { id in
@@ -173,11 +185,15 @@ extension TVSettingsView {
                     Task { model.setNextUpPromptSeconds(seconds) }
                 }
                 .focused(focus, equals: .showNextUp)
-                TVSettingsToggleRow(title: "Auto-Skip Intros & Recaps", isOn: model.autoSkipIntro,
-                                    detail: "Automatically skip intros and recaps when timestamps are available.") {
+                TVSettingsToggleRow(title: "Auto-Skip Intros", isOn: model.autoSkipIntro,
+                                    detail: "Automatically skip intros when timestamps are available.") {
                     let enabled = !model.autoSkipIntro
                     model.autoSkipIntro = enabled
                     Task { model.setAutoSkipIntro(enabled) }
+                }
+                TVSettingsToggleRow(title: "Auto-Skip Recaps", isOn: model.autoSkipRecap,
+                                    detail: "Automatically skip recaps when timestamps are available.") {
+                    model.autoSkipRecap.toggle()
                 }
                 TVSettingsToggleRow(title: "Auto-Skip Credits", isOn: model.autoSkipCredits,
                                     detail: "Automatically skip credits when timestamps are available.") {
@@ -280,6 +296,11 @@ extension TVSettingsView {
                         model.showsForcedSubtitles.toggle()
                     }
                     .tvSettingsEnabled(!followsDevice && model.subtitleMode != SubtitleMode.off.rawValue)
+                    TVSettingsToggleRow(title: "Prefer SDH", isOn: model.prefersSDHSubtitles,
+                                        detail: "Choose subtitles that also describe sounds when a title has them.") {
+                        model.prefersSDHSubtitles.toggle()
+                    }
+                    .tvSettingsEnabled(!followsDevice)
                 }
                 TVSettingsFooter(TVSettingsScope.profile)
                 TVSettingsGroup {

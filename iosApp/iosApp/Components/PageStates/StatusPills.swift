@@ -110,8 +110,8 @@ struct ServerUnreachablePill: View {
 
     private func visibleText(isOnline: Bool) -> Text {
         isOnline
-            ? Text("Can't reach server \u{2014} showing cached content")
-            : Text("You're offline \u{2014} showing cached content")
+            ? Text("Can't reach server. Showing cached content")
+            : Text("You're offline. Showing cached content")
     }
 
     // Offline, the pill speaks what it shows.

@@ -5,6 +5,48 @@
       "extractionState" : "manual",
       "shouldTranslate" : false
     },
+    "%@" : {
+      "comment" : "A movie's or series' own name, or its type and year, as Siri and the Shortcuts app show it. The same in every language",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        }
+      }
+    },
     "%@  downloaded" : {
       "comment" : "Downloads storage summary when device capacity is unknown, e.g. 12 GB downloaded",
       "extractionState" : "manual",
@@ -13427,7 +13469,7 @@
       }
     },
     "App privacy information · Updated 29 December 2026" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -20621,6 +20663,47 @@
         }
       }
     },
+    "App privacy information · Updated 30 December 2026" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 30. Dezember 2026"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información de privacidad de la app · Actualizada el 30 de diciembre de 2026"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confidentialité de l’app · Mise à jour le 30 décembre 2026"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appのプライバシー情報 · 2026年12月30日更新"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy-informatie van de app · Bijgewerkt op 30 december 2026"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 30 日"
+          }
+        }
+      }
+    },
     "App privacy information · Updated 30 October 2026" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -22756,8 +22839,49 @@
         }
       }
     },
-    "Auto-Skip Intros & Recaps" : {
+    "Auto-Skip Intros" : {
       "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intros automatisch überspringen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omitir intros automáticamente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passer les intros automatiquement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "イントロを自動スキップ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sla intro's automatisch over"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动跳过片头"
+          }
+        }
+      }
+    },
+    "Auto-Skip Intros & Recaps" : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -22793,6 +22917,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自动跳过片头和前情提要"
+          }
+        }
+      }
+    },
+    "Auto-Skip Recaps" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rückblicke automatisch überspringen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omitir resúmenes automáticamente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passer les résumés automatiquement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あらすじを自動スキップ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sla samenvattingen automatisch over"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动跳过前情提要"
           }
         }
       }
@@ -23162,7 +23327,7 @@
       }
     },
     "Automatically skip intros and recaps when timestamps are available." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -23198,6 +23363,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有时间戳时自动跳过片头和前情提要。"
+          }
+        }
+      }
+    },
+    "Automatically skip recaps when timestamps are available." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überspringt Rückblicke automatisch, wenn Zeitmarken verfügbar sind."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omite automáticamente los resúmenes cuando haya marcas de tiempo disponibles."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passer automatiquement les résumés lorsque des horodatages sont disponibles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイムスタンプがある場合、あらすじを自動的にスキップします。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sla samenvattingen automatisch over als er tijdstempels beschikbaar zijn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有时间戳时自动跳过前情提要。"
+          }
+        }
+      }
+    },
+    "Automatically skip intros when timestamps are available." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überspringt Intros automatisch, wenn Zeitmarken verfügbar sind."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omite automáticamente las intros cuando haya marcas de tiempo disponibles."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passer automatiquement les intros lorsque des horodatages sont disponibles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイムスタンプがある場合、イントロを自動的にスキップします。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sla intro's automatisch over als er tijdstempels beschikbaar zijn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有时间戳时自动跳过片头。"
           }
         }
       }
@@ -25657,7 +25904,7 @@
       }
     },
     "Can't reach server — showing cached content" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -25693,6 +25940,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法连接服务器，正在显示缓存内容"
+          }
+        }
+      }
+    },
+    "Can't reach server. Showing cached content" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server nicht erreichbar. Inhalte aus dem Cache"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede conectar con el servidor. Se muestra contenido en caché"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveur injoignable. Contenu en cache affiché"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバに接続できません。キャッシュを表示中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server niet bereikbaar. Bewaarde inhoud wordt getoond"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接服务器。正在显示缓存内容"
           }
         }
       }
@@ -26604,7 +26892,7 @@
       }
     },
     "Captions" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -28647,6 +28935,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择字幕文字颜色。"
+          }
+        }
+      }
+    },
+    "Choose subtitles that also describe sounds when a title has them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untertitel wählen, die auch Geräusche beschreiben, wenn ein Titel sie hat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige subtítulos que también describen los sonidos cuando el título los incluye."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir les sous-titres qui décrivent aussi les sons lorsqu’un titre en propose."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作品にある場合、音の説明も含む字幕を選びます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kies ondertiteling die ook geluiden beschrijft als een titel die heeft."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影片提供时，选择同时描述声音的字幕。"
           }
         }
       }
@@ -33062,6 +33391,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法在该地址连接到 %@ 服务器。如果它使用未加密的 HTTP，请选择 HTTP，或输入带 http:// 的地址。"
+          }
+        }
+      }
+    },
+    "Could not reach an Emby server at that address. If it uses plain HTTP, choose HTTP or type the address with http://." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unter dieser Adresse wurde kein Emby-Server erreicht. Wenn er unverschlüsseltes HTTP verwendet, wähle HTTP oder gib die Adresse mit http:// ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido conectar con un servidor Emby en esa dirección. Si usa HTTP sin cifrar, elige HTTP o escribe la dirección con http://."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre un serveur Emby à cette adresse. S’il utilise HTTP sans chiffrement, choisissez HTTP ou saisissez l’adresse avec http://."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのアドレスでEmbyサーバに接続できませんでした。暗号化されていないHTTPを使用している場合は、HTTPを選択するか、http://を付けてアドレスを入力してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kan op dat adres geen Emby-server bereiken. Gebruikt de server gewoon HTTP, kies dan HTTP of typ het adres met http://."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在该地址连接到 Emby 服务器。如果它使用未加密的 HTTP，请选择 HTTP，或输入带 http:// 的地址。"
+          }
+        }
+      }
+    },
+    "Could not reach an Emby server at that address." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unter dieser Adresse wurde kein Emby-Server erreicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido conectar con un servidor Emby en esa dirección."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre un serveur Emby à cette adresse."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのアドレスでEmbyサーバに接続できませんでした。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kan op dat adres geen Emby-server bereiken."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在该地址连接到 Emby 服务器。"
           }
         }
       }
@@ -61869,6 +62280,47 @@
         }
       }
     },
+    "Next Up waits for you after this many episodes play in a row without a press or touch." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Als Nächstes“ wartet auf dich, nachdem so viele Folgen ohne Tastendruck oder Berührung hintereinander gelaufen sind."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A continuación te espera cuando se reproducen seguidos estos episodios sin pulsar ni tocar nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À suivre vous attend après autant d’épisodes lus à la suite sans appui ni toucher."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボタン操作や画面タッチがないままこの話数を続けて再生すると、「次はこちら」で待機します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volgende wacht op je nadat zoveel afleveringen achter elkaar zijn afgespeeld zonder dat je iets indrukt of aanraakt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连续播放这么多集且没有任何按键或触摸后，“接下来”会等待你操作。"
+          }
+        }
+      }
+    },
     "Next month" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -69712,6 +70164,48 @@
         }
       }
     },
+    "Play ${target}" : {
+      "comment" : "Shortcuts app: the action's sentence; ${target} is the movie or series chosen",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${target} abspielen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproducir ${target}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire ${target}"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${target}を再生"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speel ${target} af"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放${target}"
+          }
+        }
+      }
+    },
     "Play Downloaded" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -70142,6 +70636,48 @@
         }
       }
     },
+    "Play a Title" : {
+      "comment" : "Siri and Shortcuts: name of the action that plays a movie or series from the library",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titel abspielen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproducir un título"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire un titre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイトルを再生"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speel een titel af"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放影片"
+          }
+        }
+      }
+    },
     "Play a title’s theme song quietly while its page is open." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -70302,6 +70838,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放方式"
+          }
+        }
+      }
+    },
+    "Play on…" : {
+      "comment" : "Row in the menu that opens when Play is held, on iPhone and iPad: choose an Apple TV to start the title on",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiedergeben auf …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproducir en…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire sur…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再生先を選択…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speel af op…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放到…"
           }
         }
       }
@@ -72330,6 +72908,48 @@
         }
       }
     },
+    "Plays a movie or series from your library in Vivid." : {
+      "comment" : "Shortcuts app: what Play a Title does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spielt einen Film oder eine Serie aus deiner Mediathek in Vivid ab."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproduce una película o serie de tu biblioteca en Vivid."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lit un film ou une série de votre bibliothèque dans Vivid."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリの映画またはシリーズをVividで再生します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speelt een film of serie uit je bibliotheek af in Vivid."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Vivid 中播放你资料库中的电影或剧集。"
+          }
+        }
+      }
+    },
     "Plays a title’s theme song from your server quietly while its page is open, and stops when a video starts. Saved for this profile on this Apple TV." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -72490,7 +73110,7 @@
       }
     },
     "Please enter a server host." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -72531,7 +73151,7 @@
       }
     },
     "Please enter a valid server host." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -73244,6 +73864,47 @@
         }
       }
     },
+    "Poster Titles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postertitel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Títulos de los pósteres"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titres des affiches"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ポスターのタイトル"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postertitels"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "海报标题"
+          }
+        }
+      }
+    },
     "Posters" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -73371,6 +74032,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "前置短片 %1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "Prefer SDH" : {
+      "comment" : "SDH: subtitles for the deaf and hard of hearing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SDH bevorzugen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preferir SDH"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préférer les SDH"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SDHを優先"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geef voorkeur aan SDH"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "优先使用 SDH"
           }
         }
       }
@@ -92417,7 +93120,7 @@
       }
     },
     "Skip intros and recaps automatically when timestamps are available." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -94730,6 +95433,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立体声"
+          }
+        }
+      }
+    },
+    "Still Watching" : {
+      "comment" : "Settings row: after how many episodes in a row Next Up waits for the viewer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch dabei?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Sigues ahí?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore là ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴の確認"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kijk je nog?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍在观看"
           }
         }
       }
@@ -97065,6 +97810,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切换个人资料或调整排列顺序。"
+          }
+        }
+      }
+    },
+    "Switch to %@" : {
+      "comment" : "VoiceOver action on the avatar in the iPhone and iPad tab bar: switches to another saved profile, named here",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu %@ wechseln"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar a %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passer à %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@に切り替える"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schakel over naar %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到%@"
           }
         }
       }
@@ -117451,7 +118238,7 @@
       }
     },
     "You're offline — showing cached content" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -117610,6 +118397,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "把你的合集、剧集、制片公司和人物变成全天播放的频道。"
+          }
+        }
+      }
+    },
+    "You're offline. Showing cached content" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist offline. Inhalte aus dem Cache"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin conexión. Se muestra contenido en caché"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous êtes hors ligne. Contenu en cache affiché"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフラインです。キャッシュを表示中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bent offline. Bewaarde inhoud wordt getoond"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已离线。正在显示缓存内容"
           }
         }
       }
@@ -119727,6 +120555,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "calendar upcoming air dates 日历 即将播出 播出日期 更新 追剧"
+          }
+        }
+      }
+    },
+    "captions" : {
+      "comment" : "Settings search terms for Poster Titles, which was called Captions. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions Beschriftung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions rótulos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions légendes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions キャプション"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions bijschriften"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions 说明文字"
           }
         }
       }

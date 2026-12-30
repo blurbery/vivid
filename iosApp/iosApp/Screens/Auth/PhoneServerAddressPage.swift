@@ -10,11 +10,13 @@ struct ServerSetupView: View {
     var addsServer: Bool
 
     @State private var form = ServerAddressForm()
+    @State private var nearby = SiloServerBrowser()
     @FocusState private var focusedField: Field?
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private enum Field: Hashable {
-        case address, port
+        case address, port, nearby(String)
     }
 
     init(router: AppRouter, provider: MediaServerProvider = .silo, addsServer: Bool = false) {
@@ -44,7 +46,15 @@ struct ServerSetupView: View {
             LoginView(router: router, adding: server)
         }
         // Back, or anything else that takes the page away, stops the search.
-        .onDisappear { form.cancel() }
+        .onDisappear {
+            form.cancel()
+            nearby.forget()
+        }
+        // Leaving the page ends this too. The Local Network question makes
+        // Vivid inactive, so the answer starts it afresh.
+        .task(id: scenePhase) {
+            if provider == .silo { await nearby.follow(scenePhase) }
+        }
         // On the Duo, Back stands in the side strip as on every other page.
         .duoStripBackButton()
     }
@@ -60,9 +70,22 @@ struct ServerSetupView: View {
                 .foregroundStyle(Color.auroraInkSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .opacity(nearby.servers.isEmpty ? 1 : 0)
+                .accessibilityHidden(!nearby.servers.isEmpty)
+                .padding(.bottom, 28)
+                .overlay {
+                    NearbySiloServersRow(servers: nearby.servers, focus: $focusedField, target: { .nearby($0.id) }, choose: connect)
+                }
         }
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 28)
+    }
+
+    private func connect(to server: NearbySiloServer) {
+        guard !form.isBusy else { return }
+        focusedField = nil
+        form.fill(from: server)
+        connect()
     }
 
     private var fields: some View {
@@ -180,7 +203,7 @@ struct ServerSetupView: View {
                 .accessibilityHidden(true)
             ZStack(alignment: .leading) {
                 if form.port.isEmpty {
-                    Text(verbatim: "8096")
+                    Text(verbatim: String(ServerAddressForm.usualPort(for: provider)))
                         .foregroundStyle(Color.auroraInkTertiary)
                         .allowsHitTesting(false)
                 }

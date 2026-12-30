@@ -304,6 +304,9 @@ extension TVMainTabView {
         let onSelect: (Root) -> Void
         let onSearch: () -> Void
         let onProfile: () -> Void
+        /// Opens Who's watching when Select is held on the avatar. Nil with
+        /// one saved profile, when there's nobody to switch to.
+        let onHoldProfile: (() -> Void)?
         let onContentHandOff: () -> Void
         /// Present only away from Home: returns to Home in the bar.
         let onExit: (() -> Void)?
@@ -538,6 +541,11 @@ extension TVMainTabView {
             .buttonStyle(.vividFlat)
             .focusEffectDisabled()
             .focused($focus, equals: .profile)
+            // As on Library's cards: the hold fires while the button is still
+            // down and its release opens nothing. A press shorter than that
+            // opens Settings as it's released, as it does without the hold.
+            .highPriorityGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in onHoldProfile?() },
+                                 isEnabled: onHoldProfile != nil)
             .disabled(!entrySettled)
             .onMoveCommand { direction in
                 if swapsUtilities {
@@ -548,6 +556,9 @@ extension TVMainTabView {
             }
             .accessibilityLabel(Text("Settings"))
             .accessibilityHint(Text("Press to open settings"))
+            .accessibilityActions {
+                if let onHoldProfile { Button("Who’s watching?", action: onHoldProfile) }
+            }
         }
 
         // MARK: Actions

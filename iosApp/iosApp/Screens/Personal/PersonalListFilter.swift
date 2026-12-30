@@ -13,8 +13,11 @@ struct PersonalListFilter: Hashable {
         static let originalLanguage = Choices(rawValue: 1 << 1)
         static let anime = Choices(rawValue: 1 << 2)
         static let source = Choices(rawValue: 1 << 3)
-        /// Watchlist and Favourites.
+        /// Favourites, and the start of the Watchlist's.
         static let lists: Choices = [.show, .originalLanguage, .anime]
+        static let unwatched = Choices(rawValue: 1 << 4)
+        /// Watchlist also offers Unwatched.
+        static let watchlist: Choices = [.show, .originalLanguage, .anime, .unwatched]
         /// Only Silo has collections other than the server's own.
         static var collections: Choices { MediaServerProvider.active.usesNativeUser ? [] : [.source] }
     }
@@ -89,18 +92,24 @@ struct PersonalListFilter: Hashable {
     /// iPhone and iPad keep A–Z inside this menu; Apple TV has its own A–Z menu.
     var namePrefix: String?
     var source: Source = .all
+    /// Only titles the profile hasn't finished, as their cards' ticks say.
+    var unwatchedOnly = false
 
     /// How many choices differ from their default, for the Filter badge.
     var activeCount: Int {
-        [show != .all, originalLanguage != nil, anime != .any, namePrefix != nil, source != .all]
+        [show != .all, originalLanguage != nil, anime != .any, namePrefix != nil, source != .all, unwatchedOnly]
             .filter { $0 }.count
     }
 
     var isActive: Bool { activeCount > 0 }
 
+    /// Choices the device decides from the whole list, a page at a time
+    /// being no use to them.
+    var needsWholeList: Bool { anime != .any || unwatchedOnly }
+
     /// Part of a response cache key, so each filter keeps its own pages.
     var cacheKey: String {
-        "show=\(show.rawValue):lang=\(originalLanguage ?? "any"):anime=\(anime.rawValue):prefix=\(namePrefix ?? "all"):source=\(source.rawValue)"
+        "show=\(show.rawValue):lang=\(originalLanguage ?? "any"):anime=\(anime.rawValue):prefix=\(namePrefix ?? "all"):source=\(source.rawValue):unwatched=\(unwatchedOnly)"
     }
 
     /// Only Silo reports each title's original language.
@@ -135,8 +144,10 @@ struct PersonalListFilter: Hashable {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Adds Show, Original Language and A–Z to a personal-source catalogue
-    /// query. Sort is only sent with A–Z so the list keeps its saved order.
+    /// Adds Show, Original Language, Unwatched and A–Z to a personal-source catalogue
+    /// query. Sort is only sent with A–Z so the list keeps its saved order,
+    /// and to Emby and Jellyfin for the Watchlist, whose saved order only
+    /// Vivid knows.
     func apply(to query: inout [String: String]) {
         if let type = show.typeParam { query["type"] = type }
         if let originalLanguage, Self.supportsOriginalLanguage {
@@ -145,10 +156,21 @@ struct PersonalListFilter: Hashable {
             query["groups[0][rules][0][op]"] = "is"
             query["groups[0][rules][0][value]"] = originalLanguage
         }
+        // Silo can leave the watched state off its cards, so it's asked too.
+        if unwatchedOnly, MediaServerProvider.active == .silo {
+            let group = query["groups[0][match]"] == nil ? 0 : 1
+            query["match"] = "all"
+            query["groups[\(group)][match]"] = "all"
+            query["groups[\(group)][rules][0][field]"] = "watched"
+            query["groups[\(group)][rules][0][op]"] = "is"
+            query["groups[\(group)][rules][0][value]"] = "false"
+        }
         if let namePrefix {
             query["name_prefix"] = namePrefix
             query["sort"] = CatalogSortKey.title.field
             query["order"] = CatalogSortOrder.asc.rawValue
+        } else if query["source"] == "watchlist", query["sort"] == nil, MediaServerProvider.active.usesNativeUser {
+            query["sort"] = WatchlistOrder.sort
         }
     }
 
@@ -160,6 +182,7 @@ struct PersonalListFilter: Hashable {
         if !choices.contains(.originalLanguage) { limited.originalLanguage = nil }
         if !choices.contains(.anime) { limited.anime = .any }
         if !choices.contains(.source) { limited.source = .all }
+        if !choices.contains(.unwatched) { limited.unwatchedOnly = false }
         return limited
     }
 
@@ -182,11 +205,13 @@ enum PersonalListLoader {
     private static let pageSize = 200
 
     /// Every title on `source` ("watchlist" or "favorites") that matches the
-    /// filter. Anime is decided on the device, so the whole list is fetched.
+    /// filter. Anime and Unwatched are decided on the device, so the whole
+    /// list is fetched.
     static func loadAll(source: String, filter: PersonalListFilter) async throws -> [BrowseItem] {
         var query = ["source": source]
         filter.apply(to: &query)
-        let items = try await everyPage(of: query)
+        var items = try await everyPage(of: query)
+        if filter.unwatchedOnly { items = unwatched(items) }
         guard filter.anime != .any else { return items }
         let animeLibraryItems = try await animeLibraryItemIDs(source: source)
         let wantsAnime = filter.anime == .only
@@ -194,6 +219,14 @@ enum PersonalListLoader {
             let isAnime = animeLibraryItems.contains(item.contentId) || isTaggedAnime(item)
             return isAnime == wantsAnime
         }
+    }
+
+    /// The titles without a watched tick. Emby and Jellyfin aren't asked for
+    /// them: before version 12, Jellyfin can't tell which series are finished
+    /// in a list that mixes them with films. A title whose state isn't sent
+    /// stays.
+    static func unwatched(_ items: [BrowseItem]) -> [BrowseItem] {
+        items.filter { CardWatchedMarks.shared.state(of: $0)?.played != true }
     }
 
     /// Titles tagged as anime by metadata. Japanese animation counts when the
@@ -282,6 +315,11 @@ struct PersonalListFilterMenuContent: View {
             }
             if choices.contains(.anime) {
                 animeMenu
+            }
+            if choices.contains(.unwatched) {
+                Button { filter.unwatchedOnly.toggle() } label: {
+                    item(String(localized: "Unwatched"), selected: filter.unwatchedOnly)
+                }
             }
             if showsAlphabet {
                 alphabetMenu

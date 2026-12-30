@@ -5,7 +5,7 @@ import SwiftUI
 /// TMDb's popular movies and series, out in the past year and coming soon. Days and times are the
 /// device's own, in its locale.
 struct CalendarView: View {
-    private enum Page: String, CaseIterable {
+    enum Page: String, CaseIterable {
         case upcoming = "Upcoming", trending = "Trending"
 
         var title: String {
@@ -15,10 +15,11 @@ struct CalendarView: View {
             }
         }
     }
+    /// The page showing, which the shell keeps while another tab is open.
+    @Binding var page: Page
     @State private var store = CalendarStore.shared
     @State private var tmdb = TVTMDbStore.shared
     @State private var filters = CalendarTrendingFilterStore.shared
-    @State private var page: Page = .upcoming
     /// The day the lists were loaded for.
     @State private var today = CalendarDay()
     @State private var refreshState = PageRefreshState.idle

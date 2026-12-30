@@ -238,11 +238,16 @@ extension PlayerViewModel {
         programme?.isPreview == true || !vividPlaybackController.isPlaybackWanted || isScrubbing || isHoldSeeking
     }
 
+    /// The switch for the marker the playhead is in: a recap has its own.
+    private var autoSkipsActiveMarker: Bool {
+        isRecapSkipActive ? settings.autoSkipRecap : settings.autoSkipIntro
+    }
+
     /// Starts the intro (or recap) countdown on entering its range, and
     /// cancels it on leaving, when a playback hold begins, or when the
     /// viewer pauses or starts choosing a time.
     func autoSkipIntroIfNeeded(at time: Double) {
-        guard !suppressHandoffProgress, settings.autoSkipIntro,
+        guard !suppressHandoffProgress, autoSkipsActiveMarker,
               !isLoading,
               !hasReachedEndOfFile,
               !playbackHoldDefersAutomaticSkips,
@@ -309,7 +314,7 @@ extension PlayerViewModel {
             // may be running by now.
             guard !Task.isCancelled else { return }
             guard let self,
-                  !self.suppressHandoffProgress, self.settings.autoSkipIntro,
+                  !self.suppressHandoffProgress, self.autoSkipsActiveMarker,
                   !self.isLoading,
                   !self.hasReachedEndOfFile,
                   !self.playbackHoldDefersAutomaticSkips,
@@ -333,7 +338,7 @@ extension PlayerViewModel {
             Self.logger.info(
                 "[CMP-MARKERS] auto-skip intro target=\(range.end, privacy: .public) current=\(self.currentTime, privacy: .public)"
             )
-            self.seekTo(seconds: range.end, revealingControls: false)
+            self.withoutNotingViewer { self.seekTo(seconds: range.end, revealingControls: false) }
         }
     }
 
@@ -376,7 +381,7 @@ extension PlayerViewModel {
         Self.logger.info(
             "[CMP-MARKERS] auto-skip credits target=\(target, privacy: .public) current=\(time, privacy: .public)"
         )
-        performCreditsSkip(to: target)
+        withoutNotingViewer { performCreditsSkip(to: target) }
     }
 
     /// Skips to the end of the credits. Credits that run to the end of the

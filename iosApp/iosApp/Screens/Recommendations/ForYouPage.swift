@@ -24,7 +24,8 @@ enum ForYouList: String, CaseIterable, Hashable {
 
     var filterChoices: PersonalListFilter.Choices {
         switch self {
-        case .watchlist, .favourites: .lists
+        case .watchlist: .watchlist
+        case .favourites: .lists
         case .collections: .collections
         case .playlists: []
         }
@@ -44,6 +45,10 @@ enum ForYouList: String, CaseIterable, Hashable {
 /// switch in place under one row of page tabs with a Filter menu beside
 /// them.
 struct RecommendationsView: View {
+    /// The list showing and each list's filter, which the shell keeps while
+    /// another tab is open.
+    @Binding var selection: ForYouList
+    @Binding var filters: [ForYouList: PersonalListFilter]
     /// The libraries in the server's order. The row shows them in the order
     /// the profile arranged.
     var libraries: [Library] = []
@@ -58,8 +63,6 @@ struct RecommendationsView: View {
     @State private var libraryRowScroll = PhoneLibraryRowScrollMemory()
     @State private var libraryOrder = LibraryRowOrderStore.shared
     @Environment(AppRouter.self) private var router
-    @State private var selection: ForYouList = .watchlist
-    @State private var filters: [ForYouList: PersonalListFilter] = [:]
     @State private var chromeScroll = PageChromeScrollState()
     @Environment(\.usesDuoSideTabBar) private var usesDuoSideTabBar
     @Environment(\.duoTabBarLength) private var duoTabBarLength
