@@ -94,6 +94,25 @@ final class CollectionPlayTests: XCTestCase {
         XCTAssertEqual(queue.entries.map(\.contentId), ["mine"])
     }
 
+    /// Or an unrelated episode played later is followed by the collection.
+    func testATitleTheViewerStartsOnItsOwnEndsTheCollection() {
+        let stamp = VividPlaybackHold.shared.viewerStamp()
+        let starts: [(name: String, ends: Bool, start: (AppRouter) -> Void)] = [
+            ("Play elsewhere", true, { $0.presentPlayer(contentId: "episode", viewerStart: stamp) }),
+            ("a download", true, { $0.presentOfflinePlayer(downloadId: "d", contentId: "episode", viewerStart: stamp) }),
+            ("the collection's own Play", false, { $0.presentPlayer(contentId: "0", viewerStart: stamp, keepsCollectionQueue: true) }),
+            ("a pick from the queue", false, { $0.presentPlayer(contentId: "1", queueEntryID: UUID(), viewerStart: stamp) }),
+            ("a title nobody here started", false, { $0.presentPlayer(contentId: "group") }),
+        ]
+        for (name, ends, start) in starts {
+            let queue = PlaybackQueue { .init(server: "s", profile: "p", account: "a") }
+            queue.add(.init(contentId: "mine", title: "Mine"), next: false)
+            CollectionPlay.enqueue(["1", "2"].map { .init(contentId: $0, title: $0) }, in: queue)
+            start(AppRouter())
+            XCTAssertEqual(queue.entries.map(\.contentId), ends ? ["mine"] : ["1", "2", "mine"], name)
+        }
+    }
+
     /// A title put in a playlist twice plays twice; a collection's own pages
     /// can repeat one by accident, which doesn't.
     func testOnlyAPlaylistKeepsItsRepeats() async throws {

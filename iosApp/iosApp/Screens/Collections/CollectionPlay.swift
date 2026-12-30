@@ -56,9 +56,11 @@ final class CollectionPlay {
     private(set) var isPreparing = false
     var failure: Failure?
     @ObservationIgnored private var task: Task<Void, Never>?
-    /// What the last Play put in the queue, so another Play takes out what's
-    /// left of it. Titles the viewer queued stay, after the new ones.
+    /// What the last Play put in the queue, so another Play, or a title the
+    /// viewer starts on its own, takes out what's left of it. Titles the
+    /// viewer queued stay.
     @ObservationIgnored private static var queued: [UUID] = []
+    @ObservationIgnored private static weak var filledQueue: PlaybackQueue?
 
     func press(router: AppRouter, titles: @escaping @MainActor () async throws -> [BrowseItem]) {
         guard !isPreparing else { return }
@@ -100,7 +102,7 @@ final class CollectionPlay {
                 if usesQueue { Self.enqueue(playableNow, in: .shared) }
                 router.presentPlayer(
                     contentId: first.title.contentId, posterURL: ordered[first.index].posterUrl,
-                    backdropURL: ordered[first.index].backdropUrl, viewerStart: start
+                    backdropURL: ordered[first.index].backdropUrl, viewerStart: start, keepsCollectionQueue: true
                 )
                 guard usesQueue, ready.count < following.count, let player = router.presentedPlayer?.id else { return }
                 let rest = Array(following.dropFirst(ready.count))
@@ -199,6 +201,7 @@ final class CollectionPlay {
         let entries = titles.map(\.queueEntry)
         for entry in entries { queue.add(entry, next: false) }
         queued += entries.map(\.id)
+        filledQueue = queue
         guard place < before.count, queue.entries.count > before.count else { return }
         queue.move(fromOffsets: IndexSet(before.count..<queue.entries.count), toOffset: place)
     }
@@ -208,6 +211,13 @@ final class CollectionPlay {
     static func removeLeftovers(from queue: PlaybackQueue) {
         for id in queued.reversed() { queue.remove(id) }
         queued = []
+    }
+
+    /// The viewer started a title outside the collection.
+    static func leaveCollection() {
+        guard let filledQueue else { return }
+        removeLeftovers(from: filledQueue)
+        Self.filledQueue = nil
     }
 
     // MARK: Titles

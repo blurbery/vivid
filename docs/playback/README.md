@@ -130,6 +130,7 @@ Each series adds its next episode, and the queue stops before a twenty-first ser
 A title listed twice in a playlist plays twice.
 With everything watched it starts from the first title.
 Play on another collection takes out what the last one left; titles you queued stay, after the new ones.
+Starting any other title with ordinary Play takes them out too, so an episode is followed by its own next one.
 Next Up leaves queued titles alone during a hold.
 A new queue pick can end the hold, but a pick made before a later hold began stays in the queue if the sheet was still closing in the player.
 If you switch versions before adding a title to the queue, your audio choice carries over only when exactly one track matches its language and title.
@@ -144,7 +145,7 @@ Choose View Queue there, or open Queue from More in the mobile player or the Que
 On iPhone and iPad, use Edit to drag titles into order or swipe to remove one.
 On Apple TV, select a title and choose Move Up, Move Down or Remove.
 Play Now starts that selection and leaves the others in order.
-Starting a title with ordinary Play leaves the queue intact.
+Starting a title with ordinary Play leaves the titles you queued intact.
 
 Next Up offers queued titles before the following episode and follows the usual autoplay and sleep timer settings.
 When the queue is empty, the normal Next Up rules apply to the current title.

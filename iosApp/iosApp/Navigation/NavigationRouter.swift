@@ -563,6 +563,11 @@ final class AppRouter {
     /// The default, nil, is a title nobody at this device asked for. While
     /// playback is held for a call or lost headphones, only a title asked for
     /// after the hold began starts playing; any other opens paused.
+    ///
+    /// A title the viewer starts on its own takes what's left of the last
+    /// collection out of the queue, or that would play next instead of the
+    /// title's own next episode. `keepsCollectionQueue` is for that
+    /// collection's Play itself.
     @MainActor
     func presentPlayer(
         contentId: String,
@@ -581,7 +586,8 @@ final class AppRouter {
         posterURL: String? = nil,
         backdropURL: String? = nil,
         viewerStart: ViewerStartStamp? = nil,
-        downloadStandIn: DownloadStandIn? = nil
+        downloadStandIn: DownloadStandIn? = nil,
+        keepsCollectionQueue: Bool = false
     ) {
         DiagTrace.breadcrumb(
             .essential, category: .focus, tag: "Navigation", message: "player presented",
@@ -589,6 +595,7 @@ final class AppRouter {
         )
         // Any player ends a start still waiting for its downloads.
         (appRouter ?? self).newestDownloadStart = nil
+        if viewerStart != nil, queueEntryID == nil, !keepsCollectionQueue { CollectionPlay.leaveCollection() }
         presentedPlayer = PlayerPresentation(
             queueEntryID: queueEntryID,
             contentId: contentId,
@@ -628,6 +635,7 @@ final class AppRouter {
             attrs: ["target": .string("offlinePlayer"), "action": .string("present")]
         )
         (appRouter ?? self).newestDownloadStart = nil
+        if viewerStart != nil { CollectionPlay.leaveCollection() }
         presentedPlayer = PlayerPresentation(
             contentId: contentId,
             fileId: nil,
