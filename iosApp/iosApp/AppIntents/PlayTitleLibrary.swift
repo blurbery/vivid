@@ -128,76 +128,73 @@ actor PlayTitleLibrary {
 
     /// The titles a whole request means, which Siri can pass on as it was
     /// said ("Play Severance in Vivid"), or those of one kind. A title named
-    /// exactly comes before part of one, and words that aren't in a title or
-    /// around one mean the library doesn't have it: "Alien" is no answer to
-    /// "Play Alien Romulus". One question reads one viewer's library.
+    /// exactly comes before part of one. What's left once the request is taken
+    /// off is the title asked for, so "Alien" is no answer to "Play Alien
+    /// Romulus". One question reads one viewer's library.
     func titles(asked text: String, kind: LibrarySpotlightEntry.Kind? = nil) async -> [Title] {
-        let bare = Self.withoutRequest(text)
+        let readings = Self.readings(of: text)
         return await answer { library in
-            let order = library.order.filter { kind == nil || LibrarySpotlightEntry.Kind(libraryType: $0.type) == kind }
-            let types = kind.map { _ in Set(order.map(\.type)) }
-            let found = [text, bare].map { library.index.search($0, types: types, limit: 50) }
+            let types = kind.map { kind in
+                Set(library.order.map(\.type).filter { LibrarySpotlightEntry.Kind(libraryType: $0) == kind })
+            }
+            let found = readings.map { library.index.search($0, types: types, limit: 50) }
             func first(_ accepts: (LibrarySearchIndex.Match) -> Bool) -> [StudioLibraryDatabase.SearchTitle]? {
                 found.map { $0.filter(accepts) }.first { !$0.isEmpty }
                     .map { $0.prefix(Self.matchLimit).compactMap { library.titles[$0.contentId] } }
             }
             if let exact = first({ $0.tier == .exact }) { return exact }
-            let within = Self.named(in: text, order)
-            if !within.isEmpty { return Array(within.prefix(Self.matchLimit)) }
             // "Something" isn't the start of Something Wild.
-            guard !Self.namesNothing(bare) else { return [] }
+            guard !readings.contains(where: Self.namesNothing) else { return [] }
             return first(\.isStrong) ?? first { $0.tier == .typo } ?? []
         }
     }
 
-    /// The longest titles in a request whose other words only ask for it.
-    private static func named(in text: String, _ titles: [StudioLibraryDatabase.SearchTitle]) -> [StudioLibraryDatabase.SearchTitle] {
-        let said = spoken(text)
-        var best: (length: Int, titles: [StudioLibraryDatabase.SearchTitle]) = (1, [])
-        for title in titles {
-            let name = spoken(title.title)
-            guard name.count > 2, name.count >= best.length, let range = said.range(of: name),
-                  !onlyAsks(name), onlyAsks(said[..<range.lowerBound]), onlyAsks(said[range.upperBound...]) else { continue }
-            if name.count > best.length { best = (name.count, []) }
-            best.titles.append(title)
+    /// A request as said, then with more and more of what only asks for a
+    /// title taken off its ends, in Vivid's languages that put spaces between
+    /// words. The fuller ones come first, as any of it can belong to a title:
+    /// The Show Must Go On, Play Misty for Me.
+    static func readings(of text: String) -> [String] {
+        let said = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".,!?")))
+        let title = said.replacing(opening, with: "")
+        let starts = [said, title, title.replacing(kindOfTitle, with: "")]
+        let readings = starts.flatMap { start in
+            let bare = start.replacing(manners, with: "")
+            let title = bare.replacing(inVivid, with: "")
+            return [start, bare, title, title.replacing(manners, with: "")]
         }
-        return best.titles
+        return readings.reduce(into: []) { if !$1.isEmpty, !$0.contains($1) { $0.append($1) } }
     }
 
-    private static func onlyAsks(_ words: some StringProtocol) -> Bool {
-        words.split(separator: " ").allSatisfy { requestWords.contains(String($0)) }
+    private nonisolated(unsafe) static let opening = #/
+        ^(?:hey\s+siri,?\s+)?(?:
+        (?:(?:(?:can|could|would)\s+you|i\s+want\s+to|i'd\s+like\s+to|peux-?\s*tu|tu\s+peux|je\s+veux|kannst\s+du|ich\s+mochte|puedes|quiero|kun\s+je|ik\s+wil)\s+)?
+        (?:(?:please|bitte)\s+)?
+        (?:play|watch|start|put\s+on|lis|lire|lance|lancer|joue|jouer|mets|mettre|regarder|spiele?|starte|schaue?
+            |reproduce|reproducir|pon|poner|ver|speel|bekijk|kijk)
+        |(?:kannst\s+du|ich\s+mochte|kun\s+je|ik\s+wil)(?:\s+(?:bitte|alsjeblieft))?
+        )\s+
+        /#
+    private nonisolated(unsafe) static let kindOfTitle = #/
+        ^(?:the|le|la|den|der|die|das|el|de|het)\s+(?:movie|film|tv\s+show|tv\s+series|show|series?|pelicula)\s+
+        /#
+    private nonisolated(unsafe) static let inVivid = #/
+        \s+(?:in|on|with|using|dans|sur|avec|auf|mit|en|con|op|met)\s+vivid$
+        /#
+    private nonisolated(unsafe) static let manners = #/
+        (?:,?\s+(?:please|for\s+me|s'il\s+(?:te|vous)\s+plait|bitte|por\s+favor|alsjeblieft|ab|af|abspielen|spielen|afspelen))+$
+        /#
+
+    /// Whether the words ask for no title in particular ("something", "a movie").
+    private static func namesNothing(_ words: String) -> Bool {
+        words.split(whereSeparator: \.isWhitespace).allSatisfy { vague.contains(String($0)) }
     }
 
-    /// The words around a title in Vivid's languages that put spaces between
-    /// them, as `spoken` writes them.
-    private static let requestWords = Set("""
-        a an can could film for hey i in me movie my now of on open please play put series show siri start the to tv us using \
-        vivid want watch with would you like \
-        avec dans de en et film joue jouer je la lance le les lire lis mets mettre moi peux plait regarder s il serie sur te tu veux voir vous \
-        ab an auf bitte das den der die du kannst mir mit schaue sehen spiel spiele starte von \
-        con el favor los pelicula pon poner por puedes quiero reproduce reproducir ver \
-        af alsjeblieft bekijk het kijk kun met naar op speel wil
-        """.split(whereSeparator: \.isWhitespace).map(String.init))
-
-    /// Whether a request, without its "Play", asks for no title in particular.
-    private static func namesNothing(_ text: String) -> Bool {
-        let words = spoken(text).split(separator: " ").map(String.init)
-        let vague: Set<String> = ["something", "anything", "some", "any", "else", "new", "good", "movies", "films", "shows", "video", "videos"]
-        return words.allSatisfy { vague.contains($0) || requestWords.contains($0) }
-    }
-
-    private static func withoutRequest(_ text: String) -> String {
-        text.replacing(#/^\s*(?:(?:can|could)\s+you\s+)?(?:please\s+)?(?:play|watch|start|put on)\s+(?:the\s+(?:movie|film|tv show|show|series)\s+)?/#.ignoresCase(), with: "")
-            .replacing(#/\s+(?:in|on|with|using)\s+vivid[\s.!?]*$/#.ignoresCase(), with: "")
-    }
-
-    /// Words without case, accents or punctuation, each with a space before
-    /// it and one at the end, so only whole words match.
-    private static func spoken(_ text: String) -> String {
-        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        let words = folded.components(separatedBy: CharacterSet.alphanumerics.inverted)
-        return " " + words.filter { !$0.isEmpty }.joined(separator: " ") + " "
-    }
+    private static let vague = Set("""
+        play watch start something anything some any else new good a an the to movie movies film films tv show shows series video videos \
+        quelque chose un une serie etwas irgendwas ein eine einen algo una pelicula iets een
+        """.split(separator: " ").map(String.init))
 
     func suggestions() async -> [Title] {
         guard let target = await source.target(), await source.suggests(target) else { return [] }

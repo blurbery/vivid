@@ -52,16 +52,19 @@ final class PlayTitleTests: XCTestCase {
             Row(contentId: "sam", type: "movie", title: "Play It Again, Sam", year: 1972),
             Row(contentId: "wild", type: "movie", title: "Something Wild", year: 1986),
             Row(contentId: "alien", type: "movie", title: "Alien", year: 1979),
+            Row(contentId: "see", type: "series", title: "See", year: 2019),
             Row(contentId: "you", type: "series", title: "You", year: 2018),
             Row(contentId: "movie-43", type: "movie", title: "Movie 43", year: 2013),
         ])
         for (words, ids) in [
             ("Play Severance in Vivid", ["sev"]), ("play the movie Up on Vivid", ["up"]), ("Watch dune part two", ["dune-2"]),
             ("Spiele Severance in Vivid", ["sev"]), ("Lire Amelie dans Vivid", ["amelie"]), ("Dune", ["dune-84", "dune-21"]),
-            ("Can you play Dune: Part Two for me", ["dune-2"]),
+            ("Can you play Dune: Part Two for me", ["dune-2"]), ("Kannst du bitte Severance in Vivid abspielen?", ["sev"]),
+            ("Peux-tu lancer la série Severance sur Vivid, s’il te plaît ?", ["sev"]), ("Play the show You on Vivid please", ["you"]),
             ("Play Severence in Vivid", ["sev"]), ("Play It", ["it"]), ("Can you play You in Vivid", ["you"]),
-            // Not "In", "Alien" or Something Wild, which weren't asked for.
+            // Not "In", "Alien", "See" or Something Wild, which weren't asked for.
             ("Speel Oppenheimer in Vivid", []), ("Play Alien Romulus in Vivid", []), ("play in Vivid", []),
+            ("Play Now You See Me in Vivid", []), ("Play See in Vivid", ["see"]),
             ("play something", []), ("Play a movie in Vivid", []), ("", []),
         ] {
             let found = await library.titles(asked: words)
