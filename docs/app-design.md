@@ -901,7 +901,8 @@ With two or more failed downloads, Needs Attention offers Retry All where In Pro
 Retry All does what each row's own Retry does, once each, so the queue starts them oldest first, a few at a time, under Download over Wi-Fi Only and each series' storage limit.
 
 Download settings stay on the device.
-Settings > Downloads starts with Download over Wi-Fi Only.
+Settings > Downloads starts with Download over Wi-Fi Only, whose footer says it also waits on a Personal Hotspot and on Wi-Fi in Low Data Mode.
+On Emby and Jellyfin, the Monitor Series sheet also offers Quality when the server can make smaller copies.
 New Series Downloads sets the defaults for future series, including Delete Watched Episodes and Storage Limit.
 Emby and Jellyfin also offer Episodes to Keep.
 Under Clean-Up, Keep Watched Downloads controls whether the Downloads tab suggests removing finished items.

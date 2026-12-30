@@ -132,6 +132,38 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     var lastError: String? = nil
     var retryCount: Int = 0
     var taskIdentifier: Int? = nil
+    /// The person chose Use Mobile Data for this download, whatever Download
+    /// over Wi-Fi Only says. Cleared once it finishes.
+    var usesMobileData: Bool? = nil
+    /// The transfer was handed over for Wi-Fi only. Nil before one is, and for
+    /// one an earlier version started.
+    var isWiFiOnlyTransfer: Bool? = nil
+    /// Waits to be handed over again, and keeps the place it had under its
+    /// series' storage limit. Cleared once it is.
+    var keepsPlace: Bool? = nil
+
+    /// The transfer is with the system, which holds it because it may only
+    /// use Wi-Fi and the device is on mobile data.
+    func waitsForWiFi(isOnMobileData: Bool, isMoving: Bool, wifiOnly: Bool) -> Bool {
+        guard isOnMobileData, !isMoving, localStatus == .downloading, taskIdentifier != nil else { return false }
+        return isWiFiOnlyTransfer ?? (wifiOnly && usesMobileData != true)
+    }
+
+    /// Counts towards its series' storage limit.
+    var hasPlaceInSeries: Bool {
+        switch localStatus {
+        case .completed, .downloading, .fetchingAssets, .paused: true
+        case .queued: keepsPlace == true
+        default: false
+        }
+    }
+
+    /// The transfer's network choices end with it.
+    mutating func forgetNetworkChoice() {
+        usesMobileData = nil
+        isWiFiOnlyTransfer = nil
+        keepsPlace = nil
+    }
 
     var isPlayableOffline: Bool {
         (localStatus == .completed || localStatus == .revoked) && mediaFilename != nil
@@ -292,6 +324,9 @@ struct MonitoredSeries: Codable, Identifiable, Hashable, Sendable {
     /// How many unwatched episodes the device rule keeps downloaded. Nil on
     /// Silo's subscriptions.
     var keepUnwatched: Int? = nil
+    /// The `DownloadFormat` a device rule downloads. Nil is Original, which is
+    /// also what an earlier version takes a rule for.
+    var quality: String? = nil
 
     /// The rule as the Downloads tab names it.
     var ruleTitle: String {
@@ -413,6 +448,9 @@ struct DownloadStoreFile: Codable, Sendable {
     var progressBootstrap: DownloadEngine.SnapshotStage?
     var pendingServerDeletes: [String]?
     var waitingDownloads: [WaitingDownload]? = nil
+    /// The server took viewing sent after an outage, and what it has now
+    /// hasn't been read back.
+    var owesPlaces: Bool? = nil
 
     /// Keep the rows so reconciliation cannot rediscover them as new
     /// downloads. Only an explicit resume should start them again.
@@ -434,6 +472,8 @@ struct DownloadStoreFile: Codable, Sendable {
         record.localStatus = .queued
         record.retryCount = 0
         record.lastError = nil
+        // Another episode can have had the room since it failed.
+        record.keepsPlace = nil
         records[id] = record
         return true
     }
@@ -464,7 +504,7 @@ struct DownloadStoreFile: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case version, records, subscriptions, capability, capabilityFetchedAt, progressQueue, progressCursor
-        case localProgress, progressBootstrap, pendingServerDeletes, waitingDownloads
+        case localProgress, progressBootstrap, pendingServerDeletes, waitingDownloads, owesPlaces
     }
 
     static let empty = DownloadStoreFile(
@@ -500,6 +540,7 @@ extension DownloadStoreFile {
         progressBootstrap = try container.decodeIfPresent(DownloadEngine.SnapshotStage.self, forKey: .progressBootstrap)
         pendingServerDeletes = try container.decodeIfPresent([String].self, forKey: .pendingServerDeletes)
         waitingDownloads = try container.decodeIfPresent([WaitingDownload].self, forKey: .waitingDownloads)
+        owesPlaces = try container.decodeIfPresent(Bool.self, forKey: .owesPlaces)
     }
 }
 

@@ -167,6 +167,8 @@ targets:
       - path: Tests/DownloadStateRecoveryTests.swift
       - path: Tests/DownloadTransferRecoveryTests.swift
       - path: Tests/DownloadMissingFileTests.swift
+      # Viewing queued offline, sent once the connection is back.
+      - path: Tests/ProgressAfterOutageTests.swift
       - path: Tests/SiloHistoryPullTests.swift
       # Telling Silo, Emby and Jellyfin apart from a server's public reply.
       - path: Tests/ServerTypeDetectionTests.swift

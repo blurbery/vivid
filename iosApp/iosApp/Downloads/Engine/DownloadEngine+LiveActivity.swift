@@ -24,7 +24,9 @@ final class DownloadLiveActivityController {
     /// `active` is newest registration first. Every record belongs to one
     /// profile, and `hidesTitles` says whether that profile's are kept off
     /// the lock screen; it is asked only while something is active.
-    func sync(active: [DownloadRecord], completedIds: Set<String>, totalRate: Double, hidesTitles: () -> Bool) {
+    /// `waitingForWiFi` holds the ids of those Download over Wi-Fi Only holds.
+    func sync(active: [DownloadRecord], completedIds: Set<String>, waitingForWiFi: Set<String>, totalRate: Double,
+              hidesTitles: () -> Bool) {
         adoptLeftoverActivities()
         finished.formUnion(seen.intersection(completedIds))
         seen.formUnion(active.map(\.id))
@@ -32,8 +34,8 @@ final class DownloadLiveActivityController {
             finish()
             return
         }
-        let state = Self.state(active: active, finishedCount: finished.count, totalRate: totalRate,
-                               hidesTitles: hidesTitles())
+        let state = Self.state(active: active, finishedCount: finished.count, waitingForWiFi: waitingForWiFi,
+                               totalRate: totalRate, hidesTitles: hidesTitles())
         if let lastState, state != lastState, Self.progressOnly(from: lastState, to: state),
            ContinuousClock.now < nextProgress {
             pending = state
@@ -53,6 +55,7 @@ final class DownloadLiveActivityController {
                                          to new: DownloadActivityAttributes.ContentState) -> Bool {
         old.phase == new.phase && old.title == new.title && old.subtitle == new.subtitle
             && old.completedCount == new.completedCount && old.totalCount == new.totalCount
+            && old.waitsForWiFi == new.waitsForWiFi
     }
 
     private func cancelPending() {
@@ -134,8 +137,8 @@ final class DownloadLiveActivityController {
 
     // MARK: Content
 
-    static func state(active: [DownloadRecord], finishedCount: Int, totalRate: Double,
-                      hidesTitles: Bool) -> DownloadActivityAttributes.ContentState {
+    static func state(active: [DownloadRecord], finishedCount: Int, waitingForWiFi: Set<String> = [],
+                      totalRate: Double, hidesTitles: Bool) -> DownloadActivityAttributes.ContentState {
         let oldestFirst = Array(active.reversed())
         let moving: (DownloadRecord) -> Bool = { $0.localStatus == .downloading || $0.localStatus == .fetchingAssets }
         let headline = oldestFirst.first(where: moving) ?? oldestFirst[0]
@@ -153,6 +156,9 @@ final class DownloadLiveActivityController {
         } else {
             phase = .preparing
         }
+        // Only while nothing else is on the move.
+        let waits = phase == .downloading
+            && active.filter(moving).allSatisfy { waitingForWiFi.contains($0.id) }
         let name = hidesTitles ? nil : headline.title ?? headline.seriesTitle
         let title = name ?? String(
             localized: "\(active.count) downloads",
@@ -178,7 +184,8 @@ final class DownloadLiveActivityController {
             totalCount: total,
             bytesPerSecond: phase == .downloading && totalRate > 0 ? totalRate : nil,
             estimateStart: range?.lowerBound,
-            estimatedEnd: range?.upperBound
+            estimatedEnd: range?.upperBound,
+            waitsForWiFi: waits ? true : nil
         )
     }
 

@@ -29,6 +29,9 @@ struct DownloadActivityAttributes: ActivityAttributes {
         /// widget can animate from where it is now.
         var estimateStart: Date?
         var estimatedEnd: Date?
+        /// Every download is held by Download over Wi-Fi Only. Optional, so an
+        /// activity from an earlier build still reads.
+        var waitsForWiFi: Bool?
 
         /// The range the widget animates along. Only while downloading, and
         /// only while the finish is still ahead.

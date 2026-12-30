@@ -688,7 +688,7 @@ See [After a media services reset](../cores/player-engine.md#after-a-media-servi
 Settings > Playback > Mobile Data on iPhone and iPad picks the quality for titles started on mobile data.
 It offers Same as Wi-Fi, which is the default and follows Quality, and Quality's five choices.
 Every cellular connection counts, including 5G with Allow More Data on 5G turned on, which [iOS otherwise treats like Wi-Fi](https://developer.apple.com/videos/play/wwdc2021/10103/).
-So does a Personal Hotspot, because it uses another device's allowance.
+So does a Personal Hotspot, because it uses another device's allowance, and any network with Low Data Mode on, Wi-Fi included.
 The choice stands in for the saved quality and bitrate ceiling in the request each server already gets, so it works the same on Silo, Emby and Jellyfin and also picks between a title's versions.
 Vivid doesn't use Silo's `metered` field, which Silo ignores.
 
@@ -782,10 +782,14 @@ Emby and Jellyfin subtitle files keep the server's stream index, so a track has 
 Downloads, their artwork and subtitle files remain local to that device and do not sync through the iCloud account vault.
 Downloads belong to the server and profile that made them.
 When the profile changes, Vivid loads that profile's downloads before it shows them, the Used total or Remove All Downloads, and Remove All Downloads removes nothing when the active server or profile isn't the one its confirmation was shown for.
-A paused or retried download continues from where it stopped only when the request it was started with still fits Download over Wi-Fi only.
+Download over Wi-Fi Only keeps a new transfer off cellular, Personal Hotspots and any network with Low Data Mode on.
+A download it holds says "Waiting for Wi-Fi", and its hold menu offers Use Mobile Data for that download alone, which lasts until it finishes, is deleted or the server replaces its file.
+A paused or retried download continues from where it stopped only when the request it was started with still fits the setting.
 One started with mobile data allowed starts again from the beginning once the setting is on.
-One started on Wi-Fi only keeps to Wi-Fi for as long as it continues from where it stopped, and a download that starts again from the beginning follows the setting at that moment.
-Each request follows the Download over Wi-Fi only setting of the profile that is active when it is handed over.
+One started on Wi-Fi only by an earlier version continues from where it stopped, and until it finishes it can still use a Personal Hotspot or a network in Low Data Mode, as that version allowed.
+Turning the setting off starts the downloads waiting for Wi-Fi that have received nothing, and each keeps the place it had under its series' storage limit.
+One that has part of its file keeps to Wi-Fi for as long as it continues from where it stopped, and choosing Use Mobile Data for it asks before discarding that part.
+Each request follows the setting of the profile that is active when it is handed over.
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.
