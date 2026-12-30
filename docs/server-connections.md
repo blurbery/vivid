@@ -1294,8 +1294,10 @@ A choice longer than 1 KB stays on its device.
 Deleting a saved profile clears its choices from the record, and nothing older comes back if the profile signs in again; choices made since the deletion stay.
 That works for a deletion made by an earlier version too, because it's read from the saved accounts, unless the profile was also signed in to again before a device on this version synced.
 A deletion waits on the device until a save of this record has used it.
-It counts only for the iCloud account it was made in: if the account has changed since this device last synced choices, one made here that the new account hasn't heard of is left out.
-Until this device has synced choices once, it has no earlier account to compare, so such a deletion counts for the first one it syncs with.
+Vivid compares the iCloud account with the one this device last synced choices with, and if they differ, a deletion made here that the new account hasn't heard of is left out.
+Vivid can't ask iCloud whose account it is while offline, so there are two cases it can't tell apart.
+Until this device has synced choices once, a deletion counts for the first account it syncs with.
+If the device was moved to another iCloud account and back, and Vivid never synced choices in between, a deletion made in the other account counts for this one, where it can clear older choices if the profile is signed in to again before the next sync.
 On another device that still has the profile, its older series choices go when it next syncs and its spoiler options stay as they are.
 Two saved profiles for the same viewer on one server share the spoiler options, which stay until both are deleted.
 What's left of a deleted profile's choices is when it was deleted, under a one-way hash of its server and user.
