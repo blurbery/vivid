@@ -107,7 +107,10 @@ struct MobileDetailPage: View {
                     Text("You're offline. Connect to a network to stream, or play a downloaded title.")
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .titlePagesShouldRefresh)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .titlePagesShouldRefresh)) { notification in
+                // An Undo names its title, which can be an episode of this
+                // one. An answer already on its way can still have the mark.
+                if notification.object != nil { session.refreshesOnceLoaded = true }
                 refreshAfterReturn()
             }
             .onAppear { isShowing = true }

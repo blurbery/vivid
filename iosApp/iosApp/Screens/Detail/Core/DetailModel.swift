@@ -32,6 +32,15 @@ struct ItemDetailRequests: Sendable {
     /// A season's episodes no library has a file for, aired or not. Empty
     /// on servers that don't list them and when the read fails.
     var unavailableEpisodes: @Sendable (_ seasonId: String) async -> [EpisodeListItem] = { _ in [] }
+    /// When a series' episodes were last watched, for `SeriesCarryOn`. Nil
+    /// without an answer.
+    var watchDates: @Sendable (_ seriesId: String) async -> [SeriesCarryOn.Watch]? = { _ in nil }
+    /// Silo's season lists leave out an episode with no file.
+    var listsLeaveEpisodesOut: @MainActor @Sendable () -> Bool = { false }
+    /// False while there's no use asking for those: offline, or left alone.
+    var mayAskForDates: @MainActor @Sendable () -> Bool = { true }
+    /// The episodes a season's list leaves out, for `SeriesCarryOn`.
+    var missingEpisodes: @MainActor @Sendable (_ scope: String?) -> SeriesCarryOn.Unavailable = { _ in { _ in [] } }
     /// Warms Silo's direct connection when a page opens.
     var noteIntentToPlay: @Sendable () -> Void
 
@@ -47,10 +56,17 @@ struct ItemDetailRequests: Sendable {
         guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.profileId != nil else {
             throw HTTPError.requestIdentityChanged
         }
-        try await VividAPI.shared.setWatched(contentId: target.contentId, played: played, expectedAuth: auth)
-        await CardWatchedMark.updateDownload(target, played: played, auth: auth)
+        // In turn with a card's marks, so an Undo still being sent can't put
+        // the old place back over this one.
+        try await CardWatchedMark.ordered(contentId: target.contentId) {
+            try await VividAPI.shared.setWatched(contentId: target.contentId, played: played, expectedAuth: auth)
+            if !played, let show = target.seriesId { NextUpReturns.shared.viewerUnwatched(show: show, auth: auth) }
+            await CardWatchedMark.updateDownload(target, played: played, auth: auth)
+        }
         #else
-        try await VividAPI.shared.setWatched(contentId: target.contentId, played: played)
+        let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
+        try await VividAPI.shared.setWatched(contentId: target.contentId, played: played, expectedAuth: auth)
+        if !played, let show = target.seriesId { NextUpReturns.shared.viewerUnwatched(show: show, auth: auth) }
         #endif
     }
 
@@ -94,6 +110,10 @@ struct ItemDetailRequests: Sendable {
             guard let list = await SiloMissingEpisodes.shared.seasonList() else { return [] }
             return await list(seasonId)
         },
+        watchDates: { await SeriesWatchDates.recent(seriesId: $0) },
+        listsLeaveEpisodesOut: { MediaServerProvider.active == .silo },
+        mayAskForDates: { ConnectionMonitor.shared.isServerReachable && SeriesWatchDates.mayAnswer() },
+        missingEpisodes: { SeriesCarryOn.siloUnavailable(in: $0) },
         noteIntentToPlay: { SiloDirectConnection.shared.noteIntentToPlay() }
     )
 }
@@ -156,6 +176,19 @@ class ItemDetailViewModel {
     /// The season a Continue Watching card opened on, until the page has
     /// loaded it or the person picks another.
     @ObservationIgnored var initialResumeSeasonNumber: Int?
+    /// The episode a series' Play carries on with, by when its episodes were
+    /// watched. Nil leaves the first in progress, else the first unwatched.
+    var carryOn: SeriesCarryOn?
+    /// The page is opening and Play may still wait for the dates
+    /// (`isChoosingEpisode`).
+    var isSettlingPlay = false
+    @ObservationIgnored var settling: Task<Void, Never>?
+    @ObservationIgnored var dates: WatchDatesRequest?
+    /// The season the page opened on because of the dates.
+    @ObservationIgnored var carriedSeason: Int?
+    /// Set once Shuffle has started from the page: the episodes it plays say
+    /// nothing about where the viewer is up to, so Play stays as it was.
+    @ObservationIgnored var keepsCarryOn = false
     /// Set by the page on Jellyfin with a resume context, so that season's
     /// episode page is centred on the resume episode.
     @ObservationIgnored var jellyfinResumeEpisode: (contentId: String, seasonNumber: Int?)?
@@ -394,6 +427,38 @@ class ItemDetailViewModel {
         hydrateFromCache(contentId: contentId)
         let turn = takePublishTurn()
 
+        // The dates are asked for as soon as this is known to be a series,
+        // so Play seldom has to wait for them.
+        let goesByDates = resumeSeason == nil && !preserveSeasonSelection
+        #if os(iOS)
+        // A page that reloads has named its episode.
+        let isOpening = goesByDates && episodes.isEmpty
+        #else
+        let isOpening = goesByDates
+        #endif
+        if isOpening {
+            isSettlingPlay = true
+            carriedSeason = nil
+        }
+        if goesByDates {
+            dates = nil
+            if detail?.type == "series", detail?.contentId == contentId { askForDates(seriesId: contentId) }
+        }
+        #if os(tvOS)
+        // A page painted from kept data had Play ready, so it's never held up
+        // longer than the dates may take, whatever else is slow.
+        let holdLimit = isOpening && datesCouldChoose ? Task {
+            guard (try? await Task.sleep(for: SeriesWatchDates.longest)) != nil else { return }
+            isSettlingPlay = false
+        } : nil
+        #endif
+        defer {
+            #if os(tvOS)
+            holdLimit?.cancel()
+            #endif
+            if publishTurn == turn { isSettlingPlay = false }
+        }
+
         // Work that runs alongside the catalogue request. Leaving this scope
         // for any reason cancels whatever is still running and waits for it.
         async let structureLoaded = continueWatchingPiece(contentId: contentId, seasonNumber: resumeSeason, turn: turn)
@@ -481,6 +546,7 @@ class ItemDetailViewModel {
             ResponseCache.shared.set(UserItemState(isFavorite: favorite, inWatchlist: watchlist),
                                      for: CacheKey.itemUserState(contentId))
         }
+        await finishSettlingPlay()
     }
 
     private func continueWatchingPiece(contentId: String, seasonNumber: Int?, turn: Int) async -> Bool {

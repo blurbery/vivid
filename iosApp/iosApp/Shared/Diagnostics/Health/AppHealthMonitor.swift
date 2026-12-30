@@ -16,6 +16,13 @@ enum AppHealthMonitor {
         var previousExit: PreviousExit?
         var armedAt: Date?
         var hangInProgressMs: Int?
+        /// Counts long hangs, so a stack worked out late isn't put on the
+        /// next one.
+        var hangNumber = 0
+        var freeze: AppHealthFreeze?
+        /// Changes whenever the marker's armed state or hang does, so a
+        /// writer can tell that what it just wrote is out of date.
+        var markerRevision = 0
         // Reports recorded this session, against their caps.
         var watchdogReports = 0
         var playbackFailureReports = 0
@@ -61,10 +68,16 @@ enum AppHealthMonitor {
 
     private static let state = OSAllocatedUnfairLock(initialState: State())
     private static let storeQueue = DispatchQueue(label: "com.blurbery.vivid.health.store", qos: .utility)
+    /// Looks up a stack while the main thread is still stuck. On its own
+    /// queue because the lookup can wait on a lock the main thread holds.
+    private static let freezeQueue = DispatchQueue(label: "com.blurbery.vivid.health.freeze", qos: .utility)
     private static let memorySampler = OSAllocatedUnfairLock<DispatchSourceTimer?>(initialState: nil)
     private static let watchdog = MainThreadWatchdog(
         onStall: { stalledMs in AppHealthMonitor.mainThreadStalled(ms: stalledMs) },
-        onRecovered: { durationMs in AppHealthMonitor.mainThreadRecovered(durationMs: durationMs) }
+        onStallSampled: { samples in AppHealthMonitor.mainThreadStallSampled(samples) },
+        onRecovered: { durationMs, samples in
+            AppHealthMonitor.mainThreadRecovered(durationMs: durationMs, samples: samples)
+        }
     )
 
     // MARK: - Lifecycle
@@ -188,6 +201,7 @@ enum AppHealthMonitor {
             if !state.armed {
                 state.armed = true
                 state.armedAt = Date()
+                state.markerRevision += 1
             }
             // Breakpoints stop the main thread, so a debugger session would
             // report every pause as a hang.
@@ -207,6 +221,8 @@ enum AppHealthMonitor {
             $0.armed = false
             $0.armedAt = nil
             $0.hangInProgressMs = nil
+            $0.freeze = nil
+            $0.markerRevision += 1
         }
         store?.removeObject(forKey: markerKey)
         AppHealthCrashCapture.processSurvived()
@@ -478,14 +494,41 @@ enum AppHealthMonitor {
     // MARK: - Watchdog
 
     private static func mainThreadStalled(ms: Int) {
-        state.withLock { $0.hangInProgressMs = ms }
+        state.withLock {
+            $0.hangInProgressMs = ms
+            $0.hangNumber += 1
+            $0.freeze = nil
+            $0.markerRevision += 1
+        }
         writeMarker()
     }
 
-    private static func mainThreadRecovered(durationMs: Int?) {
+    /// Adds where the main thread is to the marker `mainThreadStalled` just
+    /// wrote, in case the app never recovers.
+    private static func mainThreadStallSampled(_ samples: [MainThreadStackSampler.RawSample]) {
+        guard !samples.isEmpty else { return }
+        let hangNumber = state.withLock { $0.hangNumber }
+        let recordedAt = Date()
+        freezeQueue.async {
+            let freeze = AppHealthFreezeBuilder.freeze(
+                from: samples, recordedAt: recordedAt, durationMs: nil, build: AppHealthAppInfo.current.build)
+            // The hang may have ended, or the app left, in the meantime.
+            let isCurrent = state.withLock { state -> Bool in
+                guard state.armed, state.hangInProgressMs != nil, state.hangNumber == hangNumber else { return false }
+                state.freeze = freeze
+                state.markerRevision += 1
+                return true
+            }
+            if isCurrent { writeMarker() }
+        }
+    }
+
+    private static func mainThreadRecovered(durationMs: Int?, samples: [MainThreadStackSampler.RawSample]) {
         let launching = AppHealthContext.snapshot().phase == "launching"
         let shouldReport = state.withLock { state -> Bool in
             state.hangInProgressMs = nil
+            state.freeze = nil
+            state.markerRevision += 1
             guard let durationMs, state.watchdogReports < maxWatchdogReportsPerSession else { return false }
             if launching, durationMs < launchHangThresholdMs { return false }
             state.watchdogReports += 1
@@ -494,16 +537,24 @@ enum AppHealthMonitor {
         writeMarker()
         guard shouldReport, let durationMs else { return }
         let recordedAt = Date()
-        add(AppHealthReport(
-            kind: .hang,
-            source: .watchdog,
-            recordedAt: recordedAt,
-            app: AppHealthAppInfo.current,
-            details: ["duration_ms": .int(durationMs)],
-            context: AppHealthContext.snapshot().attributes,
-            recentEvents: AppHealthTrail.recent(),
-            fingerprintSeed: "\(recordedAt.timeIntervalSince1970)|\(durationMs)"
-        ))
+        let context = AppHealthContext.snapshot().attributes
+        let recentEvents = AppHealthTrail.recent()
+        storeQueue.async {
+            let app = AppHealthAppInfo.current
+            let freeze = AppHealthFreezeBuilder.freeze(
+                from: samples, recordedAt: recordedAt, durationMs: durationMs, build: app.build)
+            AppHealthStore.shared.add(AppHealthReport(
+                kind: .hang,
+                source: .watchdog,
+                recordedAt: recordedAt,
+                app: app,
+                details: ["duration_ms": .int(durationMs)],
+                context: context,
+                recentEvents: recentEvents,
+                freezes: freeze.map { [$0] },
+                fingerprintSeed: "\(recordedAt.timeIntervalSince1970)|\(durationMs)"
+            ))
+        }
         DiagTrace.breadcrumb(
             .essential,
             level: .warning,
@@ -518,20 +569,39 @@ enum AppHealthMonitor {
 
     /// UserDefaults hands the write to the preferences daemon straight away,
     /// so it survives the process being killed moments later.
+    ///
+    /// Several queues write it, and the app can go to the background between
+    /// a writer's read of the state and its write. The marker would then
+    /// outlive a clean exit and read as an unexpected one, so each writer
+    /// checks afterwards and puts right what it wrote. The state's lock can't
+    /// be held across the write instead: observers of the change run on this
+    /// thread and may need it.
     private static func writeMarker() {
-        let current = state.withLock { $0 }
-        guard current.armed, let armedAt = current.armedAt else { return }
-        let marker = AppHealthExitMarker(
-            build: AppHealthAppInfo.current.build,
-            bootTime: current.bootTime,
-            armedAt: armedAt,
-            debuggerAttached: current.debuggerAttached,
-            pid: getpid(),
-            context: AppHealthContext.snapshot(),
-            hangInProgressMs: current.hangInProgressMs
-        )
-        guard let data = try? JSONEncoder().encode(marker) else { return }
-        store?.set(data, forKey: markerKey)
+        var hasWritten = false
+        var revision: Int
+        repeat {
+            let current = state.withLock { $0 }
+            revision = current.markerRevision
+            if current.armed, let armedAt = current.armedAt {
+                let marker = AppHealthExitMarker(
+                    build: AppHealthAppInfo.current.build,
+                    bootTime: current.bootTime,
+                    armedAt: armedAt,
+                    debuggerAttached: current.debuggerAttached,
+                    pid: getpid(),
+                    context: AppHealthContext.snapshot(),
+                    hangInProgressMs: current.hangInProgressMs,
+                    freeze: current.freeze
+                )
+                guard let data = try? JSONEncoder().encode(marker) else { return }
+                store?.set(data, forKey: markerKey)
+                hasWritten = true
+            } else if hasWritten {
+                store?.removeObject(forKey: markerKey)
+            } else {
+                return
+            }
+        } while state.withLock({ $0.markerRevision }) != revision
     }
 }
 #endif

@@ -34,18 +34,31 @@ extension DownloadEngine {
         }
 
         static func makeRule(seriesId: String, seriesTitle: String?, keepUnwatched: Int, deleteWatched: Bool,
-                             maxStorageBytes: Int64) -> MonitoredSeries {
+                             maxStorageBytes: Int64, quality: String? = nil) -> MonitoredSeries {
             MonitoredSeries(
                 id: "device-" + UUID().uuidString, seriesId: seriesId, seriesTitle: seriesTitle,
                 mode: MonitoringRule.nextUnwatched.rawValue, targetSeason: nil, seasonNumbers: nil,
                 deleteWatched: deleteWatched, maxStorageBytes: max(0, maxStorageBytes), active: true,
-                keepUnwatched: max(1, keepUnwatched)
+                keepUnwatched: max(1, keepUnwatched), quality: savedQuality(quality)
             )
         }
 
+        /// How a rule saves its quality: Original as nil.
+        static func savedQuality(_ quality: String?) -> String? {
+            quality == DownloadFormat.original.rawValue ? nil : quality
+        }
+
+        /// The quality a rule asks for now. Nil when the server doesn't offer
+        /// it to this account at the moment: the rule then waits, as asking
+        /// anyway would fetch the much larger original.
+        static func quality(of rule: MonitoredSeries, offered: [String]) -> String? {
+            guard let quality = rule.quality else { return DownloadFormat.original.rawValue }
+            return offered.contains(quality) ? quality : nil
+        }
+
         /// Whether monitoring may ask for downloads now: online, and off an
-        /// expensive network (cellular or a Personal Hotspot) while Download
-        /// over Wi-Fi only is on. Deleting watched episodes needs neither.
+        /// expensive network (cellular, a Personal Hotspot or Low Data Mode)
+        /// while Download over Wi-Fi only is on. Deleting watched episodes needs neither.
         static func networkAllowsDownloads(isOnline: Bool, isExpensive: Bool, wifiOnly: Bool) -> Bool {
             isOnline && !(wifiOnly && isExpensive)
         }
@@ -321,6 +334,7 @@ extension DownloadManager {
     func releasePlaybackHold(owner: ObjectIdentifier) {
         guard playbackHolds.removeValue(forKey: owner) != nil else { return }
         runDeferredRetention()
+        if owesProgressAfterPlayback { connectionReturned() }
     }
 
     /// Judges again what a player held back. Still held by another player, it
@@ -341,11 +355,11 @@ extension DownloadManager {
     // Saved to the scope that asked, even after a switch, as Silo's are.
 
     func startDeviceMonitoring(seriesId: String, seriesTitle: String?, keepUnwatched: Int, deleteWatched: Bool,
-                               maxStorageBytes: Int64) async throws {
+                               maxStorageBytes: Int64, quality: String?) async throws {
         guard let scope = currentScope, monitorsOnDevice else { throw HTTPError.requestIdentityChanged }
         let rule = DownloadEngine.DeviceMonitoring.makeRule(
             seriesId: seriesId, seriesTitle: seriesTitle, keepUnwatched: keepUnwatched,
-            deleteWatched: deleteWatched, maxStorageBytes: maxStorageBytes
+            deleteWatched: deleteWatched, maxStorageBytes: maxStorageBytes, quality: quality
         )
         #if os(iOS)
         // Monitoring announces the episodes it queues.
@@ -361,8 +375,9 @@ extension DownloadManager {
         if currentScope == scope { scheduleDeviceMonitoring(after: .zero, refreshesState: true) }
     }
 
+    /// A new quality is for the episodes it asks for from now on.
     func changeDeviceMonitoring(id: String, keepUnwatched: Int?, deleteWatched: Bool?, maxStorageBytes: Int64?,
-                                active: Bool?) async throws {
+                                active: Bool?, quality: String?) async throws {
         guard let scope = currentScope, monitorsOnDevice else { throw HTTPError.requestIdentityChanged }
         guard file.subscriptions.contains(where: { $0.id == id }) else {
             throw HTTPError.http(statusCode: 404, body: nil)
@@ -377,6 +392,7 @@ extension DownloadManager {
             if let deleteWatched { rule.deleteWatched = deleteWatched }
             if let maxStorageBytes { rule.maxStorageBytes = max(0, maxStorageBytes) }
             if let active { rule.active = active }
+            if let quality { rule.quality = DownloadEngine.DeviceMonitoring.savedQuality(quality) }
             state.subscriptions[index] = rule
         }
         guard currentScope == scope else { return }
@@ -552,7 +568,7 @@ extension DownloadManager {
                 }
             },
             request: { [weak self] rule, episodes in
-                guard let self else { return 0 }
+                guard let self, let quality = self.deviceMonitoringQuality(of: rule) else { return 0 }
                 let artwork = self.file.records.values.first {
                     DownloadEngine.DeviceMonitoring.belongs($0, toSeries: rule.seriesId) && $0.preferredPosterPath != nil
                 }
@@ -576,11 +592,12 @@ extension DownloadManager {
                 let result = await self.requestEpisodes(
                     episodes, seriesId: rule.seriesId, seriesTitle: rule.seriesTitle,
                     posterThumbhash: artwork?.posterThumbhash, posterPath: artwork?.preferredPosterPath,
-                    quality: DownloadFormat.original.rawValue, version: nil, scope: scope,
+                    quality: quality, version: nil, scope: scope, onlyAtQuality: rule.quality != nil,
                     stillWanted: { [weak self] in
                         guard let self else { return false }
                         return self.file.subscriptions.contains { $0 == rule && $0.active }
                             && self.deviceMonitoringNetworkAllows
+                            && self.deviceMonitoringQuality(of: rule) != nil
                     }
                 )
                 return result.added
@@ -594,6 +611,10 @@ extension DownloadManager {
         #else
         _ = outcome
         #endif
+    }
+
+    private func deviceMonitoringQuality(of rule: MonitoredSeries) -> String? {
+        DownloadEngine.DeviceMonitoring.quality(of: rule, offered: capability?.qualityPresets ?? [])
     }
 
     /// What the scope already has of an episode, for the window.

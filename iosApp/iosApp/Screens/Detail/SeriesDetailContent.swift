@@ -164,12 +164,18 @@ struct MobileSeriesPage: View {
             // A zero-size first child, so the stack puts its spacing above the
             // selectors: part of the gap between the synopsis and them.
             Color.clear.frame(width: 0, height: 0)
-            if nextUpEpisode != nil {
+            if showsSelectors {
                 MobileSelectorsPlacement {
                     selectorSlot
                 }
             }
         }
+    }
+
+    /// They come with the episode list, also while Play waits for the dates,
+    /// so nothing moves once its episode is known.
+    private var showsSelectors: Bool {
+        nextUpEpisode != nil || (session.waitsForDates && !model.episodes.isEmpty)
     }
 
     /// Holds its height while the next episode's options load, so nothing
@@ -231,7 +237,7 @@ struct MobileSeriesPage: View {
                 )
                 .disabled(!session.canPlayEpisode(nextUpEpisode))
             } selectors: {
-                if nextUpEpisode != nil {
+                if showsSelectors {
                     MobileSelectorsPlacement {
                         selectorSlot
                     }
@@ -391,7 +397,8 @@ struct MobileSeriesPage: View {
         guard let episode = nextUpEpisode else {
             guard session.waitingForEpisodes else { return }
             let pressedAt = VividPlaybackHold.shared.waitingStart()
-            pendingPlay = PendingPlay(seasonNumber: model.selectedSeason?.seasonNumber,
+            // A page that's opening can settle on another season's episode.
+            pendingPlay = PendingPlay(seasonNumber: model.isSettlingPlay ? nil : model.selectedSeason?.seasonNumber,
                                       chosenEpisodeId: session.selectedEpisodeId, pressedAt: pressedAt)
             return
         }
@@ -446,7 +453,8 @@ struct MobileSeriesPage: View {
 
     /// The same sections as tabs, with the episodes in a list.
     private var listPage: some View {
-        MobileDetailList(
+        let listed = session.listEpisode
+        return MobileDetailList(
             detail: detail,
             contentId: contentId,
             scroller: listScroller,
@@ -465,9 +473,9 @@ struct MobileSeriesPage: View {
                 // The season list's own wait counts too, or a page still
                 // opening would say it has no episodes.
                 isLoading: session.waitingForEpisodes,
-                currentEpisodeId: nextUpEpisode?.contentId,
-                resumePosition: session.resumePosition(nextUpEpisode),
-                runtime: nextUpEpisode == nil ? nil : playRuntime,
+                currentEpisodeId: listed?.contentId,
+                resumePosition: session.resumePosition(listed),
+                runtime: listed != nil && listed?.contentId == nextUpEpisode?.contentId ? playRuntime : nil,
                 favorites: model.episodeFavoriteStates,
                 onSelectSeason: chooseSeason,
                 onSelectEpisode: chooseEpisode,
@@ -475,9 +483,9 @@ struct MobileSeriesPage: View {
                 onSetFavorite: { model.queueEpisodeFavorite(contentId: $0, isFavorite: $1) },
                 onRetry: model.couldNotLoadEpisodes ? { Task { await model.retryEpisodes() } } : nil
             )
-            .task(id: FavoriteKey(episodeId: nextUpEpisode?.contentId, isConfirmed: model.isEpisodePageConfirmed),
+            .task(id: FavoriteKey(episodeId: listed?.contentId, isConfirmed: model.isEpisodePageConfirmed),
                   priority: .utility) {
-                if let id = nextUpEpisode?.contentId { await model.loadEpisodeFavorite(contentId: id) }
+                if let id = listed?.contentId { await model.loadEpisodeFavorite(contentId: id) }
             }
         }
         .loadsSimilarTitles(similarTitles, contentId: contentId, detail: detail)
@@ -503,6 +511,7 @@ struct MobileSeriesPage: View {
                 episodes: model.episodes,
                 episodesBySeason: model.episodesBySeason,
                 upcomingBySeason: model.shownUpcoming,
+                carryOn: model.standingCarryOn,
                 isLoading: model.isLoadingEpisodes,
                 onSelectSeason: chooseSeason,
                 onSelectEpisode: chooseEpisode,
@@ -511,7 +520,7 @@ struct MobileSeriesPage: View {
                         play(episode, fromBeginning: false)
                     }
                 },
-                currentEpisodeId: nextUpEpisode?.contentId,
+                currentEpisodeId: session.listEpisode?.contentId,
                 selectsCentredCard: true,
                 forcesCarousel: true,
                 captionOverride: .titleMetadata,
@@ -554,7 +563,7 @@ struct MobileSeriesPage: View {
     /// The card in the middle of the rail is named in Media Information and
     /// the queue too, so they hide the title whenever that card does.
     private func titleHiddenIfNeeded(_ episode: EpisodeListItem) -> EpisodeListItem {
-        model.titleHiddenIfNeeded(episode, reveals: reveals)
+        model.playTitleHiddenIfNeeded(episode, reveals: reveals)
     }
 
     /// "S1 · E2 [em dash] Title", without the title when the title is nil.

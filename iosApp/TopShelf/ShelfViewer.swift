@@ -51,7 +51,8 @@ struct ShelfStorage: @unchecked Sendable {
             accountEpoch: serverID.flatMap { accountKeychain.get(SharedStorage.accountEpochAccount(for: $0)) },
             savedAccountsData: defaults.data(forKey: SharedStorage.savedAccountsKey),
             viewingProfilesData: defaults.data(forKey: SharedStorage.topShelfViewingProfilesKey),
-            launchState: ProfileLaunchState.load(from: defaults)
+            launchState: ProfileLaunchState.load(from: defaults),
+            restoredIsUnchosen: defaults.string(forKey: SharedStorage.restoredUnchosenKey) != nil
         )
         return ShelfViewer(access: access, serverURL: filled(defaults.string(forKey: SharedStorage.serverUrlKey)))
     }

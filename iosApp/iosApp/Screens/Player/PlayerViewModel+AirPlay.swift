@@ -264,9 +264,10 @@ extension PlayerViewModel {
         // A cut barely started while another holds the title's position says
         // nothing yet, on the receiver either.
         let mayReport = (mayReplaceSavedPlace(at: position) && !leavesNoTrace) || completedPlaybackContentId != nil
+        let place = placeToSave(at: position)
         Task { @MainActor [weak self, sessionBridge] in
             let result = await sessionBridge.commitAirPlayReceiverSession(
-                stream, position: position, mayReport: mayReport)
+                stream, position: place, mayReport: mayReport)
             guard let self else { return }
             let prepared = self.airPlayRequestSelections.removeValue(forKey: request)
             if result == .committed, self.vividPlaybackController.isAirPlayHandOffEngaged {
@@ -323,7 +324,8 @@ extension PlayerViewModel: AirPlayReceiverStreamSource {
     /// Prepares the receiver session through the bridge for the title,
     /// version, tracks and quality on screen. A subtitle drawn only on the
     /// phone (a downloaded or OpenSubtitles file) can't reach the receiver
-    /// and is left off.
+    /// and is left off. So are forced lines nobody asked for: Silo would have
+    /// to encode the whole video to add them.
     func prepareAirPlayReceiverSession(position: Double) async throws -> AirPlayReceiverStream {
         guard let detail = currentWatchDetail, let version = currentSelectedVersion else {
             throw CancellationError()
@@ -334,7 +336,7 @@ extension PlayerViewModel: AirPlayReceiverStreamSource {
             detail: detail,
             version: version,
             audioOrdinal: resolvedAudioTrackIndexForResume(),
-            subtitleStreamIndex: resolvedSubtitleTrackIndexForResume(),
+            subtitleStreamIndex: showsOnlyForcedLines ? -1 : resolvedSubtitleTrackIndexForResume(),
             qualityId: (saved?.id ?? qualityOverride).map { ApplePlaybackQuality.protocolV3QualityId($0) },
             bitrateKbps: AppleQualityAxes.resolvedBitrateCap(
                 qualityOverride: qualityOverride,

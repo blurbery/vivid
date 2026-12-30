@@ -5,7 +5,11 @@ import Foundation
 struct PreparedPlayback {
     let watchDetail: WatchDetail
     let selectedVersion: FileVersion
-    let session: PlaybackSessionResponse
+    var session: PlaybackSessionResponse
+    /// Set when the start was moved a little before the saved place.
+    var resumeStepBack: ResumeStepBack?
+    /// Silo opened another cut than the one asked for, at its own place.
+    var isAtAnotherCutsPlace = false
     let activeQualityId: String
     /// The bandwidth cap this playback was requested with. Loads that carry
     /// `activeQualityId` forward repeat it rather than working a cap out from

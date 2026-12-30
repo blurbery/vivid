@@ -12,7 +12,7 @@ actor VividAPI {
 
     /// Shared with the endpoint extensions in other files.
     let http: HTTPClient
-    private let tokenStore: TokenStore
+    let tokenStore: TokenStore
     /// Vivid's own `ui.*` and `nav.*` settings on Silo servers.
     let localInterfaceSettings: SiloLocalInterfaceSettings
 
@@ -127,7 +127,18 @@ actor VividAPI {
 
     /// `expectedAuth` pins the request to that sign-in, profile and address.
     func homeSections(expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> SectionsResponse {
-        try await http.get("/api/v1/home/sections", query: await imageSizeQuery, expectedAuth: expectedAuth)
+        #if os(iOS) || os(tvOS)
+        let (askedAt, scope) = (Date(), VividCacheScope.current)
+        let response: SectionsResponse = try await http.get(
+            "/api/v1/home/sections", query: await imageSizeQuery, expectedAuth: expectedAuth)
+        if scope == VividCacheScope.current {
+            let listed = response.sections.flatMap(\.items).filter { $0.userState?.inWatchlist == true }
+            await CardWatchedMarks.shared.noteListed(listed.map(\.contentId), askedAt: askedAt)
+        }
+        return response
+        #else
+        return try await http.get("/api/v1/home/sections", query: await imageSizeQuery, expectedAuth: expectedAuth)
+        #endif
     }
 
     /// Emby only: whether the server already puts Next Up inside Continue
@@ -412,9 +423,12 @@ actor VividAPI {
         }
     }
 
-    /// Also tells MDBList, Simkl and Trakt sync, for the account that made the change.
+    /// Also tells MDBList, Simkl and Trakt sync, for the account that made
+    /// the change. `isUndo` is a film going back on by itself, which gives way
+    /// to the viewer's own changes.
     func toggleWatchlist(contentId: String, isInWatchlist: Bool,
-                         expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
+                         expectedAuth: CapturedOrdinaryRequestAuth? = nil, isUndo: Bool = false) async throws {
+        var expectedAuth = expectedAuth
         #if os(iOS) || os(tvOS)
         let auth: CapturedOrdinaryRequestAuth?
         if let expectedAuth {
@@ -423,12 +437,32 @@ actor VividAPI {
         } else {
             auth = await tokenStore.captureOrdinaryRequestAuth()
         }
-        #endif
-        if isInWatchlist {
-            try await http.putVoid("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
-        } else {
-            try await http.delete("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
+        let (server, profile) = (auth?.account.serverId ?? "", auth?.profileId ?? "")
+        let marks = await CardWatchedMarks.shared
+        if !isUndo, await marks.beginWatchlistChange(contentId, server: server, profile: profile) {
+            // Someone else can have started watching during the wait.
+            expectedAuth = expectedAuth ?? auth
         }
+        #endif
+        do {
+            if isInWatchlist {
+                try await http.putVoid("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
+            } else {
+                try await http.delete("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
+            }
+        } catch {
+            #if os(iOS) || os(tvOS)
+            if !isUndo { await marks.endWatchlistChange(contentId, isListed: nil, server: server, profile: profile) }
+            #endif
+            throw error
+        }
+        #if os(iOS) || os(tvOS)
+        if isUndo {
+            await marks.noteWatchlistChange(contentId, isListed: isInWatchlist, server: server, profile: profile)
+        } else {
+            await marks.endWatchlistChange(contentId, isListed: isInWatchlist, server: server, profile: profile)
+        }
+        #endif
         #if os(iOS) || os(tvOS)
         await MDBListSyncStore.shared.watchlistChanged(expected: auth)
         await SimklSyncStore.shared.watchlistChanged(expected: auth)
@@ -440,9 +474,11 @@ actor VividAPI {
     /// server works out the episodes. The request is pinned to the account
     /// and profile captured first, or with `expectedAuth`, sent only while
     /// that sign-in and profile are still current. Only a confirmed watch
-    /// goes on to MDBList, Simkl and Trakt, dated `watchedAt`.
+    /// goes on to MDBList, Simkl and Trakt, dated `watchedAt`. `onSaved` runs
+    /// as soon as the server has the mark, before they're told, with the
+    /// server's own time when it gives one (Silo).
     func setWatched(contentId: String, played: Bool, watchedAt: Date = Date(),
-                    expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
+                    expectedAuth: CapturedOrdinaryRequestAuth? = nil, onSaved: (@Sendable (_ serverTime: Date?) -> Void)? = nil) async throws {
         #if os(iOS) || os(tvOS)
         let captured: CapturedOrdinaryRequestAuth?
         if let expectedAuth {
@@ -458,12 +494,13 @@ actor VividAPI {
             clientFamily: "apple",
             credentialGenerationID: auth.account.credentialGenerationID
         )
-        _ = try await http.requestData(
+        let reply = try await http.requestData(
             method: played ? "POST" : "DELETE",
             path: "/api/v1/watched/\(contentId)",
             requestIdentity: identity
         )
         WatchedMarkChange.post(contentId: contentId, played: played, auth: auth)
+        onSaved?(CardWatchedMark.serverTime(reply.headers))
         if played { await sendWatchToTrackers(contentId: contentId, watchedAt: watchedAt, auth: auth) }
         #endif
         #if os(iOS)

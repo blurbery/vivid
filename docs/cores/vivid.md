@@ -117,7 +117,8 @@ Request and range checks live in [check-introdb-client.sh](../../scripts/ci/chec
 
 The iPhone/iPad shell shares the private iCloud account vault, first-run preparation, Home metadata caching, TMDb trailers and ratings, Seerr and IntroDB with TV.
 The encrypted private iCloud vault syncs saved accounts, sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences, Emby and Jellyfin watchlists, Live's channels and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
-Playback, subtitle and download preferences, downloaded media and metadata/artwork caches remain device-local.
+[Series choices and the spoiler options](../server-connections.md#playback-choices-that-sync) sync in a record of their own.
+Other playback and subtitle preferences, download preferences, downloaded media and metadata/artwork caches remain device-local.
 Watched and resume state belongs to the connected media server.
 When [Vivid syncs MDBList, Simkl or Trakt itself](../server-connections.md#trackers-vivid-syncs-itself), it sends completed or explicitly marked watches after the server confirms them and syncs watchlist changes both ways.
 It doesn't import watched history or resume points.

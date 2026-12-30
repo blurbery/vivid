@@ -10,6 +10,8 @@ struct MobileEpisodeBrowser: View {
     let episodesBySeason: [Int: [EpisodeListItem]]
     /// Episodes still to air, shown among the others but never chosen.
     let upcomingBySeason: [Int: [EpisodeListItem]]
+    /// Where a series page's Play carries on, for Hide Episode Spoilers.
+    var carryOn: SeriesCarryOn? = nil
     let isLoading: Bool
     let onSelectSeason: (Season) -> Void
     let onSelectEpisode: (EpisodeListItem) -> Void
@@ -100,7 +102,8 @@ struct MobileEpisodeBrowser: View {
         if !isLoading, let selectedSeason {
             pages[selectedSeason.seasonNumber] = episodes
         }
-        return EpisodeSpoilerPolicy.currentPosition(seasons: seasons, pages: pages, upcoming: upcomingBySeason)
+        let position = EpisodeSpoilerPolicy.currentPosition(seasons: seasons, pages: pages, upcoming: upcomingBySeason)
+        return EpisodeSpoilerPolicy.position(position, offering: carryOn)
     }
 }
 

@@ -122,13 +122,15 @@ extension PlayerViewModel {
     /// refuses it.
     func playQueuedItem(_ entry: PlaybackQueueEntry, viewerStart: ViewerStartStamp? = nil) {
         viewerStart?.pendingPlayer?.playerArrived()
-        playQueuedItem(entry, startOrigin: .viewer(viewerStart ?? VividPlaybackHold.shared.viewerStamp()))
+        playQueuedItem(entry, startOrigin: .viewer(viewerStart ?? VividPlaybackHold.shared.viewerStamp()),
+                       stepsBack: viewerResumeStepsBack)
     }
 
     /// Starts `entry` in place of the current item. `startOrigin` is the
     /// viewer's pick, or `.automatic` for Next Up playing on. An origin a
     /// playback hold refuses leaves the entry in the queue, unreserved.
-    func playQueuedItem(_ entry: PlaybackQueueEntry, startOrigin: PlaybackStartOrigin) {
+    /// `stepsBack` is for a pick from the queue itself (`ResumeStepBack`).
+    func playQueuedItem(_ entry: PlaybackQueueEntry, startOrigin: PlaybackStartOrigin, stepsBack: Bool = false) {
         if locksInsteadOfAnotherTitle() { return }
         guard VividPlaybackHold.shared.permitsPlay(startOrigin),
               canPlayQueuedItem, playbackQueue.entries.contains(where: { $0.id == entry.id }),
@@ -159,6 +161,7 @@ extension PlayerViewModel {
             request: request,
             progressPosition: completionProgressPositionForCurrentItem(),
             finalizeCurrentSession: true,
+            stepsBack: stepsBack,
             origin: showNextUpScreen ? .autoplay : .userInitiated,
             startOrigin: startOrigin
         )

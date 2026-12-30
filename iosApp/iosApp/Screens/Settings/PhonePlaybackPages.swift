@@ -83,7 +83,9 @@ extension SettingsView {
                 }
                 audioSection(scope: scope)
                 themeMusicSection(scope: scope)
-                episodesSection(scope: scope)
+                episodesSection(scope: HomeSettingsCopy.footer(
+                    scope, String(localized: "Hide Episode Spoilers and its options sync through iCloud.")
+                ))
                 skipTimesSection(scope: scope)
                 resetSection
             }
@@ -471,7 +473,7 @@ extension SettingsView {
         }
 
         var body: some View {
-            let footer = String(localized: "Used when a video starts on mobile data or a Personal Hotspot. AirPlay and Watch with Prism use Quality.")
+            let footer = String(localized: "Used when a video starts on mobile data, a Personal Hotspot or Wi-Fi in Low Data Mode. AirPlay and Watch with Prism use Quality.")
             HomeSettingsContent(header: SettingsPageHeader(title: "Mobile Data", subtitle: "", systemImage: "play.rectangle")) {
                 HomeSettingsGroup(footer: footer) {
                     PlaybackOption(label: Self.sameAsWiFi, detail: QualityPage.value(for: model),

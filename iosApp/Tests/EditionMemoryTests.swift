@@ -195,6 +195,21 @@ final class EditionMemoryTests: XCTestCase {
         XCTAssertFalse(Bridge.leavesEdition(of: 1, for: 2, in: try watch("plain", versions: oneCut).versions))
     }
 
+    func testAnotherCutsStartKeepsItsOwnPlace() throws {
+        func differs(_ detail: WatchDetail, _ asked: Int, _ opened: Int) throws -> Bool {
+            let file = { (id: Int) in try XCTUnwrap(detail.versions.first { $0.fileId == id }) }
+            let plan = Bridge.SiloStartPlan(
+                detail: detail, version: try file(asked), profileId: "p", quality: "original", bitrateKbps: nil,
+                startPosition: 893, audioOrdinal: nil, subtitleIndex: nil, subtitleCombinedIndex: nil)
+            return Bridge.startsAtAnotherPlace(than: plan, on: try file(opened),
+                                               for: .init(contentId: detail.contentId, startFromBeginning: false))
+        }
+        let film = try watch("film", userData: #"{"positionSeconds":895,"lastFileId":2}"#)
+        XCTAssertTrue(try differs(film, 1, 2))
+        XCTAssertFalse(try differs(film, 2, 3), "another version of the cut")
+        XCTAssertFalse(try differs(try watch("film", userData: #"{"positionSeconds":895}"#), 1, 2), "one place for all")
+    }
+
     private actor Starts {
         private(set) var asked: [String] = []
         func note(_ file: Int, _ position: Double?) { asked.append("\(file)@\(position.map { String(Int($0)) } ?? "-")") }

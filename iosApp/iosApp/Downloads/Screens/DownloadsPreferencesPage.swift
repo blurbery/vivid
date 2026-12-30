@@ -25,10 +25,14 @@ struct DownloadsSettingsView: View {
         HomeSettingsContent(header: SettingsPageHeader(title: "Downloads", subtitle: "Wi-Fi, cleanup, and storage preferences.",
                                                        systemImage: "arrow.down.circle.fill")) {
             HomeSettingsGroup(footer: HomeSettingsCopy.footer(
+                String(localized: "With this on, downloads also wait on a Personal Hotspot and on Wi-Fi in Low Data Mode."),
                 String(localized: "You choose the version and quality each time you download."), scope
             )) {
                 Toggle("Download over Wi-Fi Only", isOn: $settings.wifiOnlyTransfers)
                     .homeSettingsRow()
+                    .onChange(of: settings.wifiOnlyTransfers) { _, isOn in
+                        if !isOn { manager.followWiFiOnlyTurnedOff() }
+                    }
             }
             seriesSection(scope: scope)
             HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Clean-Up"), footer: HomeSettingsCopy.footer(

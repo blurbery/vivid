@@ -34,6 +34,9 @@ extension PlaybackSessionBridge {
         /// A Home card's position, used only when the item carries no progress.
         var cardPosition: Double? = nil
         var allowNearEndResume = false
+        /// The viewer's own Play or Resume, which starts a little before the
+        /// saved place (`ResumeStepBack`).
+        var stepsBack = false
         var prefersLastUsedVersion = false
         var movieLimit: MoviePlaybackLimit? = nil
         var preferredQualityOverride: String?
@@ -126,6 +129,7 @@ extension PlaybackSessionBridge {
 
         let route: Route
         let preparedUse: PreparedStartUse
+        var stepBack: ResumeStepBack? = nil
     }
 
     /// A start prepared ahead, with where and when it was prepared.

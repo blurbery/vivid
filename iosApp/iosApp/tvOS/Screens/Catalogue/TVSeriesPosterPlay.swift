@@ -107,10 +107,16 @@ extension TVDetailPlaybackRules {
 }
 
 extension ItemDetailViewModel {
-    /// Reads the season list and the opening season's episodes again, and
-    /// returns the episode Play starts. An open page keeps its season.
+    /// Reads the season list, when the episodes were watched and Play's season
+    /// again, and returns the episode Play starts. An open page keeps its
+    /// season.
     func readOpeningEpisode(seriesId: String) async -> EpisodeListItem? {
         let listHadFailed = seasonListFailed
+        // Not what a page left here: another device can have played since,
+        // and without new dates the usual rule decides.
+        dates = nil
+        carryOn = nil
+        askForDates(seriesId: seriesId)
         await loadSeasonList(seriesId: seriesId, autoSelect: false, pooled: true)
         guard !Task.isCancelled else { return nil }
         guard !seasonListFailed else {
@@ -119,12 +125,18 @@ extension ItemDetailViewModel {
             seasonListFailed = listHadFailed
             return nil
         }
-        guard let number = Self.openingSeason(of: seasons)?.seasonNumber else { return nil }
-        let fresh = await refreshPlayedSeasons(seriesId: seriesId, seasonNumbers: [number])
-        guard !Task.isCancelled, fresh.contains(number) else { return nil }
+        let lists = SeasonLists { number in
+            let fresh = await self.refreshPlayedSeasons(seriesId: seriesId, seasonNumbers: [number])
+            return fresh.contains(number) ? self.episodesBySeason[number] : nil
+        }
+        let reply = await readCarryOn { await lists.page($0) }
+        guard !Task.isCancelled else { return nil }
+        adopt(reply, seriesId: seriesId)
+        guard let number = playSeason(of: seasons)?.seasonNumber, let episodes = await lists.page(number),
+              !Task.isCancelled else { return nil }
         // Only that season's: a page left on another one still lists it, and
         // the viewer didn't choose it here.
-        return TVDetailPlaybackRules.nextUpEpisode(in: episodesBySeason[number] ?? [])
+        return playEpisode(in: episodes)
     }
 }
 

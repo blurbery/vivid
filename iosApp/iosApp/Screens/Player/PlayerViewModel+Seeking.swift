@@ -266,6 +266,9 @@ extension PlayerViewModel {
         hasReachedEndOfFile = false
         sleepTimerStoppedPlayback = false
         forgetPausedPlace()
+        // Wherever the viewer goes is their place now. A skip the player makes
+        // by itself, over the last of an intro, isn't their choice.
+        if !playerActsAlone { resumeStepBack = nil }
         if Self.prismReportsSeek(source: source) {
             prismNote(.seek(to: clampedTarget))
         }

@@ -93,12 +93,19 @@ final class AppRootModel {
         var retryInitialRegistryRead: @MainActor @Sendable () throws -> Void
         var restoreLocalSessionForLaunch: @MainActor @Sendable () async throws -> Void
         var savedAccountsAreEmpty: @MainActor @Sendable () -> Bool
+        var noSavedProfileIsActive: @MainActor @Sendable () -> Bool
+        /// Someone has removed a profile or a server here before.
+        var hasRemovedProfiles: @MainActor @Sendable () -> Bool
         var registryIsEmpty: @MainActor @Sendable () -> Bool
         var registryHasActiveServer: @MainActor @Sendable () -> Bool
         var activeServerID: @MainActor @Sendable () -> String?
         var synchronizeForFirstLaunch: @MainActor @Sendable (AppRouter, Duration) async -> Bool
         var synchronize: @MainActor @Sendable (AppRouter) async -> Void
         var prepareColdLaunch: @MainActor @Sendable () -> Void
+        var showSavedProfiles: @MainActor @Sendable () -> Void
+        /// See `TVSavedAccountStore.restoredIsUnchosen`.
+        var restoredIsUnchosen: @MainActor @Sendable () -> Bool
+        var setRestoredIsUnchosen: @MainActor @Sendable (Bool) -> Void
         var hasAccessTokenForActiveServer: @MainActor @Sendable (String) async throws -> Bool
         var checkActiveServerBeforeContinuing: @MainActor @Sendable () async -> Void
         var refreshInactiveServers: @MainActor @Sendable () -> Void
@@ -125,6 +132,8 @@ final class AppRootModel {
             },
             restoreLocalSessionForLaunch: { try await TVSavedAccountStore.shared.restoreLocalSessionForLaunch() },
             savedAccountsAreEmpty: { TVSavedAccountStore.shared.accounts.isEmpty },
+            noSavedProfileIsActive: { TVSavedAccountStore.shared.activeAccount == nil },
+            hasRemovedProfiles: { VividCloudAccountSync.shared.hasRemovedProfiles },
             registryIsEmpty: { ServerRegistry.shared.entries.isEmpty },
             registryHasActiveServer: { ServerRegistry.shared.hasActiveServer },
             activeServerID: { ServerRegistry.shared.activeServerId },
@@ -133,6 +142,9 @@ final class AppRootModel {
             },
             synchronize: { router in await VividCloudAccountSync.shared.synchronize(router: router) },
             prepareColdLaunch: { TVSavedAccountStore.shared.prepareColdLaunch() },
+            showSavedProfiles: { TVSavedAccountStore.shared.showsSelector = true },
+            restoredIsUnchosen: { TVSavedAccountStore.shared.restoredIsUnchosen },
+            setRestoredIsUnchosen: { TVSavedAccountStore.shared.restoredIsUnchosen = $0 },
             hasAccessTokenForActiveServer: { serverId in
                 try await TokenStore.shared.hasAccessTokenForActiveServer(serverId: serverId)
             },
@@ -225,14 +237,24 @@ final class AppRootModel {
         #if os(iOS)
         let needsCloudBootstrap = environment.savedAccountsAreEmpty() || environment.registryIsEmpty()
             || !environment.registryHasActiveServer()
+        let checksCloudFirst = needsCloudBootstrap
         #else
         let needsCloudBootstrap = environment.savedAccountsAreEmpty() || environment.registryIsEmpty()
+        // Only an Apple TV that has never been set up: one whose profiles
+        // were all removed, or all signed out, goes on as before. Nothing is
+        // saved on a new one, unless its profiles arrived from iCloud too
+        // late for the first launch and nobody has opened one yet.
+        let isNew = !didCompleteProviderSetup && !environment.hasRemovedProfiles()
+        let hasNothingSaved = environment.savedAccountsAreEmpty() && environment.registryIsEmpty()
+        let checksCloudFirst = isNew
+            && (hasNothingSaved || (!needsCloudBootstrap && environment.noSavedProfileIsActive()))
         #endif
-        if needsCloudBootstrap {
-            #if os(iOS)
-            _ = await environment.synchronizeForFirstLaunch(router, .seconds(5))
+        if checksCloudFirst {
+            #if os(tvOS)
+            environment.setRestoredIsUnchosen(true)
             #endif
-        } else {
+            _ = await environment.synchronizeForFirstLaunch(router, .seconds(5))
+        } else if !needsCloudBootstrap {
             let router = router
             Task { await environment.synchronize(router) }
         }
@@ -288,8 +310,20 @@ final class AppRootModel {
             }
         }
 
+        #if os(tvOS)
+        // Nobody has chosen a profile iCloud just brought here, so Who's
+        // watching asks, as after Restore from iCloud, even with only one.
+        if checksCloudFirst, environment.savedAccountsAreEmpty() { environment.setRestoredIsUnchosen(false) }
+        let opensSavedProfiles = !needsProviderSetup && !environment.savedAccountsAreEmpty()
+            && environment.restoredIsUnchosen()
+        if opensSavedProfiles { environment.showSavedProfiles() }
+        let needsServer = needsProviderSetup || (!environment.hasServer() && !opensSavedProfiles)
+        #else
+        let needsServer = !environment.hasServer()
+        #endif
+
         let target: AppRouter.AuthState
-        if needsProviderSetup || !environment.hasServer() {
+        if needsServer {
             target = .needsServerSetup
         } else if !hasToken {
             target = .needsLogin
@@ -348,6 +382,8 @@ final class AppRootModel {
 
     func cloudRestoreFinished() {
         #if os(tvOS)
+        // Asked for by hand, they still wait for someone to choose one.
+        if !didCompleteProviderSetup { environment.setRestoredIsUnchosen(true) }
         didCompleteProviderSetup = true
         #endif
         TVSavedAccountStore.shared.showsSelector = true

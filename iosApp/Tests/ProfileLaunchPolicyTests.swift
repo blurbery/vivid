@@ -413,6 +413,8 @@ final class ProfileLaunchPolicyTests: XCTestCase {
 
         XCTAssertNil(refusal())
         XCTAssertEqual(refusal { $0.serverID = nil }, .noActiveServer)
+        // iCloud signed it in on a new Apple TV, and nobody has chosen it.
+        XCTAssertEqual(refusal { $0.restoredIsUnchosen = true }, .choicePending)
         XCTAssertEqual(refusal { $0.activeSavedAccountID = nil }, .savedProfileMissing)
         XCTAssertEqual(refusal(storedPIN: true), .savedProfileLocked)
         XCTAssertEqual(refusal { $0.launchState.behavior = .askEveryLaunch }, .launchAsks)

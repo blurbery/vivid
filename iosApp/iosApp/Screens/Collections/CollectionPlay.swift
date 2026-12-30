@@ -11,8 +11,9 @@ final class CollectionPlay {
     /// The most titles read, and the most put in the queue.
     nonisolated static let titleLimit = 5_000
     nonisolated static let queueLimit = 100
-    /// Each series costs a request for its seasons and one for its episodes,
-    /// so the queue stops before one more than this rather than skip it.
+    /// Each series costs a request for its seasons, one or two for its
+    /// episodes and, once started, one for when they were watched. So the
+    /// queue stops before one more than this rather than skip it.
     nonisolated static let seriesLimit = 20
 
     /// A film or episode ready to play.
@@ -74,11 +75,11 @@ final class CollectionPlay {
         let resolve: Resolve = { item in
             // Another account's server is never asked about these titles.
             guard scope == VividCacheScope.current else { throw CancellationError() }
-            return try await Self.playable(item, hidesUnwatchedTitles: hidesTitles)
+            return try await Self.playable(item, scope: scope, hidesUnwatchedTitles: hidesTitles)
         }
         let resolveQueued: Resolve = { item in
             guard scope == VividCacheScope.current else { throw CancellationError() }
-            return try await Self.playable(item, hidesUnwatchedTitles: hidesTitles, forQueue: true)
+            return try await Self.playable(item, scope: scope, hidesUnwatchedTitles: hidesTitles, forQueue: true)
         }
         task = Task { [weak self] in
             do {
@@ -249,7 +250,7 @@ final class CollectionPlay {
     /// `forQueue` leaves out an episode that hasn't aired, as the queue does
     /// elsewhere, though Play starts one whose file is already there.
     nonisolated private static func playable(
-        _ item: BrowseItem, hidesUnwatchedTitles: Bool, forQueue: Bool = false
+        _ item: BrowseItem, scope: String?, hidesUnwatchedTitles: Bool, forQueue: Bool = false
     ) async throws -> Playable? {
         guard VividMediaType.isSeries(item.type) else {
             if item.isEpisode, !mayPlay(airDate: item.releaseDate, forQueue: forQueue) { return nil }
@@ -260,7 +261,7 @@ final class CollectionPlay {
                 hidesTitle: hides
             )
         }
-        guard let episode = try await nextEpisode(ofSeries: item.contentId, forQueue: forQueue) else { return nil }
+        guard let episode = try await nextEpisode(ofSeries: item.contentId, scope: scope, forQueue: forQueue) else { return nil }
         let hides = episode.userData?.played != true && hidesUnwatchedTitles
         return Playable(
             contentId: episode.contentId, title: title(episode.title, episode: episode.episodeNumber, hides: hides),
@@ -270,8 +271,13 @@ final class CollectionPlay {
     }
 
     /// The episode the series page's Play would start.
-    nonisolated private static func nextEpisode(ofSeries id: String, forQueue: Bool) async throws -> EpisodeListItem? {
+    nonisolated private static func nextEpisode(ofSeries id: String, scope: String?, forQueue: Bool) async throws -> EpisodeListItem? {
         let seasons = try await MetadataRequestPool.shared.seasons(seriesId: id).seasons.sortedForDisplay()
+        let lists = await SeasonLists { try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: $0).episodes }
+        if let next = await carryOn(ofSeries: id, scope: scope, seasons: seasons, lists: lists) {
+            return mayPlay(airDate: next.airDate, forQueue: forQueue) ? next : nil
+        }
+        try Task.checkCancellation()
         guard let opening = ItemDetailViewModel.openingSeason(of: seasons) else { return nil }
         var finished: EpisodeListItem?
         // Emby can leave out a season's counts, so one that turns out to be
@@ -279,8 +285,11 @@ final class CollectionPlay {
         for season in seasons.drop(while: { $0.seasonNumber != opening.seasonNumber })
         where season.seasonNumber == opening.seasonNumber || season.userData?.played != true {
             try Task.checkCancellation()
-            let page = try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: season.seasonNumber)
-            guard let episode = EpisodeShuffleQueue.defaultEpisode(ItemDetailViewModel.sortedEpisodes(page.episodes)) else {
+            var page = await lists.pages[season.seasonNumber]
+            if page == nil {
+                page = try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: season.seasonNumber).episodes
+            }
+            guard let episode = EpisodeShuffleQueue.defaultEpisode(ItemDetailViewModel.sortedEpisodes(page ?? [])) else {
                 continue
             }
             // Caught up, with the next one here early: nothing to queue yet.
@@ -290,6 +299,19 @@ final class CollectionPlay {
             if finished == nil { finished = episode }
         }
         return finished
+    }
+
+    /// Where the page's Play carries on by the server's dates, as in a
+    /// rewatch. Nil leaves the choice to the seasons. One that failed is read
+    /// again there, so that is still reported.
+    private static func carryOn(ofSeries id: String, scope: String?, seasons: [Season], lists: SeasonLists) async -> EpisodeListItem? {
+        guard scope == VividCacheScope.current else { return nil }
+        let found = await SeriesCarryOn.find(
+            { await SeriesWatchDates.recent(seriesId: id) }, seasons: seasons,
+            unavailable: SeriesCarryOn.siloUnavailable(in: scope), page: { await lists.page($0) }
+        )
+        guard let found else { return nil }
+        return lists.pages[found.season]?.first { $0.contentId == found.episodeId }
     }
 
     nonisolated static func mayPlay(airDate: String?, forQueue: Bool, now: Date = Date()) -> Bool {

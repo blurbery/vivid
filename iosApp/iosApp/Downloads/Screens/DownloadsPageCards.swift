@@ -13,6 +13,9 @@ extension DownloadScreens {
         let onCancel: () -> Void
 
         @State private var showsCancelConfirmation = false
+        @State private var showsMobileDataConfirmation = false
+        /// What Use Mobile Data would throw away.
+        @State private var mobileDataQuestion: DownloadManager.MobileDataQuestion?
 
         private var manager: DownloadManager { .shared }
 
@@ -27,6 +30,9 @@ extension DownloadScreens {
                 } else if record.localStatus == .paused {
                     Button("Resume", systemImage: "play", action: onPauseResume)
                 }
+                if manager.isWaitingForWiFi(record) {
+                    Button("Use Mobile Data", systemImage: "cellularbars", action: { useMobileData() })
+                }
                 Button("Cancel Download", systemImage: "xmark.circle", role: .destructive) {
                     showsCancelConfirmation = true
                 }
@@ -34,6 +40,22 @@ extension DownloadScreens {
             .confirmationDialog(cancelTitle, isPresented: $showsCancelConfirmation, titleVisibility: .visible) {
                 Button("Discard Download", role: .destructive, action: onCancel)
                 Button("Keep Download", role: .cancel) {}
+            }
+            .confirmationDialog(discardTitle(mobileDataQuestion?.bytes ?? 0), isPresented: $showsMobileDataConfirmation, titleVisibility: .visible) {
+                Button("Use Mobile Data", role: .destructive) {
+                    useMobileData(answered: mobileDataQuestion)
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+        }
+
+        /// What has arrived over Wi-Fi can't continue on mobile data, so
+        /// losing it is asked about first, and again if more came meanwhile.
+        private func useMobileData(answered: DownloadManager.MobileDataQuestion? = nil) {
+            Task {
+                guard let question = await manager.useMobileData(recordId: record.id, answered: answered) else { return }
+                mobileDataQuestion = question
+                showsMobileDataConfirmation = true
             }
         }
 
@@ -154,6 +176,7 @@ extension DownloadScreens {
         private var statusLine: String {
             switch record.localStatus {
             case .downloading:
+                if manager.isWaitingForWiFi(record) { return String(localized: "Waiting for Wi-Fi") }
                 let rates = rateTexts
                 if record.bytesDownloaded == 0 && rates.isEmpty {
                     return String(localized: "Waiting to download…")
@@ -209,7 +232,11 @@ extension DownloadScreens {
 
         private var cancelTitle: String {
             guard record.bytesDownloaded > 0 else { return String(localized: "Cancel this download?") }
-            return String(localized: "Discard \(DownloadScreens.byteText(record.bytesDownloaded)) of downloaded data?")
+            return discardTitle(record.bytesDownloaded)
+        }
+
+        private func discardTitle(_ bytes: Int64) -> String {
+            String(localized: "Discard \(DownloadScreens.byteText(bytes)) of downloaded data?")
         }
     }
 }

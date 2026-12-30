@@ -23,7 +23,11 @@ final class MainThreadWatchdog: @unchecked Sendable {
     private let onStall: @Sendable (Int) -> Void
     /// Called when a stall ends: with its duration when it reached the hang
     /// threshold, otherwise `nil` (only after a stall was reported).
-    private let onRecovered: @Sendable (Int?) -> Void
+    /// The samples show where the main thread was, and are empty without a
+    /// duration.
+    private let onRecovered: @Sendable (Int?, [MainThreadStackSampler.RawSample]) -> Void
+    /// Called after `onStall`, with where the main thread has been so far.
+    private let onStallSampled: @Sendable ([MainThreadStackSampler.RawSample]) -> Void
 
     // Confined to `queue`.
     private var timer: DispatchSourceTimer?
@@ -34,15 +38,26 @@ final class MainThreadWatchdog: @unchecked Sendable {
     private var pendingSince: UInt64?
     private var lastTick: UInt64 = 0
     private var reportedStall = false
+    private var mainThread: MainThreadStackSampler.Target?
+    private let sampler = MainThreadStackSampler()
 
-    init(onStall: @escaping @Sendable (Int) -> Void, onRecovered: @escaping @Sendable (Int?) -> Void) {
+    init(
+        onStall: @escaping @Sendable (Int) -> Void,
+        onStallSampled: @escaping @Sendable ([MainThreadStackSampler.RawSample]) -> Void,
+        onRecovered: @escaping @Sendable (Int?, [MainThreadStackSampler.RawSample]) -> Void
+    ) {
         self.onStall = onStall
+        self.onStallSampled = onStallSampled
         self.onRecovered = onRecovered
     }
 
+    /// Call on the main thread, or freezes are recorded without where the
+    /// main thread was.
     func start() {
+        let mainThread = MainThreadStackSampler.Target.main()
         queue.async { [self] in
             guard timer == nil else { return }
+            if let mainThread { self.mainThread = mainThread }
             resetPending()
             lastTick = 0
             let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -65,12 +80,13 @@ final class MainThreadWatchdog: @unchecked Sendable {
         generation &+= 1
         pendingSince = nil
         reportedStall = false
+        sampler.reset()
     }
 
     /// A suspended process isn't a stalled main thread: any reported stall
     /// ends without a duration and the pending ping is dropped.
     private func abandonAfterSuspension() {
-        if reportedStall { onRecovered(nil) }
+        if reportedStall { onRecovered(nil, []) }
         resetPending()
     }
 
@@ -88,10 +104,16 @@ final class MainThreadWatchdog: @unchecked Sendable {
         if let since = pendingSince {
             // Still waiting: a long stall is reported once while it lasts.
             let stalledMs = Self.milliseconds(from: since, to: now)
-            if !reportedStall, stalledMs >= Self.ongoingThresholdMs {
+            let isNewlyReported = !reportedStall && stalledMs >= Self.ongoingThresholdMs
+            if isNewlyReported {
                 reportedStall = true
                 onStall(stalledMs)
             }
+            if let mainThread {
+                sampler.sample(
+                    mainThread, takenAt: DispatchTime.now().uptimeNanoseconds, stalledMs: stalledMs)
+            }
+            if isNewlyReported { onStallSampled(sampler.samples()) }
             return
         }
         pendingSince = now
@@ -116,10 +138,13 @@ final class MainThreadWatchdog: @unchecked Sendable {
         pendingSince = nil
         reportedStall = false
         if durationMs >= Self.hangThresholdMs {
-            onRecovered(durationMs)
+            // A sample can land between the answer and this. It shows what
+            // came after the freeze.
+            onRecovered(durationMs, sampler.samples().filter { $0.takenAt < answeredAt })
         } else if wasReported {
-            onRecovered(nil)
+            onRecovered(nil, [])
         }
+        sampler.reset()
     }
 
     private static func milliseconds(from start: UInt64, to end: UInt64) -> Int {

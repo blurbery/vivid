@@ -440,6 +440,25 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertTrue(try showsSelector([plain], storedPINFor: plain))
     }
 
+    /// iCloud brought it to a new Apple TV, and Vivid was left before anyone
+    /// opened it.
+    func testAProfileNobodyHasChosenYetIsAskedAboutAtEveryLaunch() throws {
+        let rig = try makeRig()
+        let plain = account("plain", serverID: Self.siloServerID())
+        try seed([plain], activeID: plain.id, in: rig)
+        makeStore(rig).restoredIsUnchosen = true
+        for _ in 0..<2 {
+            let next = makeStore(rig)
+            next.prepareColdLaunch()
+            XCTAssertTrue(next.showsSelector)
+        }
+        // With every profile removed there's nobody to ask about.
+        try seed([], activeID: nil, in: rig)
+        let empty = makeStore(rig)
+        empty.prepareColdLaunch()
+        XCTAssertFalse(empty.showsSelector)
+    }
+
     func testAColdLaunchForgetsTheLastTimeAway() throws {
         let rig = try makeRig()
         let plain = account("plain", serverID: Self.siloServerID())
@@ -1406,6 +1425,25 @@ final class TVSavedAccountStoreTests: XCTestCase {
         }
         XCTAssertEqual(uploaded(false), [Self.identity(viewer): Self.later])
         XCTAssertEqual(uploaded(true), signIns)
+    }
+
+    /// What was chosen for a series goes with a removal, but only in the
+    /// iCloud account it was made in.
+    func testARemovalFromBeforeAnAccountsOwnSignInIsNotItsRemoval() {
+        let viewer = account("viewer", serverID: Self.siloServerID()), identity = Self.identity(viewer)
+        let removal = [identity: VividCloudAccountTombstone(deletedAt: Self.seededAt)]
+        var vault = VividCloudAccountVault()
+        func counts() -> Bool { !VividCloudAccountSync.ownRemovals(removal, in: vault).isEmpty }
+        XCTAssertTrue(counts())
+        var saved = Self.envelope(viewer, session: Self.session("viewer"), changedAt: Self.later)
+        vault.accounts[identity] = saved
+        XCTAssertTrue(counts(), "signed in to here again, which the vault hasn't heard of")
+        saved.authenticatedAt = Self.seededAt.addingTimeInterval(-60)
+        vault.accounts[identity] = saved
+        XCTAssertTrue(counts())
+        saved.authenticatedAt = Self.later
+        vault.accounts[identity] = saved
+        XCTAssertFalse(counts(), "another iCloud account's profile, signed in to since")
     }
 
     func testAnUnreadableHouseholdRecordDeletesNoHouseholdMember() {

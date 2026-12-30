@@ -26,7 +26,9 @@ extension PlayerViewModel {
         // do; `loadVivid` re-enters `adoptVividInventory` once it is.
         guard isVividLoadEstablished else { return }
 
-        let candidates = subtitleTracksForAutomaticPick
+        let candidates = picksOnlyForcedLines
+            ? subtitleTracksForAutomaticPick.filter { !isServerBurnInRow($0.trackId) }
+            : subtitleTracksForAutomaticPick
         guard !candidates.isEmpty else {
             // Embedded or sidecar tracks can still arrive in a later update.
             prefsResolvedForCurrentItem = false
@@ -36,6 +38,33 @@ extension PlayerViewModel {
         let pick = automaticSubtitlePick(prefs, among: candidates)
         prefsResolvedForCurrentItem = true
         applyAutoSubtitle(pick)
+    }
+
+    /// Whether Auto may show nothing but forced lines here, as no subtitle
+    /// language is chosen (`localSubtitlePrefs`). Nobody asked for them, so a
+    /// server is never asked to draw them into the video.
+    var picksOnlyForcedLines: Bool {
+        guard !hasExplicitSubtitleChoice, !settings.subtitleMatchesSystemAppearance else { return false }
+        return (prefsForCurrentItem ?? automaticSubtitlePrefsSnapshot()).forcedFollowsAudio
+    }
+
+    /// Whether such lines are what shows now. They're chosen again with every
+    /// load rather than carried, and On still means full subtitles. A track
+    /// the system asked for isn't one of them.
+    var showsOnlyForcedLines: Bool {
+        guard picksOnlyForcedLines, let shownID = viewerSubtitleId,
+              let shown = subtitleTracks.first(where: { $0.trackId == shownID }) else { return false }
+        return SubtitleAutoResolver.isForced(shown)
+    }
+
+    /// `request` without such forced lines, so its load picks them afresh.
+    func leavingOutAutomaticForcedLines(_ request: LoadRequest) -> LoadRequest {
+        guard request.keepsAutomaticSubtitles, showsOnlyForcedLines else { return request }
+        var request = request
+        request.preferredSubtitleTrackIndex = nil
+        request.preferredSidecarSubtitleTrackId = nil
+        request.preferredProtocolV3SubtitleIndex = nil
+        return request
     }
 
     /// What `prefs` choose from `candidates` with the audio playing now.
@@ -289,6 +318,10 @@ extension PlayerViewModel {
         // device's language when the file has it, otherwise the file's own
         // default track.
         let alwaysWithoutLanguage = language == nil && mode == .always
+        // Auto with Language set to None shows only the lines that aren't in
+        // the audio's language: the forced track that goes with it. With the
+        // audio's language unknown there are none.
+        let forcedForTheAudio = language == nil && (mode ?? .auto) == .auto && settings.showForcedSubtitles
         let fallback: [String]
         if alwaysWithoutLanguage {
             fallback = Locale.preferredLanguages
@@ -303,11 +336,12 @@ extension PlayerViewModel {
             additionalPreferredLanguages: [],
             mode: mode,
             showForced: settings.showForcedSubtitles,
-            forcedOnly: false,
+            forcedOnly: forcedForTheAudio,
             preferAccessibilityTracks: settings.preferSDHSubtitles,
             disableWhenNoLanguageMatch: !alwaysWithoutLanguage,
             trackSignature: nil,
-            fallbackLanguages: fallback
+            fallbackLanguages: fallback,
+            forcedFollowsAudio: forcedForTheAudio
         )
     }
 }

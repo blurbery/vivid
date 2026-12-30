@@ -110,6 +110,7 @@ final class TVSavedAccountStore {
     private let activeKey = SharedStorage.activeSavedAccountKey
     private let modificationDatesKey = "vivid.accountModificationDates.v1"
     private let backgroundedAtKey = "vivid.accounts.backgroundedAt"
+    private let unchosenKey = SharedStorage.restoredUnchosenKey
     /// When each saved profile last changed on this device, which decides
     /// whether an iCloud copy is newer.
     private var modificationDates: [String: Date] = [:]
@@ -534,9 +535,24 @@ final class TVSavedAccountStore {
     }
 
     /// Whether Who's watching comes before a profile nobody has just chosen:
-    /// with several saved, or when the only one has a PIN or must sign in.
+    /// with several saved, or when the only one has a PIN or must sign in, or
+    /// came from iCloud to a new Apple TV.
     private var asksBeforeOpening: Bool {
         accounts.count > 1 || accounts.first.map { $0.requiresLogin || hasPIN($0.id) } == true
+            || (!accounts.isEmpty && restoredIsUnchosen)
+    }
+
+    /// iCloud brought the saved profiles to a new Apple TV and nobody has
+    /// chosen one yet, so Who's watching asks at every launch and Top Shelf
+    /// shows no rows. Set before they arrive, as a launch can be cut off right
+    /// after.
+    var restoredIsUnchosen: Bool {
+        get { defaults.string(forKey: unchosenKey) != nil }
+        set {
+            guard newValue != restoredIsUnchosen else { return }
+            if newValue { defaults.set("1", forKey: unchosenKey) } else { defaults.removeObject(forKey: unchosenKey) }
+            collaborators.savedProfilesDidChange()
+        }
     }
 
     func enteredBackground() {
@@ -815,6 +831,7 @@ final class TVSavedAccountStore {
         let knowsUser = identity != nil && capturedUser?.identity == identity
         guard await capture(refreshMetadata: !knowsUser, committing: pending) else { return false }
         pendingProfileChoice = nil
+        restoredIsUnchosen = false
         if let account = activeAccount { VividCloudAccountSync.shared.noteExplicitAuthentication(account) }
         Task { await VividCloudAccountSync.shared.synchronize() }
         return true
@@ -1165,6 +1182,8 @@ final class TVSavedAccountStore {
 
     private func finishLogin(router: AppRouter, prepareHome: Bool = false) async {
         showsSelector = false
+        // A household still has to choose who this is, and can cancel.
+        if pendingProfileChoice == nil { restoredIsUnchosen = false }
         if !AuthService.shared.hasProfile {
             let profiles = try? await StartupContentPrefetcher.fetchProfiles()
             // A household member's saved profile never enters another

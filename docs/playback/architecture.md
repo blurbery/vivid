@@ -310,7 +310,8 @@ Local account metadata lives in Vivid defaults and session/PIN material lives in
 It fetches before writing, retries record-change conflicts and applies deletion tombstones before local snapshots.
 A tombstoned server/user identity can return only after an explicit later authentication.
 The encrypted private iCloud vault syncs saved accounts, sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
-Playback, subtitle and download preferences, downloaded media and metadata/artwork caches remain device-local.
+The audio, subtitles and speed remembered for each series and the spoiler options sync in [a record of their own](../server-connections.md#playback-choices-that-sync) through `ChoicesCloudSync`.
+Other playback and subtitle preferences, download preferences, downloaded media and metadata/artwork caches remain device-local.
 Watched and resume state belongs to the connected media server.
 When [Vivid syncs MDBList, Simkl or Trakt itself](../server-connections.md#trackers-vivid-syncs-itself), it sends completed or explicitly marked watches after the server confirms them and syncs watchlist changes both ways.
 It doesn't import watched history or resume points.
@@ -671,7 +672,7 @@ Only the preparation step runs a few at a time, and every eligible queued downlo
 Vivid updates download progress on screen up to once a second and saves progress alone at most every 30 seconds.
 A transfer that receives nothing for about ten seconds while Vivid is open, as when it waits for Wi-Fi, stops showing a speed and time left until it moves again.
 It saves outstanding progress when entering the background and still saves state changes such as pauses and completions straight away.
-The Live Activity receives the latest progress at most every five seconds, with changes to the phase, title or counts sent straight away.
+The Live Activity receives the latest progress at most every five seconds, with changes to the phase, title, counts or waiting for Wi-Fi sent straight away.
 The downloads Live Activity carries an estimated timeline from the current rate, so its bar, Dynamic Island ring and time-left countdown keep moving while iOS has Vivid suspended; finished transfers wake Vivid to correct it.
 The Live Activity doesn't need notification permission.
 Vivid asks for that once, the first time a download is asked for (a movie, an episode, a season, a series or a list of episodes) or series monitoring is turned on, and never at sign-in or on returning to the app.
@@ -726,6 +727,8 @@ Validate offline resume, seeking, tracks and teardown explicitly.
 Vivid has no viewing threshold of its own for partial resume progress.
 Once a movie or episode reaches its first frame (or, for an audio-only load, starts playing), Vivid reports the real position, seeks included, and each server applies its own resume rules, as its own apps do.
 The exception is a title with more than one edition whose saved position belongs to another one: nothing is reported until this edition has been watched for 30 seconds and is past 5% of the longest length known, so only looking at it leaves the other edition's place alone.
+A resume starts a few seconds before the saved position (`ResumeStepBack`), and until playback is back there every report, the offline queue and a transfer carry the saved position (`placeToSave(at:)`).
+A Silo server from before v2 saves where a session started if it hears nothing, so it gets that position as soon as the first picture is up.
 Silo keeps no position under its minimum resume percentage (an admin setting, 5% by default) and still answers the request successfully, so a short re-watch of a finished title doesn't return to Continue Watching until it passes that point.
 Jellyfin applies its server resume settings: by default a position under 5% keeps no resume point and resets an existing one to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Emby applies its own per-library resume settings; its server is closed source, so Vivid hasn't checked exactly how they treat each position.
@@ -735,7 +738,7 @@ That keeps a load that never played from resetting a saved resume point.
 Recovery reloads, retries after an error, seeks that reload the stream and quality or track changes of an item that has already started keep reporting, because they reload at the real position, even after a Start Over.
 Jellyfin’s replacement barrier orders progress before retiring an adopted session, while unused PlaybackInfo negotiations are discarded locally.
 
-Offline playback records partial progress the same way, from the first frame and with the same exception, and each server applies its own resume rules when the next download sync sends the position.
+Offline playback records partial progress the same way, from the first frame and with the same exception, and each server applies its own resume rules when the next download sync, or the connection returning, sends the position.
 Silo receives it through its progress sync.
 Emby and Jellyfin receive a playback stop report (`/Sessions/Playing/Stopped` with only the item and position, no play session or media source) instead of a direct user-data write, so the server applies the resume settings it uses for the final stop of a streamed play.
 Jellyfin's source shows it handles a stop with no prior start this way, though that hasn't been checked against a live Jellyfin server.
@@ -760,7 +763,11 @@ After a successful watched write or confirmation, the ten-second progress report
 Failed watched writes retry on the next report.
 The reports sent when the player closes or the app leaves the screen, and Stop, always send or check completion again, because a new position can bring back the resume point.
 On Emby and Jellyfin that check sends the played action again when the title is unwatched or has a resume point, and otherwise leaves it alone because the action can raise play counts.
-Silo, Emby and Jellyfin receive the actual playback position and a separate watched-state write, ordered after progress and final Stop; offline completion is also sent through the watched API at the next download sync (sign-in, a server or profile switch, foreground entry or a background refresh), not as soon as the network returns.
+Silo, Emby and Jellyfin receive the actual playback position and a separate watched-state write, ordered after progress and final Stop; offline completion is also sent through the watched API at the next download sync (sign-in, a server or profile switch, foreground entry or a background refresh), or once the connection has been back for five seconds while Vivid stays open.
+Sends after a reconnect are at least a minute apart, wait for an open download's player to close, and never overlap a read of the watch history.
+When the server takes a position sent this way, or already has a newer one from another device, Vivid reads the server's places back into the downloaded copies and open title pages, so Play Downloaded doesn't start from an older one.
+If that read fails, the next reconnect tries it again.
+Viewing the server hasn't been asked to take yet also asks iOS for the 15-minute background refresh; what it has already turned down doesn't, and iOS decides when it runs.
 Each download keeps its latest position and any watched change still waiting for the server.
 When an offline viewing finishes, Vivid sends the position before marking the title watched.
 If a rewatch starts before the first viewing syncs, Vivid sends the outstanding watched change first so it cannot clear the newer position.
@@ -790,7 +797,7 @@ Resume progress stays inside the artwork button and moves with the native effect
 The pill's inset from the bottom edge is at least 3 points more than the bar's height on every platform, so they cannot overlap, and each card clips the row with its artwork so the bar's ends follow the rounded corners.
 
 Long-pressing a detail page's Play button offers Start Over when there's something to resume, using the existing restart action, and Shuffle on a series (see [Shuffle](README.md#shuffle)).
-On iPhone and iPad, Resume starts from the saved position without asking, and Start Over is also first in More on the pages that have it (see [App Design](../app-design.md)).
+On iPhone and iPad, Resume starts without asking, a few seconds before the saved position, and Start Over is also first in More on the pages that have it (see [App Design](../app-design.md)).
 Version selection is under the detail options menu, retaining Auto and individual files; on tvOS series pages this menu uses the three-dot More trigger.
 Audio and subtitle controls stay in the action row.
 Readout and selector layouts are described in [Apple TV detail pages](../apple-tv-browsing.md#detail-pages) and [mobile detail pages](../app-design.md#detail-pages-and-validation).
@@ -904,7 +911,9 @@ A rule keeps the next 1, 2, 3, 5 or 10 unwatched episodes downloaded (mode `next
 The window is the first unwatched episodes with a file, in season and episode order, after the furthest episode watched on the server or offline; specials and missing episodes are left out, an episode in progress counts as unwatched, and a failed download is left for the person to retry and keeps its place, so a failure that repeats can't walk the window through the series.
 An episode finished offline counts as watched only while its download is on the device or its progress waits to be sent, so one marked unwatched on the server after its download was deleted is downloaded again.
 A download belongs to a rule by the series its manifest names or the series it was asked for, as Emby can file an episode under another series item for the same show; the storage limit counts it the same way.
-Downloads it asks for are Original quality, use the episode's first file, and go through the same registration as Download Season, so an episode already downloaded, on its way or being registered is never asked for twice.
+Downloads it asks for use the rule's Quality (Original unless another is chosen) and choose no version, so Original and streamed copies use the episode's first file and an Emby conversion the one Emby picks, and go through the same registration as Download Season, so an episode already downloaded, on its way or being registered is never asked for twice.
+A rule whose quality the server no longer offers to the account asks for nothing until it does, rather than downloading Original.
+Edit Monitoring still lists that quality, so Original can be picked instead.
 A pass reads the series' seasons, skips those watched to the end, and reads further seasons only until the window is full and no later season shows a watched episode, on the server or finished on the device.
 Rules are saved in the scope's `store.json` with Silo's mirrored subscriptions, so they belong to one server account and profile, stay on the device and never reach the iCloud vault or a server; Stop Monitoring removes the rule and keeps what it downloaded.
 A pass runs with the foreground download sync (and the background refresh) after offline progress is sent and the server's watched state is read, as soon as a rule is saved, and three seconds after a watched change: an offline completion, a streamed episode marked watched at its end, a title marked watched or unwatched, or a player letting go of a watched download.
@@ -912,7 +921,7 @@ While a player has a download open, that pass reads the watched state but doesn'
 The last two kinds send queued offline progress and read the watched state first; every catalogue read is pinned to the scope's own sign-in.
 It first deletes the watched episodes of rules that ask for it, which needs no network, except a download a player has open, and one whose offline progress hasn't reached the server yet, which goes at the first pass after it has; a download finishing deletes them in the same way.
 Only progress saved since a download was registered counts, so an episode watched before, marked unwatched and downloaded again isn't deleted as it finishes.
-With Download over Wi-Fi Only on, Vivid asks for downloads only when the device is online, the server isn't marked unreachable and iOS doesn’t count the network as expensive (cellular or a Personal Hotspot).
+With Download over Wi-Fi Only on, Vivid asks for downloads only when the device is online, the server isn't marked unreachable and iOS doesn’t count the network as expensive (cellular or a Personal Hotspot) or have Low Data Mode on for it.
 With it off, Vivid can also use cellular on the same conditions.
 The server counts as reachable until requests to it fail, so the first request after launch can go before Vivid knows.
 Until the first network path arrives after launch, it asks for nothing, and the network is checked again before each season read and each episode registered.

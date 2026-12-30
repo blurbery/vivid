@@ -169,7 +169,8 @@ extension DownloadManager {
             Task { if await self.activateScopeIfNeeded() { await self.flushProgressQueue() } }
         } else if flushProgressAgain {
             flushProgressAgain = false
-            Task { await self.flushProgressQueue() }
+            // Waited for, so a watch history isn't read before it has ended.
+            await flushProgressQueue()
         }
     }
 
@@ -185,12 +186,25 @@ extension DownloadManager {
             saveQueue: { self.file.progressQueue = $0; self.persist() },
             confirmSaved: { try await self.checkedSave(self.file) },
             serverPlaces: { try await VividAPI.shared.serverPlaces(for: $0, auth: identity) },
+            keepPlaces: { self.takeServerPlaces($0) },
             watchedOnServer: { try await VividAPI.shared.watchedOnServer($0, auth: identity) },
             finishEarlier: { try await VividAPI.shared.finishEarlier($0, auth: identity) },
             noteWatched: { try await VividAPI.shared.noteServerHasWatch(contentId: $0, watchedAt: $1, expectedAuth: identity) },
             markWatched: { try await VividAPI.shared.setWatched(contentId: $0, played: true, watchedAt: $1, expectedAuth: identity) },
             sendPositions: { try await VividAPI.shared.syncProgressBatch(items: $0, auth: identity) }
         )
+    }
+
+    /// The server had these from another device since, so what waited here
+    /// was dropped. Kept with that, or a copy played before the next read
+    /// would start at the older place and send it as the newest.
+    func takeServerPlaces(_ places: [ProgressPullItem]) {
+        let updates = DownloadEngine.ProgressRules.currentStateUpdates(
+            places, local: file.localProgress, pending: Set(file.progressQueue.map(\.mediaItemId)), now: Date()
+        )
+        guard !updates.isEmpty else { return }
+        file.localProgress.merge(updates) { _, server in server }
+        persist()
     }
 
     static func sendProgressQueue(
@@ -200,6 +214,7 @@ extension DownloadManager {
         saveQueue: @MainActor ([DownloadEngine.QueuedProgress]) -> Void,
         confirmSaved: @MainActor () async throws -> Void = {},
         serverPlaces: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> [ProgressPullItem] = { _ in [] },
+        keepPlaces: @MainActor ([ProgressPullItem]) -> Void = { _ in },
         watchedOnServer: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> Set<String> = { _ in [] },
         finishEarlier: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> DownloadEngine.EarlierFinishes = { _ in .init() },
         noteWatched: @MainActor (String, Date) async throws -> Void = { _, _ in },
@@ -354,18 +369,91 @@ extension DownloadManager {
             readQueue(), sent: batch, results: resultsById, watchedFailed: watchedFailed,
             completed: remaining, retryLimit: 4
         ))
+        keepPlaces(overtaken.compactMap { newer[$0] })
     }
+
+    // MARK: After an outage
+
+    /// Viewing queued while the network or the server was away is sent now
+    /// rather than at the next foreground. A connection that comes and goes
+    /// starts the wait again, so it sends once, when it has settled.
+    func connectionReturned() {
+        progressAfterOutage?.cancel()
+        let settled = ContinuousClock.now + progressAfterOutageWaits.settle
+        let due = lastProgressAfterOutage.map { max(settled, $0 + progressAfterOutageWaits.spacing) } ?? settled
+        progressAfterOutage = Task { @MainActor [weak self] in
+            try? await Task.sleep(until: due, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            await self?.sendProgressNowConnected()
+        }
+    }
+
+    private func sendProgressNowConnected() async {
+        progressAfterOutage = nil
+        // Away again: its return asks again.
+        guard isServerReachable() else { return }
+        // An open download's progress waits for the player to close, so a
+        // finish isn't marked watched twice on a server that counts each mark.
+        owesProgressAfterPlayback = !playbackHolds.isEmpty
+        guard playbackHolds.isEmpty, loadedScope != nil, downloadsEnabled, !serverLostDownloads,
+              !file.progressQueue.isEmpty || file.owesPlaces == true else { return }
+        // A history being read may have been taken before this send, and
+        // only what's still queued keeps its place over it.
+        guard !pullingProgress, !flushingProgress, progressAfterOutageSend == nil else {
+            connectionReturned()
+            return
+        }
+        lastProgressAfterOutage = .now
+        let generation = self.generation
+        if !file.progressQueue.isEmpty {
+            let before = file.progressQueue
+            let send = Task { await sendProgressAfterOutage(self) }
+            progressAfterOutageSend = send
+            await send.value
+            progressAfterOutageSend = nil
+            guard generation == self.generation else { return }
+            // Its position taken, or the watched mark it still owed.
+            let isSettled = before.contains { event in
+                guard let left = file.progressQueue.first(where: { $0.mediaItemId == event.mediaItemId }) else { return true }
+                return event.positionSent != true && left.positionSent == true
+            }
+            if isSettled {
+                file.owesPlaces = true
+                // One left half read is from before the send, and nothing
+                // queued keeps the newer place over it any more.
+                file.progressBootstrap = nil
+                persist()
+            }
+        }
+        guard file.owesPlaces == true else { return }
+        // Another device can have gone further meanwhile. The server then
+        // keeps its place and the queued one is dropped, so the downloaded
+        // copy takes the server's, as after a foreground sync. When it can't
+        // be read now, the next reconnect tries again, after a relaunch too.
+        await readPlacesAfterOutage(self)
+        guard generation == self.generation else { return }
+        refreshOpenTitlePages()
+    }
+
+    /// Offline viewing the server hasn't been asked to take yet. One it has
+    /// turned down doesn't count, so it can't ask for refreshes for ever.
+    var hasUnsentViewing: Bool { file.progressQueue.contains { $0.attempts == 0 } }
 
     // MARK: Pulling
 
     /// Brings watch progress from the server into the local entries. Errors
     /// end it quietly; it runs again on the next foreground.
     func pullProgress() async {
+        // Read any sooner, the server's place could be from before the send.
+        await progressAfterOutageSend?.value
         guard !pullingProgress else { return }
         pullingProgress = true
         let generation = self.generation
         do {
-            try await performPull()
+            if try await performPull(), generation == self.generation, file.owesPlaces != nil {
+                file.owesPlaces = nil
+                persist()
+            }
         } catch {
             DownloadEngine.log.debug("Downloads progress pull ended: \(error.localizedDescription, privacy: .private)")
         }
@@ -375,34 +463,35 @@ extension DownloadManager {
         }
     }
 
-    private func performPull() async throws {
+    /// False when the server's places weren't read, though nothing went wrong.
+    private func performPull() async throws -> Bool {
         // Only under this scope's own sign-in and profile, so another
         // profile's progress never lands in this scope.
         let generation = self.generation
-        guard let identity = await scopeIdentity(), generation == self.generation else { return }
+        guard let identity = await scopeIdentity(), generation == self.generation else { return false }
         let provider = MediaServerProvider.forServerID(identity.account.serverId)
         if provider == .silo {
             let server = identity.account.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             if let url = URL(string: server + "/api/v1/progress"),
                try await SiloAPIDiscovery.shared.usesV2(for: url, session: .shared) {
-                guard generation == self.generation else { return }
+                guard generation == self.generation else { return false }
                 // The snapshot is the profile's whole history, which only
                 // downloads use.
                 guard !file.hasNoUseForHistory else {
                     if file.forgetHistory() { persist() }
-                    return
+                    return true
                 }
-                try await pullSiloSnapshot(identity)
-                return
+                return try await pullSiloSnapshot(identity)
             }
             // Leaving the profile and coming back during that wait makes the
             // identity valid again before its own list is back in memory.
-            guard generation == self.generation else { return }
+            guard generation == self.generation else { return false }
         } else if DownloadEngine.ProgressRules.readsCurrentState(provider) {
             try await pullCurrentState(identity)
-            return
+            return true
         }
         try await pullChangeFeed(identity)
+        return true
     }
 
     /// A profile's first download asks Silo for its place and watched state,
@@ -441,10 +530,12 @@ extension DownloadManager {
         let ids = Set(file.records.values.map(\.leafMediaItemId)).sorted()
         guard !ids.isEmpty else { return }
         let generation = self.generation
+        // One sent while this was being read may be missing from it.
+        let queued = Set(file.progressQueue.map(\.mediaItemId))
         let items = try await VividAPI.shared.currentProgress(mediaItemIds: ids, auth: identity)
         guard generation == self.generation else { return }
         let updates = DownloadEngine.ProgressRules.currentStateUpdates(
-            items, local: file.localProgress, pending: Set(file.progressQueue.map(\.mediaItemId)), now: Date()
+            items, local: file.localProgress, pending: queued.union(file.progressQueue.map(\.mediaItemId)), now: Date()
         )
         guard !updates.isEmpty else { return }
         var state = file
@@ -466,9 +557,11 @@ extension DownloadManager {
     /// stage is saved as it grows, so an interrupted pull resumes. Each save
     /// writes every row so far again, so pages wait for one until
     /// `saveInterval` has passed. Tests pass their own client and sign-in.
+    /// False when Silo can't give one now.
+    @discardableResult
     func pullSiloSnapshot(_ identity: CapturedOrdinaryRequestAuth, http: HTTPClient = .shared,
-                          tokens: TokenStore = .shared, saveInterval: Duration = .seconds(5)) async throws {
-        guard let scope = currentScope else { return }
+                          tokens: TokenStore = .shared, saveInterval: Duration = .seconds(5)) async throws -> Bool {
+        guard let scope = currentScope else { return false }
         let generation = self.generation
         func stillCurrent() async -> Bool {
             guard generation == self.generation, identity.account.serverId == scope.serverId,
@@ -480,7 +573,7 @@ extension DownloadManager {
         let capabilities: DownloadEngine.SnapshotCapabilities = try await http.get(capabilitiesPath, expectedAuth: identity)
         guard await stillCurrent(), capabilities.state == "available", capabilities.allowed,
               capabilities.mode == "full_replace", !capabilities.incremental,
-              let installationId = capabilities.installationId, let serverGeneration = capabilities.generation else { return }
+              let installationId = capabilities.installationId, let serverGeneration = capabilities.generation else { return false }
 
         let user: AuthUser = try await http.get("/api/v1/auth/me", expectedAuth: identity)
         let accountId = String(user.id)
@@ -592,6 +685,7 @@ extension DownloadManager {
             state.progressBootstrap = nil
             file = state
             persist()
+            return true
         } catch {
             if let status = (error as? HTTPError)?.statusCode, [404, 409, 413].contains(status), await stillCurrent() {
                 file.progressBootstrap = nil

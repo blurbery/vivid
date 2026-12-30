@@ -28,7 +28,10 @@ final class HomeViewModel {
     private let dismissNextUpRequest: (
         _ contentId: String, _ seriesId: String, _ auth: CapturedOrdinaryRequestAuth?
     ) async throws -> Void
-    private let setWatchedRequest: (_ contentId: String, _ played: Bool) async throws -> Void
+    private let setWatchedRequest: (_ item: SectionItem, _ played: Bool) async throws -> Void
+    #if os(iOS)
+    @ObservationIgnored var undo = CardUndo.shared
+    #endif
     private let fetchHomeSections: () async throws -> SectionsResponse
     private let recentHomeSections: @MainActor () -> RecentHomeSections?
     private let currentScope: @MainActor () -> String?
@@ -71,8 +74,8 @@ final class HomeViewModel {
         ) async throws -> Void = { @Sendable in
             try await VividAPI.shared.dismissNextUpItem(contentId: $0, seriesId: $1, expectedAuth: $2)
         },
-        setWatched: @escaping (_ contentId: String, _ played: Bool) async throws -> Void = { @Sendable in
-            try await CardWatchedMark.send(contentId: $0, played: $1)
+        setWatched: @escaping (_ item: SectionItem, _ played: Bool) async throws -> Void = { @Sendable in
+            try await CardWatchedMark.send(contentId: $0.contentId, played: $1, card: $0.markedCard)
         },
         fetchHomeSections: @escaping () async throws -> SectionsResponse = {
             try await StartupContentPrefetcher.fetchHomeSections()
@@ -336,17 +339,21 @@ final class HomeViewModel {
         defer { dismissalsInFlight.remove(contentId) }
 
         actionError = nil
+        #if os(iOS)
+        let press = undo.press(contentId)
+        #endif
         // Checked after the capture, so a switch before it stops here and one
         // after it makes the request itself refuse.
         let auth = await captureAuth()
         guard scope == currentScope() else { return }
         do {
-            try await send(auth)
+            try await CardWatchedMark.ordered(contentId: contentId) { try await send(auth) }
         } catch {
             guard scope == currentScope() else { return }
             actionError = ErrorState(error)
             return
         }
+        NextUpReturns.shared.viewerRemoved([contentId, item.seriesId], auth: auth)
         // The rows on screen may be another profile's by now.
         guard scope == nil || scope == currentScope() else { return }
         StartupContentPrefetcher.invalidateHomeSectionsInFlight()
@@ -358,6 +365,9 @@ final class HomeViewModel {
         sections = change(contentId, sections)
         updateCachedSections { change(contentId, $0) }
         TVHomeMetadataCache.shared.store(SectionsResponse(sections: sections))
+        #if os(iOS)
+        if let auth { undo.show(.removal(of: item, auth: auth, scope: scope), for: press) }
+        #endif
     }
 
     @discardableResult
@@ -368,7 +378,7 @@ final class HomeViewModel {
 
         actionError = nil
         do {
-            try await setWatchedRequest(contentId, played)
+            try await setWatchedRequest(item, played)
         } catch {
             actionError = ErrorState(error)
             return false
@@ -417,18 +427,22 @@ extension SectionItem {
     }
 
     /// Sends the removal from a row's own page, for the server, user and
-    /// profile the card was tapped under only.
-    @MainActor
-    func dismissFromContinueWatching(chosenIn scope: String?) async throws {
+    /// profile the card was tapped under only. Returns that sign-in, for Undo.
+    @MainActor @discardableResult
+    func dismissFromContinueWatching(chosenIn scope: String?) async throws -> CapturedOrdinaryRequestAuth? {
         let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
         guard scope == VividCacheScope.current else { throw HTTPError.requestIdentityChanged }
-        if let stamp = dismissalStamp {
-            try await VividAPI.shared.dismissContinueWatchingItem(
-                contentId: contentId, progressUpdatedAt: stamp, expectedAuth: auth
-            )
-        } else if let series = dismissalSeriesID {
-            try await VividAPI.shared.dismissNextUpItem(contentId: contentId, seriesId: series, expectedAuth: auth)
+        try await CardWatchedMark.ordered(contentId: contentId) {
+            if let stamp = dismissalStamp {
+                try await VividAPI.shared.dismissContinueWatchingItem(
+                    contentId: contentId, progressUpdatedAt: stamp, expectedAuth: auth
+                )
+            } else if let series = dismissalSeriesID {
+                try await VividAPI.shared.dismissNextUpItem(contentId: contentId, seriesId: series, expectedAuth: auth)
+            }
         }
+        NextUpReturns.shared.viewerRemoved([contentId, seriesId], auth: auth)
+        return auth
     }
 
     /// Whether removing the card takes its whole show off, until it's played

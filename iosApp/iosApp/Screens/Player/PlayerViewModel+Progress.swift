@@ -13,6 +13,12 @@ extension PlayerViewModel {
     func startProgressReporting() {
         progressTask?.cancel()
         guard !suppressHandoffProgress else { return }
+        // A Silo server from before v2 saves where a session started if the
+        // connection goes before the first report.
+        if let plan = activePreparedProtocolV3?.plan, plan.nativeApiMajor != 2,
+           placeToSave(at: currentTime) != currentTime {
+            flushPlaybackProgressNow(reason: "early_resume")
+        }
         progressTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
@@ -29,15 +35,16 @@ extension PlayerViewModel {
                 guard !self.suppressHandoffProgress else { continue }
                 let reportedSessionId = self.activePlaybackSessionId
                 let (position, play, sentAt) = (self.currentTime, self.editionPlay, ContinuousClock.now)
+                let place = self.placeToSave(at: position)
                 let result = await self.sessionBridge.reportProgress(
-                    position: position,
+                    position: place,
                     isPaused: !self.isPlaying,
                     eligible: self.progressIsEligible(at: position),
                     completedContentId: self.completedPlaybackContentId,
                     skipsConfirmedCompletion: true
                 )
                 if result == .success {
-                    if let play { self.editionMemory.notePlace(position, for: play, sentAt: sentAt) }
+                    if let play { self.editionMemory.notePlace(place, for: play, sentAt: sentAt) }
                     self.notePlaceSaved(position)
                 }
                 if result == .missingSession {
@@ -70,6 +77,7 @@ extension PlayerViewModel {
         guard activePlaybackSessionId != nil else { return }
         let position = currentTime
         guard position.isFinite, position >= 0 else { return }
+        let place = placeToSave(at: position)
         let isPaused = !isPlaying
         let eligible = progressIsEligible(at: position)
         let completedContentId = completedPlaybackContentId
@@ -77,10 +85,10 @@ extension PlayerViewModel {
         let sentAt = ContinuousClock.now
         Task { [weak self, sessionBridge, editionMemory, editionPlay] in
             let result = await sessionBridge.reportProgress(
-                position: position, isPaused: isPaused, eligible: eligible, completedContentId: completedContentId
+                position: place, isPaused: isPaused, eligible: eligible, completedContentId: completedContentId
             )
             guard result == .success else { return }
-            if let editionPlay { editionMemory.notePlace(position, for: editionPlay, sentAt: sentAt) }
+            if let editionPlay { editionMemory.notePlace(place, for: editionPlay, sentAt: sentAt) }
             self?.notePlaceSaved(position)
         }
     }
@@ -129,17 +137,18 @@ extension PlayerViewModel {
                 || watched else { return }
         guard position.isFinite, position >= 0 else { return }
         notePlaceSaved(position)
-        if let editionPlay { editionMemory.notePlace(position, for: editionPlay, isFinished: watched) }
+        let place = placeToSave(at: position)
+        if let editionPlay { editionMemory.notePlace(place, for: editionPlay, isFinished: watched) }
         let duration = duration.isFinite && duration > 0 ? duration : 0
         #if DEBUG
         if let testRecorder {
-            testRecorder.record(.offlineProgress(position: position, completed: watched))
+            testRecorder.record(.offlineProgress(position: place, completed: watched))
             return
         }
         #endif
         DownloadManager.shared.recordOfflineProgress(
             mediaItemId: context.mediaItemId,
-            position: position,
+            position: place,
             duration: duration,
             completed: watched,
             scope: context.scope

@@ -100,6 +100,7 @@ extension PlayerViewModel {
             request: request,
             progressPosition: currentTime,
             resumePositionOverride: resumePositionOverride,
+            stepsBack: viewerResumeStepsBack,
             startOrigin: startOrigin
         )
     }
@@ -130,6 +131,9 @@ extension PlayerViewModel {
     /// load, asked for after the hold began, starts playing; every other
     /// load opens paused. `origin` doesn't say this: `.userInitiated` is also
     /// the default of automatic callers.
+    ///
+    /// `stepsBack` is only for the viewer's own Play or Resume of a title
+    /// (see `ResumeStepBack`). Every other load starts exactly where it says.
     func beginFreshLoad(
         request: LoadRequest,
         progressPosition: Double?,
@@ -137,14 +141,17 @@ extension PlayerViewModel {
         finalizeCurrentSession: Bool = false,
         resumePositionOverride: Double? = nil,
         allowNearEndResume: Bool = false,
+        stepsBack: Bool = false,
         origin: LoadOrigin = .userInitiated,
         startOrigin: PlaybackStartOrigin = .automatic,
         resetSource: OpenedSource? = nil
     ) {
         guard !isDisposed, !handoffRetired else { return }
+        let request = leavingOutAutomaticForcedLines(request)
         if let lastLoadRequest, lastLoadRequest.contentId != request.contentId, locksInsteadOfAnotherTitle() { return }
         #if DEBUG
         testRecorder?.freshResumePosition = resumePositionOverride
+        testRecorder?.freshStepsBack = stepsBack
         if debugFreshLoadInterceptor?(request, startOrigin) == true { return }
         #endif
         let start = vividPlaybackController.pendingStart(startOrigin)
@@ -161,7 +168,7 @@ extension PlayerViewModel {
                                     preservePlayIntent: preservePlayIntent,
                                     finalizeCurrentSession: finalizeCurrentSession,
                                     resumePositionOverride: resumePositionOverride,
-                                    allowNearEndResume: allowNearEndResume, origin: origin,
+                                    allowNearEndResume: allowNearEndResume, stepsBack: stepsBack, origin: origin,
                                     startOrigin: self.vividPlaybackController.resolvedStart(start), resetSource: resetSource)
             }
             return
@@ -228,6 +235,8 @@ extension PlayerViewModel {
         let refreshOutgoingItem = !isPlayingCinemaIntro
             && ((hasStartedPlayback && !leavesNoTrace) || completedPlaybackContentId != nil)
         let priorProgressEligible = progressIsEligible(at: progressPosition ?? currentTime)
+        // Read before a new title forgets where this one was resumed from.
+        let outgoingPlace = progressPosition.map { placeToSave(at: $0) }
         let skipPriorProgress = suppressHandoffProgress
         let priorCompletedContentId = skipPriorProgress ? nil : completedPlaybackContentId
         let (priorPlay, priorSentAt) = (editionPlay, ContinuousClock.now)
@@ -257,6 +266,9 @@ extension PlayerViewModel {
             hasStartedPlayback = false
         }
         if !hasStartedPlayback { forgetPausedPlace() }
+        // A reload before the first picture, such as one without a subtitle
+        // the server couldn't draw in, is still short of the saved place.
+        if isNewItem || request.startFromBeginning { resumeStepBack = nil }
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
         qualityFallbackTask?.cancel()
@@ -281,7 +293,7 @@ extension PlayerViewModel {
         var kept = request
         kept.startIntent = request.startIntent ?? .init(
             startFromBeginning: request.startFromBeginning, resumePosition: resumePositionOverride,
-            allowsNearEndResume: allowNearEndResume
+            allowsNearEndResume: allowNearEndResume, stepsBack: stepsBack
         )
         kept.startQuality = startQuality
         lastLoadRequest = kept
@@ -376,22 +388,22 @@ extension PlayerViewModel {
             }
 
             await pendingNaturalEndProgressTask?.value
-            if let progressPosition, progressPosition.isFinite, progressPosition >= 0 {
+            if let outgoingPlace, outgoingPlace.isFinite, outgoingPlace >= 0 {
                 var written = PlaybackProgressReportResult.deferred
                 if stopsCurrentSession {
                     written = await self.sessionBridge.stopSession(
-                        position: progressPosition, isPaused: true,
+                        position: outgoingPlace, isPaused: true,
                         eligible: priorProgressEligible, completedContentId: priorCompletedContentId,
                         finalProgressAlreadyReported: skipPriorProgress
                     )
                 } else if !skipPriorProgress {
                     written = await self.sessionBridge.reportProgress(
-                        position: progressPosition, isPaused: true,
+                        position: outgoingPlace, isPaused: true,
                         eligible: priorProgressEligible, completedContentId: priorCompletedContentId
                     )
                 }
                 if written == .success, priorProgressEligible, let priorPlay {
-                    self.editionMemory.notePlace(progressPosition, for: priorPlay,
+                    self.editionMemory.notePlace(outgoingPlace, for: priorPlay,
                                                  isFinished: priorCompletedContentId != nil, sentAt: priorSentAt)
                 }
                 #if os(iOS) || os(tvOS)
@@ -428,6 +440,7 @@ extension PlayerViewModel {
                     request: decidedRequest,
                     resumePositionOverride: resumePositionOverride,
                     allowNearEndResume: allowNearEndResume,
+                    stepsBack: stepsBack,
                     origin: origin
                 )
                 try requireCurrentLoad()
@@ -567,10 +580,11 @@ extension PlayerViewModel {
                     await self.sessionBridge.rollbackPendingProtocolV3Transition(uncommittedPrepared)
                 }
                 guard !Task.isCancelled, !self.isDisposed else { return }
-                let (stoppedAt, stoppedPlay) = (self.currentTime, self.progressIsEligible ? self.editionPlay : nil)
+                let (stoppedAt, stoppedPlay) = (self.placeToSave(at: self.currentTime),
+                                                self.progressIsEligible ? self.editionPlay : nil)
                 let (isFinished, sentAt) = (self.completedPlaybackContentId != nil, ContinuousClock.now)
                 let stopped = await self.sessionBridge.stopSession(
-                    position: self.currentTime, isPaused: true,
+                    position: stoppedAt, isPaused: true,
                     eligible: self.progressIsEligible,
                     completedContentId: self.suppressHandoffProgress ? nil : self.completedPlaybackContentId,
                     finalProgressAlreadyReported: self.suppressHandoffProgress
@@ -590,7 +604,7 @@ extension PlayerViewModel {
                 let copy = await self.downloadedCopy(for: request, after: error)
                 guard isCurrentLoad() else { return }
                 if let copy {
-                    self.playDownloadedCopy(copy, insteadOf: request,
+                    self.playDownloadedCopy(copy, insteadOf: request, stepsBack: stepsBack,
                                             startOrigin: self.vividPlaybackController.resolvedStart(start))
                     return
                 }
@@ -611,6 +625,7 @@ extension PlayerViewModel {
         request: LoadRequest,
         resumePositionOverride: Double?,
         allowNearEndResume: Bool,
+        stepsBack: Bool,
         origin: LoadOrigin
     ) async throws -> FreshPreparation {
         #if DEBUG
@@ -631,6 +646,7 @@ extension PlayerViewModel {
                 request: request,
                 resumePosition: resumePositionOverride,
                 allowNearEndResume: allowNearEndResume,
+                stepsBack: stepsBack,
                 timeout: origin == .userInitiated ? nil : Self.autoplayStartSessionTimeout
             )
             // On the load's trace, so a start prepared while Next Up showed
@@ -666,8 +682,13 @@ extension PlayerViewModel {
             seriesProfileID: seriesProfileID,
             audioLanguage: settings.audioLanguage
         )
+        var prepared = offline.prepared
+        if stepsBack, let early = ResumeStepBack(place: prepared.session.position, in: prepared.selectedVersion) {
+            prepared.session.position = early.start
+            prepared.resumeStepBack = early
+        }
         var preparation = FreshPreparation(
-            prepared: offline.prepared,
+            prepared: prepared,
             offlineContext: OfflinePlaybackContext(downloadId: offline.downloadId, mediaItemId: offline.mediaItemId,
                                                    seriesKey: offline.seriesKey,
                                                    lastEpisodeNumber: offline.lastEpisodeNumber),
@@ -771,6 +792,10 @@ extension PlayerViewModel {
         qualitySwitchError = nil
         duration = session.durationSeconds ?? prepared.selectedVersion.duration ?? 0
         currentTime = movieTime(for: session)
+        // Only where it did start there: Silo can answer with another cut.
+        // A start that failed can have left one for the cut asked for.
+        if prepared.isAtAnotherCutsPlace { resumeStepBack = nil }
+        if let early = prepared.resumeStepBack, early.isCatchingUp(at: currentTime) { resumeStepBack = early }
         if request.cinemaIntro == nil { loadVividMarkers(for: prepared.watchDetail) }
     }
 
@@ -782,11 +807,13 @@ extension PlayerViewModel {
         request: LoadRequest,
         resumePosition: Double?,
         allowNearEndResume: Bool,
+        stepsBack: Bool,
         timeout: TimeInterval?
     ) async throws -> PreparedPlayback {
-        let startRequest = sessionStartRequest(
+        var startRequest = sessionStartRequest(
             for: request, resumePosition: resumePosition, allowNearEndResume: allowNearEndResume)
-        let start = { [sessionBridge] () async throws -> PreparedPlayback in
+        startRequest.stepsBack = stepsBack
+        let start = { [sessionBridge, startRequest] () async throws -> PreparedPlayback in
             try await sessionBridge.startSession(startRequest)
         }
         guard let timeout else { return try await start() }
@@ -834,7 +861,7 @@ extension PlayerViewModel {
             trackSourceFileId: request.trackSourceFileId,
             viewingAudioLanguage: viewingAudioLanguage,
             viewingAudioSource: viewingAudioSource,
-            seriesAudio: seriesTracks.choices(for: seriesProfileID).compactMapValues(\.audio),
+            seriesAudio: seriesTracks.choices(for: seriesProfileID, in: self).compactMapValues(\.audio),
             // Subtitles are never asked of the server at start: Vivid picks
             // and draws them itself once the engine lists its tracks.
             preferredSubtitleTrackIndex: -1,
@@ -1028,7 +1055,8 @@ extension PlayerViewModel {
             // Nothing on Live has one to save, even once it's been watched.
             if self.activePlaybackSessionId == sessionID, !self.leavesNoTrace, self.progressIsEligible(at: resumePosition),
                resumePosition > 0 {
-                await self.syncRenewalProgress(contentId: contentId, position: resumePosition, duration: durationHint)
+                await self.syncRenewalProgress(contentId: contentId, position: self.placeToSave(at: resumePosition),
+                                               duration: durationHint)
             }
             // A cancelled task no longer owns the handle. Release it before
             // beginFreshLoad cancels outstanding renewals.

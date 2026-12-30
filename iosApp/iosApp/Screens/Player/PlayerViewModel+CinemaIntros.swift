@@ -165,7 +165,7 @@ extension PlayerViewModel {
         guard let plan, let first = plan.intros.first,
               mayAskForCinemaIntros(request: request, resumePositionOverride: resumePositionOverride) else {
             beginFreshLoad(request: request, progressPosition: currentTime, resumePositionOverride: resumePositionOverride,
-                           startOrigin: startOrigin)
+                           stepsBack: viewerResumeStepsBack, startOrigin: startOrigin)
             return
         }
         Self.logger.info("Playing \(plan.intros.count, privacy: .public) cinema intros before the movie")

@@ -77,6 +77,7 @@ extension AppRootModel {
         // First, and before anything waits: the theme music, a details page
         // and the next player all read these for the new profile.
         playerSettings().reloadIfScopeChanged()
+        ChoicesCloudSync.shared.viewerChanged()
         #if os(iOS)
         episodeAlertsSessionChanged()
         #endif
@@ -102,6 +103,7 @@ extension AppRootModel {
         // The settings are kept per server too, and a profile can carry the
         // same ID on both.
         playerSettings().reloadIfScopeChanged()
+        ChoicesCloudSync.shared.viewerChanged()
         #if os(iOS)
         HomeScreenSurfaces.viewerMayHaveChanged()
         #endif

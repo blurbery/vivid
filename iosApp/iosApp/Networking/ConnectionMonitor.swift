@@ -3,6 +3,12 @@ import Network
 import os
 import OSLog
 
+extension Notification.Name {
+    /// Posted on the main thread when `ConnectionMonitor.isOnMobileData`
+    /// or `isOnCellular` changes.
+    static let vividMobileDataChanged = Notification.Name("vivid.connection.mobileDataChanged")
+}
+
 /// The app's connection state: whether the device has a network path, and
 /// whether the server answers, learned from the outcome of every `HTTPClient`
 /// request. Screens use it to tell cached data shown during an outage from a
@@ -32,15 +38,19 @@ final class ConnectionMonitor {
 
     /// The device has a usable network path (Wi-Fi, cellular or wired).
     private(set) var isDeviceOnline = true
-    /// The path is one iOS counts as expensive: cellular, or a Personal
-    /// Hotspot. Emby and Jellyfin series monitoring waits for another while
-    /// Download over Wi-Fi only is on.
+    /// The path is one iOS counts as expensive (cellular, or a Personal
+    /// Hotspot) or has Low Data Mode on. Emby and Jellyfin series monitoring
+    /// waits for another while Download over Wi-Fi only is on.
     private(set) var isOnExpensiveNetwork = false
-    /// The path is cellular or a Personal Hotspot, for the Mobile Data
-    /// choice in Settings > Playback. Unlike `isOnExpensiveNetwork` it covers
-    /// 5G with Allow More Data on 5G on, which iOS treats like Wi-Fi. Not
-    /// observed: only a start reads it.
-    @ObservationIgnored private(set) var isOnMobileData = false
+    /// The path is cellular, a Personal Hotspot or in Low Data Mode, for the
+    /// Mobile Data choice in Settings > Playback and for a download waiting
+    /// for Wi-Fi. Unlike `isOnExpensiveNetwork` it covers 5G with Allow More
+    /// Data on 5G on, which iOS treats like Wi-Fi. Posts
+    /// `vividMobileDataChanged`.
+    private(set) var isOnMobileData = false
+    /// The path is cellular itself, which is all that Download over Wi-Fi Only
+    /// ruled out in earlier versions. Posts `vividMobileDataChanged` too.
+    private(set) var isOnCellular = false
     private(set) var serverStatus: ServerStatus = .unknown
 
     /// Gate for starting server work. `.unknown` passes, so the first request
@@ -134,12 +144,17 @@ final class ConnectionMonitor {
         effects = .live
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
-            let expensive = path.isExpensive
-            let mobileData = expensive || path.usesInterfaceType(.cellular)
+            let expensive = path.isExpensive || path.isConstrained
+            let cellular = path.usesInterfaceType(.cellular)
+            let mobileData = expensive || cellular
             let kinds = Set(path.availableInterfaces.map { String(describing: $0.type) })
             Task { @MainActor in
                 if self?.isOnExpensiveNetwork != expensive { self?.isOnExpensiveNetwork = expensive }
-                self?.isOnMobileData = mobileData
+                if self?.isOnMobileData != mobileData || self?.isOnCellular != cellular {
+                    self?.isOnMobileData = mobileData
+                    self?.isOnCellular = cellular
+                    NotificationCenter.default.post(name: .vividMobileDataChanged, object: nil)
+                }
                 self?.devicePathChanged(online: online)
                 self?.interfacesChanged(kinds)
             }

@@ -4,6 +4,8 @@ import SwiftUI
 struct WatchedMenuItem: View {
     let isWatched: Bool
     let onToggle: () -> Void
+    /// As the menu opens.
+    var onOpen: () -> Void = {}
 
     var body: some View {
         Button(action: onToggle) {
@@ -13,6 +15,7 @@ struct WatchedMenuItem: View {
                 Label("Mark as Watched", systemImage: "checkmark.circle")
             }
         }
+        .onAppear(perform: onOpen)
     }
 }
 
@@ -139,13 +142,13 @@ enum PersonalListSync {
     }
 
     static func setWatchlist(contentId: String, isFavorite: Bool, inWatchlist: Bool,
-                             expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> Bool {
+                             expectedAuth: CapturedOrdinaryRequestAuth? = nil, isUndo: Bool = false) async -> Bool {
         let scope = VividCacheScope.current
         let expectedAuth = await pinned(expectedAuth)
         guard scope == VividCacheScope.current else { return false }
         do {
             try await VividAPI.shared.toggleWatchlist(contentId: contentId, isInWatchlist: inWatchlist,
-                                                      expectedAuth: expectedAuth)
+                                                      expectedAuth: expectedAuth, isUndo: isUndo)
             if let expectedAuth,
                await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth) == nil {
                 return false
