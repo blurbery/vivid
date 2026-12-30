@@ -197,8 +197,8 @@ While Jellyfin transcodes, Stats gives a short reason read from `TranscodeReason
 This is covered by request tests and hasn't been checked against a live Jellyfin server.
 The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts, on a transcode too.
 A new item (or a Start Over) that never reaches its first frame is retired with Jellyfin's `Failed` stop flag so it does not reset resume progress or mark a title watched.
-Recovery reloads, retries, seeks that reload the stream and quality or track changes of an item that has already started keep reporting its real position.
-From the first frame Vivid reports start, progress and stop normally with the real position, and Jellyfin's resume settings decide what is kept, as for Jellyfin's own apps: by default a play that stays under 5% resets the resume point to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
+Recovery reloads, retries, seeks that reload the stream and quality or track changes of an item that has already started keep reporting its position.
+From the first frame Vivid reports start, progress and stop normally with the real position, or the saved one until a resume that started early is back at it, and Jellyfin's resume settings decide what is kept, as for Jellyfin's own apps: by default a play that stays under 5% resets the resume point to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Vivid's separate completion policy still marks a title played at 90%, at a credits marker or on a natural end.
 Jellyfin keeps a position reported during credits that start before 90% as a resume point, so when a finished title is closed Vivid sends the played action again if it has one, which clears it.
 Overlapping playback starts use an attempt identity so an older Jellyfin response cannot replace a newer session.
@@ -328,7 +328,7 @@ Episode detail mapping retains watched flags and tick-based resume positions.
 Continue Watching carries the tapped episode ID through the iOS and tvOS season loader.
 When Jellyfin groups multiple versions under a different representative ID, the core fetches the requested episode alongside the season list and substitutes its exact ID, progress and media sources into that episode row.
 Vivid matches the exact episode ID first, then the season and episode numbers together, so a special with the same episode number keeps its place.
-Earlier unwatched episodes do not override an explicit resume selection; Next Up retains the server’s ordering.
+Earlier unwatched episodes do not override an explicit resume selection; Next Up keeps the server’s ordering, apart from new seasons of shows the user had finished, which go to the front.
 On iPhone, initial episode-rail positioning does not replace Jellyfin’s requested resume episode; a user scroll can change the selected episode.
 
 Artwork links ask Jellyfin for at most 780 pixels wide (1920 for backgrounds) at quality 90.

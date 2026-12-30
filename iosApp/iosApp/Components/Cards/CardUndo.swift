@@ -62,6 +62,9 @@ final class CardUndo {
     /// at the end. Each can be all that still knows its title's place, so
     /// they're shown again after.
     @ObservationIgnored private var owed: [Offer] = []
+    /// Failed Undos a newer change to their title set aside, until the server
+    /// has taken that change. If it doesn't, they're still needed.
+    @ObservationIgnored private var held: [(press: Int, offer: Offer)] = []
     @ObservationIgnored private var presses = 0
     @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private let isCurrent: @MainActor @Sendable (_ serverId: String, _ profileId: String) -> Bool
@@ -69,6 +72,8 @@ final class CardUndo {
     @ObservationIgnored private let presents: Bool
     @ObservationIgnored private let stay: @MainActor () -> Duration
     @ObservationIgnored private let currentScope: @MainActor () -> String?
+    /// Who's watching is up, so it's nobody's until someone chooses.
+    @ObservationIgnored var isChoosing: @MainActor () -> Bool
 
     init(
         presents: Bool = false,
@@ -78,6 +83,7 @@ final class CardUndo {
             UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning ? .seconds(20) : .seconds(5)
         },
         currentScope: @escaping @MainActor () -> String? = { VividCacheScope.current },
+        isChoosing: @escaping @MainActor () -> Bool = { TVSavedAccountStore.shared.showsSelector },
         isCurrent: @escaping @MainActor @Sendable (_ serverId: String, _ profileId: String) -> Bool = {
             ServerRegistry.activeServerIDSnapshot == $0 && AuthService.shared.profileId == $1
         }
@@ -86,6 +92,7 @@ final class CardUndo {
         self.isCurrent = isCurrent
         self.stay = stay
         self.currentScope = currentScope
+        self.isChoosing = isChoosing
         // Marked again on its own page, or finished in the player.
         observer = center.addObserver(forName: .watchedMarkDidChange, object: nil, queue: .main) { [weak self] notification in
             guard let change = notification.object as? WatchedMarkChange, let server = change.serverId,
@@ -101,14 +108,28 @@ final class CardUndo {
     /// Call as a card's change is chosen, before it's sent.
     func press(_ contentId: String) -> Press {
         presses += 1
+        held += owed.filter { $0.contentId == contentId }.map { (presses, $0) }
         owed.removeAll { $0.contentId == contentId }
+        if hasFailed, !isUndoing, let offer, offer.contentId == contentId { held.append((presses, offer)) }
         // A failed one stays until there's another to show.
         if !hasFailed || isUndoing || offer?.contentId == contentId { dismiss() }
         return Press(id: presses)
     }
 
+    /// The server didn't take the change after all.
+    func failed(_ press: Press) {
+        let kept = held.filter { $0.press == press.id }.map(\.offer)
+        held.removeAll { $0.press == press.id }
+        guard !kept.isEmpty else { return }
+        owed += kept
+        if offer == nil { dismiss() }
+    }
+
     func show(_ offer: Offer, for press: Press) {
-        guard press.id == presses, offer.scope == currentScope() else { return }
+        // A removal says nothing about a mark whose place is still to go back.
+        owed += held.filter { $0.press == press.id && $0.offer.change != offer.change }.map(\.offer)
+        held.removeAll { $0.press == press.id }
+        guard press.id == presses, offer.scope == currentScope(), !isChoosing() else { return }
         if hasFailed, let failed = self.offer, failed.contentId != offer.contentId { owed.append(failed) }
         present(offer, failed: false, for: stay())
     }
@@ -116,7 +137,7 @@ final class CardUndo {
     /// The last of an Undo's work failed after the pill had gone, so it's
     /// back to be tried again, or waits for the one showing.
     func failedLate(_ offer: Offer) {
-        guard offer.scope == currentScope() else { return }
+        guard offer.scope == currentScope(), !isChoosing() else { return }
         if self.offer == nil {
             present(offer, failed: true, for: max(stay(), .seconds(30)))
         } else if self.offer?.contentId != offer.contentId || self.offer?.change != offer.change {
@@ -126,20 +147,21 @@ final class CardUndo {
 
     private func titleChanged(_ contentId: String) {
         owed.removeAll { $0.contentId == contentId }
+        held.removeAll { $0.offer.contentId == contentId }
         if offer?.contentId == contentId, !isUndoing { dismiss() }
     }
 
     func undo() async {
         guard let offer, !isUndoing else { return }
         // Never for whoever is watching now.
-        guard offer.scope == currentScope() else { return dismiss() }
+        guard offer.scope == currentScope(), !isChoosing() else { return dismiss() }
         isUndoing = true
         do {
             try await offer.undo()
             if self.offer?.id == offer.id { dismiss() }
         } catch {
             let isStillShown = self.offer?.id == offer.id
-            guard offer.scope == currentScope() else {
+            guard offer.scope == currentScope(), !isChoosing() else {
                 if isStillShown { dismiss() }
                 return
             }
@@ -157,6 +179,7 @@ final class CardUndo {
         leave()
         let scope = currentScope()
         owed.removeAll { $0.scope != scope }
+        if isChoosing() { owed = [] }
         if let last = owed.popLast() { present(last, failed: true, for: max(stay(), .seconds(30))) }
     }
 
@@ -186,7 +209,7 @@ final class CardUndo {
                 let pause = ContinuousClock.now + .milliseconds(250)
                 try? await Task.sleep(until: ContinuousClock.now < end ? min(end, pause) : pause, clock: .continuous)
                 guard !Task.isCancelled, let self else { return }
-                if self.currentScope() != offer.scope { break }
+                if self.currentScope() != offer.scope || self.isChoosing() { break }
             }
             guard !Task.isCancelled else { return }
             self?.dismiss()

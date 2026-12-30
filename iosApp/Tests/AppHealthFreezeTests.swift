@@ -81,6 +81,13 @@ final class AppHealthFreezeTests: XCTestCase {
         XCTAssertTrue(Thread.isMainThread)
     }
 
+    /// The same until `done`, so what looks at it can't be too late.
+    @inline(never)
+    private func freezeTheMainThreadHere(until done: DispatchSemaphore) {
+        XCTAssertEqual(done.wait(timeout: .now() + 10), .success)
+        XCTAssertTrue(Thread.isMainThread)
+    }
+
     private func symbol(at address: UInt) -> String? {
         var info = Dl_info()
         guard let pointer = UnsafeRawPointer(bitPattern: address), dladdr(pointer, &info) != 0 else { return nil }
@@ -89,7 +96,7 @@ final class AppHealthFreezeTests: XCTestCase {
 
     func testAFrozenMainThreadIsFoundInTheFunctionBlockingIt() throws {
         let target = try XCTUnwrap(MainThreadStackSampler.Target.main())
-        let taken = expectation(description: "sampled")
+        let taken = DispatchSemaphore(value: 0)
         let result = OSAllocatedUnfairLock(initialState: [Raw]())
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
             let sampler = MainThreadStackSampler()
@@ -97,10 +104,9 @@ final class AppHealthFreezeTests: XCTestCase {
             sampler.sample(target, takenAt: 2, stalledMs: 200)
             let samples = sampler.samples()
             result.withLock { $0 = samples }
-            taken.fulfill()
+            taken.signal()
         }
-        freezeTheMainThreadHere(for: 2)
-        wait(for: [taken], timeout: 5)
+        freezeTheMainThreadHere(until: taken)
 
         let samples = result.withLock { $0 }
         XCTAssertEqual(samples.count, 2)
@@ -153,7 +159,8 @@ final class AppHealthFreezeTests: XCTestCase {
 
         let longFreezeStart = DispatchTime.now().uptimeNanoseconds
         freezeTheMainThreadHere(for: 4)
-        letTheMainThreadRun(1)
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while recovered.withLock({ $0.isEmpty }), Date() < deadline { letTheMainThreadRun(0.1) }
         let reported = recovered.withLock { $0 }
         XCTAssertEqual(reported.count, 1)
         XCTAssertGreaterThanOrEqual(reported.first?.0 ?? 0, 2_500)

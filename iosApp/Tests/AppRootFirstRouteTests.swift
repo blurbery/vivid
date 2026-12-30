@@ -348,6 +348,30 @@ final class AppRootFirstRouteTests: XCTestCase {
         XCTAssertEqual(world.count(of: .showSavedProfiles), 3)
     }
 
+    /// Restore from iCloud was asked for on the set-up page, then left, or
+    /// Vivid was closed, once the profile had arrived.
+    func testAProfileFromARestoreThatWasLeftIsAskedAbout() async throws {
+        let world = FirstRouteWorld()
+        let model = try makeModel(world)
+        model.splashDidFinish()
+        await runCheck(model)
+        XCTAssertEqual(model.router.authState, .needsServerSetup)
+        XCTAssertFalse(world.restoredIsUnchosen)
+        model.beginCloudRestore()
+        XCTAssertTrue(model.showsCloudRestore)
+        XCTAssertTrue(world.restoredIsUnchosen, "on disk before any profile is")
+        world.hasSavedAccounts = true
+        world.hasActiveAccount = true
+        world.serverIDs = ["server-a"]
+        world.activeServerID = "server-a"
+        world.hasToken = true
+
+        let next = try makeModel(world)
+        next.splashDidFinish()
+        await runCheck(next)
+        XCTAssertEqual(world.count(of: .showSavedProfiles), 1)
+    }
+
     /// Every restored profile needs signing in, or the restore stopped before
     /// one was signed in: Who's watching asks, not server setup.
     func testNewAppleTVWithProfilesThatCannotOpenThemselvesAsksWhoIsWatching() async throws {

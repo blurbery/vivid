@@ -47,7 +47,10 @@ struct WatchedUndo: Sendable {
           markedAt: Date? = nil) {
         guard !before.isEmpty, before.allSatisfy({ !$0.isFinished }), marked.allSatisfy(\.isFinished),
               before.map(\.itemID) == marked.map(\.itemID),
-              zip(before, marked).allSatisfy({ ($1.playCount ?? 0) <= ($0.playCount ?? 0) + 1 }) else { return nil }
+              zip(before, marked).allSatisfy({ ($1.playCount ?? 0) <= (($0.playCount ?? 0).addingReportingOverflow(1)).partialValue }),
+              // Nothing plays for thirty years, and a server's ticks couldn't
+              // say more.
+              before.allSatisfy({ $0.position < 1_000_000_000 }) else { return nil }
         if let markedAt, let changed = marked.first?.changedAt.flatMap(CalendarStore.serverDate),
            markedAt.timeIntervalSince(changed) > 1 { return nil }
         self.contentId = contentId
@@ -63,16 +66,12 @@ struct PartlyUndone: Error {
     let state: SavedWatchState
 }
 
-/// What an Undo has sent, over all its tries: the title, or a version of it.
-/// Only then can one found unwatched with no place be its own work.
+/// What an Undo on Silo or Emby has sent, over all its tries. Only then can a
+/// title found unwatched with no place be its own work: the mark goes first
+/// and the place after. Jellyfin takes both at once.
 final class WatchedUndoTries: Sendable {
     private let written = Mutex(Set<String>())
-    private let restored = Mutex(Set<String>())
     func hasWritten(_ itemID: String) -> Bool { written.withLock { $0.contains(itemID) } }
-
-    /// The server took this one whole, so whatever it says now is newer.
-    func isRestored(_ itemID: String) -> Bool { restored.withLock { $0.contains(itemID) } }
-    func noteRestored(_ itemID: String) { restored.withLock { _ = $0.insert(itemID) } }
 
     /// Sends a change. One the server refused outright hasn't been made; one
     /// with no answer may have been.
@@ -131,7 +130,7 @@ extension VividAPI {
         if MediaServerProvider.forServerID(auth.account.serverId) == .jellyfin {
             let connection = try await JellyfinConnection.current(matching: auth)
             do {
-                let now = try await JellyfinAdapter(connection: connection).restore(undo, tries: tries)
+                let now = try await JellyfinAdapter(connection: connection).restore(undo)
                 await noteUndone(now, contentId: undo.contentId, auth: auth)
                 return now
             } catch let partly as PartlyUndone {
@@ -153,7 +152,10 @@ extension VividAPI {
         }
         guard before.position > 0 else { return before }
         do {
-            return try await putBack(before, expectedAuth: auth)
+            let now = try await putBack(before, expectedAuth: auth)
+            // Finished on another device meanwhile, which the cards have to hear.
+            if now.played != before.played { WatchedMarkChange.post(contentId: undo.contentId, played: now.played, auth: auth) }
+            return now
         } catch {
             throw PartlyUndone(state: SavedWatchState(itemID: undo.contentId, played: before.played))
         }
@@ -333,14 +335,14 @@ extension JellyfinAdapter {
     /// played date back in one request, so a title is never left unwatched
     /// without its place. One played again since keeps what it has. Returns
     /// the title's own state afterwards.
-    func restore(_ undo: WatchedUndo, tries: WatchedUndoTries) async throws -> SavedWatchState {
+    func restore(_ undo: WatchedUndo) async throws -> SavedWatchState {
         guard var title = undo.before.first else { throw JellyfinError.invalidResponse }
         for (index, (before, marked)) in zip(undo.before, undo.marked).enumerated() {
             do {
                 let now = try await savedState(of: before.itemID)
-                // Unwatched with no place can be an earlier try's own work.
-                let isOwnWork = tries.hasWritten(before.itemID) && now.isUntouched && !before.played
-                guard !tries.isRestored(before.itemID), now.isSame(as: marked) || isOwnWork else {
+                // Each goes back whole or not at all, so one that isn't as the
+                // mark left it is already back, or has changed since.
+                guard now.isSame(as: marked) else {
                     if index == 0 { title = now }
                     continue
                 }
@@ -352,10 +354,7 @@ extension JellyfinAdapter {
                 MetadataRequestPool.shared.noteUserDataWrite()
                 defer { MetadataRequestPool.shared.noteUserDataWrite() }
                 // Jellyfin changes only the fields it's sent.
-                try await tries.send(before.itemID) {
-                    _ = try await connection.data("POST", "/UserItems/\(before.itemID)/UserData", body: body)
-                }
-                tries.noteRestored(before.itemID)
+                _ = try await connection.data("POST", "/UserItems/\(before.itemID)/UserData", body: body)
             } catch {
                 // The title's own state is known by now, so it's heard about.
                 throw index > 0 ? PartlyUndone(state: title) : error

@@ -396,13 +396,24 @@ final class SeriesCarryOnTests: XCTestCase {
         await load.value
     }
 
+    #if os(iOS)
+    /// The page was left open on season 2, and season 3 was started on
+    /// another device.
+    func testASeasonStartedElsewhereIsOpenedOverTheCarriedOne() async throws {
+        let (model, _) = try await openWithDates(allWatched(), rewatch)
+        XCTAssertEqual(model.seasonToOpen()?.seasonNumber, 2)
+        model.seasons[2].userData?.inProgressCount = 1
+        XCTAssertEqual(model.seasonToOpen()?.seasonNumber, 3)
+    }
+    #endif
+
     func testOnlyALaterEpisodeWithNoFileIsAMissingFinale() async throws {
         let show = try allWatched()
         for (missing, leavesOut, expected) in [
             ([SeriesCarryOn.Place(season: 2, episode: 4)], true, true), ([.init(season: 2, episode: 2)], true, false),
-            ([.init(season: 3, episode: 4)], true, false), ([], true, false), (nil, true, false),
-            ([.init(season: 2, episode: 4)], false, false),
-        ] as [([SeriesCarryOn.Place]?, Bool, Bool)] {
+            ([.init(season: 3, episode: 4)], true, false), ([], true, false), (nil, true, nil),
+            ([.init(season: 2, episode: 4)], false, nil),
+        ] as [([SeriesCarryOn.Place]?, Bool, Bool?)] {
             var requests = DetailTestServer().requests
             requests.listsLeaveEpisodesOut = { leavesOut }
             requests.missingEpisodes = { _ in { _ in missing } }
@@ -411,6 +422,17 @@ final class SeriesCarryOnTests: XCTestCase {
             let isMissing = await model.isMissingAFinale(season: 2)
             XCTAssertEqual(isMissing, expected, "\(String(describing: missing)), \(leavesOut)")
         }
+    }
+
+    /// Every season has been watched before.
+    func testARewatchGoesOnOnceTheSeasonHasEnded() throws {
+        let show = try allWatched()
+        let model = ItemDetailViewModel()
+        (model.seasons, model.episodesBySeason) = (show.seasons, show.pages)
+        let playing = SeriesCarryOn(episodeId: "s2e2", season: 2, episode: 2, after: "s2e1", isRewatch: true)
+        XCTAssertEqual(model.carryOnIntoNextSeason(from: playing, finished: ["s2e2", "s2e3"])?.episodeId, "s3e1")
+        model.episodesBySeason[3] = nil
+        XCTAssertNil(model.carryOnIntoNextSeason(from: playing, finished: ["s2e2", "s2e3"]), "Not here yet")
     }
 
     /// Two are part-watched, so the page's usual rule decides everywhere.

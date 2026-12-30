@@ -110,8 +110,9 @@ final class MainThreadWatchdog: @unchecked Sendable {
                 onStall(stalledMs)
             }
             if let mainThread {
-                sampler.sample(
-                    mainThread, takenAt: DispatchTime.now().uptimeNanoseconds, stalledMs: stalledMs)
+                if sampler.sample(mainThread, takenAt: now, stalledMs: stalledMs) {
+                    sampler.dateLastSample(DispatchTime.now().uptimeNanoseconds)
+                }
             }
             if isNewlyReported { onStallSampled(sampler.samples()) }
             return

@@ -107,7 +107,7 @@ final class DownloadWiFiOnlyTests: XCTestCase {
             let task = transfers.start(request, description: nil)
             for await event in transfers.events {
                 if case .progress(_, let written, _, _) = event, written > 0 { break }
-                if case .failed(_, _, _, let message, _, _) = event { throw XCTSkip("The local server failed: \(message)") }
+                if case .failed(_, _, _, let message, _, _) = event { throw TransferFailed(message: message) }
             }
             let data = await transfers.pause(task)
             return try XCTUnwrap(data, "the local server's transfers can be resumed")
@@ -157,7 +157,7 @@ final class DownloadWiFiOnlyTests: XCTestCase {
         let task = earlier.start(request, description: nil)
         for await event in earlier.events {
             if case .progress(_, let written, _, _) = event, written > 0 { break }
-            if case .failed(_, _, _, let message, _, _) = event { throw XCTSkip("The local server failed: \(message)") }
+            if case .failed(_, _, _, let message, _, _) = event { throw TransferFailed(message: message) }
         }
         let paused = await earlier.pause(task)
         let data = try XCTUnwrap(paused)
@@ -594,6 +594,10 @@ final class DownloadWiFiOnlyTests: XCTestCase {
 /// Answers every request with the first part of what it asks for of a large
 /// file and leaves the connection open, so a download is cut short part way. Unchecked because
 /// its state is only touched on `queue`.
+private struct TransferFailed: Error {
+    let message: String
+}
+
 private final class PartialMediaServer: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "VividTests.partialMedia")
@@ -635,9 +639,8 @@ private final class PartialMediaServer: @unchecked Sendable {
                 guard let self else { connection.cancel(); return }
                 self.connections.append(connection)
                 connection.start(queue: self.queue)
-                connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, _ in
-                    self?.heads.append(String(decoding: data ?? Data(), as: UTF8.self))
-                    let request = String(decoding: data ?? Data(), as: UTF8.self)
+                self.readHead(from: connection) { [weak self] request in
+                    self?.heads.append(request)
                     let start = request.range(of: #"(?<=Range: bytes=)\d+"#, options: .regularExpression).flatMap { Int(request[$0]) }
                     let total = 50_000_000
                     let head = "HTTP/1.1 \(start == nil ? "200 OK" : "206 Partial Content")\r\nContent-Type: video/mp4\r\n"
@@ -648,6 +651,17 @@ private final class PartialMediaServer: @unchecked Sendable {
                 }
             }
             listener.start(queue: queue)
+        }
+    }
+
+    /// A request can arrive in more than one piece.
+    private func readHead(from connection: NWConnection, so far: Data = Data(), then answer: @escaping @Sendable (String) -> Void) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, isComplete, error in
+            let all = far + (data ?? Data())
+            guard all.range(of: Data("\r\n\r\n".utf8)) == nil, all.count < 65_536, !isComplete, error == nil else {
+                return answer(String(decoding: all, as: UTF8.self))
+            }
+            self?.readHead(from: connection, so: all, then: answer)
         }
     }
 

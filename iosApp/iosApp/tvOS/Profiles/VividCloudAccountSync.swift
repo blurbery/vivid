@@ -34,6 +34,9 @@ final class VividCloudAccountSync {
     /// The profiles removed on any device, as the last sync that worked saw
     /// them, those noted on this one, and the choices' session it began in.
     private var synchronizedRemovals: (removals: [String: Date], own: [String: Date], session: Int)?
+    /// This device's removals from syncs that didn't finish. One can have
+    /// saved a newer sign-in, and the next would then pass its removal over.
+    private var unfinishedRemovals: (own: [String: Date], session: Int)?
     private var needsAnotherSynchronization = false
     private var pendingRouter: AppRouter?
     private var firstLaunchRestore: Task<Void, Never>?
@@ -205,7 +208,8 @@ final class VividCloudAccountSync {
             let initialSignIns = loadResurrections()
             var savedSignIns: [String: Date]?
             // The profiles removed on any device, for what else follows them.
-            var removals: [String: Date] = [:], own: [String: Date] = [:]
+            var removals: [String: Date] = [:]
+            var own = unfinishedRemovals.flatMap { $0.session == choicesSession ? $0.own : nil } ?? [:]
 
             for _ in 0..<Self.saveAttempts {
                 let (record, existingPayload) = try await fetchRecord()
@@ -217,7 +221,8 @@ final class VividCloudAccountSync {
                     profiles: profileState?.vault ?? VividCloudAccountVault()
                 )
                 let known = vault.tombstones
-                own = Self.ownRemovals(loadTombstones(), in: vault).mapValues(\.deletedAt)
+                own.merge(Self.ownRemovals(loadTombstones(), in: vault).mapValues(\.deletedAt), uniquingKeysWith: max)
+                unfinishedRemovals = (own, choicesSession)
                 let captured = try preferences.capture(accounts: store.accounts, baseline: baseline)
                 let profileResets = vault.tombstones.merging(loadTombstones()) {
                     $0.deletedAt > $1.deletedAt ? $0 : $1
@@ -293,6 +298,7 @@ final class VividCloudAccountSync {
                 own.merge(earlier.own, uniquingKeysWith: max)
             }
             synchronizedRemovals = (removals, own, choicesSession)
+            unfinishedRemovals = nil
             // A profile choice that began during this sync keeps the live session.
             guard store.pendingProfileChoice == nil else { return }
             let restored = await store.restoreActiveCloudSessionIfNeeded()

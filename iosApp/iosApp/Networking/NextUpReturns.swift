@@ -226,6 +226,8 @@ final class NextUpReturns: @unchecked Sendable {
             for scope in rows.keys where Self.isOwned(scope, serverID: serverID, userID: userID) {
                 // A check already out may have been answered before the mark.
                 rows[scope]?.staleThrough = issued
+                // A search can have read it as watched before an Undo.
+                if !watched { rows[scope]?.search = nil }
                 for (episode, card) in rows[scope]?.cards ?? [:] where card.titles.contains(id) {
                     rows[scope]?.cards[episode]?.isWatched = watched
                     // A search since the mark left the show out.
@@ -318,10 +320,10 @@ final class NextUpReturns: @unchecked Sendable {
             // unwatched, left out of Home or gone from the last search.
             let eligible = waiting(scope, now: now)
             // One watched since keeps its place, hidden, for an Undo.
-            let chosen = row.front?.filter { eligible.contains($0) || cards[$0.episodeId]?.isWatched == true } ?? eligible.filter { show in
+            let chosen = row.front?.filter { eligible.contains($0) || cards[$0.episodeId]?.isWatched == true } ?? Array(eligible.filter { show in
                 guard let card = cards[show.episodeId] else { return false }
                 return card.item != nil && !card.isWatched
-            }
+            }.prefix(NextUpReturnPolicy.limit))
             var front: [[String: Any]] = []
             row.front = chosen.filter { show in
                 // Gone from the server, started, or removed.

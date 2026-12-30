@@ -380,10 +380,19 @@ final class AppRootModel {
         Task { await TVLoginPreparation.shared.begin(router: router) }
     }
 
+    /// Restore from iCloud, from the set-up page.
+    func beginCloudRestore() {
+        #if os(tvOS)
+        // Asked for by hand, they still wait for someone to choose one. Set
+        // before they arrive, as a launch can be cut off right after, and kept
+        // if nothing does: signing in clears it.
+        if !didCompleteProviderSetup { environment.setRestoredIsUnchosen(true) }
+        #endif
+        showsCloudRestore = true
+    }
+
     func cloudRestoreFinished() {
         #if os(tvOS)
-        // Asked for by hand, they still wait for someone to choose one.
-        if !didCompleteProviderSetup { environment.setRestoredIsUnchosen(true) }
         didCompleteProviderSetup = true
         #endif
         TVSavedAccountStore.shared.showsSelector = true

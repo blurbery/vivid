@@ -209,7 +209,7 @@ final class CardWatchedMarks {
             // Undone meanwhile, and that sees to the Watchlist itself.
             guard current == VividCacheScope.current, isLatest(contentId, played: true) else { return false }
             guard !isTakenOff(contentId) else { return false }
-            PersonalListSync.noteLeftWatchlist(contentId: contentId, isFavorite: isFavorite)
+            PersonalListSync.noteWatchlist(contentId: contentId, isFavorite: isFavorite, isListed: false)
             leftWatchlist = WatchlistExit(contentId: contentId)
             return true
         }
@@ -230,16 +230,24 @@ final class CardWatchedMarks {
         pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async -> Bool {
         let isTakenOff = isTakenOff ?? { self.isTakenOffByHand($0, since: markedAt) }
-        var isBack = false
+        var isBack = false, hasTried = false
         for wait in waits {
             guard (try? await pause(wait)) != nil, current == VividCacheScope.current,
                   isLatest(contentId, played: false) else { return true }
             guard let listed = try? await isListed(contentId) else { continue }
             guard current == VividCacheScope.current, isLatest(contentId, played: false) else { return true }
+            // It took an addition whose answer was lost, so the cards still
+            // have to hear.
+            let isNews = listed && hasTried && !isBack
             isBack = listed
-            guard !listed else { continue }
+            guard !listed || isNews else { continue }
             guard !isTakenOff(contentId) else { return true }
-            isBack = await add(contentId, isFavorite)
+            if isNews {
+                PersonalListSync.noteWatchlist(contentId: contentId, isFavorite: isFavorite, isListed: true)
+            } else {
+                hasTried = true
+                isBack = await add(contentId, isFavorite)
+            }
             guard current == VividCacheScope.current else { return true }
             // Taken off again meanwhile.
             if isBack, !isTakenOff(contentId) { leftWatchlist = WatchlistExit(contentId: contentId, isBack: true) }
@@ -339,11 +347,27 @@ enum CardWatchedMark {
         let scope = VividCacheScope.current
         #if os(iOS)
         let press = CardUndo.shared.press(contentId)
-        #endif
+        do {
+            try await sendInOrder(contentId: contentId, played: played, card: card, scope: scope, press: press, api: api, tokens: tokens)
+        } catch {
+            CardUndo.shared.failed(press)
+            throw error
+        }
+        #else
         try await ordered(contentId: contentId) {
             guard let auth = await tokens.captureOrdinaryRequestAuth(),
                   scope == VividCacheScope.current else { throw HTTPError.requestIdentityChanged }
-            #if os(iOS)
+            try await api.setWatched(contentId: contentId, played: played, expectedAuth: auth)
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private static func sendInOrder(contentId: String, played: Bool, card: Card?, scope: String?, press: CardUndo.Press,
+                                    api: VividAPI, tokens: TokenStore) async throws {
+        try await ordered(contentId: contentId) {
+            guard let auth = await tokens.captureOrdinaryRequestAuth(),
+                  scope == VividCacheScope.current else { throw HTTPError.requestIdentityChanged }
             guard played, let card, VividMediaType.isDirectlyPlayable(card.type) else {
                 try await api.setWatched(contentId: contentId, played: played, expectedAuth: auth)
                 return await updateDownload(
@@ -372,11 +396,9 @@ enum CardWatchedMark {
                 throw error
             }
             await updateDownload(.init(contentId: contentId, seriesId: nil, seasonNumber: nil), played: true, auth: auth)
-            #else
-            try await api.setWatched(contentId: contentId, played: played, expectedAuth: auth)
-            #endif
         }
     }
+    #endif
 
     /// What Undo needs from the card a mark was made on.
     struct Card: Sendable {

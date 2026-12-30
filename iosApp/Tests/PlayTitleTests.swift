@@ -65,7 +65,10 @@ final class PlayTitleTests: XCTestCase {
             // Not "In", "Alien", "See" or Something Wild, which weren't asked for.
             ("Speel Oppenheimer in Vivid", []), ("Play Alien Romulus in Vivid", []), ("play in Vivid", []),
             ("Play Now You See Me in Vivid", []), ("Play See in Vivid", ["see"]),
-            ("play something", []), ("Play a movie in Vivid", []), ("", []),
+            ("play something", []), ("Play a movie in Vivid", []), ("", []), ("Play something, in Vivid", []),
+            ("Play Severance, in Vivid", ["sev"]),
+            // Of that kind, or nothing.
+            ("Play the series Alien in Vivid", []), ("Play the movie See", []), ("Play the show See", ["see"]),
         ] {
             let found = await library.titles(asked: words)
             XCTAssertEqual(Set(found.compactMap { PlayTitleLibrary.Reference(id: $0.id)?.contentID }), Set(ids), words)

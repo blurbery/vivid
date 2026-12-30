@@ -349,6 +349,9 @@ final class HomeViewModel {
         do {
             try await CardWatchedMark.ordered(contentId: contentId) { try await send(auth) }
         } catch {
+            #if os(iOS)
+            undo.failed(press)
+            #endif
             guard scope == currentScope() else { return }
             actionError = ErrorState(error)
             return

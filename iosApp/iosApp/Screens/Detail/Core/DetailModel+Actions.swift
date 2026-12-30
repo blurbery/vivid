@@ -103,6 +103,11 @@ extension ItemDetailViewModel {
     /// nothing.
     private func writeWatched(contentId target: String, played: Bool) async -> Bool {
         guard !isWatchedWritePending else { return false }
+        #if os(iOS)
+        // Newer than any mark made on a card, which a season's or a series'
+        // can cover.
+        let press = CardUndo.shared.press(target)
+        #endif
         let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
         // The write drops any episode request still out, so a page from
         // before it can't undo it. A rail that was empty and waiting for
@@ -226,6 +231,9 @@ extension ItemDetailViewModel {
             if played, inWatchlist, detail?.type == "movie", target == detail?.contentId { checkWatchlist(target) }
             succeeded = true
         } catch {
+            #if os(iOS)
+            CardUndo.shared.failed(press)
+            #endif
             // Only what this write changed goes back, so pages read meanwhile
             // and a player that closed meanwhile keep their newer state.
             let undone = before.filter { localChanges[$0.key]?.savedAt == nil }

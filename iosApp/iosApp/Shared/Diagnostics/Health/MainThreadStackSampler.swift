@@ -122,6 +122,12 @@ final class MainThreadStackSampler {
         return true
     }
 
+    /// Dates the last sample by when it was done, so one the main thread
+    /// answered during counts as after the freeze.
+    func dateLastSample(_ time: UInt64) {
+        if count > 0 { headers[count - 1].takenAt = time }
+    }
+
     /// Follows the stack those registers point at into the next free slot.
     /// Separate from reading them so tests can supply a damaged stack.
     func record(_ registers: Registers, target: Target, takenAt: UInt64, stalledMs: Int) {

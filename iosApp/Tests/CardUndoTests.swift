@@ -10,7 +10,17 @@ final class CardUndoTests: XCTestCase {
     private struct Refused: Error {}
     private var suites: [String] = []
 
+    private var isChoosing: @MainActor () -> Bool = { false }
+
+    /// The app these run in can be at Who's watching itself.
+    override func setUp() async throws {
+        try await super.setUp()
+        isChoosing = CardUndo.shared.isChoosing
+        CardUndo.shared.isChoosing = { false }
+    }
+
     override func tearDown() async throws {
+        CardUndo.shared.isChoosing = isChoosing
         for name in suites { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
         suites = []
         UndoStub.log.withLock { $0 = .init() }
@@ -26,8 +36,9 @@ final class CardUndoTests: XCTestCase {
     // MARK: The pill
 
     private func pill(stay: Duration = .seconds(60), center: NotificationCenter = .init(),
-                      scope: @escaping @MainActor () -> String? = { "first" }) -> CardUndo {
-        CardUndo(center: center, stay: { stay }, currentScope: scope, isCurrent: { server, _ in server == "server" })
+                      scope: @escaping @MainActor () -> String? = { "first" },
+                      isChoosing: @escaping @MainActor () -> Bool = { false }) -> CardUndo {
+        CardUndo(center: center, stay: { stay }, currentScope: scope, isChoosing: isChoosing, isCurrent: { server, _ in server == "server" })
     }
 
     private func offer(_ id: String = "1", scope: String? = "first", change: CardUndo.Change = .removed,
@@ -134,6 +145,61 @@ final class CardUndoTests: XCTestCase {
         undo.failedLate(offer("1", change: .watched))
         undo.dismiss()
         XCTAssertFalse(undo.isShowing)
+    }
+
+    /// Who's watching can open with the last profile still signed in.
+    func testNothingIsOfferedWhileSomeoneIsChoosing() async throws {
+        var isChoosing = false, runs = 0
+        let undo = pill(isChoosing: { isChoosing })
+        undo.show(offer("1") { throw URLError(.timedOut) }, for: undo.press("1"))
+        await undo.undo()
+        undo.show(offer("2") { runs += 1 }, for: undo.press("2"))
+        XCTAssertTrue(undo.isShowing)
+        isChoosing = true
+        await undo.undo()
+        XCTAssertEqual(runs, 0)
+        XCTAssertFalse(undo.isShowing, "nor the failed one behind it")
+        undo.show(offer("3"), for: undo.press("3"))
+        undo.failedLate(offer("4"))
+        XCTAssertFalse(undo.isShowing)
+        // It goes by itself too.
+        isChoosing = false
+        undo.show(offer("5"), for: undo.press("5"))
+        isChoosing = true
+        await wait { !undo.isShowing }
+        XCTAssertFalse(undo.isShowing)
+    }
+
+    /// The place is known nowhere else, so a second change the server turns
+    /// down mustn't take it along.
+    func testAFailedUndoSurvivesAChangeTheServerRefuses() async throws {
+        let center = NotificationCenter()
+        let undo = pill(center: center)
+        func failOnce(_ id: String) async {
+            undo.show(offer(id, change: .watched) { throw URLError(.timedOut) }, for: undo.press(id))
+            await undo.undo()
+            XCTAssertTrue(undo.hasFailed)
+        }
+        await failOnce("1")
+        let refused = undo.press("1")
+        XCTAssertFalse(undo.isShowing, "not while the new one is on its way")
+        undo.failed(refused)
+        XCTAssertEqual(undo.offer?.contentId, "1")
+        XCTAssertTrue(undo.hasFailed)
+
+        // The server took it, so the old place is no longer wanted.
+        let taken = undo.press("1")
+        center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "1", played: true, serverId: "server", profileId: "me"))
+        try await Task.sleep(for: .milliseconds(50))
+        undo.failed(taken)
+        XCTAssertFalse(undo.isShowing)
+
+        // Taking its card away isn't about the mark.
+        await failOnce("1")
+        undo.show(offer("1", change: .removed), for: undo.press("1"))
+        XCTAssertEqual(undo.offer?.change, .removed)
+        undo.dismiss()
+        XCTAssertEqual(undo.offer?.change, .watched)
     }
 
     func testNothingIsUndoneForSomeoneElse() async {
@@ -396,6 +462,38 @@ final class CardUndoTests: XCTestCase {
     }
 
     /// Played on another device between Undo's two requests.
+    /// The cards heard "unwatched" from Undo itself, so they hear this too.
+    func testAFilmFinishedElsewhereDuringUndoIsWatchedOnItsCards() async throws {
+        let (api, store, auth) = try await api()
+        let undo = try await marked(api, auth, position: 60)
+        UndoStub.log.withLock { $0.finishedAfterUnwatched = true }
+        let heard = Mutex([Bool]())
+        let watch = NotificationCenter.default.addObserver(forName: .watchedMarkDidChange, object: nil, queue: nil) { note in
+            guard let change = note.object as? WatchedMarkChange, change.contentId == "film" else { return }
+            heard.withLock { $0.append(change.played) }
+        }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        let now = try await api.undoWatched(undo, tries: .init())
+        XCTAssertTrue(now.played)
+        XCTAssertEqual(changes, ["DELETE /api/v1/watched/film"])
+        XCTAssertEqual(heard.withLock { $0.last }, true)
+        await store.clearTokens()
+    }
+
+    /// No server should send these, and arithmetic on them would crash.
+    func testAbsurdNumbersOfferNoUndo() {
+        let auth = CapturedOrdinaryRequestAuth(
+            account: RefreshAccountIdentity(serverId: "s", serverURL: "https://s.example.test", credentialGenerationID: UUID()),
+            credentialOwner: .persistentServer(serverId: "s"), accessToken: nil, profileId: "me", profileToken: nil
+        )
+        func undo(_ before: SavedWatchState, _ count: Int?) -> WatchedUndo? {
+            WatchedUndo(contentId: "film", auth: auth, before: [before], marked: [.init(itemID: "film", played: true, playCount: count)])
+        }
+        XCTAssertNotNil(undo(.init(itemID: "film", position: 60, playCount: 1), 2))
+        XCTAssertNil(undo(.init(itemID: "film", position: 60, playCount: .max), .max))
+        XCTAssertNil(undo(.init(itemID: "film", position: Double(Int64.max) / 10_000_000, playCount: 1), 2))
+    }
+
     func testAPlaceMadeDuringUndoIsKept() async throws {
         let (api, store, auth) = try await api()
         let undo = try await marked(api, auth, position: 60)
@@ -531,7 +629,7 @@ final class CardUndoTests: XCTestCase {
         let model = HomeViewModel(
             dismissContinueWatching: { _, _, _ in }, fetchHomeSections: { throw CancellationError() }, captureAuth: { .undoTest }
         )
-        let undo = CardUndo(center: .init(), stay: { .seconds(60) })
+        let undo = CardUndo(center: .init(), stay: { .seconds(60) }, isChoosing: { false })
         model.undo = undo
         model.sections = [ResolvedSection(id: "r", sectionType: "continue_watching", title: "r", featured: nil, itemLimit: nil,
                                           totalCount: 1, isCustom: nil, customized: nil, items: [episode])]
@@ -545,7 +643,7 @@ final class CardUndoTests: XCTestCase {
             dismissContinueWatching: { _, _, _ in throw Refused() }, fetchHomeSections: { throw CancellationError() },
             captureAuth: { .undoTest }
         )
-        let undo = CardUndo(center: .init(), stay: { .seconds(60) })
+        let undo = CardUndo(center: .init(), stay: { .seconds(60) }, isChoosing: { false })
         model.undo = undo
         await model.dismissContinueWatchingItem(film)
         XCTAssertFalse(undo.isShowing)
@@ -589,6 +687,8 @@ private final class UndoStub: URLProtocol {
         var progress = ""
         var progressStatus = "ok"
         var playedOnAfterUnwatched: Double?
+        /// Finished on another device just after Undo's own change.
+        var finishedAfterUnwatched = false
         var neverAnswersLists = false
         var refusesLists = false
         var listReply: String?
@@ -643,6 +743,7 @@ private final class UndoStub: URLProtocol {
             if path.hasSuffix("/watched/film") {
                 // Unwatched takes the title off Silo's list.
                 log.film = method == "POST" ? .init(played: true, position: 0, changed: 1)
+                    : log.finishedAfterUnwatched ? .init(played: true, position: 0, changed: 40)
                     : log.playedOnAfterUnwatched.map { .init(played: false, position: $0, changed: 2) }
                 log.listsAnswered = 0
                 if method == "DELETE", log.losesUnwatchAnswer {

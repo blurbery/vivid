@@ -437,7 +437,11 @@ final class DeviceMonitoringTests: XCTestCase {
 
         // Original is saved as it was before the choice.
         XCTAssertNil(made("original").quality)
-        XCTAssertNotEqual(made("5mbps"), made("2mbps"), "a changed rule stops the pass that runs the old one")
+        let smaller = made("5mbps")
+        var changed = smaller
+        XCTAssertEqual(changed, smaller)
+        changed.quality = "2mbps"
+        XCTAssertNotEqual(changed, smaller, "a changed rule stops the pass that runs the old one")
         let saved = try JSONDecoder().decode(MonitoredSeries.self, from: JSONEncoder().encode(made("5mbps")))
         XCTAssertEqual(saved.quality, "5mbps")
     }

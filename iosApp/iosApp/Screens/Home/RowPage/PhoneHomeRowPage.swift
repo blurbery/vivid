@@ -190,7 +190,7 @@ struct PhoneHomeRowPage: View {
         Task {
             var auth: CapturedOrdinaryRequestAuth?
             let dismissed = await update(item) { auth = try await item.dismissFromContinueWatching(chosenIn: scope) }
-            guard dismissed else { return }
+            guard dismissed else { return CardUndo.shared.failed(press) }
             model.removeDismissed(item)
             if let auth { CardUndo.shared.show(.removal(of: item, auth: auth, scope: scope), for: press) }
         }

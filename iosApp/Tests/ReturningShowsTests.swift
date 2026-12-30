@@ -433,6 +433,17 @@ final class ReturningShowsTests: XCTestCase {
         XCTAssertEqual(row(store), ["e0", "e1"])
         store.marked("back", watched: false, serverID: "server", userID: "user")
         XCTAssertEqual(row(store), ["back", "e0", "e1"])
+        // Nor one that read it as watched and ends after the Undo.
+        store.marked("back", watched: true, serverID: "server", userID: "user")
+        let answer = server.hold(), before = server.requests.count
+        let search = store.searchIfDue(for: scope, reads: server.reads, now: later.addingTimeInterval(3_700))
+        XCTAssertNotNil(search)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while server.requests.count == before, ContinuousClock.now < deadline { await Task.yield() }
+        store.marked("back", watched: false, serverID: "server", userID: "user")
+        answer.finish()
+        await search?.value
+        XCTAssertEqual(row(store), ["back", "e0", "e1"])
         // Unless its library was left out meanwhile.
         store.marked("back", watched: true, serverID: "server", userID: "user")
         store.noteExcluded(["shows"], for: scope)

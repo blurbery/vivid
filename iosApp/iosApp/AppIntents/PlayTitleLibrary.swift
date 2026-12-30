@@ -134,17 +134,17 @@ actor PlayTitleLibrary {
     func titles(asked text: String, kind: LibrarySpotlightEntry.Kind? = nil) async -> [Title] {
         let readings = Self.readings(of: text)
         return await answer { library in
-            let types = kind.map { kind in
-                Set(library.order.map(\.type).filter { LibrarySpotlightEntry.Kind(libraryType: $0) == kind })
+            func types(_ kind: LibrarySpotlightEntry.Kind?) -> Set<String>? {
+                kind.map { kind in Set(library.order.map(\.type).filter { LibrarySpotlightEntry.Kind(libraryType: $0) == kind }) }
             }
-            let found = readings.map { library.index.search($0, types: types, limit: 50) }
+            let found = readings.map { library.index.search($0.words, types: types(kind ?? $0.kind), limit: 50) }
             func first(_ accepts: (LibrarySearchIndex.Match) -> Bool) -> [StudioLibraryDatabase.SearchTitle]? {
                 found.map { $0.filter(accepts) }.first { !$0.isEmpty }
                     .map { $0.prefix(Self.matchLimit).compactMap { library.titles[$0.contentId] } }
             }
             if let exact = first({ $0.tier == .exact }) { return exact }
             // "Something" isn't the start of Something Wild.
-            guard !readings.contains(where: Self.namesNothing) else { return [] }
+            guard !readings.contains(where: { Self.namesNothing($0.words) }) else { return [] }
             return first(\.isStrong) ?? first { $0.tier == .typo } ?? []
         }
     }
@@ -152,20 +152,36 @@ actor PlayTitleLibrary {
     /// A request as said, then with more and more of what only asks for a
     /// title taken off its ends, in Vivid's languages that put spaces between
     /// words. The fuller ones come first, as any of it can belong to a title:
-    /// The Show Must Go On, Play Misty for Me.
-    static func readings(of text: String) -> [String] {
+    /// The Show Must Go On, Play Misty for Me. "The series Heidi" is Heidi of
+    /// that kind only.
+    private static func readings(of text: String) -> [Reading] {
         let said = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .replacingOccurrences(of: "’", with: "'")
             .trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".,!?")))
         let title = said.replacing(opening, with: "")
-        let starts = [said, title, title.replacing(kindOfTitle, with: "")]
-        let readings = starts.flatMap { start in
-            let bare = start.replacing(manners, with: "")
-            let title = bare.replacing(inVivid, with: "")
-            return [start, bare, title, title.replacing(manners, with: "")]
+        var starts = [Reading(words: said), Reading(words: title)]
+        if let named = title.firstMatch(of: kindOfTitle) {
+            let isMovie = ["movie", "film", "pelicula"].contains(String(named.output.kind))
+            starts.append(Reading(words: title.replacing(kindOfTitle, with: ""), kind: isMovie ? .movie : .series))
         }
-        return readings.reduce(into: []) { if !$1.isEmpty, !$0.contains($1) { $0.append($1) } }
+        let readings = starts.flatMap { start in
+            let bare = start.words.replacing(manners, with: "")
+            let title = bare.replacing(inVivid, with: "")
+            // "Something, in Vivid" leaves its comma.
+            return [start.words, bare, title, title.replacing(manners, with: "")]
+                .map { Reading(words: $0.trimmingCharacters(in: edges), kind: start.kind) }
+        }
+        return readings.reduce(into: []) { found, next in
+            if !next.words.isEmpty, !found.contains(where: { $0.words == next.words }) { found.append(next) }
+        }
     }
+
+    private struct Reading {
+        let words: String
+        var kind: LibrarySpotlightEntry.Kind?
+    }
+
+    private static let edges = CharacterSet.whitespacesAndNewlines.union(.init(charactersIn: ".,!?;:"))
 
     private nonisolated(unsafe) static let opening = #/
         ^(?:hey\s+siri,?\s+)?(?:
@@ -177,7 +193,7 @@ actor PlayTitleLibrary {
         )\s+
         /#
     private nonisolated(unsafe) static let kindOfTitle = #/
-        ^(?:the|le|la|den|der|die|das|el|de|het)\s+(?:movie|film|tv\s+show|tv\s+series|show|series?|pelicula)\s+
+        ^(?:the|le|la|den|der|die|das|el|de|het)\s+(?<kind>movie|film|tv\s+show|tv\s+series|show|series?|pelicula)\s+
         /#
     private nonisolated(unsafe) static let inVivid = #/
         \s+(?:in|on|with|using|dans|sur|avec|auf|mit|en|con|op|met)\s+vivid$

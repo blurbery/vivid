@@ -277,7 +277,7 @@ These transcodes are covered by request tests only and haven't been checked agai
 While Emby transcodes, Stats gives a short reason read from `TranscodeReasons` in its transcode URL and the limits Vivid asked for; see [Why the server converts](../playback/README.md#why-the-server-converts).
 This is covered by request tests and hasn't been checked against a live Emby server.
 Until a new item (or a Start Over) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
-From then on it sends the real position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`.
+From then on it sends the position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`: the real one, or the saved one until a resume that started early is back at it.
 Positions convert between seconds and Emby ticks.
 When [playback moves to another device](../playback/README.md#continue-on-another-device), the original player closes an already started session with `Failed` set to true and omits `PositionTicks` to avoid overwriting the receiver's progress.
 It releases a transcode even if the stop report fails.

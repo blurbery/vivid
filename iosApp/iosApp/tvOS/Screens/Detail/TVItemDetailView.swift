@@ -603,21 +603,34 @@ struct TVItemDetailView: View {
         ) else { return }
         if let id = outcome.activeEpisodeId {
             activeEpisodeId = id
-            if let carriedOn, viewModel.carryOn == nil { keepBeforeAMissingFinale(movedTo: id, after: carriedOn.season) }
+        }
+        if let carriedOn, completed.contains(carriedOn.episodeId), viewModel.carryOn == nil {
+            settleSeasonEnd(after: carriedOn, completed: completed)
         }
         pendingCompletion = outcome.staysPending ? event : nil
     }
 }
 
 extension TVItemDetailView {
-    /// Carrying on brought the viewer to the end of `season`, which Silo can
-    /// list without its finale. Play then goes back to the usual episode.
-    private func keepBeforeAMissingFinale(movedTo target: String, after season: Int) {
-        guard viewModel.episodesBySeason.contains(where: { $0.key > season && $0.value.contains { $0.contentId == target } }) else { return }
+    /// Carrying on brought the viewer to the end of a season, which Silo can
+    /// list without its finale. When that's so, Play goes back to the usual
+    /// episode rather than on. When the season has ended, a rewatch goes on
+    /// too, which the rule for unwatched episodes doesn't do.
+    private func settleSeasonEnd(after carriedOn: SeriesCarryOn, completed: Set<String>) {
+        let target = activeEpisodeId
+        let hasMovedOn = viewModel.episodesBySeason.contains { page in
+            page.key > carriedOn.season && page.value.contains { $0.contentId == target }
+        }
+        guard hasMovedOn || target.map(completed.contains) == true else { return }
         Task {
-            guard await viewModel.isMissingAFinale(season: season), activeEpisodeId == target, viewModel.carryOn == nil,
-                  let usual = TVDetailPlaybackRules.openingEpisode(of: viewModel) else { return }
-            activeEpisodeId = usual.contentId
+            guard let isMissing = await viewModel.isMissingAFinale(season: carriedOn.season),
+                  activeEpisodeId == target, viewModel.carryOn == nil else { return }
+            if isMissing {
+                if let usual = TVDetailPlaybackRules.openingEpisode(of: viewModel) { activeEpisodeId = usual.contentId }
+            } else if !hasMovedOn, let next = viewModel.carryOnIntoNextSeason(from: carriedOn, finished: completed) {
+                viewModel.carryOn = next
+                activeEpisodeId = next.episodeId
+            }
         }
     }
 }

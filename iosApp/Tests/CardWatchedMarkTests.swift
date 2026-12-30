@@ -289,14 +289,20 @@ final class CardWatchedMarkTests: XCTestCase {
                 return true
             }
         }
-        while order.isEmpty { await Task.yield() }
+        defer { finishSending.finish() }
+        func wait(until condition: () -> Bool) async {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !condition(), ContinuousClock.now < deadline { await Task.yield() }
+            XCTAssertTrue(condition(), "Timed out waiting")
+        }
+        await wait { !order.isEmpty }
         XCTAssertFalse(marks.isTakenOffByHand("film", since: .distantPast))
         let removing = Task {
             let hasWaited = await marks.beginWatchlistChange("film", server: "server", profile: "me")
             order.append("removing")
             return hasWaited
         }
-        while !marks.isTakenOffByHand("film", since: .distantPast) { await Task.yield() }
+        await wait { marks.isTakenOffByHand("film", since: .distantPast) }
         XCTAssertEqual(order, ["adding"])
         finishSending.finish()
         let (isAdded, hasWaited) = await (adding.value, removing.value)
@@ -311,6 +317,22 @@ final class CardWatchedMarkTests: XCTestCase {
         XCTAssertFalse(waitsAgain)
         marks.endWatchlistChange("film", isListed: false, server: "server", profile: "me")
         XCTAssertTrue(marks.isTakenOffByHand("film", since: .distantPast))
+    }
+
+    /// The server took it, but its answer was lost: the cards hear once a
+    /// look finds it there.
+    func testAFilmFoundBackAfterALostAnswerIsShownBack() async throws {
+        let key = CacheKey.itemUserState("film")
+        defer { ResponseCache.shared.remove(key) }
+        let marks = try await marks([("film", true), ("film", false)])
+        let listed = Answers([false, true, true])
+        let isBack = await marks.returnToWatchlist(
+            contentId: "film", isFavorite: false, scope: VividCacheScope.current, isListed: { _ in listed.next() },
+            add: { _, _ in false }, isTakenOff: { _ in false }, pause: { _ in }
+        )
+        XCTAssertTrue(isBack)
+        XCTAssertEqual(marks.leftWatchlist?.isBack, true)
+        XCTAssertEqual(ResponseCache.shared.get(key, as: UserItemState.self)?.inWatchlist, true)
     }
 
     func testAFilmThatCouldNotGoBackOnTheWatchlistIsAFailure() async throws {

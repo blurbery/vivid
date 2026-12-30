@@ -282,7 +282,7 @@ Vivid doesn't create Silo profiles; Add Profile adds a saved server account, or 
 <table width="100%">
   <thead><tr><th align="left">Action</th><th align="left" width="10000">Behaviour</th></tr></thead>
   <tbody>
-    <tr><td>Cold launch with one account</td><td>Resume Home after startup unless the account is signed out or protected by an optional Vivid PIN.</td></tr>
+    <tr><td>Cold launch with one account</td><td>Resume Home after startup unless the account is signed out, protected by an optional Vivid PIN, or came from iCloud to a new Apple TV and hasn't been chosen yet.</td></tr>
     <tr><td>Cold launch with multiple accounts</td><td>Show the saved-account selector. Selecting a signed-in card reuses its stored session.</td></tr>
     <tr><td>Return after fifteen minutes in the background</td><td>Show the selector through the Vivid animation when multiple accounts exist, or require entry for a PIN-protected account. Shorter returns keep the current account. On iPhone and iPad an open video can <a href="#returning-to-an-open-video">carry on first</a>.</td></tr>
     <tr><td>Manual Sign Out</td><td>Keep the card, clear its saved session, and return through the animation to selection. That signed-out state syncs through iCloud, so the account requires credentials on its next sign-in on other devices too.</td></tr>
@@ -1269,7 +1269,7 @@ The audio, subtitles and speed remembered for a series, and Hide Episode Spoiler
 Quality, downloads, audio hardware, delays, brightness and subtitle style stay on each device.
 They're in an encrypted record of their own, `playback-choices-v1`, with the record type the saved accounts use.
 `ChoicesCloudSync` never reads or writes the saved accounts' records, and nothing about signing in waits for it or fails with it.
-It first runs once the saved accounts have synced, then after each of their syncs and two seconds after a choice is changed.
+It first runs once the saved accounts have synced, then after each of their syncs, unless it has read the record within 15 seconds and there's nothing new, and two seconds after a choice is changed.
 A profile removed on another device goes from this one, with its older choices, when the saved accounts next sync, so a choice changed here just before that can still go up.
 Earlier Vivid versions don't read the record, so they can't change or remove what's in it.
 An entry a later version wrote is kept as it came, and a record this version can't read is never written over.
@@ -2120,12 +2120,12 @@ The platform engine supplies playback state and engine observations.
 Vivid owns reporting that state to the selected server; upgrading the engine does not replace the app’s session bridge.
 
 Vivid has no viewing threshold of its own for partial resume progress.
-Once an item reaches its first frame it reports the real position, and each server applies its own resume rules, as its own apps do: Silo keeps no position under its minimum resume percentage (an admin setting, 5% by default), and Emby and Jellyfin apply their resume settings.
+Once an item reaches its first frame it reports the real position, or the saved one until a resume that started early is back at it, and each server applies its own resume rules, as its own apps do: Silo keeps no position under its minimum resume percentage (an admin setting, 5% by default), and Emby and Jellyfin apply their resume settings.
 Completion uses Vivid's separate 90%/credits/natural-end rules for both movies and episodes.
 See [reporting and completion](playback/architecture.md#downloads-and-external-playback).
 
 For Silo, `PlayerViewModel` runs a periodic progress report every ten seconds from the first frame.
-A new item (or a Start Over) that never reaches its first frame reports position zero, which the Silo server ignores; reloads of an item that has already played report its real position.
+A new item (or a Start Over) that never reaches its first frame reports position zero, which the Silo server ignores; reloads of an item that has already played report its position as before.
 `PlaybackSessionBridge` posts position and pause state to `/api/v1/playback/{session_id}/progress` ([`+Progress`](../iosApp/iosApp/Screens/Player/PlaybackSessionBridge+Progress.swift)), sends Protocol V3 route events ([`+ProtocolV3Events`](../iosApp/iosApp/Screens/Player/PlaybackSessionBridge+ProtocolV3Events.swift)), and flushes final progress before stopping the session ([`+Stop`](../iosApp/iosApp/Screens/Player/PlaybackSessionBridge+Stop.swift)).
 The Silo server owns playback persistence and watch history; its backend handlers do not belong in the Apple app.
 Playback reporting is separate from Vivid's own diagnostics: problem reports and the latest playback record stay on the device unless someone sends them from Settings → Diagnostics, which posts them to the [diagnostics relay](diagnostics-relay.md), not to the media server.

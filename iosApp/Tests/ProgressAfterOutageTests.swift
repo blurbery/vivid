@@ -179,11 +179,17 @@ final class ProgressAfterOutageTests: XCTestCase {
         }
         connectionReturns()
         try await until { release != nil }
+        var hasAsked = false
         let read = Task {
+            hasAsked = true
             await manager.pullProgress()
             events.append("read")
         }
-        await Task.yield()
+        try await until { hasAsked }
+        // Long enough to have begun, or given up, had it not waited.
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertFalse(manager.pullingProgress)
+        XCTAssertEqual(events, [])
         release?.resume()
         await read.value
         XCTAssertEqual(events, ["sent", "read"])

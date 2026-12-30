@@ -64,7 +64,7 @@ final class NativeWatchedUndoTests: XCTestCase {
         ]
         serve(items)
         let adapter = adapter()
-        let now = try await adapter.restore(marked(adapter), tries: .init())
+        let now = try await adapter.restore(marked(adapter))
         XCTAssertFalse(now.played)
         XCTAssertEqual([item(film), item(cut)], [items[film], items[cut]], "To the tick")
         XCTAssertEqual(writes, [film, cut])
@@ -89,7 +89,7 @@ final class NativeWatchedUndoTests: XCTestCase {
             let adapter = adapter()
             let undo = try await marked(adapter)
             UserDataStub.server.withLock { $0.items[self.film] = newer }
-            let now = try await adapter.restore(undo, tries: .init())
+            let now = try await adapter.restore(undo)
             XCTAssertEqual(now.played, newer.played, "Cards are told what it is now")
             XCTAssertEqual(item(film), newer)
             XCTAssertEqual(writes, [])
@@ -101,18 +101,37 @@ final class NativeWatchedUndoTests: XCTestCase {
         serve([film: .init(ticks: 100), cut: .init(ticks: 42)])
         let adapter = adapter()
         let undo = try await marked(adapter)
-        let tries = WatchedUndoTries()
         UserDataStub.server.withLock { $0.refusedWrites = ["bbbb2222"] }
         do {
-            _ = try await adapter.restore(undo, tries: tries)
+            _ = try await adapter.restore(undo)
             XCTFail("One version isn't back")
         } catch {
             XCTAssertEqual((error as? PartlyUndone)?.state.played, false, "The title itself is")
         }
         UserDataStub.server.withLock { $0.refusedWrites = [] }
-        let now = try await adapter.restore(undo, tries: tries)
+        let now = try await adapter.restore(undo)
         XCTAssertFalse(now.played)
         XCTAssertEqual([item(film)?.ticks, item(cut)?.ticks], [100, 42])
+    }
+
+    /// The first try never reached the server, and the title was marked
+    /// unwatched on another device before the second.
+    func testASecondTryLeavesAChangeMadeSinceTheFirstFailed() async throws {
+        serve([film: .init(ticks: 100)], version: "10.11.6")
+        let adapter = adapter()
+        let undo = try await marked(adapter)
+        UserDataStub.server.withLock { $0.refusedWrites = [self.film] }
+        do {
+            _ = try await adapter.restore(undo)
+            XCTFail("The server refused it")
+        } catch {}
+        UserDataStub.server.withLock {
+            $0.refusedWrites = []
+            $0.items[self.film] = .init(ticks: 0, playCount: 1)
+        }
+        let now = try await adapter.restore(undo)
+        XCTAssertFalse(now.played)
+        XCTAssertEqual(item(film), .init(ticks: 0, playCount: 1))
     }
 
     /// Its place was cleared on another device after the first try had put it
@@ -121,15 +140,14 @@ final class NativeWatchedUndoTests: XCTestCase {
         serve([film: .init(ticks: 100), cut: .init(ticks: 42)])
         let adapter = adapter()
         let undo = try await marked(adapter)
-        let tries = WatchedUndoTries()
         UserDataStub.server.withLock { $0.refusedWrites = ["bbbb2222"] }
-        _ = try? await adapter.restore(undo, tries: tries)
+        _ = try? await adapter.restore(undo)
         XCTAssertEqual(item(film)?.ticks, 100)
         UserDataStub.server.withLock {
             $0.refusedWrites = []
             $0.items[self.film] = .init(ticks: 0)
         }
-        _ = try await adapter.restore(undo, tries: tries)
+        _ = try await adapter.restore(undo)
         XCTAssertEqual([item(film)?.ticks, item(cut)?.ticks], [0, 42])
     }
 
@@ -140,7 +158,7 @@ final class NativeWatchedUndoTests: XCTestCase {
         let adapter = adapter()
         let undo = try await marked(adapter)
         UserDataStub.server.withLock { $0.items["bbbb2222"] = .init(ticks: 0, playCount: 5) }
-        _ = try await adapter.restore(undo, tries: .init())
+        _ = try await adapter.restore(undo)
         XCTAssertEqual(item(film)?.ticks, 100)
         XCTAssertEqual(item(cut), .init(ticks: 0, playCount: 5))
         XCTAssertEqual(writes, [film])

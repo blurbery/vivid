@@ -796,7 +796,7 @@ One that has part of its file keeps to Wi-Fi for as long as it continues from wh
 The answer counts for that transfer and file alone: if more has arrived it asks again, and if the server has replaced the file nothing changes.
 Each request follows the setting of the profile that is active when it is handed over.
 
-Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
+Vivid reports the real playback position from the first frame, apart from the early start below, and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.
 Play or Resume on a part-watched title, or picking one from the queue, starts seven seconds before the saved position, but not back in an intro or recap already passed when Vivid knows its times, and not when the position is under a minute.
 Until playback is back at the saved position, that position is what Vivid saves, unless the viewer seeks, so opening and closing a title doesn't move it.
@@ -933,6 +933,7 @@ Those lines never make a server draw subtitles into the video, so picture-based 
 A saved series subtitle choice takes priority over these settings unless you choose a track or Off for this viewing.
 Vivid ignores each server's own remembered subtitle mode and track.
 Before anything is picked, the detail page's Subtitles control shows what playback will choose, worked out by the player's own rules with the audio the player will start: for example "Auto: English (Forced)" or "Auto: Off" with Auto, the track with Always, and "Off" with Off.
+A picture-based forced track it names doesn't show when Emby or Jellyfin converts the video, which isn't known until playback starts.
 The control shows for every file, including one without subtitles, where it reads "Auto: Off" (or "Off") and still offers OpenSubtitles search.
 On every device, Show Forced Subtitles is greyed out while Show Subtitles is Off or Use Device Settings is on.
 With Use Device Settings on, the subtitle style comes from Accessibility, including the caption font chosen there (Apple's default system caption font uses Vivid's sans-serif), and the Appearance page keeps its style choices greyed out until Use Device Settings is turned off.

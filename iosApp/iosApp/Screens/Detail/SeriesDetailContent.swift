@@ -409,7 +409,9 @@ struct MobileSeriesPage: View {
     /// `fromBeginning`. `viewerStart` is the Play press that had to wait for
     /// the episode, and nil is a press happening now.
     private func play(_ episode: EpisodeListItem, fromBeginning: Bool, viewerStart: ViewerStartStamp? = nil) {
-        // Any play, including Start Over from Play's menu, ends a gather.
+        // Any play, including Start Over from Play's menu, ends a gather, and
+        // takes over from a press still waiting for its episode.
+        pendingPlay = nil
         shuffleTask?.task.cancel()
         shuffleTask = nil
         session.playEpisode(

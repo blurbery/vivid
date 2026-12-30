@@ -118,6 +118,15 @@ extension DownloadManager {
                 url: url, allowsCellular: allowsMobileData, expected: identity
             )
             guard isCurrent(), var record = file.records[id] else { return }
+            // The server can have replaced the file, or the choice changed,
+            // while the request was made.
+            guard record.revision == asked.revision, record.mediaFileId == asked.mediaFileId,
+                  mayUseMobileData(record) == allowsMobileData else {
+                file.records[id]?.localStatus = .queued
+                persist()
+                Task { runQueue() }
+                return
+            }
             record.take(allowsMobileData ? .any : .wifiOnly)
             record.keepsPlace = nil
             record.mobileDataWhenBack = nil

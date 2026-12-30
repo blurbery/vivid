@@ -195,12 +195,21 @@ extension ItemDetailViewModel {
     }
 
     /// Whether Silo knows of an episode after the last one it lists in a
-    /// season, one with no file. The season hasn't ended then.
-    func isMissingAFinale(season number: Int) async -> Bool {
+    /// season, one with no file. The season hasn't ended then. Nil when it
+    /// can't say.
+    func isMissingAFinale(season number: Int) async -> Bool? {
         guard requests.listsLeaveEpisodesOut(), let season = seasons.first(where: { $0.seasonNumber == number }),
-              let last = episodesBySeason[number]?.map(\.episodeNumber).max() else { return false }
+              let last = episodesBySeason[number]?.map(\.episodeNumber).max() else { return nil }
         let missing = await requests.missingEpisodes(VividCacheScope.current)(season.contentId)
-        return missing?.contains { $0.season == number && $0.episode > last } ?? false
+        return missing?.contains { $0.season == number && $0.episode > last }
+    }
+
+    /// Carries on into the next season, watched before or not, once Silo has
+    /// said that `carryOn`'s has ended.
+    func carryOnIntoNextSeason(from carryOn: SeriesCarryOn, finished: Set<String>) -> SeriesCarryOn? {
+        var next: SeriesCarryOn? = carryOn
+        while let last = next, finished.contains(last.episodeId) { next = last.next(in: episodesBySeason, seasons: seasons) }
+        return next
     }
 
     /// Waits until Play has settled, which ends with the load that waits.
@@ -319,7 +328,9 @@ extension ItemDetailViewModel {
         #if os(iOS)
         // A list on screen isn't swapped for the one Play is in.
         if initialResumeSeasonNumber == nil, !episodes.isEmpty {
-            return seasons.first { $0.seasonNumber == carriedSeason } ?? Self.openingSeason(of: seasons)
+            // One started since, elsewhere, is where Play is now.
+            let carried = SeriesCarryOn.isWorthAsking(seasons) ? carriedSeason : nil
+            return seasons.first { $0.seasonNumber == carried } ?? Self.openingSeason(of: seasons)
         }
         #endif
         return preferredInitialSeason(seasons: seasons)
