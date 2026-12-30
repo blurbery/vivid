@@ -1296,7 +1296,8 @@ A device that missed such a removal keeps its own copy of that choice.
 A choice longer than 1 KB stays on its device.
 Deleting a saved profile clears its choices from the record, and nothing older comes back if the profile signs in again; choices made since the deletion stay.
 That works for a deletion made by an earlier version too, because it's read from the saved accounts, unless the profile was also signed in to again before a device on this version synced.
-A deletion waits on the device until a save of this record has used it.
+Once the saved accounts have synced, a deletion waits on the device until a save of this record has used it.
+Before that it's only kept while Vivid is open, so if a sync saved one of the two account records and Vivid then closed, and the profile was already signed in to again, old choices can come back.
 Vivid compares the iCloud account with the one this device last synced choices with, and if they differ, a deletion made here that the new account hasn't heard of is left out.
 Vivid can't ask iCloud whose account it is while offline, so there are two cases it can't tell apart.
 Until this device has synced choices once, a deletion counts for the first account it syncs with.
