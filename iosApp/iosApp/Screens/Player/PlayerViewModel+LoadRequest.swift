@@ -82,6 +82,8 @@ extension PlayerViewModel {
             var resumePosition: Double? = nil
             /// Whether `resumePosition` counts even right at the item's end.
             var allowsNearEndResume = false
+            /// The viewer's own Resume, which starts a little early.
+            var stepsBack = false
         }
 
         /// The same request, resuming at the reload's own position. A Play

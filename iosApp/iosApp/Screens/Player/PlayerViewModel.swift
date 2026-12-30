@@ -972,7 +972,8 @@ class PlayerViewModel {
         /// Settings > Subtitles > Backup Language: tried only when no track
         /// is in a preferred language.
         var fallbackLanguages: [String] = []
-        /// Apple's Forced Only: the forced track follows the audio's language.
+        /// The forced track follows the audio's language: Apple's Forced
+        /// Only, and Auto with no subtitle language chosen.
         var forcedFollowsAudio = false
     }
     /// A subtitle pick, or Off, made in the player. It holds for the rest of
@@ -1036,6 +1037,10 @@ class PlayerViewModel {
     /// taken. Cleared by a play, a seek or a new item. See
     /// `isLeftPaused(at:)`.
     @ObservationIgnored var savedPausedPlace: Double?
+    /// Set by a resume that began a little early, until the viewer seeks or
+    /// another title starts. It outlasts reaching the saved place, as a
+    /// replacement stream asked for before then can still open behind it.
+    @ObservationIgnored var resumeStepBack: ResumeStepBack?
     /// Whether Vivid has been in the background since playback last moved.
     @ObservationIgnored var leftScreenSinceMoving = false
     /// Tests replace it.
@@ -1611,6 +1616,7 @@ class PlayerViewModel {
         let finalPosition = senderPosition ?? completionProgressPositionForCurrentItem()
         let finalProgressEligible = progressIsEligible(at: finalPosition)
             || (pendingDecision != nil && hasStartedPlayback && mayReplaceSavedPlace(at: finalPosition))
+        let finalPlace = placeToSave(at: finalPosition)
         let finalCompletedContentId = completedPlaybackContentId
         let changesPages = !leavesNoTrace || finalCompletedContentId != nil
         let playbackMutationContentIds = contentIdsNeedingDetailRefresh
@@ -1631,7 +1637,7 @@ class PlayerViewModel {
                 // Drain the bridge's pending writes and release the stream without
                 // replacing the other device's progress with our last position.
                 await sessionBridge.stopSession(
-                    position: finalPosition, isPaused: true, eligible: false,
+                    position: finalPlace, isPaused: true, eligible: false,
                     finalProgressAlreadyReported: true
                 )
             } else if stopsServerSession {
@@ -1640,13 +1646,13 @@ class PlayerViewModel {
                 // Watching, so making Home wait for them would only leave old
                 // progress showing after the player has closed.
                 let progressResult = await sessionBridge.reportProgress(
-                    position: finalPosition,
+                    position: finalPlace,
                     isPaused: true,
                     eligible: finalProgressEligible,
                     completedContentId: finalCompletedContentId
                 )
                 if progressResult == .success, let finalPlay {
-                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil,
+                    editionMemory.notePlace(finalPlace, for: finalPlay, isFinished: finalCompletedContentId != nil,
                                             sentAt: closedAt)
                 }
                 #if os(iOS) || os(tvOS)
@@ -1662,7 +1668,7 @@ class PlayerViewModel {
                 }
                 #endif
                 let stopProgressResult = await sessionBridge.stopSession(
-                    position: finalPosition,
+                    position: finalPlace,
                     isPaused: true,
                     eligible: finalProgressEligible,
                     completedContentId: finalCompletedContentId,
@@ -1671,7 +1677,7 @@ class PlayerViewModel {
                 // The final report can be lost and Stop still arrive, with
                 // the same position.
                 if progressResult != .success, finalProgressEligible, stopProgressResult == .success, let finalPlay {
-                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil,
+                    editionMemory.notePlace(finalPlace, for: finalPlay, isFinished: finalCompletedContentId != nil,
                                             sentAt: closedAt)
                 }
                 #if os(iOS) || os(tvOS)

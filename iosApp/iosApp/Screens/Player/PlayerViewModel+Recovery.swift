@@ -446,7 +446,7 @@ extension PlayerViewModel {
     /// zero-position request must wait until this player owns reporting.
     func recoveryReportPosition(_ position: Double) -> Double? {
         guard !suppressHandoffProgress else { return nil }
-        return progressIsEligible(at: position) && position.isFinite ? max(0, position) : 0
+        return progressIsEligible(at: position) && position.isFinite ? max(0, placeToSave(at: position)) : 0
     }
 
     /// The body of a same-route reload, run inside its task. Throws

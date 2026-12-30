@@ -127,6 +127,7 @@ Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
 Play on a collection or playlist page starts its first unwatched title, or a series' next episode, and puts up to 100 of the titles after it at the front of the queue.
 Each series adds its next episode, and the queue stops before a twenty-first series.
+That is the episode the series page's Play offers, unless it hasn't aired yet.
 An episode that hasn't aired yet isn't queued, even when its file is already there, though Play starts one.
 A title listed twice in a playlist plays twice.
 With everything watched it starts from the first title.
@@ -320,6 +321,7 @@ If either player closes during acceptance, its final progress report waits for c
 If a request expires or the edition is unavailable, keep watching on the original device.
 The devices need a connection to iCloud and the server, which must allow both streams during the switch.
 Downloads, local-only or secondary subtitles, Picture in Picture, AirPlay video, Prism sessions, time-limited Choose for me picks and queues do not transfer.
+Forced lines Auto shows with no language chosen don't stop a transfer: an embedded text track goes with it, and a picture-based one or a server's file is left off.
 After a successful transfer, Next Up uses the receiving device’s own queue.
 Subtitle Delay starts at 0 there.
 
@@ -630,7 +632,7 @@ Hide Episode Spoilers is a menu, off by default, that blurs the preview and scra
 Later Episodes covers the episodes after the viewer’s current position, and is what the switch in earlier versions did, so anyone who had it on keeps it.
 All Unwatched covers every episode not marked watched: the one the viewer is up to, part-watched ones, upcoming ones and Specials too.
 What to Hide, under it, chooses Images and Descriptions (the default), Images Only or Descriptions Only.
-With Later Episodes, the position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
+With Later Episodes, the position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to, or the episode the series page's Play offers when that's further on; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
 A viewer who has watched every available episode is up to the season's next [upcoming episode](../cores/silo.md#upcoming-episodes-in-a-season) on Silo, so only the upcoming ones after it are covered.
 Hide Episode Titles Too, below those and off by default, shows a covered episode as its number, "Episode 5", instead of its title.
 It dims while Hide Episode Spoilers is off, keeps its own value, and has no effect until that is on again.
@@ -789,6 +791,10 @@ Each request follows the Download over Wi-Fi only setting of the profile that is
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.
+Play or Resume on a part-watched title, or picking one from the queue, starts seven seconds before the saved position, but never back in an intro or recap already passed, and not when the position is under a minute.
+Until playback is back at the saved position, that position is what Vivid saves, unless the viewer seeks, so opening and closing a title doesn't move it.
+Next Up starts a title exactly where it was left, with Play Now too.
+So do Prism, a transfer from another device, Play on…, a start with an AirPlay receiver already chosen, and every reload of a title already playing.
 A title left paused when Vivid leaves the screen is saved once, so coming back or closing the player doesn't replace a later position from another device; playing or seeking saves again.
 On iPhone, iPad and Apple TV, series and season pages offer Resume and Start Over only after 30 seconds and with more than five seconds left when the duration is known.
 On iPhone and iPad the same rule applies to the downloaded series button, the downloaded episode or movie page and offline playback.
@@ -914,6 +920,8 @@ Switching audio runs Auto again, so English audio keeps the forced track and Jap
 With Use Device Settings on, the device's caption display mode, languages and style take over, and Vivid reads them again each time it comes back to the foreground and when playback starts.
 As in Apple's own players, Automatic shows subtitles in the device's language when the audio is in another language (and only that language's forced track when it isn't), Forced Only shows the forced track in the audio's language (or by the caption languages when the audio's language can't be told), and Always On uses the caption languages.
 Always with Language set to None still shows subtitles: in the device's language when the file has them, otherwise the file's default track, otherwise its best full track, and a signs-only forced track only when the file has nothing else.
+Auto with Language set to None shows only the forced track in the audio's language, if Show Forced Subtitles is on, and nothing when the audio's language isn't known.
+Those lines never make a server draw subtitles into the video, so picture-based ones don't show on an Emby or Jellyfin transcode, and none are sent to an AirPlay receiver.
 A saved series subtitle choice takes priority over these settings unless you choose a track or Off for this viewing.
 Vivid ignores each server's own remembered subtitle mode and track.
 Before anything is picked, the detail page's Subtitles control shows what playback will choose, worked out by the player's own rules with the audio the player will start: for example "Auto: English (Forced)" or "Auto: Off" with Auto, the track with Always, and "Off" with Off.

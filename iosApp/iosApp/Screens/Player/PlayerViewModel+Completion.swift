@@ -29,19 +29,20 @@ extension PlayerViewModel {
             return
         }
         let contentId = completedPlaybackContentId
+        let place = placeToSave(at: position)
         let prior = naturalEndProgressTask
         let paused = !isPlaying
         let eligible = newlyCompleted || progressIsEligible(at: position)
         let refreshHome = refreshHomeAfterPlaybackWrite
         #if DEBUG
-        testRecorder?.record(.progressReport(position: position, completedContentId: contentId))
+        testRecorder?.record(.progressReport(position: place, completedContentId: contentId))
         #endif
         // Chained so the writes reach the server in order, and so teardown and
         // autoplay can await the last one before stopping the session.
         naturalEndProgressTask = Task { [sessionBridge] in
             await prior?.value
             let result = await sessionBridge.reportProgress(
-                position: position, isPaused: paused, eligible: eligible,
+                position: place, isPaused: paused, eligible: eligible,
                 completedContentId: contentId)
             if result == .success { refreshHome?() }
         }
@@ -87,7 +88,9 @@ extension PlayerViewModel {
                 completedContentIdsNeedingDetailAdvance[currentContentId] = ContinuousClock.now
             }
             #if os(tvOS)
-            if progressIsEligible { playedPositions[currentContentId] = completionProgressPositionForCurrentItem() }
+            if progressIsEligible {
+                playedPositions[currentContentId] = placeToSave(at: completionProgressPositionForCurrentItem())
+            }
             #endif
         }
 

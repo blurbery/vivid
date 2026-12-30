@@ -58,7 +58,13 @@ extension PlaybackSessionBridge {
         let prepared = request.handoff == nil ? await takePreparedStart(for: request.contentId) : nil
         let resolved = try await resolveStart(request, prepared: prepared, attempt: attempt)
         notePreparedStartUse(resolved.preparedUse, since: began)
+        var opened = try await open(resolved, for: request, attempt: attempt)
+        opened.resumeStepBack = resolved.stepBack
+        return opened
+    }
 
+    /// Makes the start `resolveStart` worked out the current session.
+    private func open(_ resolved: ResolvedStart, for request: StartRequest, attempt: UUID) async throws -> PreparedPlayback {
         switch resolved.route {
         case .server(let metadata, let negotiated):
             switch (metadata, negotiated.playback) {
@@ -219,11 +225,13 @@ extension PlaybackSessionBridge {
             currentAudioLanguage: startingAudioLanguage
         )
         // Zero is sent as such: with no position Silo would resume by itself.
-        let startAt = Self.startsOver(version, for: request, in: editions) ? 0 : resolvedStartPosition(
+        let savedPlace = Self.startsOver(version, for: request, in: editions) ? 0 : resolvedStartPosition(
             request, storedPosition: detail.userData?.positionSeconds,
             storedDuration: detail.userData?.durationSeconds, selectedDuration: version.duration,
             carriesProgress: metadata.carriesProgress
         )
+        let stepBack = request.stepsBack ? savedPlace.flatMap { ResumeStepBack(place: $0, in: version) } : nil
+        let startAt = stepBack?.start ?? savedPlace
         // Not for a preparation, which names neither the item nor its file.
         if attempt != nil {
             logger.info(
@@ -275,7 +283,7 @@ extension PlaybackSessionBridge {
             if let change = PlaybackStartPreparation.decisionChange(prepared: negotiated.key, wanted: decision) {
                 preparedUse = .metadata(decisionChange: change)
             } else {
-                return ResolvedStart(route: .server(metadata, negotiated), preparedUse: .decision)
+                return ResolvedStart(route: .server(metadata, negotiated), preparedUse: .decision, stepBack: stepBack)
             }
         }
 
@@ -289,7 +297,7 @@ extension PlaybackSessionBridge {
                 quality: planningQuality, burnInSubtitleIndex: burnIn
             )
             let negotiated = NegotiatedStart(key: decision, prepared: prepared, playback: .jellyfin(playback))
-            return ResolvedStart(route: .server(metadata, negotiated), preparedUse: preparedUse)
+            return ResolvedStart(route: .server(metadata, negotiated), preparedUse: preparedUse, stepBack: stepBack)
         case .emby(let embyMetadata):
             let (prepared, playback) = try await EmbyPlayback.prepare(
                 metadata: embyMetadata, detail: detail, version: version,
@@ -298,7 +306,7 @@ extension PlaybackSessionBridge {
                 quality: planningQuality, burnInSubtitleIndex: burnIn
             )
             let negotiated = NegotiatedStart(key: decision, prepared: prepared, playback: .emby(playback))
-            return ResolvedStart(route: .server(metadata, negotiated), preparedUse: preparedUse)
+            return ResolvedStart(route: .server(metadata, negotiated), preparedUse: preparedUse, stepBack: stepBack)
         case .silo:
             return ResolvedStart(
                 route: .silo(SiloStartPlan(
@@ -306,7 +314,7 @@ extension PlaybackSessionBridge {
                     bitrateKbps: bitrateCap, startPosition: startAt, audioOrdinal: audioOrdinal,
                     subtitleIndex: subtitles.ffmpegStreamIndex, subtitleCombinedIndex: subtitles.combinedIndex
                 )),
-                preparedUse: preparedUse
+                preparedUse: preparedUse, stepBack: stepBack
             )
         }
     }

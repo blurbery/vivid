@@ -10,8 +10,8 @@ import XCTest
 
 // MARK: - Subtitles and audio with nothing chosen
 
-/// Language set to None, Prefer SDH, and audio description asked for by the
-/// device.
+/// Forced lines with Language set to None, Prefer SDH, and audio description
+/// asked for by the device.
 @MainActor
 final class ComfortTrackChoiceTests: XCTestCase {
     private typealias Audio = VividInitialAudioPreference
@@ -47,12 +47,22 @@ final class ComfortTrackChoiceTests: XCTestCase {
         ))
     }
 
-    func testNoLanguageStillShowsNothingByItself() throws {
+    func testForcedLinesShowInTheAudiosLanguageWithNoLanguageChosen() throws {
         let full = track(1, "eng", isDefault: true)
         let forced = track(2, "eng", forced: true)
+        let french = track(3, "fra", forced: true)
         for sdh in [true, false] {
-            XCTAssertEqual(pick([full, forced], audio: "eng", try settings(sdh: sdh)), .disable)
+            let chosen = try settings(sdh: sdh)
+            XCTAssertEqual(pick([full, french, forced], audio: "en", chosen), .select(forced))
+            XCTAssertEqual(pick([full, french, forced], audio: "fre", chosen), .select(french), "Switched mid-film")
+            // Never the full track, another language's or a guess.
+            XCTAssertEqual(pick([full, french], audio: "eng", chosen), .disable)
+            for unknown in [nil, "und", ""] as [String?] {
+                XCTAssertEqual(pick([full, forced], audio: unknown, chosen), .disable)
+            }
         }
+        XCTAssertEqual(pick([full, forced], audio: "eng", try settings(forced: false)), .disable)
+        XCTAssertEqual(pick([full, forced], audio: "eng", try settings(mode: "off")), .disable)
     }
 
     func testAChosenLanguageAndAlwaysAreUnchanged() throws {
@@ -109,6 +119,151 @@ final class ComfortTrackChoiceTests: XCTestCase {
         XCTAssertTrue(AudioDescriptionPreference.asksForDescription(["public.accessibility.describes-video"]))
         XCTAssertFalse(AudioDescriptionPreference.asksForDescription(["public.auxiliary-content"]))
         XCTAssertFalse(AudioDescriptionPreference.asksForDescription([]))
+    }
+}
+
+// MARK: - Forced lines nobody asked for
+
+@MainActor
+final class ComfortAutomaticForcedLineTests: XCTestCase {
+    private var saved: (language: String, mode: String, forced: Bool, device: Bool)!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        let settings = PlayerSettings.shared
+        saved = (settings.preferredSubtitleLanguage, settings.preferredSubtitleMode, settings.showForcedSubtitles,
+                 settings.subtitleMatchesSystemAppearance)
+        settings.setSubtitleMatchesSystemAppearance(false)
+        settings.preferredSubtitleLanguage = PlaybackPrefSentinel.none
+        settings.preferredSubtitleMode = "auto"
+        settings.showForcedSubtitles = true
+    }
+
+    override func tearDown() async throws {
+        let settings = PlayerSettings.shared
+        settings.preferredSubtitleLanguage = saved.language
+        settings.preferredSubtitleMode = saved.mode
+        settings.showForcedSubtitles = saved.forced
+        settings.setSubtitleMatchesSystemAppearance(saved.device)
+        try await super.tearDown()
+    }
+
+    private func track(_ id: Int64, forced: Bool, external: Bool = false) -> PlayerTrack {
+        PlayerTrack(trackId: id, kind: .sub, title: nil, lang: "eng", codec: external ? "pgssub" : "subrip",
+                    audioChannelCount: nil, bitrate: nil, isDefault: false, isForced: forced, isHearingImpaired: false,
+                    isExternal: external, isSelected: false, ffIndex: Int(id), srcId: nil)
+    }
+
+    private func model(selecting id: Int64? = nil) throws -> PlayerViewModel {
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.hasStartedPlayback = true
+        model.audioTracks = [PlayerTrack(
+            trackId: 1, kind: .audio, title: nil, lang: "eng", codec: "aac", audioChannelCount: 2, bitrate: nil,
+            isDefault: true, isForced: false, isHearingImpaired: false, isExternal: false, isSelected: true,
+            ffIndex: 1, srcId: nil)]
+        model.selectedAudioId = 1
+        model.prefsForCurrentItem = model.automaticSubtitlePrefsSnapshot()
+        model.selectedSubtitleId = id
+        return model
+    }
+
+    /// A server would have to encode the video for it, and playback would
+    /// load again just after it began.
+    func testAServerIsNeverAskedToDrawThem() throws {
+        let row = SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: 3)
+        for (language, isPicked) in [(PlaybackPrefSentinel.none, false), ("en", true)] {
+            PlayerSettings.shared.preferredSubtitleLanguage = language
+            let model = try self.model()
+            model.debugFreshLoadInterceptor = { _, _ in true }
+            model.serverTranscodeSubtitles = ServerTranscodeSubtitles(burnedIndex: nil, failedIndex: nil, copiesVideo: false)
+            model.serverBurnInRows = [track(row, forced: true, external: true)]
+            model.subtitleTracks = model.serverBurnInRows
+            model.applyAutoSubtitlePreferencesIfNeeded(forceReevaluation: true)
+            XCTAssertEqual(model.selectedSubtitleId, isPicked ? row : nil, "Language \(language)")
+        }
+    }
+
+    func testAReloadPicksThemAfreshAndAPickByHandIsCarried() throws {
+        let model = try self.model(selecting: 4)
+        model.subtitleTracks = [track(4, forced: true)]
+        var request = try XCTUnwrap(model.lastLoadRequest)
+        request.preferredSubtitleTrackIndex = 4
+        request.keepsAutomaticSubtitles = true
+        XCTAssertNil(model.leavingOutAutomaticForcedLines(request).preferredSubtitleTrackIndex)
+
+        // A full track the system's own Automatic Subtitles asked for stays.
+        model.subtitleTracks = [track(4, forced: false)]
+        XCTAssertEqual(model.leavingOutAutomaticForcedLines(request).preferredSubtitleTrackIndex, 4)
+
+        model.subtitleTracks = [track(4, forced: true)]
+        model.hasExplicitSubtitleChoice = true
+        request.keepsAutomaticSubtitles = false
+        XCTAssertEqual(model.leavingOutAutomaticForcedLines(request).preferredSubtitleTrackIndex, 4)
+        // Nor is a chosen language's own pick left out.
+        model.hasExplicitSubtitleChoice = false
+        request.keepsAutomaticSubtitles = true
+        PlayerSettings.shared.preferredSubtitleLanguage = "en"
+        model.prefsForCurrentItem = model.automaticSubtitlePrefsSnapshot()
+        XCTAssertEqual(model.leavingOutAutomaticForcedLines(request).preferredSubtitleTrackIndex, 4)
+    }
+
+    /// A quality change is the load that would carry them to a transcode.
+    func testAQualityChangeNeverSendsThemToTheServer() throws {
+        let model = try self.model(selecting: 4)
+        model.subtitleTracks = [track(4, forced: true)]
+        var request = try XCTUnwrap(model.lastLoadRequest)
+        request.preferredSubtitleTrackIndex = 4
+        request.keepsAutomaticSubtitles = true
+        var asked: PlayerViewModel.LoadRequest?
+        model.debugFreshLoadInterceptor = { request, _ in
+            asked = request
+            return true
+        }
+        model.beginFreshLoad(request: request, progressPosition: nil, resumePositionOverride: 1_200)
+        XCTAssertNil(try XCTUnwrap(asked).preferredSubtitleTrackIndex)
+        XCTAssertNil(PlayerViewModel.serverBurnInCandidate(for: try XCTUnwrap(asked), usesNativeUser: true, failures: []))
+    }
+
+    /// Off for this title, or kept from the episode before, holds.
+    func testOffByHandStaysOff() throws {
+        let model = try self.model(selecting: 4)
+        model.subtitleTracks = [track(4, forced: true)]
+        model.disableSubtitles()
+        model.reapplyAutomaticSubtitlePolicy()
+        XCTAssertNil(model.selectedSubtitleId)
+        // The next episode starts from what this viewing chose.
+        model.hasExplicitSubtitleChoice = false
+        model.reapplyAutomaticSubtitlePolicy()
+        XCTAssertNil(model.selectedSubtitleId)
+        // So does an episode of a series remembered as Off.
+        model.viewingSubtitlePrefs = nil
+        model.seriesSubtitlePrefsForCurrentItem = PlayerViewModel.viewingSubtitlePrefs(for: nil)
+        model.reapplyAutomaticSubtitlePolicy()
+        XCTAssertNil(model.selectedSubtitleId)
+        model.seriesSubtitlePrefsForCurrentItem = nil
+        model.reapplyAutomaticSubtitlePolicy()
+        XCTAssertEqual(model.selectedSubtitleId, 4, "And with neither they show")
+    }
+
+    /// Someone asking a remote for subtitles gets the dialogue, as before.
+    func testOnStillMeansFullSubtitles() throws {
+        let forced = track(SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: 4), forced: true, external: true)
+        let full = track(SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: 5), forced: false, external: true)
+        let model = try self.model(selecting: forced.trackId)
+        model.serverBurnInRows = [forced, full]
+        model.subtitleTracks = [forced, full]
+        XCTAssertEqual(model.subtitleToTurnOn()?.trackId, full.trackId)
+        model.hasExplicitSubtitleChoice = true
+        XCTAssertEqual(model.subtitleToTurnOn()?.trackId, forced.trackId, "Chosen by hand")
+    }
+
+    func testPictureBasedOnesNeverStopATransfer() throws {
+        let row = track(SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: 4), forced: true, external: true)
+        let model = try self.model(selecting: row.trackId)
+        model.subtitleTracks = [row]
+        XCTAssertEqual(model.handoffSubtitleIndex, -1)
+        model.hasExplicitSubtitleChoice = true
+        XCTAssertNil(model.handoffSubtitleIndex, "A pick the other device can't be given still does")
     }
 }
 
@@ -306,6 +461,304 @@ final class ComfortStillWatchingTests: XCTestCase {
         model.unattendedStarts = 9
         end(model, epoch)
         XCTAssertNotNil(model.nextUpCountdownTask)
+    }
+}
+
+// MARK: - Resuming a little early
+
+@MainActor
+final class ComfortResumeTests: XCTestCase {
+    private typealias Bridge = PlaybackSessionBridge
+
+    private func version(intro: TimeRange? = nil, recap: TimeRange? = nil) -> FileVersion {
+        PlayerPolishFixture.version(intro: intro, recap: recap)
+    }
+
+    /// A player resumed at 893 of a title left at 900, now at `position`.
+    private func resumed(at position: Double, offline: Bool = false) throws -> PlayerPolishFixture.Fixture {
+        let fixture = try PlayerPolishFixture.make(in: self, position: position, offline: offline)
+        fixture.model.hasStartedPlayback = true
+        fixture.model.resumeStepBack = ResumeStepBack(place: 900, in: version())
+        return fixture
+    }
+
+    func testAStartIsSevenSecondsEarlyButNeverBackInAnIntro() {
+        XCTAssertEqual(ResumeStepBack(place: 900, in: version())?.start, 893)
+        XCTAssertEqual(ResumeStepBack(place: 60, in: version())?.start, 53)
+        for place in [0, 59.9, .nan, -.infinity] { XCTAssertNil(ResumeStepBack(place: place, in: version())) }
+        let intro = version(intro: TimeRange(start: 100, end: 160))
+        XCTAssertEqual(ResumeStepBack(place: 164, in: intro)?.start, 160)
+        XCTAssertNil(ResumeStepBack(place: 160, in: intro))
+        XCTAssertEqual(ResumeStepBack(place: 150, in: intro)?.start, 143, "Left inside it")
+        XCTAssertEqual(ResumeStepBack(place: 164, in: version(recap: TimeRange(start: 0, end: 162)))?.start, 162)
+    }
+
+    private func resolve(_ change: (inout Bridge.StartRequest) -> Void) async throws -> Bridge.ResolvedStart {
+        let detail = try JSONDecoder().decode(WatchDetail.self, from: Data(#"""
+        {"contentId":"film","type":"movie","title":"Film",
+         "versions":[{"fileId":1,"codecVideo":"hevc","codecAudio":"aac","hdr":false,"container":"mkv","duration":3600}],
+         "userData":{"played":false,"positionSeconds":900,"lastFileId":1}}
+        """#.utf8))
+        var request = Bridge.StartRequest(contentId: "film", startFromBeginning: false)
+        change(&request)
+        let bridge = Bridge()
+        await bridge.startAs(profile: "test-profile")
+        return try await bridge.resolveStart(request, prepared: Bridge.PreparedStart(
+            request: request,
+            stamp: .init(contentId: "film", provider: .silo, profileId: nil, serverAddress: nil, networkGeneration: 0),
+            preparedAt: 0, metadata: .silo(detail), negotiated: nil), attempt: UUID())
+    }
+
+    private func position(_ start: Bridge.ResolvedStart) throws -> Double? {
+        guard case .silo(let plan) = start.route else { throw CancellationError() }
+        return plan.startPosition
+    }
+
+    func testTheServersPlaceStepsBackOnlyWhenAsked() async throws {
+        let asked = try await resolve { $0.stepsBack = true }
+        XCTAssertEqual(try position(asked), 893)
+        XCTAssertEqual(asked.stepBack, ResumeStepBack(place: 900, in: version()))
+        let exact = try await resolve { _ in }
+        XCTAssertEqual(try position(exact), 900)
+        XCTAssertNil(exact.stepBack)
+        let over = try await resolve { $0.stepsBack = true; $0.startFromBeginning = true }
+        XCTAssertEqual(try position(over), 0)
+        let ending = try await resolve { $0.stepsBack = true; $0.resumePosition = 3_598 }
+        XCTAssertEqual(try position(ending), 0, "The last seconds still start again")
+        let near = try await resolve { $0.stepsBack = true; $0.resumePosition = 3_590 }
+        XCTAssertEqual(try position(near), 3_583)
+    }
+
+    /// The load hands the saved place over with the early start.
+    func testTheOpenedTitleKnowsItsSavedPlace() async throws {
+        for (start, isKept) in [(893.0, true), (0, false)] {
+            let model = try PlayerPolishFixture.make(in: self).model
+            var prepared = PreparedPlayback(
+                watchDetail: try PlayerPolishFixture.watchDetail(type: "movie"), selectedVersion: version(),
+                // Names nothing to open, so the load ends there.
+                session: PlaybackSessionResponse(
+                    sessionId: "session", userId: nil, profileId: nil, mediaFileId: 42, playMethod: "DirectPlay",
+                    position: start, isPaused: false, streamUrl: "", audioTrackIndex: nil, durationSeconds: 3_600,
+                    subtitleUrls: nil, playbackInfo: nil))
+            prepared.resumeStepBack = ResumeStepBack(place: 900, in: version())
+            model.downloadedCopies.rememberVersion = { _, _, _ in }
+            model.testRecorder?.prepareFreshPlayback = { [prepared] _ in prepared }
+            model.beginFreshLoad(request: try XCTUnwrap(model.lastLoadRequest), progressPosition: nil, stepsBack: true)
+            await model.freshLoadTask?.value
+            XCTAssertEqual(model.currentTime, start)
+            XCTAssertEqual(model.resumeStepBack != nil, isKept, "Silo started somewhere else")
+        }
+    }
+
+    /// Opening and closing again and again never walks the place back.
+    func testTheSavedPlaceIsSavedUntilPlaybackIsBackThere() throws {
+        let fixture = try resumed(at: 893)
+        let model = fixture.model
+        XCTAssertTrue(model.progressIsEligible)
+        XCTAssertEqual(model.placeToSave(at: 893), 900)
+        XCTAssertEqual(model.placeToSave(at: 885), 900, "The keyframe before it")
+        XCTAssertEqual(model.recoveryReportPosition(894), 900)
+        XCTAssertEqual(model.placeToSave(at: 600), 600, "Somebody's choice")
+        model.handleVividEvent(.init(epoch: fixture.epoch, event: .playerTime(900.5)))
+        XCTAssertEqual(model.placeToSave(at: model.currentTime), 900.5)
+        // A replacement stream asked for before then opens behind it again.
+        XCTAssertEqual(model.placeToSave(at: 898), 900)
+    }
+
+    /// Close within the first seconds, with the ten-second report never sent,
+    /// on a Silo server of either kind. Then lose the connection instead.
+    func testClosingOrLosingTheConnectionEarlyKeepsThePlaceOnSilo() async throws {
+        for isV2 in [true, false] {
+            for closes in [true, false] {
+                var server = FakeSilo(saved: .init(file: 2, position: 900))
+                server.isV2 = isV2
+                server.start("live", file: 2, at: 893)
+                FakeSiloTransport.server = server
+                let model = try resumed(at: 896).model
+                await model.sessionBridge.playSilo("live", on: try await FakeSiloTransport.api(in: self))
+                if closes {
+                    model.cleanup()
+                    await model.waitForCleanupCompletion()
+                } else {
+                    model.flushPlaybackProgressNow(reason: "test")
+                    await reported()
+                }
+                FakeSiloTransport.with { $0.expire() }
+                let label = "v\(isV2 ? 2 : 1) closes \(closes) \(FakeSiloTransport.server.writes)"
+                XCTAssertEqual(FakeSiloTransport.server.saved, .init(file: 2, position: 900), label)
+                XCTAssertFalse(FakeSiloTransport.server.writes.contains("stop@0"), label)
+            }
+        }
+    }
+
+    /// Waits for a report sent from a task of its own.
+    private func reported() async {
+        for _ in 0..<200 where FakeSiloTransport.server.writes.isEmpty {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    #if os(iOS)
+    /// An older server would otherwise save where the session began.
+    func testAnOlderSiloServerHearsThePlaceStraightAway() async throws {
+        var server = FakeSilo(saved: .init(file: 2, position: 900))
+        server.isV2 = false
+        server.start("live", file: 2, at: 893)
+        FakeSiloTransport.server = server
+        let model = try resumed(at: 893).model
+        await model.sessionBridge.playSilo("live", on: try await FakeSiloTransport.api(in: self))
+        let plan = PlaybackEndFixtures.plan(sessionId: "live", durationSeconds: FakeSilo.duration)
+        model.activePreparedProtocolV3 = PreparedPlaybackV3(
+            playbackAttemptId: "apple:live", planAttemptId: "apple-plan:live", planAttemptKey: plan.planAttemptKey,
+            outputContextId: ApplePlaybackV3Capabilities.snapshot().outputContextId,
+            serverFeatures: [PlaybackProtocolV3.planFeature], plan: plan)
+        model.startProgressReporting()
+        await reported()
+        XCTAssertEqual(FakeSiloTransport.server.writes, ["progress@900"])
+        FakeSiloTransport.with { $0.expire() }
+        XCTAssertEqual(FakeSiloTransport.server.saved, .init(file: 2, position: 900))
+    }
+    #endif
+
+    func testAPlaceTheViewerChoseIsSaved() throws {
+        let model = try resumed(at: 894).model
+        model.commitSeek(to: 885, source: "test")
+        XCTAssertEqual(model.placeToSave(at: 885), 885)
+    }
+
+    /// Skipping the end of an intro by itself isn't the viewer moving.
+    func testAnAutomaticSkipKeepsThePlace() throws {
+        let model = try resumed(at: 894).model
+        model.withoutNotingViewer { model.seekTo(seconds: 897, revealingControls: false) }
+        XCTAssertEqual(model.currentTime, 897)
+        XCTAssertEqual(model.placeToSave(at: 897), 900)
+    }
+
+    func testADownloadKeepsItsPlaceToo() throws {
+        let model = try resumed(at: 894, offline: true).model
+        let context = try XCTUnwrap(model.offlinePlaybackContext)
+        model.recordOfflineProgress(context: context)
+        model.currentTime = 901
+        model.recordOfflineProgress(context: context)
+        XCTAssertEqual(model.testRecorder?.entries, [
+            .offlineProgress(position: 900, completed: false), .offlineProgress(position: 901, completed: false),
+        ])
+    }
+
+    /// Left paused in those seconds with Vivid away, it still isn't saved
+    /// again over a place another device has moved on.
+    func testAPlaceLeftPausedIsSavedOnce() throws {
+        let model = try resumed(at: 896, offline: true).model
+        let context = try XCTUnwrap(model.offlinePlaybackContext)
+        model.isPlaying = false
+        model.leftScreenSinceMoving = true
+        model.recordOfflineProgress(context: context)
+        model.recordOfflineProgress(context: context)
+        XCTAssertEqual(model.testRecorder?.entries, [.offlineProgress(position: 900, completed: false)])
+    }
+
+    /// A reload in the first seconds, such as a new quality, isn't a new
+    /// start and must not save the early position either.
+    func testAReloadKeepsThePlaceAndAsksForItsOwnPosition() throws {
+        // Before the first picture too, as when a burned-in subtitle fails.
+        for hasStarted in [true, false] {
+            let model = try resumed(at: 894).model
+            model.hasStartedPlayback = hasStarted
+            let request = try XCTUnwrap(model.lastLoadRequest)
+            model.beginFreshLoad(request: request.resumingInPlace(), progressPosition: nil,
+                                 resumePositionOverride: 894, allowNearEndResume: true)
+            XCTAssertEqual(model.placeToSave(at: 894), 900)
+            XCTAssertEqual(model.testRecorder?.freshResumePosition, 894)
+            XCTAssertEqual(model.lastLoadRequest?.startIntent?.stepsBack, false)
+            model.freshLoadTask?.cancel()
+        }
+    }
+
+    func testAnotherTitleOrStartOverForgetsThePlace() throws {
+        for (contentId, fromBeginning) in [("another", false), (PlayerPolishFixture.contentId, true)] {
+            let model = try resumed(at: 894).model
+            model.beginFreshLoad(request: .init(
+                contentId: contentId, preferredFileId: nil, preferredAudioTrackIndex: nil,
+                preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil,
+                startFromBeginning: fromBeginning
+            ), progressPosition: nil)
+            XCTAssertNil(model.resumeStepBack)
+            model.freshLoadTask?.cancel()
+        }
+    }
+
+    /// A pick from the queue is a Resume. Next Up, Play Now too, starts the
+    /// title where it was left.
+    func testOnlyAPickFromTheQueueItselfStepsBack() throws {
+        for fromQueue in [true, false] {
+            let model = try PlayerPolishFixture.make(in: self).model
+            model.hasStartedPlayback = true
+            model.playbackQueue = PlaybackQueue { .init(server: "s", profile: "p", account: nil) }
+            model.attachPlaybackQueue(to: PlayerPolishFixture.contentId, offline: false)
+            let film = PlaybackQueueEntry(contentId: "film", title: "Film")
+            model.playbackQueue.add(film, next: false)
+            if fromQueue {
+                model.playQueuedItem(film)
+            } else {
+                model.loadNextUpCandidate(for: try XCTUnwrap(model.currentWatchDetail))
+                model.playNextEpisodeNow()
+            }
+            XCTAssertEqual(model.lastLoadRequest?.contentId, "film")
+            XCTAssertEqual(model.lastLoadRequest?.startIntent?.stepsBack, fromQueue)
+            model.freshLoadTask?.cancel()
+        }
+    }
+
+    func testTheViewersOwnStartAsksForItAndItsRetryRepeatsIt() async throws {
+        struct ServerDown: Error {}
+        let model = PlayerViewModel()
+        let recorder = PlayerTestRecorder()
+        recorder.prepareFreshPlayback = { _ in throw ServerDown() }
+        model.testRecorder = recorder
+        defer { model.cleanup() }
+        model.loadAndPlay(contentId: "film", startFromBeginning: false, resumePositionOverride: 900)
+        XCTAssertEqual(model.lastLoadRequest?.startIntent?.stepsBack, true)
+        XCTAssertEqual(recorder.freshResumePosition, 900, "The saved place is what's asked for")
+        await model.freshLoadTask?.value
+        model.retry()
+        XCTAssertEqual(model.lastLoadRequest?.startIntent?.stepsBack, true)
+        await model.freshLoadTask?.value
+    }
+
+    func testATransferFromAnotherDeviceStartsWhereItSays() async throws {
+        struct ServerDown: Error {}
+        let model = PlayerViewModel()
+        let recorder = PlayerTestRecorder()
+        recorder.prepareFreshPlayback = { _ in throw ServerDown() }
+        model.testRecorder = recorder
+        model.acceptHandoff(.init(contentId: "film", fileId: 2, sourceID: nil, position: 900, speed: 1,
+                                  audioTrackIndex: nil, subtitleTrackIndex: -1), requestID: UUID())
+        model.loadAndPlay(contentId: "film", startFromBeginning: false, resumePositionOverride: 900)
+        XCTAssertEqual(model.lastLoadRequest?.startIntent?.stepsBack, false)
+        await model.freshLoadTask?.value
+        model.cleanup()
+        await model.waitForCleanupCompletion()
+    }
+
+    func testLateIntroTimesMoveOnToTheEndOfAnIntroAlreadyPassed() throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 158).model
+        model.hasStartedPlayback = true
+        model.settings.autoSkipIntro = false
+        model.resumeStepBack = ResumeStepBack(place: 165, in: version())
+        model.introRange = TimeRange(start: 100, end: 163)
+        model.leaveIntroAlreadyPassed(at: 158)
+        XCTAssertEqual(model.currentTime, 163)
+        XCTAssertEqual(model.placeToSave(at: 163), 165, "Still short of the saved place")
+    }
+
+    /// One the viewer was in the middle of is theirs to skip.
+    func testAnIntroLeftPartWayIsNotMovedOnFrom() throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 143).model
+        model.hasStartedPlayback = true
+        model.resumeStepBack = ResumeStepBack(place: 150, in: version())
+        model.introRange = TimeRange(start: 100, end: 163)
+        model.leaveIntroAlreadyPassed(at: 143)
+        XCTAssertEqual(model.currentTime, 143)
     }
 }
 

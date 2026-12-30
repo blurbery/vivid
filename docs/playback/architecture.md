@@ -726,6 +726,8 @@ Validate offline resume, seeking, tracks and teardown explicitly.
 Vivid has no viewing threshold of its own for partial resume progress.
 Once a movie or episode reaches its first frame (or, for an audio-only load, starts playing), Vivid reports the real position, seeks included, and each server applies its own resume rules, as its own apps do.
 The exception is a title with more than one edition whose saved position belongs to another one: nothing is reported until this edition has been watched for 30 seconds and is past 5% of the longest length known, so only looking at it leaves the other edition's place alone.
+A resume starts a few seconds before the saved position (`ResumeStepBack`), and until playback is back there every report, the offline queue and a transfer carry the saved position (`placeToSave(at:)`).
+A Silo server from before v2 saves where a session started if it hears nothing, so it gets that position as soon as the first picture is up.
 Silo keeps no position under its minimum resume percentage (an admin setting, 5% by default) and still answers the request successfully, so a short re-watch of a finished title doesn't return to Continue Watching until it passes that point.
 Jellyfin applies its server resume settings: by default a position under 5% keeps no resume point and resets an existing one to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Emby applies its own per-library resume settings; its server is closed source, so Vivid hasn't checked exactly how they treat each position.
@@ -790,7 +792,7 @@ Resume progress stays inside the artwork button and moves with the native effect
 The pill's inset from the bottom edge is at least 3 points more than the bar's height on every platform, so they cannot overlap, and each card clips the row with its artwork so the bar's ends follow the rounded corners.
 
 Long-pressing a detail page's Play button offers Start Over when there's something to resume, using the existing restart action, and Shuffle on a series (see [Shuffle](README.md#shuffle)).
-On iPhone and iPad, Resume starts from the saved position without asking, and Start Over is also first in More on the pages that have it (see [App Design](../app-design.md)).
+On iPhone and iPad, Resume starts without asking, a few seconds before the saved position, and Start Over is also first in More on the pages that have it (see [App Design](../app-design.md)).
 Version selection is under the detail options menu, retaining Auto and individual files; on tvOS series pages this menu uses the three-dot More trigger.
 Audio and subtitle controls stay in the action row.
 Readout and selector layouts are described in [Apple TV detail pages](../apple-tv-browsing.md#detail-pages) and [mobile detail pages](../app-design.md#detail-pages-and-validation).

@@ -74,6 +74,12 @@ extension PlayerViewModel {
                   (pendingSubtitleFfIndex ?? -1) < 0 else { return nil }
             return -1
         }
+        // Forced lines nobody asked for never stop a transfer, nor have the
+        // other device's server draw them into the video.
+        if showsOnlyForcedLines, let track = subtitleTracks.first(where: { $0.trackId == selected }),
+           track.isExternal || SubtitleTrackIdSpace.isSidecar(selected) || SubtitleCodecClassifier.isBitmap(track.codec) {
+            return -1
+        }
         guard !openSubtitleIDs.contains(selected), selected != SiloSubtitleTranslation.liveTrackID,
               let active = vividEngine.activeSubtitleTrackIndex,
               vividPlaybackController.appSubtitleID(forVividID: active) == selected,
@@ -99,7 +105,9 @@ extension PlayerViewModel {
               let subtitle = handoffSubtitleIndex else { return nil }
         return DeviceHandoffSnapshot(
             contentId: detail.contentId, fileId: version.fileId, sourceID: handoffSourceID,
-            position: currentTime, speed: prismEffectivePlaybackSpeed,
+            // The other device saves where it starts, so in the first
+            // seconds of a resume it gets the saved place.
+            position: placeToSave(at: currentTime), speed: prismEffectivePlaybackSpeed,
             audioTrackIndex: resolvedAudioTrackIndexForResume(),
             subtitleTrackIndex: subtitle
         )
