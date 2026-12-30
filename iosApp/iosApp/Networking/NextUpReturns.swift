@@ -121,6 +121,10 @@ final class NextUpReturns: @unchecked Sendable {
         var cards: [String: Card] = [:]
         /// Checks numbered up to here are out of date.
         var staleThrough = 0
+        /// The profile was deleted then. What was already on its way for it,
+        /// or starts before it's signed out, is ignored.
+        var forgottenAt: ContinuousClock.Instant?
+        var isForgotten: Bool { forgottenAt.map { $0.duration(to: .now) < .seconds(60) } ?? false }
         var search: Int?
         /// The most episodes any first page has put in front.
         var mostFronted = 0
@@ -176,10 +180,36 @@ final class NextUpReturns: @unchecked Sendable {
 
     // MARK: What happens elsewhere
 
-    /// Vivid has left the screen, so the next load can choose again.
+    /// Vivid has left the screen, so the next load can choose again, by a new
+    /// check: a show can have been played or left out of Home meanwhile.
     func useLatest() {
         lock.withLock {
-            for scope in rows.keys { rows[scope]?.front = nil }
+            for scope in rows.keys {
+                rows[scope]?.front = nil
+                rows[scope]?.cards = [:]
+                rows[scope]?.staleThrough = issued
+            }
+        }
+    }
+
+    /// A season or a whole show was marked unwatched here, so its new season
+    /// is no longer where the viewer is up to. The next search finds it again
+    /// if the server still says it is.
+    func viewerUnwatched(show: String, auth: CapturedOrdinaryRequestAuth?) {
+        guard let auth, let user = auth.profileId else { return }
+        viewerUnwatched(show: show, serverID: auth.account.serverId, userID: user)
+    }
+
+    func viewerUnwatched(show: String, serverID: String, userID: String) {
+        lock.withLock {
+            for scope in Set(rows.keys).union(saved.keys) where Self.isOwned(scope, serverID: serverID, userID: userID) {
+                rows[scope]?.staleThrough = issued
+                let cards = rows[scope]?.cards ?? [:]
+                rows[scope]?.cards = cards.filter { !$0.value.titles.contains(show) }
+                guard saved[scope]?.shows.contains(where: { $0.seriesId == show }) == true else { continue }
+                saved[scope]?.shows.removeAll { $0.seriesId == show }
+                save()
+            }
         }
     }
 
@@ -206,7 +236,8 @@ final class NextUpReturns: @unchecked Sendable {
 
     func viewerRemoved(_ ids: [String?], serverID: String, userID: String, now: Date = Date()) {
         lock.withLock {
-            for scope in Set(rows.keys).union(saved.keys) where Self.isOwned(scope, serverID: serverID, userID: userID) {
+            for scope in Set(rows.keys).union(saved.keys)
+            where Self.isOwned(scope, serverID: serverID, userID: userID) && rows[scope]?.isForgotten != true {
                 retire(ids.compactMap { $0 }, in: scope, now: now)
             }
         }
@@ -217,7 +248,7 @@ final class NextUpReturns: @unchecked Sendable {
     func forget(serverID: String, userID: String) {
         lock.withLock {
             let isTheirs = { Self.isOwned($0, serverID: serverID, userID: userID) }
-            for scope in rows.keys where isTheirs(scope) { rows[scope] = Rows(staleThrough: issued) }
+            for scope in rows.keys where isTheirs(scope) { rows[scope] = Rows(staleThrough: issued, forgottenAt: .now) }
             let kept = saved.filter { !isTheirs($0.key) }
             guard kept.count < saved.count else { return }
             saved = kept
@@ -360,6 +391,7 @@ final class NextUpReturns: @unchecked Sendable {
     func check(for scope: String, reads: Reads, now: Date = Date()) -> Task<Void, Never>? {
         let begun = lock.withLock { () -> (ids: [String], number: Int)? in
             let row = rows[scope, default: Rows()]
+            guard !row.isForgotten else { return nil }
             rows[scope] = row
             var seen = Set<String>()
             let shows = waiting(scope, now: now) + (row.front ?? [])
@@ -438,7 +470,7 @@ final class NextUpReturns: @unchecked Sendable {
         let begun = lock.withLock { () -> (known: [ReturningShow], number: Int)? in
             let wait = saved[scope]?.searchAfter.timeIntervalSince(now) ?? 0
             // Longer than a search ever waits means the clock was set back.
-            guard rows[scope]?.search == nil, wait <= 0 || wait > NextUpReturnPolicy.interval else { return nil }
+            guard rows[scope]?.isForgotten != true, rows[scope]?.search == nil, wait <= 0 || wait > NextUpReturnPolicy.interval else { return nil }
             issued += 1
             rows[scope, default: Rows()].search = issued
             return (saved[scope]?.shows ?? [], issued)

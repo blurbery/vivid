@@ -176,11 +176,36 @@ final class CardWatchedMarkTests: XCTestCase {
             let marks = try await marks([("film", true), ("film", false)])
             let listed = Answers(answers)
             var added = 0
-            await marks.returnToWatchlist(contentId: "film", isFavorite: false, isListed: { _ in listed.next() },
+            await marks.returnToWatchlist(contentId: "film", isFavorite: false, scope: VividCacheScope.current, isListed: { _ in listed.next() },
                                           add: { _, _ in added += 1; return true }, pause: { _ in })
             XCTAssertEqual(added, adds)
             XCTAssertEqual(marks.leftWatchlist?.isBack, adds > 0 ? true : nil)
         }
+    }
+
+    /// Put back, then taken off by hand before the second look.
+    func testAFilmRemovedAfterUndoPutItBackStaysOff() async throws {
+        let key = CacheKey.itemUserState("film")
+        ResponseCache.shared.remove(key)
+        defer { ResponseCache.shared.remove(key) }
+        let marks = try await marks([("film", true), ("film", false)])
+        var added = 0
+        await marks.returnToWatchlist(
+            contentId: "film", isFavorite: false, scope: VividCacheScope.current, isListed: { _ in false },
+            add: { _, _ in
+                added += 1
+                ResponseCache.shared.set(UserItemState(isFavorite: false, inWatchlist: false), for: key)
+                return true
+            }, pause: { _ in }
+        )
+        XCTAssertEqual(added, 1)
+    }
+
+    /// Someone else started watching before it ran.
+    func testNothingGoesOnAnotherProfilesWatchlist() async throws {
+        let marks = try await marks([("film", true), ("film", false)])
+        await marks.returnToWatchlist(contentId: "film", isFavorite: false, scope: "another", isListed: { _ in false },
+                                      add: { _, _ in XCTFail("Added for someone else"); return true }, pause: { _ in })
     }
 
     /// Taken off by hand while the pill was up.
@@ -190,7 +215,7 @@ final class CardWatchedMarkTests: XCTestCase {
         defer { ResponseCache.shared.remove(key) }
         let marks = try await marks([("film", true), ("film", false)])
         var added = 0
-        await marks.returnToWatchlist(contentId: "film", isFavorite: false, isListed: { _ in false },
+        await marks.returnToWatchlist(contentId: "film", isFavorite: false, scope: VividCacheScope.current, isListed: { _ in false },
                                       add: { _, _ in added += 1; return true }, pause: { _ in })
         XCTAssertEqual(added, 0)
     }

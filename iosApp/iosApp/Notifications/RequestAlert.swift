@@ -194,7 +194,7 @@ enum SeriesPlayEpisode {
                  episodes: { try await VividAPI.shared.episodes(seriesId: $0, seasonNumber: $1, expectedAuth: auth).episodes },
                  playable: { await EpisodeAvailability.playable($0, auth: auth) },
                  watchDates: { await SeriesWatchDates.recent(seriesId: $0, expectedAuth: auth) },
-                 unavailable: SeriesCarryOn.siloUnavailable)
+                 unavailable: SeriesCarryOn.siloUnavailable(as: auth))
         }
     }
 

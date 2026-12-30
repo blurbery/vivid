@@ -35,6 +35,8 @@ struct ItemDetailRequests: Sendable {
     /// When a series' episodes were last watched, for `SeriesCarryOn`. Nil
     /// without an answer.
     var watchDates: @Sendable (_ seriesId: String) async -> [SeriesCarryOn.Watch]? = { _ in nil }
+    /// Silo's season lists leave out an episode with no file.
+    var listsLeaveEpisodesOut: @MainActor @Sendable () -> Bool = { false }
     /// False while there's no use asking for those: offline, or left alone.
     var mayAskForDates: @MainActor @Sendable () -> Bool = { true }
     /// The episodes a season's list leaves out, for `SeriesCarryOn`.
@@ -58,10 +60,13 @@ struct ItemDetailRequests: Sendable {
         // the old place back over this one.
         try await CardWatchedMark.ordered(contentId: target.contentId) {
             try await VividAPI.shared.setWatched(contentId: target.contentId, played: played, expectedAuth: auth)
+            if !played, let show = target.seriesId { NextUpReturns.shared.viewerUnwatched(show: show, auth: auth) }
             await CardWatchedMark.updateDownload(target, played: played, auth: auth)
         }
         #else
-        try await VividAPI.shared.setWatched(contentId: target.contentId, played: played)
+        let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
+        try await VividAPI.shared.setWatched(contentId: target.contentId, played: played, expectedAuth: auth)
+        if !played, let show = target.seriesId { NextUpReturns.shared.viewerUnwatched(show: show, auth: auth) }
         #endif
     }
 
@@ -106,6 +111,7 @@ struct ItemDetailRequests: Sendable {
             return await list(seasonId)
         },
         watchDates: { await SeriesWatchDates.recent(seriesId: $0) },
+        listsLeaveEpisodesOut: { MediaServerProvider.active == .silo },
         mayAskForDates: { ConnectionMonitor.shared.isServerReachable && SeriesWatchDates.mayAnswer() },
         missingEpisodes: SeriesCarryOn.siloUnavailable,
         noteIntentToPlay: { SiloDirectConnection.shared.noteIntentToPlay() }

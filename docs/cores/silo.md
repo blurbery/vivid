@@ -18,6 +18,7 @@ Watching an episode again brings the show back into consideration for both rows.
 Removing a movie affects only that movie.
 On iPhone and iPad, a brief **Undo** puts the card back with `DELETE /api/v2/home/dismissals/{surface}/{item}`, which brings the whole show back.
 After Mark as Watched, Undo compares the title in `GET /api/v2/progress` with how the mark left it, then marks it unwatched and sends its old place to `POST /api/v2/sync/progress`.
+The old place comes from the same route: the 200 titles that changed last, and the 200 part-watched ones, read as the card's menu opens.
 
 Silo decides whether Next Up episodes join its Continue Watching section from the profile's `ui.next_up_mode` setting (`combined`, the default, or `separate`), when it builds Home.
 Vivid reads that setting from the server for each server and profile, and never changes it.

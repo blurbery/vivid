@@ -195,7 +195,9 @@ struct MediaCard: View {
     private var watchedMenuItem: WatchedMenuItem? {
         #if os(iOS)
         guard CardWatchedMark.isOffered(mediaType: mediaType, contentId: contentId) else { return nil }
-        return WatchedMenuItem(isWatched: isWatched, onToggle: markWatched)
+        return WatchedMenuItem(isWatched: isWatched, onToggle: markWatched) {
+            if let contentId, !isWatched { WatchedUndoReads.shared.prepare(contentId) }
+        }
         #else
         return nil
         #endif

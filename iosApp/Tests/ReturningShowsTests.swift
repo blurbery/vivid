@@ -185,8 +185,53 @@ final class ReturningShowsTests: XCTestCase {
         let before = server.requests.count
         await store.searchIfDue(for: scope, reads: server.reads, now: later.addingTimeInterval(700))?.value
         XCTAssertEqual(server.requests.dropFirst(before).filter { $0.hasPrefix("history") }, [])
-        store.useLatest()
+        await comeBack(store, server)
         XCTAssertEqual(row(store), ["back", "e0", "e1"])
+    }
+
+    /// Vivid leaves the screen and returns, and Home's check answers in time.
+    private func comeBack(_ store: NextUpReturns, _ server: Server) async {
+        store.useLatest()
+        await store.check(for: scope, reads: server.reads)?.value
+    }
+
+    /// Played, or its library left out of Home, while Vivid was away. The
+    /// server's own row knows, and what was known before mustn't win.
+    func testAShowCheckedBeforeVividLeftTheScreenIsCheckedAgain() async throws {
+        let server = Server([Self.raw("back")])
+        let store = try await searched(server)
+        XCTAssertEqual(row(store), ["back", "e0", "e1"])
+        store.useLatest()
+        let answer = server.hold()
+        let check = store.check(for: scope, reads: server.reads)
+        XCTAssertEqual(row(store), ["e0", "e1"], "Not known yet, so not shown")
+        answer.finish()
+        await check?.value
+    }
+
+    /// Its first season was marked unwatched, so the new one isn't next.
+    func testAShowMarkedUnwatchedIsNoLongerInFront() async throws {
+        let server = Server([Self.raw("back")])
+        let store = try await searched(server)
+        XCTAssertEqual(row(store), ["back", "e0", "e1"])
+        store.viewerUnwatched(show: "show-back", serverID: "server", userID: "someone")
+        XCTAssertEqual(row(store), ["back", "e0", "e1"], "Another profile's")
+        store.viewerUnwatched(show: "show-back", serverID: "server", userID: "user")
+        XCTAssertEqual(row(store), ["e0", "e1"])
+        await comeBack(store, server)
+        XCTAssertEqual(row(store), ["e0", "e1"])
+    }
+
+    /// A removal still on its way when its profile is deleted.
+    func testNothingIsSavedAgainForAProfileJustDeleted() async throws {
+        let server = Server([Self.raw("back")]), defaults = try suite()
+        let store = try await searched(server, NextUpReturns(defaults: defaults))
+        store.forget(serverID: "server", userID: "user")
+        store.viewerRemoved(["back", "show-back"], serverID: "server", userID: "user")
+        XCTAssertNil(store.searchIfDue(for: scope, reads: server.reads))
+        XCTAssertNil(store.check(for: scope, reads: server.reads))
+        let kept = defaults.data(forKey: "vivid.nextUp.returningShows.v1").map { String(decoding: $0, as: UTF8.self) }
+        XCTAssertEqual(kept, "{}")
     }
 
     // MARK: Home never waits, and never moves
@@ -209,7 +254,7 @@ final class ReturningShowsTests: XCTestCase {
         answer.finish()
         await check?.value
         XCTAssertEqual(row(store), ["e0", "e1"], "Home is open")
-        store.useLatest()
+        await comeBack(store, server)
         XCTAssertEqual(row(store), ["back", "e0", "e1"])
     }
 
@@ -242,7 +287,7 @@ final class ReturningShowsTests: XCTestCase {
         XCTAssertEqual(row(store), ["e0", "e1"])
         _ = try await searched(server, store)
         XCTAssertEqual(row(store), ["e0", "e1"])
-        store.useLatest()
+        await comeBack(store, server)
         XCTAssertEqual(row(store), ["back", "e0", "e1"])
     }
 
@@ -263,7 +308,7 @@ final class ReturningShowsTests: XCTestCase {
         // Even if the server were to call it new again.
         server.put(Self.raw("started", added: Self.daysAgo(1)))
         await store.searchIfDue(for: scope, reads: server.reads, now: Date().addingTimeInterval(3_700))?.value
-        store.useLatest()
+        await comeBack(store, server)
         XCTAssertEqual(row(store), ["e0", "e1"])
     }
 
@@ -339,10 +384,10 @@ final class ReturningShowsTests: XCTestCase {
         XCTAssertEqual(row(store, [Self.item("e0"), another]), ["e0", "later"])
         XCTAssertEqual(row(store), ["e0", "e1"], "It doesn't come back while Home is open")
         for watching in [another, started] {
-            store.useLatest()
+            await comeBack(store, server)
             XCTAssertEqual(row(store, beside: [watching]), ["e0", "e1"])
         }
-        store.useLatest()
+        await comeBack(store, server)
         XCTAssertEqual(row(store, [Self.item("e0"), Self.item("back")]), ["back", "e0"], "Moved, not repeated")
     }
 
@@ -360,7 +405,7 @@ final class ReturningShowsTests: XCTestCase {
         let search = store.searchIfDue(for: scope, reads: server.reads)
         XCTAssertNotNil(search)
         await search?.value
-        store.useLatest()
+        await comeBack(store, server)
         XCTAssertEqual(row(store), ["e0", "e1"])
         XCTAssertNil(store.searchIfDue(for: scope, reads: server.reads))
     }
@@ -438,7 +483,7 @@ final class ReturningShowsTests: XCTestCase {
         }
         let first = ids(try await store.page(for: scope, offset: "0", reads: server.reads, load: load))
         _ = try await searched(server, store)
-        store.useLatest()
+        await comeBack(store, server)
         XCTAssertEqual(row(store).first, "e91")
         let second = ids(try await store.page(for: scope, offset: String(first.count), reads: server.reads, load: load))
         XCTAssertEqual(Set(first + second), Set(all))

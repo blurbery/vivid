@@ -53,8 +53,9 @@ extension ItemDetailViewModel {
 
     /// The carry-on's episode, whichever season the page shows.
     var carriedEpisode: EpisodeListItem? {
-        guard let carryOn, playSeason(of: seasons)?.seasonNumber == carryOn.season else { return nil }
-        return episodesBySeason[carryOn.season]?.first { $0.contentId == carryOn.episodeId }
+        guard let carryOn, SeriesCarryOn.isWorthAsking(seasons), let page = episodesBySeason[carryOn.season],
+              carryOn.stands(in: page) else { return nil }
+        return page.first { $0.contentId == carryOn.episodeId }
     }
 
     /// An episode of any season kept here, the shown list first.
@@ -257,7 +258,13 @@ extension ItemDetailViewModel {
         isEpisodePageConfirmed = false
         isLoadingEpisodes = true
         let spare = Task { await readPage(seriesId: seriesId, season: usual.seasonNumber, pooled: pooled) }
-        let page = await readPage(seriesId: seriesId, season: number, pooled: pooled)
+        let carried = Task { await readPage(seriesId: seriesId, season: number, pooled: pooled) }
+        // A slow one doesn't hold up the usual list, only its season's turn
+        // to open: Play settles on it all the same.
+        let page = await SeriesWatchDates.first(carried) {
+            if await spare.value == nil { _ = await carried.value }
+            try? await Task.sleep(for: .milliseconds(250))
+        } ?? nil
         guard turn == episodeTurn else { return .superseded }
         guard !Task.isCancelled else {
             isLoadingEpisodes = false

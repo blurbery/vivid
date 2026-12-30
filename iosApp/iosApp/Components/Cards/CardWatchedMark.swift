@@ -141,19 +141,17 @@ final class CardWatchedMarks {
     /// is taken back, so it's looked at twice. One the viewer took off
     /// themselves meanwhile stays off.
     func returnToWatchlist(
-        contentId: String, isFavorite: Bool,
-        isListed: @Sendable (String) async throws -> Bool = { try await VividAPI.shared.isInWatchlist(contentId: $0) },
-        add: @MainActor (_ contentId: String, _ isFavorite: Bool) async -> Bool = {
-            await PersonalListSync.setWatchlist(contentId: $0, isFavorite: $1, inWatchlist: true)
-        },
+        contentId: String, isFavorite: Bool, scope current: String?,
+        isListed: @Sendable (String) async throws -> Bool,
+        add: @MainActor (_ contentId: String, _ isFavorite: Bool) async -> Bool,
         pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async {
-        let current = VividCacheScope.current
         for wait in [Duration.zero, .milliseconds(2_500)] {
             guard (try? await pause(wait)) != nil, current == VividCacheScope.current,
                   isLatest(contentId, played: false) else { return }
             let kept = ResponseCache.shared.get(CacheKey.itemUserState(contentId), as: UserItemState.self)
-            guard kept?.inWatchlist != false || leftWatchlist?.contentId == contentId else { return }
+            let siloTookIt = leftWatchlist?.contentId == contentId && leftWatchlist?.isBack == false
+            guard kept?.inWatchlist != false || siloTookIt else { return }
             guard let listed = try? await isListed(contentId), !listed, current == VividCacheScope.current,
                   isLatest(contentId, played: false) else { continue }
             guard await add(contentId, isFavorite), current == VividCacheScope.current else { continue }
@@ -266,12 +264,16 @@ enum CardWatchedMark {
             }
             // Asked beside the mark, never ahead of it. An answer that comes
             // from after the mark is told apart, and then there's no Undo.
-            let before = Task.detached { await watchState(of: contentId, justChanged: false, auth: auth, api: api) }
+            let prepared = WatchedUndoReads.shared.take(contentId, scope: scope)
+            let before = prepared.map { state in Task.detached { () -> [SavedWatchState]? in state } }
+                ?? Task.detached { await watchState(of: contentId, .besideMark, auth: auth, api: api) }
             do {
                 try await api.setWatched(contentId: contentId, played: true, expectedAuth: auth) {
                     Task { @MainActor in
-                        guard let before = await before.value,
-                              let marked = await watchState(of: contentId, justChanged: true, auth: auth, api: api),
+                        // Read at once: anything played before it would pass
+                        // for the mark's own work.
+                        async let after = watchState(of: contentId, .afterChange, auth: auth, api: api)
+                        guard let before = await before.value, let marked = await after,
                               let undo = WatchedUndo(contentId: contentId, auth: auth, before: before, marked: marked) else { return }
                         CardUndo.shared.show(offer(undo, card: card, scope: scope), for: press)
                     }
@@ -299,11 +301,11 @@ enum CardWatchedMark {
 
     #if os(iOS)
     /// A slow answer means no Undo, not a slow mark.
-    private nonisolated static func watchState(
-        of contentId: String, justChanged: Bool, auth: CapturedOrdinaryRequestAuth, api: VividAPI
+    nonisolated static func watchState(
+        of contentId: String, _ moment: VividAPI.WatchStateMoment, auth: CapturedOrdinaryRequestAuth, api: VividAPI
     ) async -> [SavedWatchState]? {
         await ThemeSongFiles.withDeadline(seconds: 4) {
-            await api.watchState(of: contentId, justChanged: justChanged, expectedAuth: auth)
+            await api.watchState(of: contentId, moment, expectedAuth: auth)
         }
     }
 
@@ -312,9 +314,12 @@ enum CardWatchedMark {
     /// through `CardWatchedMarks`, as they do about any mark.
     static func offer(
         _ undo: WatchedUndo, card: Card, scope: String?,
-        send: @escaping @MainActor (WatchedUndo) async throws -> Bool = { try await VividAPI.shared.undoWatched($0) }
+        send: @escaping @MainActor (_ undo: WatchedUndo, _ isRetry: Bool) async throws -> SavedWatchState = {
+            try await VividAPI.shared.undoWatched($0, isRetry: $1)
+        }
     ) -> CardUndo.Offer {
         let contentId = undo.contentId
+        var isRetry = false
         return CardUndo.Offer(contentId: contentId, title: card.title, change: .watched, scope: scope) {
             let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
             // A failed one can have put some of it back already.
@@ -323,29 +328,39 @@ enum CardWatchedMark {
                     dropStaleCopies(contentId: contentId, played: undo.before.first?.played ?? false)
                     refreshHome()
                     CardUndo.Offer.refreshWidgets()
+                    // Its page can have been opened since.
+                    NotificationCenter.default.post(name: .titlePagesShouldRefresh, object: nil)
                 }
             }
             var isWatched = true
             try await ordered(contentId: contentId) {
-                isWatched = try await send(undo)
-                await restoreDownload(undo, isWatched: isWatched)
+                defer { isRetry = true }
+                let now = try await send(undo, isRetry)
+                isWatched = now.played
+                await restoreDownload(now, undo: undo)
             }
             guard !isWatched, let lists = card.lists, lists.inWatchlist, VividMediaType.isMovieLibrary(card.type),
                   scope == VividCacheScope.current, MediaServerProvider.active == .silo else { return }
-            Task { await CardWatchedMarks.shared.returnToWatchlist(contentId: contentId, isFavorite: lists.isFavorite) }
+            Task {
+                await CardWatchedMarks.shared.returnToWatchlist(
+                    contentId: contentId, isFavorite: lists.isFavorite, scope: scope,
+                    isListed: { try await VividAPI.shared.isInWatchlist(contentId: $0, expectedAuth: undo.auth) },
+                    add: { await PersonalListSync.setWatchlist(contentId: $0, isFavorite: $1, inWatchlist: true, expectedAuth: undo.auth) }
+                )
+            }
         }
     }
 
-    /// The downloaded copy's own place, which the mark cleared with the
-    /// server's.
-    private static func restoreDownload(_ undo: WatchedUndo, isWatched: Bool) async {
-        guard let place = undo.before.first, isWatched == place.played, let profile = undo.auth.profileId,
+    /// The mark cleared the downloaded copy's own place with the server's, so
+    /// it takes what the server has `now`, which can be a newer one.
+    private static func restoreDownload(_ now: SavedWatchState, undo: WatchedUndo) async {
+        guard let profile = undo.auth.profileId,
               CardWatchedMarks.shared.isLatest(
-                undo.contentId, played: isWatched, server: undo.auth.account.serverId, profile: profile)
+                undo.contentId, played: now.played, server: undo.auth.account.serverId, profile: profile)
         else { return }
         let scope = DownloadScope(serverId: undo.auth.account.serverId, profileId: profile)
         await DownloadManager.shared.changeState(of: scope) {
-            $0.applyUndo(contentId: undo.contentId, position: place.position, played: place.played)
+            $0.applyUndo(contentId: undo.contentId, position: now.position, played: now.played)
         }
     }
     #endif
@@ -404,6 +419,42 @@ enum CardWatchedMark {
 }
 
 #if os(iOS)
+/// A film's or episode's state read as its card's menu opens, so a mark
+/// chosen from it can be undone however quickly the server takes the mark.
+/// Only one that arrived before the mark is sent counts.
+@MainActor
+final class WatchedUndoReads {
+    static let shared = WatchedUndoReads()
+    /// Longer than that and it could have been played elsewhere meanwhile.
+    static let lifetime: Duration = .seconds(15)
+
+    private var latest: (contentId: String, scope: String?, state: [SavedWatchState], at: ContinuousClock.Instant)?
+    private var reading: Task<Void, Never>?
+
+    func prepare(_ contentId: String, api: VividAPI = .shared, tokens: TokenStore = .shared) {
+        latest = nil
+        reading?.cancel()
+        let scope = VividCacheScope.current
+        reading = Task {
+            guard let auth = await tokens.captureOrdinaryRequestAuth(), scope == VividCacheScope.current,
+                  let state = await CardWatchedMark.watchState(of: contentId, .beforeMark, auth: auth, api: api),
+                  !Task.isCancelled else { return }
+            latest = (contentId, scope, state, .now)
+        }
+    }
+
+    /// The state for a mark about to be sent, once.
+    func take(_ contentId: String, scope: String?) -> [SavedWatchState]? {
+        defer {
+            reading?.cancel()
+            latest = nil
+        }
+        guard let latest, latest.contentId == contentId, latest.scope == scope,
+              latest.at.duration(to: .now) < Self.lifetime else { return nil }
+        return latest.state
+    }
+}
+
 extension DownloadStoreFile {
     /// Puts back a downloaded copy's place after its watched mark was undone.
     /// One still waiting to be sent is newer.

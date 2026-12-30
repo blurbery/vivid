@@ -40,11 +40,14 @@ struct WatchedUndo: Sendable {
     let marked: [SavedWatchState]
 
     /// Nil when Undo couldn't put the title back as it was. `before` was read
-    /// while the mark was on its way, so one that already says watched can
-    /// have been read after it, and the old place isn't known.
+    /// around the time of the mark, so one that already says watched can have
+    /// been read after it, and the old place isn't known. A mark finishes
+    /// every version and adds one play at most: anything else in `marked` has
+    /// been played since.
     init?(contentId: String, auth: CapturedOrdinaryRequestAuth, before: [SavedWatchState], marked: [SavedWatchState]) {
-        guard !before.isEmpty, before.allSatisfy({ !$0.isFinished }), marked.first?.isFinished == true,
-              before.map(\.itemID) == marked.map(\.itemID) else { return nil }
+        guard !before.isEmpty, before.allSatisfy({ !$0.isFinished }), marked.allSatisfy(\.isFinished),
+              before.map(\.itemID) == marked.map(\.itemID),
+              zip(before, marked).allSatisfy({ ($1.playCount ?? 0) <= ($0.playCount ?? 0) + 1 }) else { return nil }
         self.contentId = contentId
         self.auth = auth
         self.before = before
@@ -55,9 +58,17 @@ struct WatchedUndo: Sendable {
 extension VividAPI {
     // MARK: Mark as Watched
 
+    /// When a title is read, which says what its absence from a list means.
+    enum WatchStateMoment: Sendable {
+        case beforeMark
+        /// The read and the mark are both on their way.
+        case besideMark
+        /// After a mark or its Undo.
+        case afterChange
+    }
+
     /// The title's saved state now, or nil when any of it can't be read.
-    /// `justChanged` is for a read that follows a mark or its Undo.
-    func watchState(of contentId: String, justChanged: Bool, expectedAuth: CapturedOrdinaryRequestAuth) async -> [SavedWatchState]? {
+    func watchState(of contentId: String, _ moment: WatchStateMoment, expectedAuth: CapturedOrdinaryRequestAuth) async -> [SavedWatchState]? {
         do {
             switch MediaServerProvider.forServerID(expectedAuth.account.serverId) {
             case .jellyfin:
@@ -67,7 +78,7 @@ extension VividAPI {
                 let connection = try await EmbyConnection.current(matching: expectedAuth)
                 return [try await EmbyAdapter(connection: connection).savedState(of: contentId)]
             case .silo:
-                return [try await siloState(of: contentId, justChanged: justChanged, expectedAuth: expectedAuth)]
+                return [try await siloState(of: contentId, moment, expectedAuth: expectedAuth)]
             }
         } catch {
             return nil
@@ -76,43 +87,43 @@ extension VividAPI {
 
     /// Takes back a watched mark and puts back the place it cleared. A title
     /// played or marked again since, on any device, keeps what it has.
-    /// Safe to ask again after a failure. Returns whether the title is
-    /// watched afterwards. A tracker that already has the watch keeps it.
-    func undoWatched(_ undo: WatchedUndo) async throws -> Bool {
+    /// `isRetry` is for another go after one that failed part-way, which can
+    /// have unwatched the title already. Returns the title's state
+    /// afterwards. A tracker that already has the watch keeps it.
+    ///
+    /// No server takes a change only while a title is still as it was read,
+    /// so a play that lands between a read and the write after it is lost.
+    func undoWatched(_ undo: WatchedUndo, isRetry: Bool) async throws -> SavedWatchState {
         let auth = try await current(undo.auth)
         if MediaServerProvider.forServerID(auth.account.serverId) == .jellyfin {
             let connection = try await JellyfinConnection.current(matching: auth)
-            let isWatched = try await JellyfinAdapter(connection: connection).restore(undo)
-            WatchedMarkChange.post(contentId: undo.contentId, played: isWatched, auth: auth)
-            #if os(iOS)
+            let now = try await JellyfinAdapter(connection: connection).restore(undo, isRetry: isRetry)
+            WatchedMarkChange.post(contentId: undo.contentId, played: now.played, auth: auth)
             await DownloadManager.shared.noteWatchedStateChanged()
-            #endif
-            return isWatched
+            return now
         }
         guard let before = undo.before.first, let marked = undo.marked.first else { throw HTTPError.invalidResponse }
         let now = try await readState(of: undo.contentId, expectedAuth: auth)
-        // Unwatched with no place is this Undo's own earlier try.
-        guard now.isSame(as: marked) || now.isUntouched else {
+        guard now.isSame(as: marked) || (isRetry && now.isUntouched) else {
             WatchedMarkChange.post(contentId: undo.contentId, played: now.played, auth: auth)
-            return now.played
+            return now
         }
         if now.played, !before.played {
             try await setWatched(contentId: undo.contentId, played: false, expectedAuth: auth)
         }
-        if before.position > 0 { try await putBack(before, expectedAuth: auth) }
-        return before.played
+        return before.position > 0 ? try await putBack(before, expectedAuth: auth) : before
     }
 
     /// Marking the title unwatched has cleared its place by now, so a failure
     /// is asked again, twice, before it counts. The title is read before each
     /// try: it can have been played meanwhile, or the answer can be all that
     /// was lost.
-    private func putBack(_ place: SavedWatchState, expectedAuth: CapturedOrdinaryRequestAuth) async throws {
+    private func putBack(_ place: SavedWatchState, expectedAuth: CapturedOrdinaryRequestAuth) async throws -> SavedWatchState {
         var waits = [Duration.milliseconds(500), .milliseconds(1_500)]
         while true {
             do {
                 let now = try await readState(of: place.itemID, expectedAuth: expectedAuth)
-                guard now.position <= 0, now.played == place.played else { return }
+                guard now.position <= 0, now.played == place.played else { return now }
                 let item = SyncProgressItem(mediaItemId: place.itemID, position: place.position, duration: place.duration,
                                             forceOverwrite: true)
                 // Each title is answered for itself, so a refused one still replies 200.
@@ -120,7 +131,7 @@ extension VividAPI {
                     "/api/v1/sync/progress", body: SyncProgressRequest(items: [item]), expectedAuth: expectedAuth
                 )
                 guard reply.results.first?.status == "ok" else { throw HTTPError.invalidResponse }
-                return
+                return place
             } catch {
                 guard !waits.isEmpty,
                       await tokenStore.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth) != nil else { throw error }
@@ -130,7 +141,7 @@ extension VividAPI {
     }
 
     private func readState(of contentId: String, expectedAuth: CapturedOrdinaryRequestAuth) async throws -> SavedWatchState {
-        guard let state = await watchState(of: contentId, justChanged: true, expectedAuth: expectedAuth)?.first else {
+        guard let state = await watchState(of: contentId, .afterChange, expectedAuth: expectedAuth)?.first else {
             throw HTTPError.invalidResponse
         }
         return state
@@ -164,11 +175,14 @@ extension VividAPI {
 
     /// Silo has no light read for one title, so its lists of what changed
     /// last are read: every title, and only those part-watched, which reach
-    /// further back. A title in neither has no place. It's taken as unwatched,
-    /// and if that's wrong, the mark changed nothing and gets no Undo, as the
-    /// title won't be among the last changes after it either. A title that
-    /// just changed is among them, or was cleared.
-    private func siloState(of contentId: String, justChanged: Bool,
+    /// further back. A title that just changed is among them, or was cleared.
+    ///
+    /// Before a mark, a title missing from a whole list has no place. If it
+    /// was watched long ago after all, the mark changes nothing and gets no
+    /// Undo, as the title won't be among the last changes after it either.
+    /// Only the first list settles that beside a mark, which takes the title
+    /// off the second one.
+    private func siloState(of contentId: String, _ moment: WatchStateMoment,
                            expectedAuth: CapturedOrdinaryRequestAuth) async throws -> SavedWatchState {
         async let latest: SiloProgressPage = siloProgress([:], expectedAuth)
         async let started: SiloProgressPage = siloProgress(["status": "in_progress"], expectedAuth)
@@ -176,7 +190,11 @@ extension VividAPI {
         let entry = all.entries.first { $0.mediaItemId == contentId }
             ?? inProgress.entries.first { $0.mediaItemId == contentId }
         guard let entry else {
-            let isKnown = justChanged || all.endsList(at: Self.siloPageLimit) || inProgress.endsList(at: Self.siloPageLimit)
+            let isKnown = switch moment {
+            case .beforeMark: all.endsList(at: Self.siloPageLimit) || inProgress.endsList(at: Self.siloPageLimit)
+            case .besideMark: all.endsList(at: Self.siloPageLimit)
+            case .afterChange: true
+            }
             guard isKnown else { throw HTTPError.invalidResponse }
             return SavedWatchState(itemID: contentId)
         }
@@ -254,31 +272,31 @@ extension JellyfinAdapter {
 
     /// Each version gets its own watched state, place, play count and last
     /// played date back in one request, so a title is never left unwatched
-    /// without its place. They're all read before anything is changed, and
-    /// one played again since keeps what it has. Returns whether the title
-    /// itself is watched afterwards.
-    func restore(_ undo: WatchedUndo) async throws -> Bool {
-        var untouched: [SavedWatchState] = []
-        var isWatched = false
-        for (before, marked) in zip(undo.before, undo.marked) {
+    /// without its place. One played again since keeps what it has. Returns
+    /// the title's own state afterwards.
+    func restore(_ undo: WatchedUndo, isRetry: Bool) async throws -> SavedWatchState {
+        guard var title = undo.before.first else { throw JellyfinError.invalidResponse }
+        var hasWritten = isRetry
+        for (index, (before, marked)) in zip(undo.before, undo.marked).enumerated() {
             let now = try await savedState(of: before.itemID)
-            // Unwatched with no place is this Undo's own earlier try.
-            let isUnchanged = now.isSame(as: marked) || (now.isUntouched && !before.played)
-            if isUnchanged { untouched.append(before) }
-            if before.itemID == undo.before.first?.itemID { isWatched = isUnchanged ? before.played : now.played }
-        }
-        for state in untouched {
+            // Unwatched with no place can be this Undo's own work: an earlier
+            // try, or a version Jellyfin changed along with the last one.
+            guard now.isSame(as: marked) || (hasWritten && now.isUntouched && !before.played) else {
+                if index == 0 { title = now }
+                continue
+            }
             var body: [String: Any] = [
-                "Played": state.played, "PlaybackPositionTicks": Int64((state.position * 10_000_000).rounded()),
+                "Played": before.played, "PlaybackPositionTicks": Int64((before.position * 10_000_000).rounded()),
             ]
-            body["PlayCount"] = state.playCount
-            body["LastPlayedDate"] = state.changedAt
+            body["PlayCount"] = before.playCount
+            body["LastPlayedDate"] = before.changedAt
             MetadataRequestPool.shared.noteUserDataWrite()
             defer { MetadataRequestPool.shared.noteUserDataWrite() }
             // Jellyfin changes only the fields it's sent.
-            _ = try await connection.data("POST", "/UserItems/\(state.itemID)/UserData", body: body)
+            _ = try await connection.data("POST", "/UserItems/\(before.itemID)/UserData", body: body)
+            hasWritten = true
         }
-        return isWatched
+        return title
     }
 
     private func savedState(of id: String) async throws -> SavedWatchState {

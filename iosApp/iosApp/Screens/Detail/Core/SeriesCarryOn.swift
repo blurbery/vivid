@@ -255,6 +255,11 @@ struct SeriesCarryOn: Equatable, Sendable {
 
     static let siloUnavailable: Unavailable = { await SeriesWatchDates.siloMissing(season: $0) }
 
+    /// The same for a caller that may only ask as `auth`.
+    static func siloUnavailable(as auth: CapturedOrdinaryRequestAuth) -> Unavailable {
+        { await SeriesWatchDates.siloMissing(season: $0, expectedAuth: auth) }
+    }
+
     /// The whole answer, reading at most two season lists. `kept` is a list
     /// from earlier. It can show that the next episode is there, but only
     /// `page` can show that it isn't.
@@ -298,8 +303,11 @@ struct SeriesCarryOn: Equatable, Sendable {
     }
 
     /// The carry-on once the episode on offer has been watched, from the lists
-    /// already here. Nil when they don't have the next one.
-    func next(in pages: [Int: [EpisodeListItem]], seasons: [Season], now: Date = Date()) -> SeriesCarryOn? {
+    /// already here. Nil when they don't have the next one. `intoNextSeason`
+    /// is false when a list can leave out an episode with no file, so its end
+    /// doesn't show that the season has ended.
+    func next(in pages: [Int: [EpisodeListItem]], seasons: [Season], intoNextSeason: Bool = true,
+              now: Date = Date()) -> SeriesCarryOn? {
         guard let page = pages[season] else { return nil }
         let lead = Lead.after(Watch(episodeId: episodeId, season: season, episode: episode, date: nil), abandoned: abandoned)
         switch Self.answer(lead, in: page, now: now) {
@@ -307,7 +315,7 @@ struct SeriesCarryOn: Equatable, Sendable {
         case .none: return nil
         case .seasonEnded: break
         }
-        guard let number = Self.seasonAfter(season, in: seasons), let page = pages[number],
+        guard intoNextSeason, let number = Self.seasonAfter(season, in: seasons), let page = pages[number],
               case .found(let next) = Self.answer(lead, inSeasonAfter: page, season: number, now: now) else { return nil }
         return next
     }

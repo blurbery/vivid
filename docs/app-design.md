@@ -636,7 +636,8 @@ On iPhone and iPad, removing a card from Continue Watching or marking a film or 
 Only the newest change offers Undo, and the pill sits under Live's short message when both show.
 Undo puts back the watched state, the resume place and a film Silo took off the Watchlist, unless the title has been played or marked again since.
 If the server doesn't take it, the pill says so and stays for 30 seconds to be tried again.
-The mark is sent straight away and the old place is read beside it, so when that read arrives too late to be sure of the place, there's no Undo.
+The old place is read as the card's menu opens, or beside a mark chosen before that answers, and the mark never waits for it, so when Vivid can't be sure of the place there's no Undo.
+No server can refuse a change because the title has just been played, so a play on another device in the instant between Undo's read and its write can still be lost.
 Marking a whole series watched has no Undo, and neither has Apple TV.
 Episode cards and Continue Watching movies carry one status row along the bottom of the artwork, on iPhone, iPad and Apple TV, on Home and on the detail pages' episode cards.
 One pill in the artwork's bottom-right corner shows the minutes left, which is the full runtime before the title is started.
@@ -1191,7 +1192,7 @@ When nothing is in progress, a series page's Play offers the episode after the o
 It needs clear dates from the server: without them, after several episodes were marked at once, after a jump back to an earlier episode while others are unwatched, or when the next episode is missing or hasn't aired, it offers the first unwatched episode.
 The seasons and episodes never wait for those dates.
 Only for a rewatch or a skipped episode, Play can wait up to two seconds to name its episode, and a press meanwhile plays the one it settles on.
-The page opens on that episode's season when the dates arrive before the season list; otherwise the list stays on the season it opened on.
+The page opens on that episode's season when the dates arrive before the season list and that season's episodes aren't slow; otherwise the list stays on the season it opened on.
 Request alerts, Siri, Choose for me, a collection's Play and Play/Pause on an Apple TV poster use the same episode, but Choose for me leaves out a series being watched again.
 On a series page, once the episode on Play finishes, Play moves to the one after the last finished episode, including after autoplay and into the next season, rather than back to an earlier unwatched one.
 After a shuffle it moves to the one after its own episode, and choosing another episode or season yourself always wins, so the page stays on it when it reloads after playback.

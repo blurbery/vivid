@@ -189,6 +189,8 @@ Before Emby 4.10.0.4, when Emby merges Next Up into Resume, it follows the title
 [NextUpReturns](../../iosApp/iosApp/Networking/NextUpReturns.swift) searches the first 200 Next Up episodes in the background after Home loads, at most hourly, and keeps only their IDs and dates on the device.
 Each Home load then checks those episodes in one request beside its own and never waits for the answer, so a slow server shows its own order.
 Shows join the front at Home's first load or after Vivid has been in the background, so an open row doesn't gain one.
+Coming back from the background they're checked again first, so one played or left out of Home meanwhile doesn't show.
+Marking one of the show's seasons, or the whole show, unwatched in Vivid takes it off the front until a later search finds it again.
 A season isn't brought forward again once its first episode has been started, or once the show has been removed from Continue Watching in Vivid; a season added after that can be.
 Libraries the user leaves out of Home stay out.
 `ReturningShowsTests` covers this with stand-in servers only.

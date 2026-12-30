@@ -4,6 +4,8 @@ import SwiftUI
 struct WatchedMenuItem: View {
     let isWatched: Bool
     let onToggle: () -> Void
+    /// As the menu opens.
+    var onOpen: () -> Void = {}
 
     var body: some View {
         Button(action: onToggle) {
@@ -13,6 +15,7 @@ struct WatchedMenuItem: View {
                 Label("Mark as Watched", systemImage: "checkmark.circle")
             }
         }
+        .onAppear(perform: onOpen)
     }
 }
 

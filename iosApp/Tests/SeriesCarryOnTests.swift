@@ -213,6 +213,7 @@ final class SeriesCarryOnTests: XCTestCase {
         // Chosen because of an episode that's unwatched again.
         model.carryOn = SeriesCarryOn(episodeId: "s2e3", season: 2, episode: 3, after: "s2e2")
         XCTAssertEqual(try offered(watched: 1...1), "s2e2")
+        XCTAssertNil(model.carriedEpisode, "nor is it on the page's Play")
         model.episodesBySeason = [2: try XCTUnwrap(Show(watched: [2: 1...1]).pages[2])]
         XCTAssertNil(model.standingCarryOn, "nor does it say what to cover")
     }
@@ -354,6 +355,25 @@ final class SeriesCarryOnTests: XCTestCase {
         XCTAssertEqual(offered(model), "s1e2")
     }
 
+    /// The dates' season is slow: the usual list shows, and Play still
+    /// settles on the right episode.
+    func testASlowSeasonDoesNotHoldUpTheUsualList() async throws {
+        let show = try allWatched()
+        let server = await show.server(id)
+        await server.hold("seasons:\(id)")
+        await server.hold("episodes:\(id):2")
+        let model = ItemDetailViewModel(requests: requests(server, HeldDates(rewatch)))
+        let load = Task { await model.loadDetail(contentId: id) }
+        await waitUntil { model.dates?.answer != nil }
+        await server.answer("seasons:\(id)", show.seasonsJSON)
+        await waitUntil { !model.episodes.isEmpty }
+        XCTAssertEqual(model.episodes.first?.seasonNumber, 1)
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 1)
+        load.cancel()
+        await server.answer("episodes:\(id):2", #"{"episodes":[]}"#)
+        await load.value
+    }
+
     /// The end of a season takes the next one's list too.
     func testPlayGoesOnToTheNextSeason() async throws {
         let (model, _) = try await openWithDates(allWatched(), [watch(2, 3, days: 1), watch(2, 2, days: 2)])
@@ -489,6 +509,23 @@ final class SeriesCarryOnTests: XCTestCase {
         }
     }
 
+    /// Silo's list ends before a finale with no file, so a mark doesn't show
+    /// that the season has ended.
+    func testAMarkDoesNotPassAnEpisodeSiloLeavesOut() async throws {
+        let show = try Show(watched: [1: 1...3, 2: 1...2], unwatched: ["s1e2"])
+        for leavesOut in [true, false] {
+            var requests = DetailTestServer().requests
+            requests.listsLeaveEpisodesOut = { leavesOut }
+            requests.setWatched = { _, _ in }
+            let model = ItemDetailViewModel(requests: requests)
+            model.seriesIdInUse = id
+            (model.seasons, model.episodesBySeason) = (show.seasons, show.pages)
+            model.carryOn = SeriesCarryOn(episodeId: "s2e3", season: 2, episode: 3, after: "s2e2")
+            _ = await model.setEpisodeWatched(contentId: "s2e3", played: true)
+            XCTAssertEqual(model.carryOn?.episodeId, leavesOut ? nil : "s3e1")
+        }
+    }
+
     #if os(tvOS)
     private func keep(_ show: Show) throws {
         let cache = ResponseCache.shared
@@ -565,6 +602,12 @@ final class SeriesCarryOnTests: XCTestCase {
         XCTAssertEqual(TVDetailPlaybackRules.targetAfterFirstLoad(pinned: "s2e3", earlier: earlier, of: model), "s2e3")
         XCTAssertEqual(TVDetailPlaybackRules.targetAfterFirstLoad(pinned: "s1e2", of: model), "s1e2")
         XCTAssertEqual(TVDetailPlaybackRules.targetAfterFirstLoad(pinned: "s2e2", of: model), "s3e2", "finished meanwhile")
+
+        // Something in another season was started on another device.
+        let started = try Show(watched: [1: 1...3, 2: 1...2, 3: 1...1], unwatched: ["s1e2"], started: ["s3e2"])
+        (model.seasons, model.episodesBySeason) = (started.seasons, started.pages)
+        model.seasons[2].userData?.inProgressCount = 1
+        XCTAssertEqual(TVDetailPlaybackRules.targetAfterFirstLoad(pinned: "s2e3", earlier: earlier, of: model), "s3e2")
     }
 
     /// Play/Pause on the poster, with no more reads than it needs.
@@ -576,6 +619,11 @@ final class SeriesCarryOnTests: XCTestCase {
         let reads = await server.log.filter { $0.hasPrefix("episodes:") }
         XCTAssertEqual(reads.count, 1)
         XCTAssertEqual(offered(model), "s2e2")
+
+        // Dates kept from then aren't used for the next press.
+        let kept = model.dates
+        _ = await model.readOpeningEpisode(seriesId: id)
+        XCTAssertFalse(model.dates === kept)
     }
 
     func testAppleTVMovesOnOnlyFromTheEpisodesThatRanOn() throws {

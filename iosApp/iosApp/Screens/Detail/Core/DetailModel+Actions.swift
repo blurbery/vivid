@@ -299,7 +299,10 @@ extension ItemDetailViewModel {
     /// episode it follows.
     private func carryOn(marking target: String, played: Bool, season: Int?, coversSeries: Bool) -> SeriesCarryOn? {
         guard let carryOn, !coversSeries, season != carryOn.season else { return nil }
-        if target == carryOn.episodeId { return played ? carryOn.next(in: episodesBySeason, seasons: seasons) : carryOn }
+        if target == carryOn.episodeId {
+            guard played else { return carryOn }
+            return carryOn.next(in: episodesBySeason, seasons: seasons, intoNextSeason: !requests.listsLeaveEpisodesOut())
+        }
         guard !played, let after = carryOn.after else { return carryOn }
         let isTakenBack = target == after || (season != nil && listedEpisode(after)?.seasonNumber == season)
         return isTakenBack ? nil : carryOn

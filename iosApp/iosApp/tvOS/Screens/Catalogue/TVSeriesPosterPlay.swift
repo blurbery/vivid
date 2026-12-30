@@ -112,6 +112,8 @@ extension ItemDetailViewModel {
     /// season.
     func readOpeningEpisode(seriesId: String) async -> EpisodeListItem? {
         let listHadFailed = seasonListFailed
+        // Not the ones a page left here: another device can have played since.
+        dates = nil
         askForDates(seriesId: seriesId)
         await loadSeasonList(seriesId: seriesId, autoSelect: false, pooled: true)
         guard !Task.isCancelled else { return nil }

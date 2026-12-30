@@ -637,6 +637,9 @@ private struct HomeCardMenu: ViewModifier {
                     Label("Mark as Watched", systemImage: "checkmark.circle")
                 }
             }
+            .onAppear {
+                if !isPlayed, VividMediaType.isDirectlyPlayable(item.type) { WatchedUndoReads.shared.prepare(item.contentId) }
+            }
         }
         if item.userState != nil {
             PersonalListMenuItems(
