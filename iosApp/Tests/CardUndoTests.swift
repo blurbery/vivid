@@ -1,0 +1,463 @@
+import Synchronization
+import SwiftUI
+import XCTest
+@testable import Vivid
+
+/// Undo after Remove from Continue Watching and Mark as Watched on iPhone
+/// and iPad: which change it's for, whose it is and what it sends.
+@MainActor
+final class CardUndoTests: XCTestCase {
+    private struct Refused: Error {}
+    private var suites: [String] = []
+
+    override func tearDown() async throws {
+        for name in suites { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
+        suites = []
+        UndoStub.log.withLock { $0 = .init() }
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        CardUndo.shared.dismiss()
+        try await super.tearDown()
+    }
+
+    private func wait(until condition: @MainActor () -> Bool) async {
+        for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    // MARK: The pill
+
+    private func pill(stay: Duration = .seconds(60), center: NotificationCenter = .init(),
+                      scope: @escaping @MainActor () -> String? = { "first" }) -> CardUndo {
+        CardUndo(center: center, stay: { stay }, currentScope: scope)
+    }
+
+    private func offer(_ id: String = "1", scope: String? = "first",
+                       undo: @escaping @MainActor () async throws -> Void = {}) -> CardUndo.Offer {
+        .init(contentId: id, title: "Film \(id)", change: .removed, scope: scope, undo: undo)
+    }
+
+    func testUndoRunsOnceAndGoes() async {
+        var runs = 0
+        let undo = pill()
+        undo.show(offer { runs += 1 }, for: undo.press("1"))
+        await undo.undo()
+        await undo.undo()
+        XCTAssertEqual(runs, 1)
+        XCTAssertFalse(undo.isShowing)
+    }
+
+    /// Film A's answer comes after film B was marked: B's Undo is the one up.
+    func testOnlyTheNewestPressOffersUndo() {
+        let undo = pill()
+        let first = undo.press("a")
+        let second = undo.press("b")
+        undo.show(offer("b"), for: second)
+        undo.show(offer("a"), for: first)
+        XCTAssertEqual(undo.offer?.title, "Film b")
+        _ = undo.press("c")
+        XCTAssertFalse(undo.isShowing, "It went as soon as something newer was chosen")
+    }
+
+    func testAFailedUndoSaysSoAndCanBeTriedAgain() async {
+        var fails = true
+        let undo = pill()
+        undo.show(offer { if fails { throw Refused() } }, for: undo.press("1"))
+        await undo.undo()
+        XCTAssertTrue(undo.hasFailed)
+        XCTAssertNotNil(undo.offer)
+        fails = false
+        await undo.undo()
+        XCTAssertFalse(undo.isShowing)
+    }
+
+    /// It can be all that still knows film A's place, so it's shown again
+    /// once film B's has gone.
+    func testAFailedUndoComesBackAfterANewerOne() async {
+        let undo = pill()
+        undo.show(offer("a") { throw Refused() }, for: undo.press("a"))
+        await undo.undo()
+        undo.show(offer("b"), for: undo.press("b"))
+        XCTAssertEqual(undo.offer?.contentId, "b")
+        await undo.undo()
+        XCTAssertEqual(undo.offer?.contentId, "a")
+        XCTAssertTrue(undo.hasFailed)
+        undo.show(offer("b"), for: undo.press("b"))
+        _ = undo.press("a")
+        XCTAssertFalse(undo.isShowing, "Marked again, so its old place no longer fits")
+    }
+
+    func testNothingIsUndoneForSomeoneElse() async {
+        var scope = "first"
+        var runs = 0
+        let undo = pill(scope: { scope })
+        undo.show(offer { runs += 1 }, for: undo.press("1"))
+        scope = "second"
+        await undo.undo()
+        XCTAssertEqual(runs, 0)
+        XCTAssertFalse(undo.isShowing)
+        undo.show(offer(scope: "first"), for: undo.press("1"))
+        XCTAssertFalse(undo.isShowing, "A change that finished after the switch shows nothing")
+    }
+
+    func testItGoesByItselfAndAtASwitch() async {
+        var scope = "first"
+        let brief = pill(stay: .milliseconds(50), scope: { scope })
+        brief.show(offer(), for: brief.press("1"))
+        await wait { !brief.isShowing }
+        XCTAssertFalse(brief.isShowing)
+
+        let long = pill(scope: { scope })
+        long.show(offer(), for: long.press("1"))
+        scope = "second"
+        await wait { !long.isShowing }
+        XCTAssertFalse(long.isShowing)
+    }
+
+    /// Marked again on its own page while the pill is up.
+    func testAnotherMarkForTheTitleTakesTheOfferAway() async {
+        let center = NotificationCenter()
+        let undo = pill(center: center)
+        undo.show(offer("1"), for: undo.press("1"))
+        center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "2", played: true))
+        XCTAssertTrue(undo.isShowing)
+        center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "1", played: false))
+        await wait { !undo.isShowing }
+        XCTAssertFalse(undo.isShowing)
+    }
+
+    // MARK: What can be put back
+
+    private func state(_ id: String = "film", _ position: Double = 0, played: Bool = false, count: Int? = nil,
+                       at date: String? = nil) -> SavedWatchState {
+        SavedWatchState(itemID: id, position: position, played: played, playCount: count, changedAt: date)
+    }
+
+    /// The read before a mark can lose the race with it. Then the old place
+    /// isn't known, and an Undo would lose it.
+    func testAnAnswerFromAfterTheMarkOffersNoUndo() {
+        let marked = [state(played: true)]
+        XCTAssertNotNil(WatchedUndo(contentId: "film", auth: .undoTest, before: [state("film", 60)], marked: marked))
+        XCTAssertNotNil(WatchedUndo(contentId: "film", auth: .undoTest, before: [state()], marked: marked))
+        XCTAssertNil(WatchedUndo(contentId: "film", auth: .undoTest, before: marked, marked: marked))
+        XCTAssertNil(WatchedUndo(contentId: "film", auth: .undoTest, before: [state("film", 60)], marked: [state("film", 60)]))
+        XCTAssertNil(WatchedUndo(contentId: "film", auth: .undoTest, before: [], marked: marked))
+    }
+
+    func testAnotherWatchIsToldApart() {
+        let marked = state(played: true, count: 1, at: "2026-12-30T10:00:00.1234567Z")
+        XCTAssertTrue(state(played: true, count: 1, at: "2026-12-30T10:00:00Z").isSame(as: marked), "Rounded by the server")
+        XCTAssertFalse(state(played: true, count: 2, at: "2026-12-30T10:00:00Z").isSame(as: marked))
+        XCTAssertFalse(state(played: true, count: 1, at: "2026-12-30T10:00:04Z").isSame(as: marked))
+        XCTAssertFalse(state(played: true, count: 1).isSame(as: marked))
+    }
+
+    // MARK: Requests
+
+    private func api(_ profile: String = "profile-a") async throws -> (VividAPI, TokenStore, CapturedOrdinaryRequestAuth) {
+        let suiteName = "vivid.tests.card-undo.\(UUID().uuidString)"
+        suites.append(suiteName)
+        let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let store = TokenStore(keychain: SharedKeychain(service: suiteName, accessGroup: nil),
+                               defaults: SharedDefaults(suite: suite, standard: suite))
+        await store.switchActiveServer(serverId: "server-a")
+        await store.setServerUrl("https://a.example.test")
+        await store.saveTokens(accessToken: "access", refreshToken: "refresh")
+        await store.setProfileId(profile)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [UndoStub.self]
+        let http = HTTPClient(apiDiscovery: SiloAPIDiscovery(legacyOnly: true),
+                              session: URLSession(configuration: configuration), tokenStore: store)
+        let captured = await store.captureOrdinaryRequestAuth()
+        return (VividAPI(http: http, tokenStore: store), store, try XCTUnwrap(captured))
+    }
+
+    /// The server never answers the read, and the mark is sent all the same.
+    func testNothingHoldsUpTheMark() async throws {
+        UndoStub.log.withLock { $0.neverAnswersLists = true }
+        let (api, store, _) = try await api()
+        let start = ContinuousClock.now
+        try await CardWatchedMark.send(contentId: "film", played: true, card: .init(title: "Film", type: "movie", lists: nil),
+                                       api: api, tokens: store)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(3))
+        XCTAssertTrue(UndoStub.requests.contains("POST /api/v1/watched/film"))
+        XCTAssertFalse(CardUndo.shared.isShowing)
+        await store.clearTokens()
+    }
+
+    /// Marked from a card, then undone, with the place it had.
+    func testAMarkedFilmGetsUndoWithItsName() async throws {
+        let (api, store, _) = try await api()
+        for (type, isOffered) in [("series", false), ("movie", true)] {
+            UndoStub.log.withLock {
+                $0.film = .init(played: false, position: 3_012)
+                $0.marksAfterRead = isOffered
+            }
+            try await CardWatchedMark.send(contentId: "film", played: true, card: .init(title: "Heat", type: type, lists: nil),
+                                           api: api, tokens: store)
+            if isOffered { await wait { CardUndo.shared.isShowing } }
+            XCTAssertEqual(CardUndo.shared.offer?.title, isOffered ? "Heat" : nil, type)
+        }
+        await store.clearTokens()
+    }
+
+    func testSiloIsAskedToShowTheCardAgain() async throws {
+        let (api, store, auth) = try await api()
+        try await api.undoDismissal(contentId: "e1", nextUp: false, expectedAuth: auth)
+        try await api.undoDismissal(contentId: "e2", nextUp: true, expectedAuth: auth)
+        XCTAssertEqual(UndoStub.requests, [
+            "DELETE /api/v1/home/dismissals/continue_watching/e1", "DELETE /api/v1/home/dismissals/next_up/e2",
+        ])
+        await store.clearTokens()
+    }
+
+    /// A film marked while it had `position`, as Silo then lists it.
+    private func marked(_ api: VividAPI, _ auth: CapturedOrdinaryRequestAuth, position: Double) async throws -> WatchedUndo {
+        UndoStub.log.withLock { $0.film = position > 0 ? .init(played: false, position: position) : nil }
+        let before = await api.watchState(of: "film", justChanged: false, expectedAuth: auth)
+        UndoStub.log.withLock { $0.film = .init(played: true, position: 0, changed: 1) }
+        let after = await api.watchState(of: "film", justChanged: true, expectedAuth: auth)
+        UndoStub.log.withLock { $0.requests = [] }
+        return try XCTUnwrap(WatchedUndo(contentId: "film", auth: auth, before: XCTUnwrap(before), marked: XCTUnwrap(after)))
+    }
+
+    private var changes: [String] { UndoStub.requests.filter { !$0.hasPrefix("GET") } }
+
+    /// Unwatched first, because that clears the place, then the place.
+    func testUndoingAWatchedMarkPutsThePlaceBack() async throws {
+        let (api, store, auth) = try await api()
+        let isWatched = try await api.undoWatched(marked(api, auth, position: 3_012.5))
+        XCTAssertFalse(isWatched)
+        XCTAssertEqual(changes, ["DELETE /api/v1/watched/film", "POST /api/v1/sync/progress"])
+        XCTAssertEqual(UndoStub.log.withLock { $0.film?.position }, 3_012.5)
+        let body = UndoStub.log.withLock { $0.progress }
+        XCTAssertTrue(body.contains("\"force_overwrite\":true"), body)
+        await store.clearTokens()
+    }
+
+    /// Silo lists nothing for a title nobody has started.
+    func testAFilmNeverStartedIsOnlyUnwatched() async throws {
+        let (api, store, auth) = try await api()
+        _ = try await api.undoWatched(marked(api, auth, position: 0))
+        XCTAssertEqual(changes, ["DELETE /api/v1/watched/film"])
+        await store.clearTokens()
+    }
+
+    /// Finished or played further on another device while the pill was up.
+    func testUndoLeavesAnythingNewer() async throws {
+        let (api, store, auth) = try await api()
+        for newer in [UndoStub.Film(played: true, position: 0, changed: 40), .init(played: true, position: 5_000, changed: 1)] {
+            let undo = try await marked(api, auth, position: 60)
+            UndoStub.log.withLock { $0.film = newer }
+            let isWatched = try await api.undoWatched(undo)
+            XCTAssertTrue(isWatched)
+            XCTAssertEqual(changes, [])
+            XCTAssertEqual(UndoStub.log.withLock { $0.film }, newer)
+        }
+        await store.clearTokens()
+    }
+
+    /// Played on another device between Undo's two requests.
+    func testAPlaceMadeDuringUndoIsKept() async throws {
+        let (api, store, auth) = try await api()
+        let undo = try await marked(api, auth, position: 60)
+        UndoStub.log.withLock { $0.playedOnAfterUnwatched = 2_100 }
+        _ = try await api.undoWatched(undo)
+        XCTAssertEqual(changes, ["DELETE /api/v1/watched/film"])
+        XCTAssertEqual(UndoStub.log.withLock { $0.film?.position }, 2_100)
+        await store.clearTokens()
+    }
+
+    /// The server answers 200 even when it refuses the title. The place is
+    /// still known, so the next press only has that left to do.
+    func testARefusedPlaceIsAFailureThatCanBeTriedAgain() async throws {
+        let (api, store, auth) = try await api()
+        let undo = try await marked(api, auth, position: 60)
+        UndoStub.log.withLock { $0.progressStatus = "error" }
+        do {
+            _ = try await api.undoWatched(undo)
+            XCTFail("The place isn't back")
+        } catch {}
+        XCTAssertEqual(changes.filter { $0.hasPrefix("POST") }.count, 3)
+        UndoStub.log.withLock {
+            $0.progressStatus = "ok"
+            $0.requests = []
+        }
+        _ = try await api.undoWatched(undo)
+        XCTAssertEqual(changes, ["POST /api/v1/sync/progress"])
+        XCTAssertEqual(UndoStub.log.withLock { $0.film?.position }, 60)
+        await store.clearTokens()
+    }
+
+    func testAnUndoAfterAProfileSwitchSendsNothing() async throws {
+        let (api, store, auth) = try await api()
+        let undo = try await marked(api, auth, position: 60)
+        await store.setProfileId("profile-b")
+        do {
+            _ = try await api.undoWatched(undo)
+            XCTFail("Sent for another profile")
+        } catch {}
+        do {
+            try await api.undoDismissal(contentId: "film", nextUp: false, expectedAuth: auth)
+            XCTFail("Sent for another profile")
+        } catch {}
+        XCTAssertEqual(UndoStub.requests, [])
+        await store.clearTokens()
+    }
+
+    /// Marked again while its Undo is still being sent: the mark is sent
+    /// after it, so the old place can't come back over it.
+    func testAMarkMadeDuringAnUndoIsSentAfterIt() async throws {
+        let undo = try XCTUnwrap(WatchedUndo(contentId: "film", auth: .undoTest, before: [state("film", 60)],
+                                             marked: [state(played: true)]))
+        var order: [String] = []
+        let offer = CardWatchedMark.offer(undo, card: .init(title: "Film", type: "movie", lists: nil), scope: VividCacheScope.current) { _ in
+            try await Task.sleep(for: .milliseconds(200))
+            order.append("undo")
+            return false
+        }
+        let undoing = Task { try await offer.undo() }
+        await Task.yield()
+        try await Task.sleep(for: .milliseconds(50))
+        try await CardWatchedMark.ordered(contentId: "film") { order.append("mark") }
+        try await undoing.value
+        XCTAssertEqual(order, ["undo", "mark"])
+    }
+
+    // MARK: Home
+
+    private func item(_ id: String, type: String = "movie", series: String? = nil) throws -> SectionItem {
+        var json: [String: Any] = ["contentId": id, "type": type, "title": id, "positionSeconds": 600, "progressUpdatedAt": "now"]
+        json["seriesId"] = series
+        json["seriesTitle"] = series
+        return try JSONDecoder().decode(SectionItem.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    func testARemovalFromHomeOffersUndoWithTheShowsName() async throws {
+        let episode = try item("e1", type: "episode", series: "Show")
+        let model = HomeViewModel(
+            dismissContinueWatching: { _, _, _ in }, fetchHomeSections: { throw CancellationError() }, captureAuth: { .undoTest }
+        )
+        let undo = CardUndo(center: .init(), stay: { .seconds(60) })
+        model.undo = undo
+        model.sections = [ResolvedSection(id: "r", sectionType: "continue_watching", title: "r", featured: nil, itemLimit: nil,
+                                          totalCount: 1, isCustom: nil, customized: nil, items: [episode])]
+        await model.dismissContinueWatchingItem(episode)
+        XCTAssertEqual(undo.offer?.title, "Show")
+    }
+
+    func testAFailedRemovalOffersNoUndo() async throws {
+        let film = try item("film")
+        let model = HomeViewModel(
+            dismissContinueWatching: { _, _, _ in throw Refused() }, fetchHomeSections: { throw CancellationError() },
+            captureAuth: { .undoTest }
+        )
+        let undo = CardUndo(center: .init(), stay: { .seconds(60) })
+        model.undo = undo
+        await model.dismissContinueWatchingItem(film)
+        XCTAssertFalse(undo.isShowing)
+    }
+
+    // MARK: Downloads
+
+    func testADownloadedCopyGetsItsPlaceBack() {
+        var file = DownloadStoreFile.empty
+        file.localProgress["film"] = SavedProgress(position: 0, duration: 7_200, completed: true, updatedAt: .distantPast)
+        file.applyUndo(contentId: "film", position: 60, played: false)
+        XCTAssertEqual(file.localProgress["film"]?.position, 60)
+        XCTAssertEqual(file.localProgress["film"]?.completed, false)
+        file.applyUndo(contentId: "film", position: 10, played: false)
+        XCTAssertEqual(file.localProgress["film"]?.position, 60, "Played offline since")
+        file.applyUndo(contentId: "other", position: 10, played: false)
+        XCTAssertNil(file.localProgress["other"])
+    }
+}
+
+extension CapturedOrdinaryRequestAuth {
+    fileprivate static let undoTest = Self(
+        account: RefreshAccountIdentity(serverId: "server", serverURL: "https://a.example.test", credentialGenerationID: UUID()),
+        credentialOwner: .persistentServer(serverId: "server"), accessToken: nil, profileId: "me", profileToken: nil
+    )
+}
+
+/// A small Silo with one film's progress.
+private final class UndoStub: URLProtocol {
+    struct Film: Equatable {
+        var played: Bool
+        var position: Double
+        /// Seconds after noon.
+        var changed = 0
+    }
+
+    struct Log {
+        /// Nil until it's started, when Silo lists nothing for it.
+        var film: Film?
+        var requests: [String] = []
+        var progress = ""
+        var progressStatus = "ok"
+        var playedOnAfterUnwatched: Double?
+        var neverAnswersLists = false
+        /// Holds a mark until the two lists asked for beside it are answered.
+        var marksAfterRead = false
+        var listsAnswered = 0
+    }
+
+    static let log = Mutex(Log())
+    static var requests: [String] { log.withLock { $0.requests } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let path = request.url!.path
+        let method = request.httpMethod ?? ""
+        let sent = body()
+        if path.hasSuffix("/progress"), method == "GET", Self.log.withLock({ $0.neverAnswersLists }) { return }
+        if method == "POST", path.hasSuffix("/watched/film"), Self.log.withLock({ $0.marksAfterRead && $0.listsAnswered < 2 }) {
+            // The mark was sent already; only its turn at the server waits.
+            nonisolated(unsafe) let stub = self
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.02) { stub.startLoading() }
+            return
+        }
+        let answer = Self.log.withLock { log -> (Int, String) in
+            log.requests.append("\(method) \(path)")
+            if path.hasSuffix("/sync/progress") {
+                log.progress = String(decoding: sent, as: UTF8.self)
+                let items = (try? JSONSerialization.jsonObject(with: sent) as? [String: Any])?["items"] as? [[String: Any]]
+                if log.progressStatus == "ok", let position = items?.first?["position"] as? Double {
+                    log.film = .init(played: false, position: position, changed: 3)
+                }
+                return (200, #"{"results":[{"media_item_id":"film","status":"\#(log.progressStatus)"}]}"#)
+            }
+            if method == "GET", path.hasSuffix("/progress") {
+                log.listsAnswered += 1
+                let film = log.film.map {
+                    #"{"media_item_id":"film","position_seconds":\#($0.position),"duration_seconds":7200,"#
+                        + #""completed":\#($0.played),"updated_at":"2026-12-30T12:00:\#(String(format: "%02d", $0.changed))Z"}"#
+                }
+                return (200, #"{"progress":[\#(film ?? "")]}"#)
+            }
+            if path.hasSuffix("/watched/film") {
+                // Unwatched takes the title off Silo's list.
+                log.film = method == "POST" ? .init(played: true, position: 0, changed: 1)
+                    : log.playedOnAfterUnwatched.map { .init(played: false, position: $0, changed: 2) }
+                log.listsAnswered = 0
+            }
+            return (method == "GET" ? 404 : 204, "")
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: answer.0, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(answer.1.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    private func body() -> Data {
+        guard let stream = request.httpBodyStream else { return request.httpBody ?? Data() }
+        var sent = Data()
+        stream.open()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { sent.append(buffer, count: count) }
+        stream.close()
+        return sent
+    }
+}

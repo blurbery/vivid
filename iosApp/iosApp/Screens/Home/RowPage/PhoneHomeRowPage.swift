@@ -177,7 +177,7 @@ struct PhoneHomeRowPage: View {
 
     private func setWatched(_ item: SectionItem, played: Bool) async -> Bool {
         let saved = await update(item) {
-            try await CardWatchedMark.send(contentId: item.contentId, played: played)
+            try await CardWatchedMark.send(contentId: item.contentId, played: played, card: item.markedCard)
         }
         if saved { item.checkWatchlistAfterMark(played: played) }
         return saved
@@ -186,9 +186,13 @@ struct PhoneHomeRowPage: View {
     private func removeFromContinueWatching(_ item: SectionItem) {
         guard item.dismissalStamp != nil || item.dismissalSeriesID != nil else { return }
         let scope = VividCacheScope.current
+        let press = CardUndo.shared.press(item.contentId)
         Task {
-            let dismissed = await update(item) { try await item.dismissFromContinueWatching(chosenIn: scope) }
-            if dismissed { model.removeDismissed(item) }
+            var auth: CapturedOrdinaryRequestAuth?
+            let dismissed = await update(item) { auth = try await item.dismissFromContinueWatching(chosenIn: scope) }
+            guard dismissed else { return }
+            model.removeDismissed(item)
+            if let auth { CardUndo.shared.show(.removal(of: item, auth: auth, scope: scope), for: press) }
         }
     }
 

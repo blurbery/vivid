@@ -167,6 +167,34 @@ final class CardWatchedMarkTests: XCTestCase {
         XCTAssertNil(marks.leftWatchlist)
     }
 
+    /// Silo can still be taking the film off when the mark is taken back.
+    func testUndoPutsTheFilmBackOnTheWatchlist() async throws {
+        let key = CacheKey.itemUserState("film")
+        defer { ResponseCache.shared.remove(key) }
+        for (answers, adds) in [([true, false], 1), ([false, true], 1), ([true, true], 0)] {
+            ResponseCache.shared.remove(key)
+            let marks = try await marks([("film", true), ("film", false)])
+            let listed = Answers(answers)
+            var added = 0
+            await marks.returnToWatchlist(contentId: "film", isFavorite: false, isListed: { _ in listed.next() },
+                                          add: { _, _ in added += 1; return true }, pause: { _ in })
+            XCTAssertEqual(added, adds)
+            XCTAssertEqual(marks.leftWatchlist?.isBack, adds > 0 ? true : nil)
+        }
+    }
+
+    /// Taken off by hand while the pill was up.
+    func testUndoLeavesOffAFilmTheViewerRemoved() async throws {
+        let key = CacheKey.itemUserState("film")
+        ResponseCache.shared.set(UserItemState(isFavorite: false, inWatchlist: false), for: key)
+        defer { ResponseCache.shared.remove(key) }
+        let marks = try await marks([("film", true), ("film", false)])
+        var added = 0
+        await marks.returnToWatchlist(contentId: "film", isFavorite: false, isListed: { _ in false },
+                                      add: { _, _ in added += 1; return true }, pause: { _ in })
+        XCTAssertEqual(added, 0)
+    }
+
     private final class Answers: @unchecked Sendable {
         private let lock = NSLock()
         private var left: [Bool]

@@ -183,7 +183,7 @@ struct HomeStillCard: View {
     var onRemoveFromContinueWatching: (() -> Void)?
     var onSetWatched: ((Bool) async -> Bool)?
 
-    @State private var playedOverride: Bool?
+    @State private var watched = CardWatchedState()
     @Environment(AppRouter.self) private var router
 
     init(
@@ -212,7 +212,7 @@ struct HomeStillCard: View {
 
     private var height: CGFloat { (width * 9 / 16).rounded() }
     private var isResumeCard: Bool { onRemoveFromContinueWatching != nil }
-    private var isPlayed: Bool { playedOverride ?? (item.userState?.played == true) }
+    private var isPlayed: Bool { watched.shown ?? (item.userState?.played == true) }
     private var progress: Double? { HomeFeedMeta.progress(of: item) }
     private var resumeCaption: String? { HomeFeedMeta.resumeCaption(for: item) }
     private var isDirectlyPlayable: Bool { VividMediaType.isDirectlyPlayable(item.type) }
@@ -263,7 +263,7 @@ struct HomeStillCard: View {
             parts.append(String(localized: "Watched"))
         }
         if showsRuntimeStatus {
-            if let fraction = playedOverride == nil ? progress : nil,
+            if let fraction = watched.shown == nil ? progress : nil,
                let resume = ResumePresentation(fraction: fraction, duration: item.durationSeconds) {
                 // What the pill shows while the title is part watched,
                 // a rewatch included.
@@ -296,7 +296,7 @@ struct HomeStillCard: View {
         }
         .modifier(HomeCardMenu(
             item: item,
-            playedOverride: $playedOverride,
+            watched: $watched,
             onSetWatched: onSetWatched,
             onRemove: onRemoveFromContinueWatching
         ))
@@ -341,7 +341,7 @@ struct HomeStillCard: View {
                     duration: item.durationSeconds,
                     // Marking it watched or unwatched here hides the bar
                     // until the row refreshes.
-                    progress: playedOverride == nil ? progress : nil,
+                    progress: watched.shown == nil ? progress : nil,
                     runtimeMinutes: item.runtime
                 )
             } else if let progress {
@@ -436,10 +436,10 @@ private struct HomePosterCard: View {
     let onRemove: (() -> Void)?
     let onSetWatched: ((Bool) async -> Bool)?
 
-    @State private var playedOverride: Bool?
+    @State private var watched = CardWatchedState()
 
     private var height: CGFloat { (width * HomeFeedMetrics.posterAspect).rounded() }
-    private var isPlayed: Bool { playedOverride ?? (item.userState?.played == true) }
+    private var isPlayed: Bool { watched.shown ?? (item.userState?.played == true) }
 
     private var accessibilityText: String {
         let shown = HomeEpisodeSpoilers.captioned(item, played: isPlayed)
@@ -469,7 +469,7 @@ private struct HomePosterCard: View {
         .accessibilityLabel(Text(verbatim: accessibilityText))
         .modifier(HomeCardMenu(
             item: item,
-            playedOverride: $playedOverride,
+            watched: $watched,
             onSetWatched: onSetWatched,
             onRemove: onRemove
         ))
@@ -565,14 +565,14 @@ private struct HomeCardButton<Label: View>: View {
 /// and removal from Continue Watching. Left off when it would be empty.
 private struct HomeCardMenu: ViewModifier {
     let item: SectionItem
-    @Binding var playedOverride: Bool?
+    @Binding var watched: CardWatchedState
     let onSetWatched: ((Bool) async -> Bool)?
     let onRemove: (() -> Void)?
 
     @State private var favoriteOverride: Bool?
     @State private var watchlistOverride: Bool?
 
-    private var isPlayed: Bool { playedOverride ?? (item.userState?.played == true) }
+    private var isPlayed: Bool { watched.shown ?? (item.userState?.played == true) }
     private var isFavorite: Bool { favoriteOverride ?? (item.userState?.isFavorite == true) }
     private var inWatchlist: Bool { watchlistOverride ?? (item.userState?.inWatchlist == true) }
 
@@ -595,12 +595,16 @@ private struct HomeCardMenu: ViewModifier {
                     AddToLiveMenuRow(candidate: liveCandidate)
                 }
                 .onChange(of: item.userState) {
-                    playedOverride = nil
+                    watched.refreshed()
                     favoriteOverride = nil
                     watchlistOverride = nil
                 }
+                .onChange(of: CardWatchedMarks.shared.latest) { _, mark in
+                    guard let mark, mark.contentId == item.contentId else { return }
+                    watched.marked(mark, over: item.userState?.played)
+                }
                 .onChange(of: CardWatchedMarks.shared.leftWatchlist) { _, left in
-                    if let left, left.contentId == item.contentId { watchlistOverride = false }
+                    if let left, left.contentId == item.contentId { watchlistOverride = left.isBack }
                 }
         } else {
             content.addToLiveMenu(liveCandidate) { router.presentItemDetail(contentId: item.contentId) }
@@ -621,10 +625,10 @@ private struct HomeCardMenu: ViewModifier {
             Button {
                 let played = !isPlayed
                 Task { @MainActor in
-                    playedOverride = played
-                    if !(await onSetWatched(played)) {
-                        playedOverride = nil
-                    }
+                    watched.press(played)
+                    let isSaved = await onSetWatched(played)
+                    let now = CardWatchedMarks.shared.played(item.contentId, since: .distantPast) ?? played
+                    watched.finish(confirmed: isSaved ? now : nil)
                 }
             } label: {
                 if isPlayed {

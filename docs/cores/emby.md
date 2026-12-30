@@ -151,6 +151,7 @@ The episode total comes from `RecursiveItemCount` and stays blank if Emby omits 
 For a season, Vivid limits `UserData.UnplayedItemCount` to the episode total before subtracting it to find how many episodes the viewer has watched.
 Emby counts a started episode as unplayed and gives no in-progress count, so a season's counts are only reported once an episode in it is watched; until then they stay unknown, which keeps a started series on the Trakt-synced watchlist.
 When several seasons are partly watched, the series page prefers a regular season over Specials unless a resume point or an episode in progress takes priority.
+When a series page opens, Vivid also reads the series' 50 last played episodes with their played dates, and the last one watched can decide the season.
 A fractional critic score is left out without losing the detail page or a decimal community score.
 The version summary and player badges match the hero’s 1440P and 8K labels.
 A 2560×1080 ultrawide file remains 1080p.
@@ -183,6 +184,14 @@ On newer servers it pages the original Home section by ID, and that covers every
 On older servers it also pages the Collections and Recently Released Movies rows with the same queries as Home.
 The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
 On newer servers the Next Up half is the user's own Next Up section, found by type in `/Users/{id}/HomeSections`, or `/Shows/NextUp` when Home supplied the row itself.
+A new season of a show the user had finished goes to the front of Next Up for up to 30 days, five shows at most, when its first episode was added after the show was last watched and hasn't been started.
+Before Emby 4.10.0.4, when Emby merges Next Up into Resume, it follows the titles already started.
+[NextUpReturns](../../iosApp/iosApp/Networking/NextUpReturns.swift) searches the first 200 Next Up episodes in the background after Home loads, at most hourly, and keeps only their IDs and dates on the device.
+Each Home load then checks those episodes in one request beside its own and never waits for the answer, so a slow server shows its own order.
+Shows join the front at Home's first load or after Vivid has been in the background, so an open row doesn't gain one.
+A season isn't brought forward again once its first episode has been started, or once the show has been removed from Continue Watching in Vivid; a season added after that can be.
+Libraries the user leaves out of Home stay out.
+`ReturningShowsTests` covers this with stand-in servers only.
 
 Continue Watching and Next Up name the episode beneath the series title, after its unpadded season and episode number, as in `S1 E3 · Episode title`.
 An episode missing either number keeps whichever it has, as in `S1 · Episode title` or `E3 · Episode title`.
@@ -191,6 +200,8 @@ A part-watched card in Continue Watching offers **Remove from Continue Watching*
 Vivid sends `POST /Users/{id}/Items/{itemId}/HideFromResume` with `Hide=true`, which Emby's published API schema doesn't list but other clients use; it's expected to keep the resume point.
 Hiding an episode is expected to hide its whole show until it's played again, so episodes read **Remove Show from Continue Watching** and Vivid takes the show's other cards off Continue Watching and Next Up too.
 A card that isn't part watched, such as a Next Up episode in the combined row, doesn't offer it, because Emby has no request for that.
+On iPhone and iPad, a brief **Undo** puts the card back, by sending the same request with `Hide=false`.
+After Mark as Watched, Undo reads the title again and compares its play count and last played date with how the mark left it, then sends `DELETE /Users/{id}/PlayedItems/{itemId}` and the old place through `/Sessions/Playing/Stopped`.
 This hasn't been checked against a live Emby server yet.
 On Home, episode cards in these two rows show the episode's backdrop, which Emby fills with the series background (`ParentBackdropItemId`) when the episode has no backdrop of its own, as is usual, so no extra request is made.
 The Home spotlight shows the same background.
@@ -299,6 +310,7 @@ Emby's open-source 3.0 server converts them that way; current versions haven't b
 A transcode carries one audio track, so the Audio menu lists the file's tracks, and choosing another reloads playback at the same point with that track.
 Each row is named by Emby's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
 PGS, VobSub and DVB tracks can't travel beside a transcode, so on a transcode they're listed after the others and Emby draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Emby burning it in, and choosing anything else reloads without it.
+A forced track Auto shows only because no subtitle language is chosen is never burned in.
 Vivid only plays that burn-in once Emby's transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
 If Emby answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
 If the burn-in request fails (a dropped connection, a timeout or an HTTP error), or the stream fails for a network, sign-in or rate-limit reason, only that attempt is affected.

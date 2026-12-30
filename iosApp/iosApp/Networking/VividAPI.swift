@@ -12,7 +12,7 @@ actor VividAPI {
 
     /// Shared with the endpoint extensions in other files.
     let http: HTTPClient
-    private let tokenStore: TokenStore
+    let tokenStore: TokenStore
     /// Vivid's own `ui.*` and `nav.*` settings on Silo servers.
     let localInterfaceSettings: SiloLocalInterfaceSettings
 
@@ -440,9 +440,10 @@ actor VividAPI {
     /// server works out the episodes. The request is pinned to the account
     /// and profile captured first, or with `expectedAuth`, sent only while
     /// that sign-in and profile are still current. Only a confirmed watch
-    /// goes on to MDBList, Simkl and Trakt, dated `watchedAt`.
+    /// goes on to MDBList, Simkl and Trakt, dated `watchedAt`. `onSaved` runs
+    /// as soon as the server has the mark, before they're told.
     func setWatched(contentId: String, played: Bool, watchedAt: Date = Date(),
-                    expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
+                    expectedAuth: CapturedOrdinaryRequestAuth? = nil, onSaved: (@Sendable () -> Void)? = nil) async throws {
         #if os(iOS) || os(tvOS)
         let captured: CapturedOrdinaryRequestAuth?
         if let expectedAuth {
@@ -464,6 +465,7 @@ actor VividAPI {
             requestIdentity: identity
         )
         WatchedMarkChange.post(contentId: contentId, played: played, auth: auth)
+        onSaved?()
         if played { await sendWatchToTrackers(contentId: contentId, watchedAt: watchedAt, auth: auth) }
         #endif
         #if os(iOS)

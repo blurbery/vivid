@@ -695,7 +695,7 @@ final class HomeFeedBehaviourTests: XCTestCase {
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
         var received: (contentId: String, played: Bool)?
         let model = HomeViewModel(
-            setWatched: { received = ($0, $1) },
+            setWatched: { received = ($0.contentId, $1) },
             fetchHomeSections: { throw StubFailure() }
         )
 

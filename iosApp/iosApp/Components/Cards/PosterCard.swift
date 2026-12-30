@@ -215,7 +215,7 @@ struct MediaCard: View {
             }
             #endif
             .onChange(of: CardWatchedMarks.shared.leftWatchlist) { _, left in
-                if let left, left.contentId == contentId { watchlistOverride = false }
+                if let left, left.contentId == contentId { watchlistOverride = left.isBack }
             }
     }
 
@@ -225,7 +225,11 @@ struct MediaCard: View {
         let newValue = !isWatched
         let lists = MediaItemUserState(isFavorite: isFavorite, inWatchlist: isOnWatchlist)
         watched.press(newValue)
-        Task { watched.finish(confirmed: await CardWatchedMark.save(contentId: contentId, played: newValue, lists: lists)) }
+        let card = CardWatchedMark.Card(title: title, type: mediaType ?? "", lists: lists)
+        Task {
+            let now = await CardWatchedMark.save(contentId: contentId, played: newValue, lists: lists, card: card)
+            watched.finish(confirmed: now)
+        }
     }
     #endif
 

@@ -414,6 +414,7 @@ It uses Silo Control (`/api/v2/playback/remote/*`), on a server that advertises 
 While Vivid is in front on Apple TV it keeps one waiting request open to Silo, starting five seconds after Home, to say it's there, what it plays and where it's up to.
 The iPhone or iPad asks for the list only when a shared link opens a title, and while the panel is up.
 Play on… opens the same panel from any title page, and is left out when the server has no Silo Control, for a Silo profile with a PIN and when there's nothing to play.
+The Apple TV starts at exactly the saved position.
 Silo tells devices apart by their sign-in, and the iCloud vault gives a person's devices the same one, so the iPhone or iPad opens a sign-in of its own for the panel (`SiloRemoteController`), approved by the profile in use, and signs it out as the panel closes.
 Its access token stays in that device's Keychain, outside the iCloud vault, until Silo has ended it, so one left by a crash or a lost connection is signed out on a later launch.
 A Silo profile with a PIN isn't offered the panel: Silo ties the PIN's proof to the sign-in it was typed in.
@@ -824,6 +825,7 @@ The implementation is in [HomeView](../iosApp/iosApp/Screens/Home/HomeScreen.swi
 ### See All on Home
 
 On iPhone, iPad and Apple TV, **See All** opens a separate page when a supported Home row reaches its limit or the server reports more titles than the row shows.
+On Emby and Jellyfin, Next Up's page starts with the same [returning shows](cores/emby.md) as Home.
 A full row can still be the whole list.
 The page starts with the cards on Home, then asks for 60 titles at a time and skips repeated titles.
 If a request fails, the page keeps the cards it already shows.
@@ -1822,7 +1824,7 @@ This can prevent an alert for a series with many placeholder episodes or seasons
 If the season list or the current season’s episodes change, Vivid checks the changed list again before deciding the request is unavailable.
 A change to the active Seerr connection, including one from iCloud, triggers a fresh check when Request Alerts is on.
 A series alert opens the series page after checking that a matching episode is still playable.
-Its Play button then reads the season list and one season's episodes, picks the season and episode the series page would, and checks that episode's watch details.
+Its Play button then reads the season list, when the episodes were watched and one or two seasons' episodes, picks the season and episode the series page would, and checks that episode's watch details.
 An alert for several titles, or for a declined request, opens My Requests.
 Silo names the profile that made each request, which decides whether the alert may show its title.
 Vivid skips Seerr 4K upgrades because a standard copy cannot confirm a 4K request.
