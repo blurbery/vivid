@@ -1470,7 +1470,7 @@ Reports leave the device only when someone chooses to send them.
 | MetricKit | iPhone, iPad | Crashes, hangs, CPU and disk-write exceptions and slow launches, with call stacks. tvOS has no MetricKit. |
 | Crash capture | iPhone, iPad, Apple TV | The crash signal, and the name and redacted reason of an uncaught Objective-C exception, read on the next launch. The handler only writes four bytes and restores the previous handler, so Apple's crash reports and MetricKit still see the original crash. |
 | Exit marker | iPhone, iPad, Apple TV | The app ending while in the foreground without a crash signal: a system kill after a freeze or on low memory, or an unknown cause. |
-| Freeze watchdog | iPhone, iPad, Apple TV | The main thread not answering for 1 second, or 2 seconds while the app is still opening. |
+| Freeze watchdog | iPhone, iPad, Apple TV | The main thread not answering for 1 second, or 2 seconds while the app is still opening, and [where it was stuck](#where-the-app-froze). |
 | Playback failures | iPhone, iPad, Apple TV | Playback that ends in failure, with the failure reason, play method, server type and the position rounded to the minute. |
 | App errors | iPhone, iPad, Apple TV | Essential-tier error log lines that point at the app, such as unreadable server responses. |
 | Download failures | iPhone, iPad | A download that failed for good: the stage (registration, preparing, transfer, saving or the server's own preparation), server type, HTTP status or `URLError` code, an error token, the quality preset, whether it was part of a season or series download, and how many retries it used. No titles, item or download IDs, file names or error text. |
@@ -1526,6 +1526,7 @@ It adds the MetricKit crash details and stack to that report, marks it as a cras
 The extra MetricKit ID used to recognise a replay and the flag marking a converted stack stay on the device.
 Earlier builds kept the exit marker's ID and recording time without the extra MetricKit ID or payload end time.
 For those converted crashes, Vivid matches the process ID, build, stack and crash details to recognise a replay.
+A freeze's own stack is kept in a separate field, so it doesn't count as that report's call stack and doesn't stop the merge.
 Freeze tracking stops in the background. tvOS has no `sigaltstack`, so a main-thread stack overflow there appears as an unexpected exit.
 
 Reports have plain-English titles such as “Crashed during playback: invalid memory access”, “Froze while browsing”, “Server rejected a settings change” or “Couldn't start a download”, with the technical code (for example `SIGSEGV`, `HTTP 422 · PUT /api/v2/settings/values/{id}` or `transfer · URLError -3003`) underneath.
@@ -1536,6 +1537,7 @@ Similar reports are grouped into one row.
 App errors, playback failures, download failures and watchdog freezes often repeat on every launch, and a season download can fail episode by episode.
 A repeat of the same issue from the same source within 24 hours of the first report is counted on that report rather than added as a new one, so the list shows “happened 12 times” instead of 12 rows.
 Each report keeps the details and recent events from its first occurrence, plus how many times it happened and when it last happened.
+A repeat that froze somewhere new adds its stack too, up to three stacks that differ on one report.
 A repeat after 24 hours starts a new report.
 The 24-hour repeat count doesn't apply to crashes, unexpected exits or MetricKit reports.
 On Apple TV the QR summary's count includes these repeats.
@@ -1556,6 +1558,54 @@ Apple TV has the same list and report pages and the same sent tracking.
 Send to Vivid opens a page listing what will be sent, with Send first; Show QR Code is the fallback, a `mailto:` summary of each problem: issue ID, title, code, count and date, a line of facts (what was happening, memory use and likely cause), then as many of the app events that led up to it as fit.
 It stays under 1.8 KB so it scans easily, so the full report is still on the Apple TV.
 Delete All Reports is on both platforms.
+
+### Where the app froze
+
+A freeze report's `freezes` field says where the main thread was.
+On Apple TV, which has no MetricKit, it's the only stack a freeze leaves.
+It takes no part in the report's group, issue ID, repeat count or sent state.
+
+The watchdog checks every half second.
+While the main thread isn't answering it takes a sample at each check, up to four, so the first two seconds of a freeze are covered.
+Samples from a freeze too short to report are dropped.
+Each sample reads the main thread's registers in one kernel call, then follows the chain of frame pointers up its stack.
+
+- The main thread is stopped only inside that call, which always restarts it before returning.
+  Running any code of Vivid's while it's stopped could leave the app frozen for good, if the thread held the memory allocator's or dyld's lock.
+- Every stack read goes through the kernel, so a bad address is an error rather than a crash.
+- The stack can change while it's read, so a sample of a busy thread can hold a wrong or missing frame.
+- Taking a sample allocates nothing and looks nothing up.
+  Addresses are matched to images on another queue, once the freeze is over or the exit marker is written.
+
+If a freeze reaches 2 seconds, the exit marker is written first, as before, and the samples so far are added to it a moment later.
+If the system then ends the app, the unexpected exit or crash report carries them, with no `durationMs`.
+If the lookup itself needs a lock the frozen main thread holds, the marker keeps only the length of the freeze.
+
+Each entry in `freezes` has the build it came from, `images` with the UUID of each image named, a `signature` that tells different places apart, and `samples`:
+
+| Field | Meaning |
+| --- | --- |
+| `afterMs` | How long the app had been frozen when the sample was taken. |
+| `count` | How many samples in a row were identical. A high count means it was stuck in one place; several samples with a count of 1 mean it was busy. |
+| `frames` | Innermost first, as `Vivid +0x1a2b3c +0x1f00`: an image, then the offset of each neighbouring frame in it. The first offset is where the thread was and the rest are return addresses. |
+| `linkRegister` | The caller of the first frame when that frame is a system call, which has no frame record of its own. Otherwise it's usually out of date. |
+
+A stack of more than 120 frames keeps the inner 80, the outer 40 and up to 40 of Vivid's own frames in between, and says how many it left out.
+Only image names, image UUIDs and offsets are kept, never addresses, symbol names or anything else read from the stack.
+
+The app's own image is `Vivid` on iPhone and iPad and `VividTV` on Apple TV.
+To read one of its frames, find the archive for the entry's `build`, check that its dSYM's UUID matches `images`, then give `atos` the offsets:
+
+```sh
+# Apple TV; use Vivid in place of VividTV for iPhone and iPad.
+dwarfdump --uuid VividTV.app.dSYM
+atos -o VividTV.app.dSYM/Contents/Resources/DWARF/VividTV -arch arm64 -offset 0x1a2b3c 0x1f00
+```
+
+A debug build's code is in `Vivid.debug.dylib` or `VividTV.debug.dylib` inside the app, which `atos` can read directly.
+
+A return address points just after the call, so the line shown can be the next one.
+System frames need the device support files for that exact OS version, which Xcode copies from a device running it; the image names alone often show enough.
 
 ### Latest playback
 
@@ -1721,6 +1771,7 @@ A build without the engine writes no trail line and no context value either, so 
 The relay accepts the record without change, because it sits inside sections the relay doesn't inspect.
 
 Debug builds accept `-healthHangTest` and `-healthCrashTest` to block the main thread or crash shortly after launch; launch without a debugger so the monitor is active.
+The blocked main thread also gives a freeze report with a known stack, which is a quick way to check `freezes`.
 MetricKit payloads only arrive on devices, or through Xcode's Simulate MetricKit Payloads.
 
 ## Responsive layout validation

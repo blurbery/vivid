@@ -429,6 +429,9 @@ targets:
       - path: Tests/QueryPlusSignTests.swift
       - path: Tests/OutsideServicePlusSignTests.swift
       - path: Tests/RecentSearchesTests.swift
+      # Freeze reports: Apple TV has no MetricKit, so the watchdog's own
+      # samples are its only stacks.
+      - path: Tests/AppHealthFreezeTests.swift
       # Silo's device sign-in, which Apple TV shows as a QR code.
       - path: Tests/SiloDeviceSignInTests.swift
       # Silo's one-tap sign-in over a private network such as Tailscale.

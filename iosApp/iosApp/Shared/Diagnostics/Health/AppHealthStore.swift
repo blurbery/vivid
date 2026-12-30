@@ -74,7 +74,7 @@ final class AppHealthStore: Sendable {
             if Self.countsRepeats(report), let existing = repeatTarget(for: report), existing.report.id != report.id {
                 // The same problem again: count it on the report already kept
                 // rather than listing it once per launch.
-                return write(existing.report.repeated(at: report.recordedAt), to: existing.url)
+                return write(existing.report.repeated(by: report), to: existing.url)
                     ? .counted(id: existing.report.id) : .unchanged
             }
             let url = fileURL(for: report.id)
