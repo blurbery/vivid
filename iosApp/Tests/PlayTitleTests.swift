@@ -42,6 +42,27 @@ final class PlayTitleTests: XCTestCase {
         XCTAssertEqual(none, [])
     }
 
+    /// Siri can pass on the whole request, not only the title in it.
+    func testAWholeRequestFindsItsTitle() async {
+        let library = makeLibrary(titles: titles + [
+            Row(contentId: "up", type: "movie", title: "Up", year: 2009),
+            Row(contentId: "in", type: "movie", title: "In", year: 2001),
+            Row(contentId: "amelie", type: "movie", title: "Amélie", year: 2001),
+        ])
+        for (words, ids) in [
+            ("Play Severance in Vivid", ["sev"]), ("play the movie Up on Vivid", ["up"]), ("Watch dune part two", ["dune-2"]),
+            ("Spiele Severance in Vivid", ["sev"]), ("Lire Amelie dans Vivid", ["amelie"]), ("Dune", ["dune-84", "dune-21"]),
+            ("Can you play Dune: Part Two for me", ["dune-2"]),
+            // Not "In", which is only a word of the request.
+            ("Speel Oppenheimer in Vivid", []), ("play something", []), ("", []),
+        ] {
+            let found = await library.titles(asked: words)
+            XCTAssertEqual(Set(found.compactMap { PlayTitleLibrary.Reference(id: $0.id)?.contentID }), Set(ids), words)
+        }
+        let nobody = await makeLibrary(target: { nil }).titles(asked: "Play Severance in Vivid")
+        XCTAssertEqual(nobody, [])
+    }
+
     func testAnUntrustedViewerHasNoTitles() async throws {
         let id = await makeLibrary().titles(matching: "heat")[0].id
         let library = makeLibrary(target: { nil }, owner: { nil })

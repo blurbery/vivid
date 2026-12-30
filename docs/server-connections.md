@@ -432,7 +432,8 @@ While an Upcoming widget is on the Home Screen or Lock Screen, Vivid fills it fr
 Resume Watching opens Vivid and plays the first Continue Watching entry in the same snapshot, or only opens Vivid when the rules hide it.
 The Resume Watching control in Control Centre and on the Lock Screen runs that same action in the app, with the same checks.
 Play a Title finds a movie or series in the active viewer's library index and hands `vivid://play/<id>` to the app, with `?series` for a series, whose episode is found once nothing is locked.
-Siri is given the newest 400 titles' names while Show Library in iPhone Search is on, and Vivid asks it to read them again when the viewer, the library or that setting changes.
+From iOS 27.3, Siri asks Vivid what a spoken request to play something names (`SiriVideoQuery`); Vivid looks for it in that same library, gives Siri at most five matches with their names, kinds and years, and plays the one chosen through the same link.
+The system is given the newest 400 titles' names for Play a Title while Show Library in iPhone Search is on, and Vivid asks it to read them again when the viewer, the library or that setting changes.
 The control itself reads nothing saved, so it shows only its name and symbol, whoever is watching.
 Search Vivid hands the words to `vivid://search?q=`, as Apple TV's Siri search does.
 

@@ -22,6 +22,7 @@ actor PlayTitleLibrary {
         let id: String
         let name: String
         let detail: String?
+        var isSeries: Bool { Reference(id: id)?.isSeries == true }
 
         fileprivate init?(_ title: StudioLibraryDatabase.SearchTitle, domain: String) {
             guard let entry = LibrarySpotlightPlan.entry(for: title, domain: domain) else { return nil }
@@ -123,6 +124,47 @@ actor PlayTitleLibrary {
             let best = exact.isEmpty ? (strong.isEmpty ? matches : strong) : exact
             return best.prefix(Self.matchLimit).compactMap { library.titles[$0.contentId] }
         }
+    }
+
+    /// The titles a whole request means, which Siri can pass on as it was
+    /// said ("Play Severance in Vivid"). When its words name nothing, with or
+    /// without the English around a title, the longest title said among them
+    /// does, in any language.
+    func titles(asked text: String) async -> [Title] {
+        for words in [text, Self.withoutRequest(text)] {
+            let named = await titles(matching: words)
+            guard named.isEmpty else { return named }
+        }
+        return await answer { library in
+            let said = Self.spoken(text)
+            var best: (length: Int, titles: [StudioLibraryDatabase.SearchTitle]) = (0, [])
+            for title in library.order {
+                let name = Self.spoken(title.title)
+                // A short title could be any small word of the request.
+                guard name.count >= max(best.length, Self.shortestSaid), !Self.requestWords.contains(name),
+                      said.contains(name) else { continue }
+                if name.count > best.length { best = (name.count, []) }
+                best.titles.append(title)
+            }
+            return Array(best.titles.prefix(Self.matchLimit))
+        }
+    }
+
+    /// Four letters and the spaces around them.
+    private static let shortestSaid = 6
+    private static let requestWords: Set<String> = [" play ", " watch ", " start ", " movie ", " film ", " show ", " series ", " vivid "]
+
+    private static func withoutRequest(_ text: String) -> String {
+        text.replacing(#/^\s*(?:please\s+)?(?:play|watch|start|put on)\s+(?:the\s+(?:movie|film|tv show|show|series)\s+)?/#.ignoresCase(), with: "")
+            .replacing(#/\s+(?:in|on|with|using)\s+vivid[\s.!?]*$/#.ignoresCase(), with: "")
+    }
+
+    /// Words without case, accents or punctuation, each with a space before
+    /// it and one at the end, so only whole words match.
+    private static func spoken(_ text: String) -> String {
+        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        let words = folded.components(separatedBy: CharacterSet.alphanumerics.inverted)
+        return " " + words.filter { !$0.isEmpty }.joined(separator: " ") + " "
     }
 
     func suggestions() async -> [Title] {

@@ -1302,6 +1302,8 @@ Siri, Spotlight and the Shortcuts app offer three App Shortcuts: Resume Watching
 Search opens Search with the words in the field, as Apple TV's Siri search does.
 On iPhone and iPad it closes an open item's details first, and while the player is open on screen it waits until the player closes; a video playing on in the Picture in Picture window doesn't hold it up.
 The phrases are a published contract: add new ones rather than rewording these.
+Asking Siri itself to play a title by name ("Play Severance in Vivid") needs iOS 27.3 or later on a device with Apple Intelligence, because Siri passes a request for a film or series only to apps with Apple's video schemas (`SiriVideoIntents.swift`) and otherwise opens Music or the Apple TV app.
+On earlier versions, use Play a Title from Shortcuts or Spotlight.
 
 Resume Watching is also a control on iPhone and iPad, a button people can add to Control Centre, the Lock Screen or the Action button (`iosApp/DownloadsActivity/ResumeControl.swift`).
 It has the App Shortcut's name and `play.circle` symbol, and never shows what would play.
