@@ -611,6 +611,8 @@ final class SeriesCarryOnTests: XCTestCase {
         // Emby and Jellyfin don't count it, but their dates name it.
         model.seasons[2].userData?.inProgressCount = nil
         model.carryOn = SeriesCarryOn(episodeId: "s3e2", season: 3, episode: 2)
+        // Also when the kept one is what Play would offer without dates.
+        XCTAssertEqual(TVDetailPlaybackRules.targetAfterFirstLoad(pinned: "s1e2", of: model), "s3e2")
         XCTAssertEqual(TVDetailPlaybackRules.targetAfterFirstLoad(pinned: "s2e3", earlier: earlier, of: model), "s3e2")
     }
 

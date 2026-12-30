@@ -53,7 +53,7 @@ struct WatchedUndo: Sendable {
               before.map(\.itemID) == marked.map(\.itemID),
               zip(before, marked).allSatisfy({ ($1.playCount ?? 0) <= ($0.playCount ?? 0) + 1 }) else { return nil }
         if let markedAt, let changed = marked.first?.changedAt.flatMap(CalendarStore.serverDate),
-           markedAt.timeIntervalSince(changed) > 3 { return nil }
+           markedAt.timeIntervalSince(changed) > 1 { return nil }
         self.contentId = contentId
         self.auth = auth
         self.before = before
@@ -66,7 +66,21 @@ struct WatchedUndo: Sendable {
 final class WatchedUndoTries: Sendable {
     private let state = Mutex(false)
     var hasWritten: Bool { state.withLock { $0 } }
-    func noteWrite() { state.withLock { $0 = true } }
+
+    /// Sends a change. One the server refused outright hasn't been made; one
+    /// with no answer may have been.
+    func send(isolation: isolated (any Actor)? = #isolation, _ change: () async throws -> Void) async throws {
+        let before = hasWritten
+        state.withLock { $0 = true }
+        do {
+            try await change()
+        } catch {
+            if !before, let status = (error as? HTTPError)?.statusCode, (400..<500).contains(status) {
+                state.withLock { $0 = false }
+            }
+            throw error
+        }
+    }
 }
 
 extension VividAPI {
@@ -122,8 +136,7 @@ extension VividAPI {
             return now
         }
         if now.played, !before.played {
-            tries.noteWrite()
-            try await setWatched(contentId: undo.contentId, played: false, expectedAuth: auth)
+            try await tries.send { try await setWatched(contentId: undo.contentId, played: false, expectedAuth: auth) }
         } else {
             // An earlier try's answer can have been lost, so nobody has heard.
             WatchedMarkChange.post(contentId: undo.contentId, played: before.played, auth: auth)
@@ -308,9 +321,8 @@ extension JellyfinAdapter {
             body["LastPlayedDate"] = before.changedAt
             MetadataRequestPool.shared.noteUserDataWrite()
             defer { MetadataRequestPool.shared.noteUserDataWrite() }
-            tries.noteWrite()
             // Jellyfin changes only the fields it's sent.
-            _ = try await connection.data("POST", "/UserItems/\(before.itemID)/UserData", body: body)
+            try await tries.send { _ = try await connection.data("POST", "/UserItems/\(before.itemID)/UserData", body: body) }
         }
         return title
     }

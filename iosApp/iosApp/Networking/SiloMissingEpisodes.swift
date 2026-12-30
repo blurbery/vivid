@@ -79,9 +79,10 @@ actor SiloMissingEpisodes {
         switch reply.statusCode {
         case 200..<300:
             // The same `state` and `allowed` document as theme music's.
-            guard SiloThemeMusic.capabilityAllowsPlayback(reply.data) == true else { return false }
-            remember(true, for: key)
-            return true
+            // Nil when it isn't that document at all.
+            let isAllowed = SiloThemeMusic.capabilityAllowsPlayback(reply.data)
+            if isAllowed == true { remember(true, for: key) }
+            return isAllowed
         case 404, 405, 501:
             remember(false, for: key)
             return false

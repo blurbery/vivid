@@ -223,6 +223,20 @@ final class ReturningShowsTests: XCTestCase {
         XCTAssertNotNil(store.searchIfDue(for: scope, reads: server.reads), "It's asked again")
     }
 
+    /// The same, while a search that read the old list was under way.
+    func testASearchFromBeforeAShowWasMarkedUnwatchedIsDropped() async throws {
+        let server = Server([Self.raw("back")])
+        let store = try store()
+        _ = row(store)
+        let answer = server.hold()
+        let search = store.searchIfDue(for: scope, reads: server.reads)
+        store.viewerUnwatched(show: "show-back", serverID: "server", userID: "user")
+        answer.finish()
+        await search?.value
+        await comeBack(store, server)
+        XCTAssertEqual(row(store), ["e0", "e1"])
+    }
+
     /// Its first season was marked unwatched, so the new one isn't next.
     func testAShowMarkedUnwatchedIsNoLongerInFront() async throws {
         let server = Server([Self.raw("back")])

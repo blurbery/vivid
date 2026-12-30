@@ -58,9 +58,10 @@ final class CardUndo {
     private(set) var isUndoing = false
     var isShowing: Bool { offer != nil }
 
-    /// An Undo that failed after something newer took its place. It can be
-    /// all that still knows its title's place, so it's shown again after.
-    @ObservationIgnored private var owed: Offer?
+    /// Undos that failed and then gave way to something newer, the last one
+    /// at the end. Each can be all that still knows its title's place, so
+    /// they're shown again after.
+    @ObservationIgnored private var owed: [Offer] = []
     @ObservationIgnored private var presses = 0
     @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
@@ -90,7 +91,7 @@ final class CardUndo {
     /// Call as a card's change is chosen, before it's sent.
     func press(_ contentId: String) -> Press {
         presses += 1
-        if owed?.contentId == contentId { owed = nil }
+        owed.removeAll { $0.contentId == contentId }
         // A failed one stays until there's another to show.
         if !hasFailed || isUndoing || offer?.contentId == contentId { dismiss() }
         return Press(id: presses)
@@ -98,12 +99,12 @@ final class CardUndo {
 
     func show(_ offer: Offer, for press: Press) {
         guard press.id == presses, offer.scope == currentScope() else { return }
-        if hasFailed, let failed = self.offer, failed.contentId != offer.contentId { owed = failed }
+        if hasFailed, let failed = self.offer, failed.contentId != offer.contentId { owed.append(failed) }
         present(offer, failed: false, for: stay())
     }
 
     private func titleChanged(_ contentId: String) {
-        if owed?.contentId == contentId { owed = nil }
+        owed.removeAll { $0.contentId == contentId }
         if offer?.contentId == contentId, !isUndoing { dismiss() }
     }
 
@@ -127,16 +128,16 @@ final class CardUndo {
             if isStillShown || self.offer == nil {
                 present(offer, failed: true, for: max(stay(), .seconds(30)))
             } else {
-                owed = offer
+                owed.append(offer)
             }
         }
     }
 
     func dismiss() {
         leave()
-        guard let owed else { return }
-        self.owed = nil
-        if owed.scope == currentScope() { present(owed, failed: true, for: max(stay(), .seconds(30))) }
+        let scope = currentScope()
+        owed.removeAll { $0.scope != scope }
+        if let last = owed.popLast() { present(last, failed: true, for: max(stay(), .seconds(30))) }
     }
 
     private func leave() {

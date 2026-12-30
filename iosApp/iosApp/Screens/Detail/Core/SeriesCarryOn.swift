@@ -265,12 +265,17 @@ struct SeriesCarryOn: Equatable, Sendable {
         }
     }
 
-    /// `find` for a caller with no page of its own, which gives up after
-    /// `SeriesWatchDates.longest` and goes by the usual rule.
+    /// The whole answer for a caller with no page of its own: the dates, then
+    /// `find`. It gives up after `SeriesWatchDates.longest` altogether, and
+    /// the usual rule decides.
     @MainActor
-    static func findInTime(_ watches: [Watch], seasons: [Season], unavailable: @escaping Unavailable,
-                           page: @escaping Page) async -> SeriesCarryOn? {
-        let search = Task { await find(watches, seasons: seasons, unavailable: unavailable, page: page) }
+    static func find(_ dates: @escaping @MainActor @Sendable () async -> [Watch]?, seasons: [Season],
+                     unavailable: @escaping Unavailable, page: @escaping Page) async -> SeriesCarryOn? {
+        guard isWorthAsking(seasons) else { return nil }
+        let search = Task { () -> SeriesCarryOn? in
+            guard let watches = await dates() else { return nil }
+            return await find(watches, seasons: seasons, unavailable: unavailable, page: page)
+        }
         defer { search.cancel() }
         return await SeriesWatchDates.first(search) { try? await Task.sleep(for: SeriesWatchDates.longest) } ?? nil
     }

@@ -12,10 +12,11 @@ enum MovieChoiceEpisode {
         let lists = SeasonLists { number in
             try await VividAPI.shared.episodes(seriesId: series.contentId, seasonNumber: number, expectedAuth: auth).episodes
         }
-        if SeriesCarryOn.isWorthAsking(listed),
-           let dates = await SeriesWatchDates.recent(seriesId: series.contentId, expectedAuth: auth),
-           let carryOn = await SeriesCarryOn.findInTime(dates, seasons: listed, unavailable: SeriesCarryOn.siloUnavailable(as: auth),
-                                                        page: { await lists.page($0) }) {
+        let found = await SeriesCarryOn.find(
+            { await SeriesWatchDates.recent(seriesId: series.contentId, expectedAuth: auth) }, seasons: listed,
+            unavailable: SeriesCarryOn.siloUnavailable(as: auth), page: { await lists.page($0) }
+        )
+        if let carryOn = found {
             // The series page offers this one. An episode watched before is
             // a rewatch, which isn't something to suggest.
             return try await unwatchedDetail(carryOn, series: series, auth: auth)

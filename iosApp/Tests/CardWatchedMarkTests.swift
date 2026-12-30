@@ -162,13 +162,9 @@ final class CardWatchedMarkTests: XCTestCase {
 
     /// Taken off by hand before Silo's own removal was asked about.
     func testAFilmTakenOffByHandIsNotSilosDoing() async throws {
-        let key = CacheKey.itemUserState("film")
-        ResponseCache.shared.remove(key)
-        defer { ResponseCache.shared.remove(key) }
         let marks = try await marks([("film", true)])
-        let left = await marks.checkWatchlist(contentId: "film", isFavorite: false, isListed: { _ in false }, pause: { _ in
-            await MainActor.run { ResponseCache.shared.set(UserItemState(isFavorite: false, inWatchlist: false), for: key) }
-        })
+        let left = await marks.checkWatchlist(contentId: "film", isFavorite: false, isListed: { _ in false },
+                                              isTakenOff: { _ in true }, pause: { _ in })
         XCTAssertFalse(left)
         XCTAssertNil(marks.leftWatchlist)
     }
@@ -198,19 +194,26 @@ final class CardWatchedMarkTests: XCTestCase {
 
     /// Put back, then taken off by hand before the second look.
     func testAFilmRemovedAfterUndoPutItBackStaysOff() async throws {
-        let key = CacheKey.itemUserState("film")
-        ResponseCache.shared.remove(key)
-        defer { ResponseCache.shared.remove(key) }
+        defer { ResponseCache.shared.remove(CacheKey.itemUserState("film")) }
         let marks = try await marks([("film", true), ("film", false)])
         var added = 0
         await marks.returnToWatchlist(
             contentId: "film", isFavorite: false, scope: VividCacheScope.current, isListed: { _ in false },
-            add: { _, _ in
-                added += 1
-                ResponseCache.shared.set(UserItemState(isFavorite: false, inWatchlist: false), for: key)
-                return true
-            }, pause: { _ in }
+            add: { _, _ in added += 1; return true }, isTakenOff: { _ in added > 0 }, pause: { _ in }
         )
+        XCTAssertEqual(added, 1)
+    }
+
+    /// Its page was opened after Silo took it off, and read that it's off.
+    func testReadingThatSiloTookItOffIsNotTakingItOff() async throws {
+        let key = CacheKey.itemUserState("film")
+        defer { ResponseCache.shared.remove(key) }
+        let marks = try await marks([("film", true), ("film", false)])
+        ResponseCache.shared.set(UserItemState(isFavorite: false, inWatchlist: false), for: key)
+        let listed = Answers([false, true])
+        var added = 0
+        await marks.returnToWatchlist(contentId: "film", isFavorite: false, scope: VividCacheScope.current,
+                                      isListed: { _ in listed.next() }, add: { _, _ in added += 1; return true }, pause: { _ in })
         XCTAssertEqual(added, 1)
     }
 
@@ -223,14 +226,11 @@ final class CardWatchedMarkTests: XCTestCase {
 
     /// Taken off by hand while the pill was up.
     func testUndoLeavesOffAFilmTheViewerRemoved() async throws {
-        let key = CacheKey.itemUserState("film")
-        ResponseCache.shared.set(UserItemState(isFavorite: false, inWatchlist: false), for: key)
-        defer { ResponseCache.shared.remove(key) }
         let marks = try await marks([("film", true), ("film", false)])
-        var added = 0
-        await marks.returnToWatchlist(contentId: "film", isFavorite: false, scope: VividCacheScope.current, isListed: { _ in false },
-                                      add: { _, _ in added += 1; return true }, pause: { _ in })
-        XCTAssertEqual(added, 0)
+        await marks.returnToWatchlist(
+            contentId: "film", isFavorite: false, scope: VividCacheScope.current, isListed: { _ in false },
+            add: { _, _ in XCTFail("The viewer took it off"); return true }, isTakenOff: { _ in true }, pause: { _ in }
+        )
     }
 
     private final class Answers: @unchecked Sendable {

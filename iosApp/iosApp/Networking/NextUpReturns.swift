@@ -206,6 +206,8 @@ final class NextUpReturns: @unchecked Sendable {
         lock.withLock {
             for scope in Set(rows.keys).union(saved.keys) where Self.isOwned(scope, serverID: serverID, userID: userID) {
                 rows[scope]?.staleThrough = issued
+                // A search under way can have read the list from before.
+                rows[scope]?.search = nil
                 let cards = rows[scope]?.cards ?? [:]
                 rows[scope]?.cards = cards.filter { !$0.value.titles.contains(show) }
                 rows[scope]?.front?.removeAll { $0.seriesId == show }

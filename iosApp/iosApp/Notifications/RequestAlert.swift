@@ -203,10 +203,9 @@ enum SeriesPlayEpisode {
     static func find(series: String, library: Library) async -> String? {
         guard let seasons = try? await library.seasons(series).sortedForDisplay() else { return nil }
         let lists = SeasonLists { try await library.episodes(series, $0) }
-        var carryOn: SeriesCarryOn?
-        if SeriesCarryOn.isWorthAsking(seasons), let dates = await library.watchDates(series) {
-            carryOn = await SeriesCarryOn.findInTime(dates, seasons: seasons, unavailable: library.unavailable) { await lists.page($0) }
-        }
+        let carryOn = await SeriesCarryOn.find(
+            { await library.watchDates(series) }, seasons: seasons, unavailable: library.unavailable, page: { await lists.page($0) }
+        )
         guard let number = carryOn?.season ?? ItemDetailViewModel.openingSeason(of: seasons)?.seasonNumber,
               let page = await lists.page(number),
               let episode = page.first(where: { $0.contentId == carryOn?.episodeId })

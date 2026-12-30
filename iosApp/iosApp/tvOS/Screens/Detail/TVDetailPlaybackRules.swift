@@ -145,7 +145,7 @@ enum TVDetailPlaybackRules {
         guard let season = ItemDetailViewModel.openingSeason(of: model.seasons),
               let page = model.episodesBySeason[season.seasonNumber],
               let usual = nextUpEpisode(in: page) else { return pinned }
-        if usual.contentId == pinned { return pinned }
+        if usual.contentId == pinned, !isStartedElsewhere { return pinned }
         return openingEpisode(of: model)?.contentId ?? usual.contentId
     }
 

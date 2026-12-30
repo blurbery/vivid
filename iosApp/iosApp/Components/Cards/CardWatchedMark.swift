@@ -104,8 +104,18 @@ final class CardWatchedMarks {
 
     // MARK: Silo's Watchlist
 
-    private func keptLists(_ contentId: String) -> UserItemState? {
-        ResponseCache.shared.get(CacheKey.itemUserState(contentId), as: UserItemState.self)
+    /// Titles the viewer took off the Watchlist here, which is never Silo's
+    /// doing, nor Undo's to change.
+    @ObservationIgnored private var takenOffByHand: Set<[String]> = []
+
+    func noteWatchlistChange(_ contentId: String, isListed: Bool, server: String, profile: String) {
+        let title = [server, profile, contentId]
+        if isListed { takenOffByHand.remove(title) } else { takenOffByHand.insert(title) }
+    }
+
+    func isTakenOffByHand(_ contentId: String) -> Bool {
+        guard let server = ServerRegistry.activeServerIDSnapshot, let profile = AuthService.shared.profileId else { return false }
+        return takenOffByHand.contains([server, profile, contentId])
     }
 
     struct WatchlistExit: Equatable {
@@ -113,7 +123,6 @@ final class CardWatchedMarks {
         let contentId: String
         /// Undo put the film back.
         var isBack = false
-        let at = Date()
     }
 
     /// The last film Silo took off the Watchlist because it was watched, or
@@ -127,18 +136,17 @@ final class CardWatchedMarks {
     func checkWatchlist(
         contentId: String, isFavorite: Bool,
         isListed: @Sendable (String) async throws -> Bool = { try await VividAPI.shared.isInWatchlist(contentId: $0) },
+        isTakenOff: (@MainActor (String) -> Bool)? = nil,
         pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async -> Bool {
         let current = VividCacheScope.current
-        let start = Date()
+        let isTakenOff = isTakenOff ?? { self.isTakenOffByHand($0) }
         for wait in [Duration.milliseconds(400), .seconds(2)] {
             guard (try? await pause(wait)) != nil, current == VividCacheScope.current,
                   isLatest(contentId, played: true) else { return false }
-            // Taken off by hand meanwhile, which isn't Silo's doing.
-            if let kept = keptLists(contentId), kept.readAt > start, !kept.inWatchlist { return false }
             guard let listed = try? await isListed(contentId), !listed else { continue }
             guard current == VividCacheScope.current else { return false }
-            if let kept = keptLists(contentId), kept.readAt > start, !kept.inWatchlist { return false }
+            guard !isTakenOff(contentId) else { return false }
             PersonalListSync.noteLeftWatchlist(contentId: contentId, isFavorite: isFavorite)
             leftWatchlist = WatchlistExit(contentId: contentId)
             return true
@@ -153,17 +161,16 @@ final class CardWatchedMarks {
         contentId: String, isFavorite: Bool, scope current: String?,
         isListed: @Sendable (String) async throws -> Bool,
         add: @MainActor (_ contentId: String, _ isFavorite: Bool) async -> Bool,
+        isTakenOff: (@MainActor (String) -> Bool)? = nil,
         pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async {
+        let isTakenOff = isTakenOff ?? { self.isTakenOffByHand($0) }
         for wait in [Duration.zero, .milliseconds(2_500)] {
             guard (try? await pause(wait)) != nil, current == VividCacheScope.current,
                   isLatest(contentId, played: false) else { return }
-            if let kept = keptLists(contentId), !kept.inWatchlist {
-                // Only Silo's own removal, and nothing by hand since.
-                guard let left = leftWatchlist, left.contentId == contentId, !left.isBack, left.at >= kept.readAt else { return }
-            }
             guard let listed = try? await isListed(contentId), !listed, current == VividCacheScope.current,
                   isLatest(contentId, played: false) else { continue }
+            guard !isTakenOff(contentId) else { return }
             guard await add(contentId, isFavorite), current == VividCacheScope.current else { continue }
             leftWatchlist = WatchlistExit(contentId: contentId, isBack: true)
         }
@@ -490,16 +497,26 @@ extension DownloadStoreFile {
 #endif
 
 extension SectionItem {
+    /// The card's lists, without a Watchlist it was just taken off.
+    @MainActor
+    private var listsNow: MediaItemUserState? {
+        userState.map {
+            MediaItemUserState(played: $0.played, isFavorite: $0.isFavorite,
+                               inWatchlist: $0.inWatchlist && !CardWatchedMarks.shared.isTakenOffByHand(contentId))
+        }
+    }
+
     /// The card a mark is made on, for Undo.
+    @MainActor
     var markedCard: CardWatchedMark.Card {
         let series = type.lowercased() == "episode" ? seriesTitle : nil
-        return CardWatchedMark.Card(title: series ?? title, type: type, lists: userState)
+        return CardWatchedMark.Card(title: series ?? title, type: type, lists: listsNow)
     }
 
     /// A film marked from Home can leave Silo's Watchlist (`checkWatchlist`).
     @MainActor
     func checkWatchlistAfterMark(played: Bool) {
-        guard VividMediaType.isMovieLibrary(type), let userState else { return }
-        CardWatchedMark.checkWatchlist(contentId: contentId, played: played, lists: userState)
+        guard VividMediaType.isMovieLibrary(type), let listsNow else { return }
+        CardWatchedMark.checkWatchlist(contentId: contentId, played: played, lists: listsNow)
     }
 }

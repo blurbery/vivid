@@ -430,6 +430,12 @@ actor VividAPI {
             try await http.delete("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
         }
         #if os(iOS) || os(tvOS)
+        if let auth, let profile = auth.profileId {
+            await CardWatchedMarks.shared.noteWatchlistChange(
+                contentId, isListed: isInWatchlist, server: auth.account.serverId, profile: profile)
+        }
+        #endif
+        #if os(iOS) || os(tvOS)
         await MDBListSyncStore.shared.watchlistChanged(expected: auth)
         await SimklSyncStore.shared.watchlistChanged(expected: auth)
         await TraktSyncStore.shared.watchlistChanged(expected: auth)

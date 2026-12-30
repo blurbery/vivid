@@ -91,6 +91,22 @@ final class CardUndoTests: XCTestCase {
         XCTAssertFalse(undo.isShowing, "Marked again, so its old place no longer fits")
     }
 
+    /// Two failed ones, then a third change: both come back.
+    func testEveryFailedUndoComesBack() async {
+        let undo = pill()
+        for id in ["a", "b"] {
+            undo.show(offer(id) { throw Refused() }, for: undo.press(id))
+            await undo.undo()
+        }
+        undo.show(offer("c"), for: undo.press("c"))
+        var seen: [String?] = []
+        for _ in 0..<4 {
+            seen.append(undo.offer?.contentId)
+            undo.dismiss()
+        }
+        XCTAssertEqual(seen, ["c", "b", "a", nil])
+    }
+
     func testNothingIsUndoneForSomeoneElse() async {
         var scope = "first"
         var runs = 0
@@ -137,7 +153,7 @@ final class CardUndoTests: XCTestCase {
     func testAWatchFromJustBeforeTheMarkOffersNoUndo() throws {
         let reply = CardWatchedMark.serverTime(["date": "Wed, 30 Dec 2026 10:00:09 GMT"])
         let before = [state("film", 60)]
-        for (changed, isOffered) in [("2026-12-30T10:00:08Z", true), ("2026-12-30T10:00:02Z", false)] {
+        for (changed, isOffered) in [("2026-12-30T10:00:08Z", true), ("2026-12-30T10:00:07Z", false)] {
             let undo = WatchedUndo(contentId: "film", auth: .undoTest, before: before,
                                    marked: [state(played: true, at: changed)], markedAt: try XCTUnwrap(reply))
             XCTAssertEqual(undo != nil, isOffered, changed)
@@ -369,6 +385,15 @@ final class CardUndoTests: XCTestCase {
         XCTAssertEqual(now.position, 0)
         XCTAssertEqual(changes, [])
         await store.clearTokens()
+    }
+
+    /// The server refused outright, then the film was unwatched elsewhere.
+    func testARefusedChangeDoesNotMakeTheNextTryItsOwn() async {
+        let tries = WatchedUndoTries()
+        for (status, isOwn) in [(403, false), (503, true)] {
+            try? await tries.send { throw HTTPError.http(statusCode: status, body: nil) }
+            XCTAssertEqual(tries.hasWritten, isOwn, "\(status)")
+        }
     }
 
     /// The server unwatched it and only the answer was lost, so the second

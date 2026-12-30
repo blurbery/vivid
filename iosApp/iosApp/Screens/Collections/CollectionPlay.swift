@@ -301,11 +301,12 @@ final class CollectionPlay {
     /// rewatch. Nil leaves the choice to the seasons, which are read again
     /// after a failure, so that is still reported.
     private static func carryOn(ofSeries id: String, scope: String?, seasons: [Season]) async -> EpisodeListItem? {
-        guard scope == VividCacheScope.current, SeriesCarryOn.isWorthAsking(seasons), let watches = await SeriesWatchDates.recent(seriesId: id) else { return nil }
+        guard scope == VividCacheScope.current else { return nil }
         let lists = SeasonLists { try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: $0).episodes }
-        let found = await SeriesCarryOn.findInTime(watches, seasons: seasons, unavailable: SeriesCarryOn.siloUnavailable(in: scope)) {
-            await lists.page($0)
-        }
+        let found = await SeriesCarryOn.find(
+            { await SeriesWatchDates.recent(seriesId: id) }, seasons: seasons,
+            unavailable: SeriesCarryOn.siloUnavailable(in: scope), page: { await lists.page($0) }
+        )
         guard let found else { return nil }
         return lists.pages[found.season]?.first { $0.contentId == found.episodeId }
     }

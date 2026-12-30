@@ -128,7 +128,8 @@ extension ItemDetailViewModel {
         }
         defer { search.cancel() }
         let reply = await SeriesWatchDates.first(search) { try? await Task.sleep(for: SeriesWatchDates.longest) }
-        guard let reply, !Task.isCancelled, isCurrent(dates) else { return .unanswered }
+        // Newer dates have been asked for when they aren't these.
+        guard let reply, !Task.isCancelled, isCurrent(dates), self.dates === dates else { return .unanswered }
         return reply
     }
 
