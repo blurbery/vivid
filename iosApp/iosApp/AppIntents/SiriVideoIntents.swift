@@ -101,7 +101,7 @@ struct SiriMovie {
         }
 
         func entities(matching string: String) async throws -> [SiriMovie] {
-            await PlayTitleLibrary.shared.titles(asked: string).filter { !$0.isSeries }.map(SiriMovie.init)
+            await PlayTitleLibrary.shared.titles(asked: string, kind: .movie).map(SiriMovie.init)
         }
     }
 }
@@ -144,7 +144,7 @@ struct SiriShow {
         }
 
         func entities(matching string: String) async throws -> [SiriShow] {
-            await PlayTitleLibrary.shared.titles(asked: string).filter(\.isSeries).map(SiriShow.init)
+            await PlayTitleLibrary.shared.titles(asked: string, kind: .series).map(SiriShow.init)
         }
     }
 }
