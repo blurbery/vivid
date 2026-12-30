@@ -28,7 +28,16 @@ final class CardWatchedMarks {
     /// when someone else starts watching.
     @ObservationIgnored private var marks: [String: Mark] = [:]
     @ObservationIgnored private var scope: String?
+    /// Everyone's newest marks, so a save that ends after a profile switch
+    /// still knows whether its title was marked again.
+    @ObservationIgnored private var newest: [Owned: Bool] = [:]
     private static let limit = 500
+
+    private struct Owned: Hashable {
+        let server: String
+        let profile: String
+        let contentId: String
+    }
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
 
     init(
@@ -42,10 +51,16 @@ final class CardWatchedMarks {
             guard let change = notification.object as? WatchedMarkChange,
                   let server = change.serverId, let profile = change.profileId else { return }
             MainActor.assumeIsolated {
+                self?.remember(change.played, for: Owned(server: server, profile: profile, contentId: change.contentId))
                 guard isCurrent(server, profile) else { return }
                 self?.note(Mark(contentId: change.contentId, played: change.played))
             }
         }
+    }
+
+    private func remember(_ played: Bool, for title: Owned) {
+        if newest.count >= Self.limit { newest = [:] }
+        newest[title] = played
     }
 
     private func note(_ mark: Mark) {
@@ -66,6 +81,11 @@ final class CardWatchedMarks {
     /// Whether nothing newer says otherwise about a mark the server took.
     func isLatest(_ contentId: String, played: Bool) -> Bool {
         self.played(contentId, since: .distantPast) != !played
+    }
+
+    /// The same for a mark of that profile's, in use or not.
+    func isLatest(_ contentId: String, played: Bool, server: String, profile: String) -> Bool {
+        newest[Owned(server: server, profile: profile, contentId: contentId)] != !played
     }
 
     /// A title's state in a list, with what has changed in Vivid since the
@@ -214,7 +234,9 @@ enum CardWatchedMark {
     /// A mark's tracker exports run before this, and the title can have been
     /// marked again meanwhile: the newer mark has the last word.
     static func updateDownload(_ target: ItemDetailRequests.WatchedTarget, played: Bool, auth: CapturedOrdinaryRequestAuth) async {
-        guard let profile = auth.profileId, CardWatchedMarks.shared.isLatest(target.contentId, played: played) else { return }
+        guard let profile = auth.profileId,
+              CardWatchedMarks.shared.isLatest(target.contentId, played: played, server: auth.account.serverId, profile: profile)
+        else { return }
         await DownloadManager.shared.changeState(of: DownloadScope(serverId: auth.account.serverId, profileId: profile)) {
             $0.applyWatchedChange(target, played: played)
         }

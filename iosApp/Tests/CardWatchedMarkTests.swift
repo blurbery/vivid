@@ -124,6 +124,20 @@ final class CardWatchedMarkTests: XCTestCase {
         XCTAssertTrue(marks.isLatest("other", played: true))
     }
 
+    /// The save that ends late can belong to a profile no longer in use.
+    func testAnotherProfilesNewestMarkIsStillKnown() async throws {
+        let center = NotificationCenter()
+        let marks = CardWatchedMarks(center: center, isCurrent: { _, profile in profile == "b" })
+        for (played, profile) in [(true, "a"), (false, "a"), (true, "b")] {
+            center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "film", played: played, serverId: "s", profileId: profile))
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertFalse(marks.isLatest("film", played: true, server: "s", profile: "a"))
+        XCTAssertTrue(marks.isLatest("film", played: false, server: "s", profile: "a"))
+        XCTAssertTrue(marks.isLatest("film", played: true, server: "s", profile: "b"))
+        XCTAssertTrue(marks.isLatest("film", played: true, server: "other", profile: "a"))
+    }
+
     // MARK: Silo's Watchlist
 
     func testAFilmSiloTookOffTheWatchlistSaysSo() async throws {
