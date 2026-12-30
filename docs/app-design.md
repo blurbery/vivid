@@ -332,7 +332,9 @@ On Duo the actions leave room for the fixed Back button as they scroll past it.
 Another keeps the filters, skips titles already tried in this search and opens the next suggestion at the top.
 Save for Later adds the movie or series to Watchlist.
 The filter menu offers Library, Unwatched, Watchlist or Favourites, a server genre and a maximum of 30, 60, 90 or 120 minutes.
-The first pick has no time or genre limit.
+It can also keep to one film or series library, when there are two or more, and to one content rating, when the server reports any.
+Clear filters resets every choice.
+The first pick has no time, genre, library or rating limit.
 The language filter starts at Any and stays in effect across Another.
 It shows Original Language when available, or Audio Language for Emby and Jellyfin catalogues without original-language data.
 Keep looking checks another batch without changing the filters, while Start Over lets previous matches appear again.
