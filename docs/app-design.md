@@ -1064,11 +1064,11 @@ Saved profile order, Home sections, the Library row's order, the Tab Bar switche
 On Emby and Jellyfin, Vivid's own watchlist (title IDs with dated additions and removals) travels the same way for the matching server user.
 On Silo, the top menu, card captions and sizes, library page state and the other interface preferences belong to Vivid: they are never read from or saved to the Silo server, so a menu or card size saved in Silo's own apps doesn't change Vivid, and Vivid's choices don't change those apps.
 Other synced values are saved on the server; if it permanently rejects one, the device keeps the server's value instead of sending it again on every launch.
-Playback and subtitle settings remain device-specific, as do downloaded media and metadata caches.
+[Series choices and the spoiler options](server-connections.md#playback-choices-that-sync) sync too; other playback and subtitle settings remain device-specific, as do downloaded media and metadata caches.
 
 Fresh iPhone/iPad installs attempt the initial vault fetch and fall through to manual setup if restoration fails or takes longer than about five seconds (a session restore that has already started by then is allowed to finish first); a late restore never moves the person off setup (see [Saved accounts](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad)).
 An Apple TV that has never been set up makes the same five-second check, then opens the server choices when nothing was found, with optional iCloud restoration and Back/Try Again controls.
-One saved profile opens directly when its session is valid and no PIN is required; multiple profiles retain the saved selector order.
+One saved profile opens directly when its session is valid and no PIN is required, except on a new Apple TV that got it from iCloud, where Who's watching asks until someone has chosen it; multiple profiles retain the saved selector order.
 Server-backed preferences reconcile after the matching session is restored.
 Changes sync after local edits and on foreground entry; delivery depends on iCloud and server availability.
 Home metadata is stored on disk per server/profile, with up to 20 items per row and 10 spotlight candidates.

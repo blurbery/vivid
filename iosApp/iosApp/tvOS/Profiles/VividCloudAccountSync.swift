@@ -216,6 +216,8 @@ final class VividCloudAccountSync {
                     main: try decodeVault(existingPayload),
                     profiles: profileState?.vault ?? VividCloudAccountVault()
                 )
+                let ownRemovals = Self.ownRemovals(loadTombstones(), in: vault)
+                    .merging(vault.tombstones) { $0.deletedAt > $1.deletedAt ? $0 : $1 }
                 let captured = try preferences.capture(accounts: store.accounts, baseline: baseline)
                 let profileResets = vault.tombstones.merging(loadTombstones()) {
                     $0.deletedAt > $1.deletedAt ? $0 : $1
@@ -233,7 +235,7 @@ final class VividCloudAccountSync {
                 guard unreadable.isDisjoint(with: vault.tombstones.keys) else { bootstrapFailed = true; return }
                 Self.mergeDeletions(into: &vault, resurrections: resurrections, local: store.cloudSnapshot(),
                                     profiles: loadTombstones(), servers: loadServerTombstones(), unreadable: unreadable)
-                removals = profileResets.merging(vault.tombstones) { $0.deletedAt > $1.deletedAt ? $0 : $1 }
+                removals = vault.tombstones.merging(ownRemovals) { $0.deletedAt > $1.deletedAt ? $0 : $1 }
                     .mapValues(\.deletedAt)
                 vault.preferences = try VividHomeScope.applyingResets(
                     to: vault.preferences ?? [:], local: captured.entries, accounts: scopes,
@@ -296,6 +298,19 @@ final class VividCloudAccountSync {
         } catch {
             bootstrapFailed = true
             Self.logger.notice("Private iCloud account sync is temporarily unavailable.")
+        }
+    }
+
+    /// The removals noted on this device that count for the choices in this
+    /// iCloud account, read before they're merged into it: also one that a
+    /// new sign-in here is about to retire, which the vault then forgets. One
+    /// this account's own devices had already signed in after says nothing
+    /// about it: it can have been made in another iCloud account.
+    static func ownRemovals(_ local: [String: VividCloudAccountTombstone],
+                            in vault: VividCloudAccountVault) -> [String: VividCloudAccountTombstone] {
+        local.filter { identity, removal in
+            guard let signedInAt = vault.accounts[identity]?.authenticatedAt else { return true }
+            return VividCloudDeletionPolicy.tombstoneWins(deletedAt: removal.deletedAt, explicitAuthenticationAt: signedInAt)
         }
     }
 

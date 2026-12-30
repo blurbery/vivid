@@ -243,6 +243,17 @@ final class SyncedChoicesTests: XCTestCase {
         XCTAssertEqual(here.choices(for: "one")["s1"]?.speed, 2)
     }
 
+    /// This device's clock is behind, and it only knows that a newer speed
+    /// was left out for want of room.
+    func testAResetCoversASpeedLeftOutOfICloud() throws {
+        let here = SeriesTrackPreferences(defaults: try suite()), there = SeriesTrackPreferences(defaults: try suite())
+        there.update(profile: "one", series: "a", now: Self.at(100)) { $0.speed = 2 }
+        here.merge(SyncedChoices(cutoff: .init(changedAt: Int64(Self.at(150).timeIntervalSince1970 * 1000), name: "s|a")), profile: "one")
+        here.clearSpeeds(profile: "one", now: Self.at(50))
+        there.merge(try XCTUnwrap(here.syncedChoices(for: "one")).transported(), profile: "one")
+        XCTAssertNil(there.choices(for: "one")["a"])
+    }
+
     /// The other device's change hasn't arrived yet.
     func testRememberingTheSameChoiceAgainCounts() throws {
         let here = SeriesTrackPreferences(defaults: try suite()), there = SeriesTrackPreferences(defaults: try suite())
@@ -286,8 +297,10 @@ final class SyncedChoicesTests: XCTestCase {
         remote.set(2, group: "a", field: "p", now: Self.at(2))
         remote.set("fr", group: "b", field: "a", now: Self.at(2))
         store.merge(remote, profile: "one")
-        XCTAssertEqual(store.choices(for: "one")["a"]?.audio, "ja")
         XCTAssertEqual(player.savedTracks(for: episode)?.audio, "ja")
+        // A download or another page takes the latest, as with this title in
+        // the Picture in Picture window.
+        XCTAssertEqual(store.choices(for: "one")["a"]?.audio, "fr")
         player.takeSeriesSpeed(for: episode)
         XCTAssertEqual(player.seriesSpeed?.rate, 1.5)
         XCTAssertEqual(store.choices(for: "one")["b"]?.audio, "fr", "Other series don't wait")
@@ -303,7 +316,7 @@ final class SyncedChoicesTests: XCTestCase {
 
         remote.set("ko", group: "a", field: "a", now: Self.at(5))
         store.merge(remote, profile: "one")
-        XCTAssertEqual(store.choices(for: "one")["a"]?.audio, "de")
+        XCTAssertEqual(player.savedTracks(for: try detail("next"))?.audio, "de")
         player.cleanup()
         XCTAssertEqual(store.choices(for: "one")["a"]?.audio, "ko")
     }
@@ -313,6 +326,20 @@ final class SyncedChoicesTests: XCTestCase {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(WatchDetail.self, from: Data(
             #"{"content_id":"\#(contentId)","type":"episode","title":"Title","series_id":"a"}"#.utf8))
+    }
+
+    /// The place of the newest choice left out names a series someone watched.
+    func testARemovedProfileLeavesNoSeriesBehind() throws {
+        var record = SyncedChoicesRecord()
+        let watched = library("watched-", 400, from: 0)
+        record.merge(watched, into: Self.name)
+        XCTAssertNotNil(record.choices(Self.name)?.cutoff)
+        record.apply(["profile": Self.at(5000)])
+        // Nor does a device that was away bring it back.
+        record.merge(watched.transported(), into: Self.name)
+        let left = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+        XCTAssertFalse(left.contains("watched-"), left)
+        XCTAssertNotNil(record.choices(Self.name)?.resetAt)
     }
 
     // MARK: Going back to an earlier version

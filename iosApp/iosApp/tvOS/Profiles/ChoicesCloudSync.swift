@@ -66,6 +66,9 @@ final class ChoicesCloudSync {
 
     private static let knownKey = "vivid.syncedChoices.spoilers.v1"
     private static let removalsKey = "vivid.syncedChoices.removals.v1"
+    private static let userKey = "vivid.syncedChoices.user.v1"
+    /// Where removals wait while iCloud hasn't said whose account it is.
+    private static let unplaced = ""
     private static let saveAttempts = 3
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.vivid.app", category: "ChoicesCloudSync")
 
@@ -154,6 +157,10 @@ final class ChoicesCloudSync {
         removals = [:]
         usedRemovals = [:]
         lastRead = nil
+        // Nobody can say any more which account these came from.
+        var pending = pendingRemovals
+        pending[Self.unplaced] = nil
+        save(pending)
     }
 
     /// The saved profiles have just synced. `removals` are those removed on
@@ -174,13 +181,16 @@ final class ChoicesCloudSync {
         synchronize()
     }
 
-    /// Only once it's certain whose they are.
     private func keepUnusedRemovals() {
-        guard let user else { return }
+        let user = user ?? Self.unplaced
         var pending = pendingRemovals
         pending[user, default: [:]].merge(removals, uniquingKeysWith: max)
         pending[user] = pending[user]?.filter { usedRemovals[$0.key] != $0.value }
         if pending[user]?.isEmpty == true { pending[user] = nil }
+        save(pending)
+    }
+
+    private func save(_ pending: [String: [String: Date]]) {
         guard pending != pendingRemovals else { return }
         pendingRemovals = pending
         if let data = try? JSONEncoder().encode(pending) { defaults.set(data, forKey: Self.removalsKey) }
@@ -197,6 +207,8 @@ final class ChoicesCloudSync {
 
     /// Signing back in to the same profile doesn't read its settings again.
     func viewerChanged() {
+        // A profile added since launch, whose first change needs its date.
+        if let scope = activeScope() { EpisodeSpoilerChoices.noteEdits(scopeID: scope, defaults: defaults) }
         guard !changedWhileAway.isEmpty, let scope = activeScope(), changedWhileAway.remove(scope) != nil else { return }
         EpisodeSpoilerChoices.show(scopeID: scope, defaults: defaults, in: playerSettings())
     }
@@ -223,6 +235,15 @@ final class ChoicesCloudSync {
             let user = try await cloud.user()
             guard session == self.session else { return }
             self.user = user
+            // Those from before it was known are this account's, unless
+            // another one was in use the last time.
+            var pending = pendingRemovals
+            let waiting = pending.removeValue(forKey: Self.unplaced) ?? [:]
+            if [nil, user].contains(defaults.string(forKey: Self.userKey)) {
+                pending[user, default: [:]].merge(waiting, uniquingKeysWith: max)
+            }
+            defaults.set(user, forKey: Self.userKey)
+            save(pending)
             keepUnusedRemovals()
         }
         for _ in 0..<Self.saveAttempts {
@@ -261,13 +282,14 @@ final class ChoicesCloudSync {
     /// choice made during the read is part of it.
     private func exchange(_ record: SyncedChoicesRecord, removals: [String: Date]) -> SyncedChoicesRecord {
         var record = record
+        let partitions = partitions()
+        for partition in partitions { record.note(owners: partition.owners, of: partition.name) }
         record.apply(removals)
         for account in accounts() {
             let name = SyncedChoicesRecord.seriesName(VividCloudAccountIdentity.key(for: account))
             if let shared = record.choices(name) { series.merge(shared, profile: account.id) }
             if let all = series.syncedChoices(for: account.id) { record.merge(all, into: name) }
         }
-        let partitions = partitions()
         var agreed: [String: SyncedChoices] = [:]
         for partition in partitions where record.isReadable(partition.name) {
             var local = EpisodeSpoilerChoices.changes(since: known[partition.name], scopeID: partition.scope, defaults: defaults)

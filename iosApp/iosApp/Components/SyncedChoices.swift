@@ -65,7 +65,8 @@ struct SyncedChoices: Codable, Equatable {
 
     /// Forgets one kind of choice in every group, here and elsewhere.
     mutating func reset(field: String, now: Date) {
-        let newest = groups.values.compactMap { $0[field]?.changedAt }.max() ?? 0
+        // One left out for want of room can be newer than any here.
+        let newest = (groups.values.compactMap { $0[field]?.changedAt } + [cutoff?.changedAt ?? 0]).max() ?? 0
         resets[field] = max(Self.milliseconds(now), max(newest, resets[field] ?? 0))
         self = pruned
     }
@@ -135,7 +136,13 @@ struct SyncedChoices: Codable, Equatable {
 
     /// Without what a reset took, or removals iCloud has no room for.
     private var pruned: Self {
-        keeping { group, field, entry in
+        // It names a series, which goes with the rest of what a reset took.
+        if let cutoff, cutoff.changedAt <= resetAt ?? 0 {
+            var result = self
+            result.cutoff = nil
+            return result.pruned
+        }
+        return keeping { group, field, entry in
             guard entry.changedAt > max(resetAt ?? 0, resets[field] ?? 0) else { return false }
             guard entry.value == nil, let cutoff else { return true }
             return Self.mark(group, field, entry) > cutoff
@@ -327,6 +334,14 @@ struct SyncedChoicesRecord: Codable, Equatable {
             let dates = choices.owners.compactMap { deletions[$0] }
             if dates.count == choices.owners.count, let last = dates.max() { clear(name, upTo: last) }
         }
+    }
+
+    /// Adds profiles that share options already here, so that removing another
+    /// one that does isn't taken for the last.
+    mutating func note(owners: Set<String>, of name: String) {
+        guard var choices = choices(name), !choices.groups.isEmpty else { return }
+        choices.owners.formUnion(owners)
+        entries[name] = .choices(choices)
     }
 
     /// The same for spoiler options the record had none of when the profile

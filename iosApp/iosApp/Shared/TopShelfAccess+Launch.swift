@@ -13,6 +13,9 @@ extension TopShelfAccess {
         var savedAccountsData: Data?
         var viewingProfilesData: Data?
         var launchState: ProfileLaunchState
+        /// iCloud brought the saved profiles to a new Apple TV and nobody has
+        /// chosen one yet.
+        var restoredIsUnchosen = false
     }
 
     /// Refuses unless opening Vivid now would go straight to `profileID`
@@ -42,6 +45,7 @@ extension TopShelfAccess {
     /// may be shown.
     static func refusal(for snapshot: Snapshot, hasStoredPIN: (String) -> Bool, now: Date) -> Refusal? {
         guard let serverID = snapshot.serverID else { return .noActiveServer }
+        if snapshot.restoredIsUnchosen { return .choicePending }
         if let refusal = savedProfileRefusal(
             accountsData: snapshot.savedAccountsData,
             activeAccountID: snapshot.activeSavedAccountID,

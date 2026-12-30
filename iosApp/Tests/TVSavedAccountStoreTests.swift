@@ -1427,6 +1427,25 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(uploaded(true), signIns)
     }
 
+    /// What was chosen for a series goes with a removal, but only in the
+    /// iCloud account it was made in.
+    func testARemovalFromBeforeAnAccountsOwnSignInIsNotItsRemoval() {
+        let viewer = account("viewer", serverID: Self.siloServerID()), identity = Self.identity(viewer)
+        let removal = [identity: VividCloudAccountTombstone(deletedAt: Self.seededAt)]
+        var vault = VividCloudAccountVault()
+        func counts() -> Bool { !VividCloudAccountSync.ownRemovals(removal, in: vault).isEmpty }
+        XCTAssertTrue(counts())
+        var saved = Self.envelope(viewer, session: Self.session("viewer"), changedAt: Self.later)
+        vault.accounts[identity] = saved
+        XCTAssertTrue(counts(), "signed in to here again, which the vault hasn't heard of")
+        saved.authenticatedAt = Self.seededAt.addingTimeInterval(-60)
+        vault.accounts[identity] = saved
+        XCTAssertTrue(counts())
+        saved.authenticatedAt = Self.later
+        vault.accounts[identity] = saved
+        XCTAssertFalse(counts(), "another iCloud account's profile, signed in to since")
+    }
+
     func testAnUnreadableHouseholdRecordDeletesNoHouseholdMember() {
         let server = Self.siloServerID()
         let viewer = account("viewer", serverID: server)

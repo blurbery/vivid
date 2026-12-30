@@ -701,7 +701,7 @@ final class VividCloudPreferences {
         await VividCloudAccountSync.shared.synchronize()
     }
 
-    private func defaultsKeys(accounts: [TVSavedAccount], remoteNames: [String] = []) -> Set<String> {
+    func defaultsKeys(accounts: [TVSavedAccount], remoteNames: [String] = []) -> Set<String> {
         var keys = Set<String>()
         let storedKeys = Set(UserDefaults.standard.dictionaryRepresentation().keys)
             .union(SharedStorage.suite.dictionaryRepresentation().keys)

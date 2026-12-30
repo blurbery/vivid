@@ -18,6 +18,7 @@ final class ChoicesCloudSyncTests: XCTestCase {
         var saves = 0
         var user = "someone"
         var failsToRead = false
+        var failsToNameUser = false
         var failsToSave = false
         /// Runs once, as another device would, before the next save.
         var beforeSave: (() -> Void)?
@@ -26,7 +27,7 @@ final class ChoicesCloudSyncTests: XCTestCase {
 
         var cloud: ChoicesCloudSync.Cloud {
             .init(user: { [self] in
-                if failsToRead { throw CKError(.networkFailure) }
+                if failsToNameUser { throw CKError(.networkFailure) }
                 return user
             }, read: { [self] in
                 reads += 1
@@ -63,8 +64,8 @@ final class ChoicesCloudSyncTests: XCTestCase {
     /// One of a person's devices, with its own storage.
     @MainActor private final class Device {
         let defaults: UserDefaults
-        let series: SeriesTrackPreferences
-        let settings: PlayerSettings
+        private(set) var series: SeriesTrackPreferences
+        private(set) var settings: PlayerSettings
         let scope: String
         let account: TVSavedAccount
         let id: String
@@ -93,7 +94,10 @@ final class ChoicesCloudSyncTests: XCTestCase {
 
         /// Starts again with only what's on disk.
         func relaunch() {
-            let scope = scope, settings = settings
+            let scope = scope
+            series = SeriesTrackPreferences(defaults: defaults)
+            let settings = PlayerSettings(defaults: defaults, activeScope: { scope })
+            self.settings = settings
             cloudSync = ChoicesCloudSync(
                 cloud: cloud.cloud, defaults: defaults, series: series, accounts: { [weak self] in self?.accounts ?? [] },
                 isBusy: { [weak self] in self?.isBusy ?? true }, playerScope: { _ in scope }, activeScope: { [weak self] in self?.activeScope },
@@ -338,14 +342,27 @@ final class ChoicesCloudSyncTests: XCTestCase {
     /// A full iCloud, no network and being signed out all end the same way.
     func testWhateverFailsTheChoicesStayAndGoUpLater() async throws {
         let (phone, tv, cloud) = try devices()
+        var theirs = SyncedChoices()
+        theirs.set("fr", group: "x", field: "a", now: Date())
+        var record = SyncedChoicesRecord()
+        record.merge(theirs, into: "series|theirs")
+        try cloud.write(record)
+        let before = cloud.payload
         phone.remember("ja", "a")
         phone.settings.episodeSpoilerScope = .later
+        cloud.failsToNameUser = true
+        await phone.sync()
+        XCTAssertEqual(cloud.reads, 0)
+        cloud.failsToNameUser = false
+        // A record that can't be read isn't an empty one.
         cloud.failsToRead = true
         await phone.sync()
+        XCTAssertGreaterThan(cloud.reads, 0)
+        XCTAssertEqual(cloud.saves, 0)
         cloud.failsToRead = false
         cloud.failsToSave = true
         await phone.sync()
-        XCTAssertNil(cloud.payload)
+        XCTAssertEqual(cloud.payload, before)
         XCTAssertEqual(phone.audio, ["a": "ja"])
         XCTAssertEqual(phone.reloaded.episodeSpoilerScope, .later)
         cloud.failsToSave = false
@@ -353,6 +370,7 @@ final class ChoicesCloudSyncTests: XCTestCase {
         await tv.sync()
         XCTAssertEqual(tv.audio, ["a": "ja"])
         XCTAssertEqual(tv.reloaded.episodeSpoilerScope, .later)
+        XCTAssertEqual(try cloud.record.choices("series|theirs"), theirs)
     }
 
     /// Until then a profile removed elsewhere may still be saved here.
@@ -383,7 +401,9 @@ final class ChoicesCloudSyncTests: XCTestCase {
         theirs.set("fr", group: "x", field: "a", now: Date())
         var record = SyncedChoicesRecord()
         record.merge(theirs, into: "series|theirs")
+        cloud.user = "someone else"
         try cloud.write(record)
+        phone.cloudSync.cloudAccountChanged()
         await phone.sync()
         XCTAssertEqual(phone.audio, ["a": "ja"], "and nothing of theirs")
         XCTAssertEqual(phone.reloaded.episodeSpoilerScope, .later)
@@ -443,13 +463,22 @@ final class ChoicesCloudSyncTests: XCTestCase {
 
     func testTheChoicesAreNeverInTheSavedProfilesRecords() throws {
         XCTAssertFalse(["account-vault-v1", "account-vault-profiles-v1"].contains(SyncedChoicesRecord.recordName))
-        // What syncs with the sign-ins is captured without them.
-        let keychain = SharedKeychain(service: "choices-cloud-\(UUID().uuidString)", accessGroup: nil)
-        addTeardownBlock { keychain.delete("vivid.cloud.preferences.ledger.v1") }
+        // Neither kind of choice is saved under a name the sign-ins' sync
+        // takes in, for this profile or by its rule for settings.
         let (phone, _, _) = try devices()
         phone.remember("ja", "a")
-        let captured = try VividCloudPreferences(keychain: keychain).capture(accounts: [phone.account])
-        XCTAssertFalse(captured.entries.keys.contains { $0.contains("series") || $0.contains("spoiler") || $0.contains("Spoiler") })
+        phone.settings.episodeSpoilerScope = .later
+        EpisodeSpoilerChoices.noteEdits(scopeID: phone.scope, defaults: phone.defaults)
+        let ours = phone.defaults.dictionaryRepresentation().keys.filter {
+            $0.hasPrefix("vivid.seriesTracks") || $0.hasPrefix("vivid.syncedChoices") || $0.hasSuffix("SpoilerChoices")
+                || $0.contains("Spoiler")
+        }
+        XCTAssertTrue(ours.contains("vivid.seriesTracks.v1"))
+        XCTAssertTrue(ours.contains { $0.hasSuffix("syncedSpoilerChoices") })
+        // Even if another device's record named them.
+        let taken = VividCloudPreferences.shared.defaultsKeys(accounts: [phone.account], remoteNames: ours.map { "defaults|" + $0 })
+        XCTAssertFalse(taken.isEmpty)
+        XCTAssertTrue(taken.isDisjoint(with: ours))
     }
 
     // MARK: Removed profiles
@@ -536,6 +565,48 @@ final class ChoicesCloudSyncTests: XCTestCase {
         XCTAssertEqual(try cloud.record.choices(seriesName(phone))?.groups, [:])
     }
 
+    /// The same, with Vivid closed before iCloud said whose account it is.
+    func testARemovalOutlivesARelaunchBeforeTheAccountIsKnown() async throws {
+        let (phone, tv, cloud) = try devices()
+        tv.remember("ja", "a", now: Date().addingTimeInterval(-60))
+        await tv.sync()
+        phone.accounts = []
+        cloud.failsToNameUser = true
+        await phone.sync(removals: [identity(phone): Date()])
+        cloud.failsToNameUser = false
+        phone.accounts = [phone.account]
+        phone.relaunch()
+        await phone.sync()
+        XCTAssertEqual(phone.audio, [:])
+        XCTAssertEqual(try cloud.record.choices(seriesName(phone))?.groups, [:])
+
+        // In another account than the last time, it's nobody's.
+        phone.accounts = []
+        cloud.failsToNameUser = true
+        phone.relaunch()
+        await phone.sync(removals: ["another": Date()])
+        cloud.failsToNameUser = false
+        cloud.user = "someone else"
+        phone.relaunch()
+        await phone.sync()
+        XCTAssertNil(try cloud.record.choices(SyncedChoicesRecord.seriesName("another")))
+    }
+
+    /// The one that stays was added while the choices couldn't sync, so the
+    /// record has only ever heard of the other.
+    func testAProfileTheRecordHasntHeardOfKeepsTheSharedOptions() async throws {
+        let (phone, _, cloud) = try devices()
+        phone.settings.episodeSpoilerScope = .later
+        await phone.sync()
+        let second = TVSavedAccount(id: "other", serverID: phone.account.serverID, userID: "second", username: "viewer",
+                                    profile: phone.account.profile, requiresLogin: false)
+        phone.accounts = [second]
+        await phone.sync(removals: [identity(phone): Date()])
+        let kept = try XCTUnwrap(cloud.record.choices(spoilersName(phone)))
+        XCTAssertNotNil(kept.groups[EpisodeSpoilerChoices.group])
+        XCTAssertTrue(kept.owners.contains(VividCloudAccountIdentity.key(for: second)))
+    }
+
     /// iCloud had none of its spoiler options when the profile was removed.
     func testSpoilerOptionsAnAwayDeviceNeverSentDontReturnEither() async throws {
         let (phone, tv, cloud) = try devices()
@@ -612,6 +683,7 @@ final class ChoicesCloudSyncTests: XCTestCase {
         await phone.sync()
         XCTAssertEqual(try cloud.record.choices(seriesName(phone))?.groups["x"]?["a"]?.value, "fr")
         XCTAssertEqual(try cloud.record.choices(spoilersName(phone))?.groups["x"]?["a"]?.value, "fr")
+        XCTAssertEqual(phone.audio["x"], "fr", "and is used here")
         let saves = cloud.saves
         await phone.sync()
         XCTAssertEqual(cloud.saves, saves, "and it settles")
@@ -627,9 +699,9 @@ final class ChoicesCloudSyncTests: XCTestCase {
         record.merge(theirs, into: SyncedChoicesRecord.seriesName("another"))
         try cloud.write(record)
         phone.accounts = []
-        cloud.failsToRead = true
+        cloud.failsToNameUser = true
         await phone.sync(removals: [identity(phone): Date()])
-        cloud.failsToRead = false
+        cloud.failsToNameUser = false
         cloud.user = "someone else"
         phone.cloudSync.cloudAccountChanged()
         // The new account's own still counts.

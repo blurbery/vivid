@@ -110,7 +110,7 @@ final class TVSavedAccountStore {
     private let activeKey = SharedStorage.activeSavedAccountKey
     private let modificationDatesKey = "vivid.accountModificationDates.v1"
     private let backgroundedAtKey = "vivid.accounts.backgroundedAt"
-    private let unchosenKey = "vivid.accounts.restoredUnchosen"
+    private let unchosenKey = SharedStorage.restoredUnchosenKey
     /// When each saved profile last changed on this device, which decides
     /// whether an iCloud copy is newer.
     private var modificationDates: [String: Date] = [:]
@@ -543,11 +543,16 @@ final class TVSavedAccountStore {
     }
 
     /// iCloud brought the saved profiles to a new Apple TV and nobody has
-    /// chosen one yet, so Who's watching asks at every launch. Set before
-    /// they arrive, as a launch can be cut off right after.
+    /// chosen one yet, so Who's watching asks at every launch and Top Shelf
+    /// shows no rows. Set before they arrive, as a launch can be cut off right
+    /// after.
     var restoredIsUnchosen: Bool {
         get { defaults.string(forKey: unchosenKey) != nil }
-        set { if newValue { defaults.set("1", forKey: unchosenKey) } else { defaults.removeObject(forKey: unchosenKey) } }
+        set {
+            guard newValue != restoredIsUnchosen else { return }
+            if newValue { defaults.set("1", forKey: unchosenKey) } else { defaults.removeObject(forKey: unchosenKey) }
+            collaborators.savedProfilesDidChange()
+        }
     }
 
     func enteredBackground() {

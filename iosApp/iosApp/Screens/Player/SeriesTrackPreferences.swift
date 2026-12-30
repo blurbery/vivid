@@ -109,10 +109,15 @@ final class SeriesTrackPreferences {
         return choices(for: TVSavedAccountStore.shared.activeID)[series]
     }
 
-    func choices(for profile: String?) -> [String: Choice] {
-        guard let profile else { return [:] }
-        var result = values[profile] ?? [:]
-        for hold in holds where hold.profile == profile && hold.isPlaying { result[hold.series] = hold.choice }
+    func choices(for profile: String?) -> [String: Choice] { profile.flatMap { values[$0] } ?? [:] }
+
+    /// The same for the title `player` has open, which keeps what its series
+    /// had when it opened.
+    func choices(for profile: String?, in player: PlayerViewModel) -> [String: Choice] {
+        var result = choices(for: profile)
+        for hold in holds where hold.profile == profile && hold.player === player && hold.isPlaying {
+            result[hold.series] = hold.choice
+        }
         return result
     }
 
@@ -184,9 +189,13 @@ final class SeriesTrackPreferences {
     /// latest change came from elsewhere is touched, and one this version
     /// can't read is left as it is here.
     func merge(_ remote: SyncedChoices, profile: String) {
-        let local = changes[profile] ?? SyncedChoices()
+        let saved = changes[profile] ?? SyncedChoices()
+        // When the profile was last removed is for the record to say: this
+        // device can remember it from another iCloud account.
+        var local = saved
+        local.resetAt = nil
         let merged = SyncedChoices.merged(local, remote)
-        guard merged != local else { return }
+        guard merged != saved else { return }
         for series in Set(local.groups.keys).union(merged.groups.keys) {
             var choice = values[profile]?[series] ?? Choice()
             for field in Choice.Field.allCases {
@@ -284,7 +293,7 @@ extension SeriesTrackPreferences.Choice {
 extension PlayerViewModel {
     func savedTracks(for detail: WatchDetail?) -> SeriesTrackPreferences.Choice? {
         guard detail?.type == "episode", let series = detail?.seriesId else { return nil }
-        return seriesTracks.choices(for: seriesProfileID)[series]
+        return seriesTracks.choices(for: seriesProfileID, in: self)[series]
     }
 
     /// The speed the episode playing has of its own.
@@ -320,7 +329,7 @@ extension PlayerViewModel {
     }
 
     private func rememberedSpeed(_ series: String?) -> Double? {
-        series.flatMap { seriesTracks.choices(for: seriesProfileID)[$0]?.speed }.map(PlayerSettings.clampPlaybackSpeed)
+        series.flatMap { seriesTracks.choices(for: seriesProfileID, in: self)[$0]?.speed }.map(PlayerSettings.clampPlaybackSpeed)
     }
 
     /// Called as each load learns what it opens. A reload of the same episode

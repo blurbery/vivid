@@ -382,6 +382,8 @@ final class AppRootModel {
 
     func cloudRestoreFinished() {
         #if os(tvOS)
+        // Asked for by hand, they still wait for someone to choose one.
+        if !didCompleteProviderSetup { environment.setRestoredIsUnchosen(true) }
         didCompleteProviderSetup = true
         #endif
         TVSavedAccountStore.shared.showsSelector = true

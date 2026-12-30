@@ -86,7 +86,8 @@ A restore that finishes after setup has appeared keeps going in the background: 
 Restore from iCloud then shows them in the saved-profile selector, signing in lets sync restore profiles again, and the next launch restores one before routing, as an on-time restore would.
 An Apple TV that has never been set up makes the same check during its start-up screen, for up to five seconds.
 When it finds saved profiles, Who's watching opens, even with only one, since nobody on this Apple TV has chosen it yet, and a Vivid PIN is asked for as usual.
-It opens at each launch after that too, until someone has chosen a profile.
+It opens at each launch after that too, until someone has chosen a profile, and so it does after Restore from iCloud on an Apple TV that hasn't been set up.
+Until then Top Shelf shows no rows for a profile.
 When it finds none, there's no iCloud account or the check is too slow, the provider selector opens as before, and a late restore leaves it and its focus alone.
 The next launch checks again if profiles arrived late and nobody has used one or set up a server since.
 An Apple TV that has been set up, or where someone has removed a profile or server, never does this, so removing every profile stays that way.
@@ -227,7 +228,7 @@ Selecting an inactive saved account switches sessions, while selecting the activ
 
 On Apple TV, native tvOS users retain separate server lists, login credentials and saved-account selections.
 Returning to a configured native user restores their selected local saved session before startup routing, without requiring iCloud.
-New native users still start setup.
+A new native user gets the same [check of their own iCloud](#saved-accounts-on-apple-tv-iphone-and-ipad), and starts setup when it finds no saved profile.
 Migration only adopts legacy shared server entries referenced by that user's saved accounts or active server; it does not import another native user's credentials.
 Top Shelf reads the current native user's credentials too.
 It shows Continue Watching and Next Up for the last active viewer: the active saved profile and, on Silo, its active viewing profile.
@@ -1171,7 +1172,7 @@ Every device applies that tombstone before uploading its local accounts, which p
 The saved server remains when another saved account still references it.
 Deletion reaches another device at its next successful iCloud sync; an offline device may retain the card until then.
 When sync deletes or signs out the profile in use, or picks the active profile itself, Who's watching shows first by the same rule as a cold launch: when several profiles are saved, or the only one has a Vivid PIN or has to sign in.
-A single profile without a PIN opens by itself.
+A single profile without a PIN opens by itself, except on a [new Apple TV](#saved-accounts-on-apple-tv-iphone-and-ipad) where nobody has chosen it yet.
 Deleting a saved profile, on this device or another, also removes what only this device kept for it.
 Vivid clears its own MDBList, Simkl and Trakt sync records and the cached answer about which trackers Silo manages for that profile.
 Deleting a saved profile leaves the [server's tracker connections](#trackers-a-silo-server-syncs-itself) in place.
@@ -1294,6 +1295,7 @@ That works for a deletion made by an earlier version too, because it's read from
 A deletion waits on the device until a save of this record has used it, and only counts for the iCloud account it was made in.
 On another device that still has the profile, its older series choices go when it next syncs and its spoiler options stay as they are.
 Two saved profiles for the same viewer on one server share the spoiler options, which stay until both are deleted.
+What's left of a deleted profile's choices is when it was deleted, under a one-way hash of its server and user.
 
 `SyncedChoicesTests` cover the merging, the size limit and going back to an earlier version, and `ChoicesCloudSyncTests` cover two devices syncing through one record kept in memory, saving at the same time, iCloud failing, another iCloud account, a record from a later version and a deleted profile.
 Syncing between two real devices hasn't been tested.
