@@ -1266,7 +1266,8 @@ The audio, subtitles and speed remembered for a series, and Hide Episode Spoiler
 Quality, downloads, audio hardware, delays, brightness and subtitle style stay on each device.
 They're in an encrypted record of their own, `playback-choices-v1`, with the record type the saved accounts use.
 `ChoicesCloudSync` never reads or writes the saved accounts' records, and nothing about signing in waits for it or fails with it.
-It runs after the saved accounts have synced, and two seconds after a choice is changed, so a profile removed on another device has gone from this one first.
+It first runs once the saved accounts have synced, then after each of their syncs and two seconds after a choice is changed.
+A profile removed on another device goes from this one, with its older choices, when the saved accounts next sync, so a choice changed here just before that can still go up.
 Earlier Vivid versions don't read the record, so they can't change or remove what's in it.
 An entry a later version wrote is kept as it came, and a record this version can't read is never written over.
 When iCloud is full, signed out or can't be reached, the choices stay as they are on the device and go up at the next chance.
@@ -1292,7 +1293,9 @@ A device that missed such a removal keeps its own copy of that choice.
 A choice longer than 1 KB stays on its device.
 Deleting a saved profile clears its choices from the record, and nothing older comes back if the profile signs in again; choices made since the deletion stay.
 That works for a deletion made by an earlier version too, because it's read from the saved accounts, unless the profile was also signed in to again before a device on this version synced.
-A deletion waits on the device until a save of this record has used it, and only counts for the iCloud account it was made in.
+A deletion waits on the device until a save of this record has used it.
+It counts only for the iCloud account it was made in: if the account has changed since this device last synced choices, one made here that the new account hasn't heard of is left out.
+Until this device has synced choices once, it has no earlier account to compare, so such a deletion counts for the first one it syncs with.
 On another device that still has the profile, its older series choices go when it next syncs and its spoiler options stay as they are.
 Two saved profiles for the same viewer on one server share the spoiler options, which stay until both are deleted.
 What's left of a deleted profile's choices is when it was deleted, under a one-way hash of its server and user.

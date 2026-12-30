@@ -9,8 +9,8 @@ import OSLog
 /// They have an iCloud record to themselves. The saved profiles and their
 /// sign-ins are in another, and nothing here reads or writes it, waits for it
 /// or makes it wait. Versions before this one never look at this record. It's
-/// read only after the saved profiles have synced, so a profile removed on
-/// another device has gone from this one first.
+/// first read once the saved profiles have synced. A profile removed on another
+/// device after that goes from here, with its choices, when they next sync.
 ///
 /// Whatever fails, the choices stay as they are here and go up at the next
 /// chance.
@@ -164,27 +164,30 @@ final class ChoicesCloudSync {
     }
 
     /// The saved profiles have just synced. `removals` are those removed on
-    /// any of the person's devices, and when. Who's watching does this every
-    /// ten seconds, so a read soon after the last is left out unless a profile
-    /// has come or gone. `session` is this one's from as that sync began.
-    func accountsSynchronized(removals: [String: Date], session: Int) {
+    /// any of the person's devices, and when. `own` are those noted on this
+    /// device, which can be from another iCloud account, so they wait until
+    /// iCloud has said whose this is. Who's watching does this every ten
+    /// seconds, so a read soon after the last is left out unless a profile has
+    /// come or gone. `session` is this one's from as that sync began.
+    func accountsSynchronized(removals: [String: Date], own: [String: Date], session: Int) {
         guard session == self.session else { return }
         accountsAreCurrent = true
         let identities = Set(accounts().map { VividCloudAccountIdentity.key(for: $0) })
         // Those of a sync that hasn't been used yet are still owed.
         let unused = self.removals.filter { usedRemovals[$0.key] != $0.value }
         self.removals = removals.merging(unused, uniquingKeysWith: max)
-        let isNews = self.removals.contains { usedRemovals[$0.key] != $0.value } || identities != self.identities
+        let isNews = self.removals.merging(own, uniquingKeysWith: max).contains { usedRemovals[$0.key] != $0.value }
+            || identities != self.identities
         self.identities = identities
-        keepUnusedRemovals()
+        keepUnusedRemovals(own: own)
         if !isNews, let lastRead, ContinuousClock.now < lastRead + spacing { return }
         synchronize()
     }
 
-    private func keepUnusedRemovals() {
+    private func keepUnusedRemovals(own: [String: Date] = [:]) {
         let user = user ?? Self.unplaced
         var pending = pendingRemovals
-        pending[user, default: [:]].merge(removals, uniquingKeysWith: max)
+        pending[user, default: [:]].merge(removals.merging(own, uniquingKeysWith: max), uniquingKeysWith: max)
         pending[user] = pending[user]?.filter { usedRemovals[$0.key] != $0.value }
         if pending[user]?.isEmpty == true { pending[user] = nil }
         save(pending)

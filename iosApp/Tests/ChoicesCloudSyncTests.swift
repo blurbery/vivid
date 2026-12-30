@@ -107,8 +107,9 @@ final class ChoicesCloudSyncTests: XCTestCase {
         }
 
         /// The saved profiles sync, and the choices after them.
-        func sync(removals: [String: Date] = [:]) async {
-            cloudSync.accountsSynchronized(removals: removals, session: cloudSync.session)
+        /// `own` are the removals noted on this device.
+        func sync(removals: [String: Date] = [:], own: [String: Date] = [:]) async {
+            cloudSync.accountsSynchronized(removals: removals, own: own, session: cloudSync.session)
             await cloudSync.running?.value
         }
 
@@ -645,7 +646,7 @@ final class ChoicesCloudSyncTests: XCTestCase {
         try cloud.write(record)
         phone.cloudSync.cloudAccountChanged()
         // A sync of the saved profiles that began before the change.
-        phone.cloudSync.accountsSynchronized(removals: [identity(phone): Date()], session: session)
+        phone.cloudSync.accountsSynchronized(removals: [identity(phone): Date()], own: [:], session: session)
         phone.cloudSync.choicesChanged()
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertFalse(phone.cloudSync.accountsAreCurrent)
@@ -686,6 +687,38 @@ final class ChoicesCloudSyncTests: XCTestCase {
         XCTAssertEqual(phone.audio["x"], "fr", "and is used here")
         let saves = cloud.saves
         await phone.sync()
+        XCTAssertEqual(cloud.saves, saves, "and it settles")
+    }
+
+    /// Removed here while nothing could sync, and signed in to again before
+    /// the next sync.
+    func testAProfileRemovedHereOfflineCountsOnlyInTheAccountItWasRemovedIn() async throws {
+        let (phone, _, cloud) = try devices()
+        await phone.sync()
+        var theirs = SyncedChoices()
+        theirs.set("fr", group: "x", field: "a", now: Date().addingTimeInterval(-3600))
+        var record = SyncedChoicesRecord()
+        record.merge(theirs, into: seriesName(phone))
+        try cloud.write(record)
+        let own = [identity(phone): Date().addingTimeInterval(-60)]
+
+        // Another account, with and without word that it changed.
+        cloud.user = "someone else"
+        phone.relaunch()
+        await phone.sync(own: own)
+        XCTAssertEqual(try cloud.record.choices(seriesName(phone))?.groups["x"]?["a"]?.value, "fr")
+        cloud.user = "a third"
+        phone.cloudSync.cloudAccountChanged()
+        await phone.sync(own: own)
+        XCTAssertEqual(try cloud.record.choices(seriesName(phone))?.groups["x"]?["a"]?.value, "fr")
+
+        // The same account, and it counts.
+        phone.relaunch()
+        await phone.sync(own: own)
+        XCTAssertEqual(try cloud.record.choices(seriesName(phone))?.groups, [:])
+        XCTAssertEqual(phone.audio, [:])
+        let saves = cloud.saves
+        await phone.sync(own: own)
         XCTAssertEqual(cloud.saves, saves, "and it settles")
     }
 
