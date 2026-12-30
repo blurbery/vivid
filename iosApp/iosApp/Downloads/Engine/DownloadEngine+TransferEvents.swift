@@ -411,7 +411,7 @@ extension DownloadManager {
 
     /// What Use Mobile Data would throw away, and the transfer and file it
     /// was asked about. A yes counts for that one alone.
-    struct MobileDataQuestion: Equatable {
+    struct MobileDataQuestion: Codable, Hashable, Sendable {
         let bytes: Int64
         let task: Int?
         let revision: Int?
@@ -455,20 +455,22 @@ extension DownloadManager {
             return nil
         }
         guard downloadsEnabled, !serverLostDownloads else {
+            file.records[id]?.mobileDataWhenBack = question
+            // An earlier version didn't note the rule, and without it the
+            // choice alone would say this isn't waiting any more.
+            if let rule = live?.rule { file.records[id]?.take(rule) }
             persist()
-            mobileDataWhenBack[id] = question
             return nil
         }
         handOverAgain(id)
         return nil
     }
 
-    /// The server is offering downloads again. What was chosen or turned off
-    /// meanwhile was put off till now.
-    func downloadsReturned() {
-        let chosen = mobileDataWhenBack
-        mobileDataWhenBack = [:]
-        followWiFiOnlyTurnedOff()
+    /// The server has just said it offers downloads. Use Mobile Data chosen
+    /// while it didn't was put off till now.
+    func useMobileDataChosenEarlier() {
+        guard downloadsEnabled else { return }
+        let chosen = file.records.compactMapValues(\.mobileDataWhenBack)
         guard !chosen.isEmpty else { return }
         Task { for (id, question) in chosen { await useMobileData(recordId: id, answered: question) } }
     }

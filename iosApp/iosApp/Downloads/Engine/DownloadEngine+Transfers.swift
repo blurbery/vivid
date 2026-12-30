@@ -190,10 +190,11 @@ extension DownloadEngine {
         }
 
         /// A running transfer, or nil when it's gone. The description tells it
-        /// from another download's with the same number.
+        /// from another download's with the same number. One from before
+        /// Vivid 0.33 has none, and goes by its number alone.
         func live(_ identifier: Int, description: String?) async -> LiveTransfer? {
             let task = await session.allTasks.first {
-                $0.taskIdentifier == identifier && $0.taskDescription == description
+                $0.taskIdentifier == identifier && ($0.taskDescription == nil || $0.taskDescription == description)
             }
             guard let task else { return nil }
             let requests = [task.originalRequest, task.currentRequest].compactMap { $0 }

@@ -116,8 +116,6 @@ final class DownloadManager {
     @ObservationIgnored var isServerReachable: @MainActor () -> Bool = { ConnectionMonitor.shared.isServerReachable }
     @ObservationIgnored var isOnMobileData: @MainActor () -> Bool = { ConnectionMonitor.shared.isOnMobileData }
     @ObservationIgnored var isOnCellular: @MainActor () -> Bool = { ConnectionMonitor.shared.isOnCellular }
-    /// Use Mobile Data chosen while the server had stopped offering downloads.
-    @ObservationIgnored var mobileDataWhenBack: [String: MobileDataQuestion] = [:]
     /// The download each open player is playing, which series monitoring
     /// never deletes from under it.
     @ObservationIgnored var playbackHolds: [ObjectIdentifier: String] = [:]
@@ -354,7 +352,6 @@ final class DownloadManager {
             currentScope = target
             hasFailedCheck = false
             serverLostDownloads = false
-            mobileDataWhenBack = [:]
             holdingEvents = true
             storageScans.invalidate()
             bytesOnDisk = 0
@@ -425,7 +422,6 @@ final class DownloadManager {
         currentScope = nil
         hasFailedCheck = false
         serverLostDownloads = false
-        mobileDataWhenBack = [:]
         for watch in rateWatches.values { watch.task.cancel() }
         rateWatches = [:]
         rateSamples = [:]
@@ -557,7 +553,10 @@ final class DownloadManager {
         }
         let wasLost = serverLostDownloads
         serverLostDownloads = false
-        defer { if wasLost { downloadsReturned() } }
+        defer {
+            if wasLost { followWiFiOnlyTurnedOff() }
+            useMobileDataChosenEarlier()
+        }
         var state = file
         state.capability = answer
         state.capabilityFetchedAt = Date()

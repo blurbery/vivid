@@ -135,6 +135,10 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// The person chose Use Mobile Data for this download, whatever Download
     /// over Wi-Fi Only says. Cleared once it finishes.
     var usesMobileData: Bool? = nil
+    /// Use Mobile Data was chosen while the server had stopped offering
+    /// downloads, so it waits for them. Saved, as the profile can change or
+    /// Vivid close first. Cleared once the download is handed over again.
+    var mobileDataWhenBack: DownloadManager.MobileDataQuestion? = nil
     /// The transfer was handed over for Wi-Fi only. Nil before one is, and for
     /// one an earlier version started.
     var isWiFiOnlyTransfer: Bool? = nil
@@ -171,6 +175,7 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// The transfer's network choices end with it.
     mutating func forgetNetworkChoice() {
         usesMobileData = nil
+        mobileDataWhenBack = nil
         isWiFiOnlyTransfer = nil
         allowsHotspot = nil
         keepsPlace = nil

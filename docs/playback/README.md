@@ -95,7 +95,7 @@ On the last downloaded episode there is no Next Up prompt, and the end shows "No
 When Vivid has read the season's list since it opened and an aired episode follows, it names that one instead, for example "Episode 5 isn't downloaded".
 Next Up looks again as it opens and again before Play Now, so a next download deleted mid-playback (from Downloads in Picture in Picture, or by series monitoring) is never started.
 A file that is there but can't be opened shows "Couldn't start the next episode" with Try Again, as a failed streamed autoplay does.
-The episode left saves its position, and its watched state once it has reached the completion point, to the offline queue that the next download sync sends.
+The episode left saves its position, and its watched state once it has reached the completion point, to the offline queue, which is sent at the next download sync or once the connection returns.
 The next episode resumes from its own saved offline position (or starts from the beginning when it was already watched on this device, rather than in its credits), starts with the audio the usual rule picks from its own tracks, carries this viewing's audio language and subtitle choice as streaming does, and uses the intro, credits and recap markers saved with it.
 Offline Next Up has no backdrop, logo or On Deck, because those come from the server: the name shows as text over black.
 Playback that started offline stays offline when the network returns, so the chain keeps playing downloads.

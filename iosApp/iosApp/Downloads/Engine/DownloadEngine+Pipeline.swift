@@ -120,6 +120,7 @@ extension DownloadManager {
             guard isCurrent(), var record = file.records[id] else { return }
             record.take(allowsMobileData ? .any : .wifiOnly)
             record.keepsPlace = nil
+            record.mobileDataWhenBack = nil
             // The transfer before this one may have got further.
             record.bytesDownloaded = 0
             record.taskIdentifier = transfers.start(request, description: transferTag(forRecord: id))

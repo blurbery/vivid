@@ -735,7 +735,7 @@ That keeps a load that never played from resetting a saved resume point.
 Recovery reloads, retries after an error, seeks that reload the stream and quality or track changes of an item that has already started keep reporting, because they reload at the real position, even after a Start Over.
 Jellyfin’s replacement barrier orders progress before retiring an adopted session, while unused PlaybackInfo negotiations are discarded locally.
 
-Offline playback records partial progress the same way, from the first frame and with the same exception, and each server applies its own resume rules when the next download sync sends the position.
+Offline playback records partial progress the same way, from the first frame and with the same exception, and each server applies its own resume rules when the next download sync, or the connection returning, sends the position.
 Silo receives it through its progress sync.
 Emby and Jellyfin receive a playback stop report (`/Sessions/Playing/Stopped` with only the item and position, no play session or media source) instead of a direct user-data write, so the server applies the resume settings it uses for the final stop of a streamed play.
 Jellyfin's source shows it handles a stop with no prior start this way, though that hasn't been checked against a live Jellyfin server.

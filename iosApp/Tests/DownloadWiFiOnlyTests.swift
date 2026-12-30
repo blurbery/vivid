@@ -322,6 +322,29 @@ final class DownloadWiFiOnlyTests: XCTestCase {
         try await eventually { ["film", "new"].allSatisfy { manager.file.records[$0]?.taskIdentifier == nil } }
     }
 
+    /// Before downloads came back, someone else used Vivid.
+    func testAChoiceMadeWhileDownloadsWereAwaySurvivesAProfileSwitch() async throws {
+        // Nil is one an earlier version started.
+        for wifiOnly in [true, nil] as [Bool?] {
+            viewer = DownloadScope(serverId: "", profileId: "")
+            let manager = try await opened([film(bytes: 900, wifiOnly: wifiOnly)])
+            let capability = try XCTUnwrap(manager.file.capability)
+            manager.takeDownloadCheck(.failure(HTTPError.http(statusCode: 404, body: nil)))
+            await agree(to: "film", in: manager)
+            viewer = DownloadScope(serverId: server, profileId: "b")
+            _ = await manager.activateScopeIfNeeded()
+            viewer = scope
+            _ = await manager.activateScopeIfNeeded()
+            let film = manager.file.records["film"]
+            XCTAssertEqual(film?.taskIdentifier, 7, "not before the server offers downloads")
+            XCTAssertEqual(film?.usesMobileData, true)
+            manager.takeDownloadCheck(.success(capability))
+            try await eventually { manager.file.records["film"]?.taskIdentifier == nil }
+            manager.deactivate()
+            _ = try await saved(by: manager)
+        }
+    }
+
     func testNothingIsLostWhenWiFiCameBackFirst() async throws {
         let manager = try await opened([film(bytes: 900)], isOnMobileData: false)
         await agree(to: "film", in: manager)
@@ -352,9 +375,14 @@ final class DownloadWiFiOnlyTests: XCTestCase {
         let task = transfers.start(request, description: "mine")
         let mine = await transfers.live(task, description: "mine")
         let another = await transfers.live(task, description: "another")
+        // Versions before 0.33 gave none.
+        let unlabelled = transfers.start(request, description: nil)
+        let old = await transfers.live(unlabelled, description: "mine")
         await transfers.cancel(task)
+        await transfers.cancel(unlabelled)
         XCTAssertEqual(mine?.rule, .wifiOnly)
         XCTAssertNil(another)
+        XCTAssertEqual(old?.rule, .wifiOnly)
     }
 
     /// Finished after a profile switch, so nothing is reported to a server.
