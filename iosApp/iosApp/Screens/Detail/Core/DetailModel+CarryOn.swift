@@ -117,7 +117,7 @@ extension ItemDetailViewModel {
         let seasons = seasons
         guard SeriesCarryOn.isWorthAsking(seasons) else { return .nothing }
         guard let dates else { return .unanswered }
-        let unavailable = requests.missingEpisodes
+        let unavailable = requests.missingEpisodes(dates.scope)
         let search = Task { () -> CarryOnReply in
             guard let watches = await dates.value() else { return .unanswered }
             let found = await SeriesCarryOn.find(watches, seasons: seasons, kept: { number in

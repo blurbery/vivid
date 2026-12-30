@@ -209,6 +209,20 @@ final class ReturningShowsTests: XCTestCase {
         await check?.value
     }
 
+    /// Vivid left the screen while the search was still going.
+    func testASearchFromBeforeVividLeftTheScreenBringsNothingForward() async throws {
+        let server = Server([Self.raw("back")])
+        let store = try store()
+        let answer = server.hold()
+        let search = store.searchIfDue(for: scope, reads: server.reads)
+        XCTAssertNotNil(search)
+        store.useLatest()
+        answer.finish()
+        await search?.value
+        XCTAssertEqual(row(store), ["e0", "e1"])
+        XCTAssertNotNil(store.searchIfDue(for: scope, reads: server.reads), "It's asked again")
+    }
+
     /// Its first season was marked unwatched, so the new one isn't next.
     func testAShowMarkedUnwatchedIsNoLongerInFront() async throws {
         let server = Server([Self.raw("back")])
@@ -217,6 +231,8 @@ final class ReturningShowsTests: XCTestCase {
         store.viewerUnwatched(show: "show-back", serverID: "server", userID: "someone")
         XCTAssertEqual(row(store), ["back", "e0", "e1"], "Another profile's")
         store.viewerUnwatched(show: "show-back", serverID: "server", userID: "user")
+        // Home reads its rows again, and its check answers first.
+        await store.check(for: scope, reads: server.reads)?.value
         XCTAssertEqual(row(store), ["e0", "e1"])
         await comeBack(store, server)
         XCTAssertEqual(row(store), ["e0", "e1"])

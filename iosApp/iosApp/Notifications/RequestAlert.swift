@@ -205,7 +205,7 @@ enum SeriesPlayEpisode {
         let lists = SeasonLists { try await library.episodes(series, $0) }
         var carryOn: SeriesCarryOn?
         if SeriesCarryOn.isWorthAsking(seasons), let dates = await library.watchDates(series) {
-            carryOn = await SeriesCarryOn.find(dates, seasons: seasons, unavailable: library.unavailable) { await lists.page($0) }
+            carryOn = await SeriesCarryOn.findInTime(dates, seasons: seasons, unavailable: library.unavailable) { await lists.page($0) }
         }
         guard let number = carryOn?.season ?? ItemDetailViewModel.openingSeason(of: seasons)?.seasonNumber,
               let page = await lists.page(number),

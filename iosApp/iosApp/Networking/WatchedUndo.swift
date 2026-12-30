@@ -1,5 +1,6 @@
 #if os(iOS)
 import Foundation
+import Synchronization
 
 /// What a server holds about one title, or one version of it, for Undo after
 /// Mark as Watched.
@@ -43,16 +44,29 @@ struct WatchedUndo: Sendable {
     /// around the time of the mark, so one that already says watched can have
     /// been read after it, and the old place isn't known. A mark finishes
     /// every version and adds one play at most: anything else in `marked` has
-    /// been played since.
-    init?(contentId: String, auth: CapturedOrdinaryRequestAuth, before: [SavedWatchState], marked: [SavedWatchState]) {
+    /// been played since. `markedAt` is the server's time as it took the mark.
+    /// A title that last changed well before that was finished on another
+    /// device first, and Silo left it as it was.
+    init?(contentId: String, auth: CapturedOrdinaryRequestAuth, before: [SavedWatchState], marked: [SavedWatchState],
+          markedAt: Date? = nil) {
         guard !before.isEmpty, before.allSatisfy({ !$0.isFinished }), marked.allSatisfy(\.isFinished),
               before.map(\.itemID) == marked.map(\.itemID),
               zip(before, marked).allSatisfy({ ($1.playCount ?? 0) <= ($0.playCount ?? 0) + 1 }) else { return nil }
+        if let markedAt, let changed = marked.first?.changedAt.flatMap(CalendarStore.serverDate),
+           markedAt.timeIntervalSince(changed) > 3 { return nil }
         self.contentId = contentId
         self.auth = auth
         self.before = before
         self.marked = marked
     }
+}
+
+/// Whether an Undo has sent anything, over all its tries. Only then can a
+/// title found unwatched with no place be its own work.
+final class WatchedUndoTries: Sendable {
+    private let state = Mutex(false)
+    var hasWritten: Bool { state.withLock { $0 } }
+    func noteWrite() { state.withLock { $0 = true } }
 }
 
 extension VividAPI {
@@ -87,29 +101,32 @@ extension VividAPI {
 
     /// Takes back a watched mark and puts back the place it cleared. A title
     /// played or marked again since, on any device, keeps what it has.
-    /// `isRetry` is for another go after one that failed part-way, which can
-    /// have unwatched the title already. Returns the title's state
-    /// afterwards. A tracker that already has the watch keeps it.
+    /// `tries` is the same for another go after one that failed. Returns the
+    /// title's state afterwards. A tracker that already has the watch keeps it.
     ///
     /// No server takes a change only while a title is still as it was read,
     /// so a play that lands between a read and the write after it is lost.
-    func undoWatched(_ undo: WatchedUndo, isRetry: Bool) async throws -> SavedWatchState {
+    func undoWatched(_ undo: WatchedUndo, tries: WatchedUndoTries) async throws -> SavedWatchState {
         let auth = try await current(undo.auth)
         if MediaServerProvider.forServerID(auth.account.serverId) == .jellyfin {
             let connection = try await JellyfinConnection.current(matching: auth)
-            let now = try await JellyfinAdapter(connection: connection).restore(undo, isRetry: isRetry)
+            let now = try await JellyfinAdapter(connection: connection).restore(undo, tries: tries)
             WatchedMarkChange.post(contentId: undo.contentId, played: now.played, auth: auth)
             await DownloadManager.shared.noteWatchedStateChanged()
             return now
         }
         guard let before = undo.before.first, let marked = undo.marked.first else { throw HTTPError.invalidResponse }
         let now = try await readState(of: undo.contentId, expectedAuth: auth)
-        guard now.isSame(as: marked) || (isRetry && now.isUntouched) else {
+        guard now.isSame(as: marked) || (tries.hasWritten && now.isUntouched) else {
             WatchedMarkChange.post(contentId: undo.contentId, played: now.played, auth: auth)
             return now
         }
         if now.played, !before.played {
+            tries.noteWrite()
             try await setWatched(contentId: undo.contentId, played: false, expectedAuth: auth)
+        } else {
+            // An earlier try's answer can have been lost, so nobody has heard.
+            WatchedMarkChange.post(contentId: undo.contentId, played: before.played, auth: auth)
         }
         return before.position > 0 ? try await putBack(before, expectedAuth: auth) : before
     }
@@ -274,14 +291,13 @@ extension JellyfinAdapter {
     /// played date back in one request, so a title is never left unwatched
     /// without its place. One played again since keeps what it has. Returns
     /// the title's own state afterwards.
-    func restore(_ undo: WatchedUndo, isRetry: Bool) async throws -> SavedWatchState {
+    func restore(_ undo: WatchedUndo, tries: WatchedUndoTries) async throws -> SavedWatchState {
         guard var title = undo.before.first else { throw JellyfinError.invalidResponse }
-        var hasWritten = isRetry
         for (index, (before, marked)) in zip(undo.before, undo.marked).enumerated() {
             let now = try await savedState(of: before.itemID)
             // Unwatched with no place can be this Undo's own work: an earlier
             // try, or a version Jellyfin changed along with the last one.
-            guard now.isSame(as: marked) || (hasWritten && now.isUntouched && !before.played) else {
+            guard now.isSame(as: marked) || (tries.hasWritten && now.isUntouched && !before.played) else {
                 if index == 0 { title = now }
                 continue
             }
@@ -292,9 +308,9 @@ extension JellyfinAdapter {
             body["LastPlayedDate"] = before.changedAt
             MetadataRequestPool.shared.noteUserDataWrite()
             defer { MetadataRequestPool.shared.noteUserDataWrite() }
+            tries.noteWrite()
             // Jellyfin changes only the fields it's sent.
             _ = try await connection.data("POST", "/UserItems/\(before.itemID)/UserData", body: body)
-            hasWritten = true
         }
         return title
     }

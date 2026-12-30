@@ -14,8 +14,8 @@ enum MovieChoiceEpisode {
         }
         if SeriesCarryOn.isWorthAsking(listed),
            let dates = await SeriesWatchDates.recent(seriesId: series.contentId, expectedAuth: auth),
-           let carryOn = await SeriesCarryOn.find(dates, seasons: listed, unavailable: SeriesCarryOn.siloUnavailable(as: auth),
-                                                  page: { await lists.page($0) }) {
+           let carryOn = await SeriesCarryOn.findInTime(dates, seasons: listed, unavailable: SeriesCarryOn.siloUnavailable(as: auth),
+                                                        page: { await lists.page($0) }) {
             // The series page offers this one. An episode watched before is
             // a rewatch, which isn't something to suggest.
             return try await unwatchedDetail(carryOn, series: series, auth: auth)

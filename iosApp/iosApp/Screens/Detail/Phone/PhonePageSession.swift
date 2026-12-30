@@ -42,6 +42,8 @@ final class MobileDetailSession {
     private var pickedEdition: String?
     // A series may still be fetching its seasons before episode loading begins.
     private var pageLoad: UUID?
+    /// The title changed while the page was still loading.
+    var refreshesOnceLoaded = false
     var waitingForEpisodes: Bool { pageLoad != nil || model.isLoadingEpisodes || waitsForDates }
     /// The dates could still name another episode, so Play has none yet. One
     /// the viewer chose, or a season, doesn't wait.
@@ -107,6 +109,7 @@ final class MobileDetailSession {
         let load = UUID()
         pageLoad = load
         defer { if pageLoad == load { pageLoad = nil } }
+        refreshesOnceLoaded = false
         let isReturning = loadedContentId == contentId
         if !isReturning {
             loadedContentId = contentId
@@ -134,12 +137,14 @@ final class MobileDetailSession {
         } else {
             await model.loadDetail(contentId: contentId)
         }
+        await refreshAfterReturn(contentId: contentId, evenIfUnchanged: false)
     }
 
     /// Vivid is back from the background with this page on screen. One that
     /// is still loading or couldn't load is left to its own request or retry.
-    func refreshAfterReturn(contentId: String) async {
-        guard loadedContentId == contentId, model.detail != nil else { return }
+    func refreshAfterReturn(contentId: String, evenIfUnchanged: Bool = true) async {
+        guard evenIfUnchanged || refreshesOnceLoaded, loadedContentId == contentId, model.detail != nil else { return }
+        refreshesOnceLoaded = false
         await readAgain(contentId: contentId)
     }
 

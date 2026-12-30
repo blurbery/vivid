@@ -64,7 +64,7 @@ final class NativeWatchedUndoTests: XCTestCase {
         ]
         serve(items)
         let adapter = adapter()
-        let now = try await adapter.restore(marked(adapter), isRetry: false)
+        let now = try await adapter.restore(marked(adapter), tries: .init())
         XCTAssertFalse(now.played)
         XCTAssertEqual([item(film), item(cut)], [items[film], items[cut]], "To the tick")
         XCTAssertEqual(writes, [film, cut])
@@ -89,7 +89,7 @@ final class NativeWatchedUndoTests: XCTestCase {
             let adapter = adapter()
             let undo = try await marked(adapter)
             UserDataStub.server.withLock { $0.items[self.film] = newer }
-            let now = try await adapter.restore(undo, isRetry: false)
+            let now = try await adapter.restore(undo, tries: .init())
             XCTAssertEqual(now.played, newer.played, "Cards are told what it is now")
             XCTAssertEqual(item(film), newer)
             XCTAssertEqual(writes, [])
@@ -101,13 +101,14 @@ final class NativeWatchedUndoTests: XCTestCase {
         serve([film: .init(ticks: 100), cut: .init(ticks: 42)])
         let adapter = adapter()
         let undo = try await marked(adapter)
+        let tries = WatchedUndoTries()
         UserDataStub.server.withLock { $0.refusedWrites = ["bbbb2222"] }
         do {
-            _ = try await adapter.restore(undo, isRetry: false)
+            _ = try await adapter.restore(undo, tries: tries)
             XCTFail("One version isn't back")
         } catch {}
         UserDataStub.server.withLock { $0.refusedWrites = [] }
-        let now = try await adapter.restore(undo, isRetry: true)
+        let now = try await adapter.restore(undo, tries: tries)
         XCTAssertFalse(now.played)
         XCTAssertEqual([item(film)?.ticks, item(cut)?.ticks], [100, 42])
     }

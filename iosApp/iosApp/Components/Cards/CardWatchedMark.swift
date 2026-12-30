@@ -104,11 +104,16 @@ final class CardWatchedMarks {
 
     // MARK: Silo's Watchlist
 
+    private func keptLists(_ contentId: String) -> UserItemState? {
+        ResponseCache.shared.get(CacheKey.itemUserState(contentId), as: UserItemState.self)
+    }
+
     struct WatchlistExit: Equatable {
         let id = UUID()
         let contentId: String
         /// Undo put the film back.
         var isBack = false
+        let at = Date()
     }
 
     /// The last film Silo took off the Watchlist because it was watched, or
@@ -125,11 +130,15 @@ final class CardWatchedMarks {
         pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async -> Bool {
         let current = VividCacheScope.current
+        let start = Date()
         for wait in [Duration.milliseconds(400), .seconds(2)] {
             guard (try? await pause(wait)) != nil, current == VividCacheScope.current,
                   isLatest(contentId, played: true) else { return false }
+            // Taken off by hand meanwhile, which isn't Silo's doing.
+            if let kept = keptLists(contentId), kept.readAt > start, !kept.inWatchlist { return false }
             guard let listed = try? await isListed(contentId), !listed else { continue }
             guard current == VividCacheScope.current else { return false }
+            if let kept = keptLists(contentId), kept.readAt > start, !kept.inWatchlist { return false }
             PersonalListSync.noteLeftWatchlist(contentId: contentId, isFavorite: isFavorite)
             leftWatchlist = WatchlistExit(contentId: contentId)
             return true
@@ -149,9 +158,10 @@ final class CardWatchedMarks {
         for wait in [Duration.zero, .milliseconds(2_500)] {
             guard (try? await pause(wait)) != nil, current == VividCacheScope.current,
                   isLatest(contentId, played: false) else { return }
-            let kept = ResponseCache.shared.get(CacheKey.itemUserState(contentId), as: UserItemState.self)
-            let siloTookIt = leftWatchlist?.contentId == contentId && leftWatchlist?.isBack == false
-            guard kept?.inWatchlist != false || siloTookIt else { return }
+            if let kept = keptLists(contentId), !kept.inWatchlist {
+                // Only Silo's own removal, and nothing by hand since.
+                guard let left = leftWatchlist, left.contentId == contentId, !left.isBack, left.at >= kept.readAt else { return }
+            }
             guard let listed = try? await isListed(contentId), !listed, current == VividCacheScope.current,
                   isLatest(contentId, played: false) else { continue }
             guard await add(contentId, isFavorite), current == VividCacheScope.current else { continue }
@@ -268,13 +278,14 @@ enum CardWatchedMark {
             let before = prepared.map { state in Task.detached { () -> [SavedWatchState]? in state } }
                 ?? Task.detached { await watchState(of: contentId, .besideMark, auth: auth, api: api) }
             do {
-                try await api.setWatched(contentId: contentId, played: true, expectedAuth: auth) {
+                try await api.setWatched(contentId: contentId, played: true, expectedAuth: auth) { markedAt in
                     Task { @MainActor in
                         // Read at once: anything played before it would pass
                         // for the mark's own work.
                         async let after = watchState(of: contentId, .afterChange, auth: auth, api: api)
                         guard let before = await before.value, let marked = await after,
-                              let undo = WatchedUndo(contentId: contentId, auth: auth, before: before, marked: marked) else { return }
+                              let undo = WatchedUndo(contentId: contentId, auth: auth, before: before, marked: marked,
+                                                      markedAt: markedAt) else { return }
                         CardUndo.shared.show(offer(undo, card: card, scope: scope), for: press)
                     }
                 }
@@ -314,12 +325,12 @@ enum CardWatchedMark {
     /// through `CardWatchedMarks`, as they do about any mark.
     static func offer(
         _ undo: WatchedUndo, card: Card, scope: String?,
-        send: @escaping @MainActor (_ undo: WatchedUndo, _ isRetry: Bool) async throws -> SavedWatchState = {
-            try await VividAPI.shared.undoWatched($0, isRetry: $1)
+        send: @escaping @MainActor (_ undo: WatchedUndo, _ tries: WatchedUndoTries) async throws -> SavedWatchState = {
+            try await VividAPI.shared.undoWatched($0, tries: $1)
         }
     ) -> CardUndo.Offer {
         let contentId = undo.contentId
-        var isRetry = false
+        let tries = WatchedUndoTries()
         return CardUndo.Offer(contentId: contentId, title: card.title, change: .watched, scope: scope) {
             let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
             // A failed one can have put some of it back already.
@@ -329,13 +340,12 @@ enum CardWatchedMark {
                     refreshHome()
                     CardUndo.Offer.refreshWidgets()
                     // Its page can have been opened since.
-                    NotificationCenter.default.post(name: .titlePagesShouldRefresh, object: nil)
+                    NotificationCenter.default.post(name: .titlePagesShouldRefresh, object: contentId)
                 }
             }
             var isWatched = true
             try await ordered(contentId: contentId) {
-                defer { isRetry = true }
-                let now = try await send(undo, isRetry)
+                let now = try await send(undo, tries)
                 isWatched = now.played
                 await restoreDownload(now, undo: undo)
             }
@@ -377,6 +387,16 @@ enum CardWatchedMark {
         }
     }
     #endif
+
+    /// The time in a reply's `Date` header.
+    nonisolated static func serverTime(_ headers: [String: String]) -> Date? {
+        guard let text = headers["date"] else { return nil }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = .gmt
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        return format.date(from: text)
+    }
 
     /// How the title is marked now, or nil when the server didn't take it, so
     /// the card goes back. `lists` are what the card says about the title.
@@ -426,7 +446,7 @@ enum CardWatchedMark {
 final class WatchedUndoReads {
     static let shared = WatchedUndoReads()
     /// Longer than that and it could have been played elsewhere meanwhile.
-    static let lifetime: Duration = .seconds(15)
+    static let lifetime: Duration = .seconds(5)
 
     private var latest: (contentId: String, scope: String?, state: [SavedWatchState], at: ContinuousClock.Instant)?
     private var reading: Task<Void, Never>?

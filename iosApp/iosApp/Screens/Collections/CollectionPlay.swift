@@ -75,11 +75,11 @@ final class CollectionPlay {
         let resolve: Resolve = { item in
             // Another account's server is never asked about these titles.
             guard scope == VividCacheScope.current else { throw CancellationError() }
-            return try await Self.playable(item, hidesUnwatchedTitles: hidesTitles)
+            return try await Self.playable(item, scope: scope, hidesUnwatchedTitles: hidesTitles)
         }
         let resolveQueued: Resolve = { item in
             guard scope == VividCacheScope.current else { throw CancellationError() }
-            return try await Self.playable(item, hidesUnwatchedTitles: hidesTitles, forQueue: true)
+            return try await Self.playable(item, scope: scope, hidesUnwatchedTitles: hidesTitles, forQueue: true)
         }
         task = Task { [weak self] in
             do {
@@ -250,7 +250,7 @@ final class CollectionPlay {
     /// `forQueue` leaves out an episode that hasn't aired, as the queue does
     /// elsewhere, though Play starts one whose file is already there.
     nonisolated private static func playable(
-        _ item: BrowseItem, hidesUnwatchedTitles: Bool, forQueue: Bool = false
+        _ item: BrowseItem, scope: String?, hidesUnwatchedTitles: Bool, forQueue: Bool = false
     ) async throws -> Playable? {
         guard VividMediaType.isSeries(item.type) else {
             if item.isEpisode, !mayPlay(airDate: item.releaseDate, forQueue: forQueue) { return nil }
@@ -261,7 +261,7 @@ final class CollectionPlay {
                 hidesTitle: hides
             )
         }
-        guard let episode = try await nextEpisode(ofSeries: item.contentId, forQueue: forQueue) else { return nil }
+        guard let episode = try await nextEpisode(ofSeries: item.contentId, scope: scope, forQueue: forQueue) else { return nil }
         let hides = episode.userData?.played != true && hidesUnwatchedTitles
         return Playable(
             contentId: episode.contentId, title: title(episode.title, episode: episode.episodeNumber, hides: hides),
@@ -271,9 +271,9 @@ final class CollectionPlay {
     }
 
     /// The episode the series page's Play would start.
-    nonisolated private static func nextEpisode(ofSeries id: String, forQueue: Bool) async throws -> EpisodeListItem? {
+    nonisolated private static func nextEpisode(ofSeries id: String, scope: String?, forQueue: Bool) async throws -> EpisodeListItem? {
         let seasons = try await MetadataRequestPool.shared.seasons(seriesId: id).seasons.sortedForDisplay()
-        if let next = await carryOn(ofSeries: id, seasons: seasons) {
+        if let next = await carryOn(ofSeries: id, scope: scope, seasons: seasons) {
             return mayPlay(airDate: next.airDate, forQueue: forQueue) ? next : nil
         }
         try Task.checkCancellation()
@@ -300,10 +300,10 @@ final class CollectionPlay {
     /// Where the page's Play carries on by the server's dates, as in a
     /// rewatch. Nil leaves the choice to the seasons, which are read again
     /// after a failure, so that is still reported.
-    private static func carryOn(ofSeries id: String, seasons: [Season]) async -> EpisodeListItem? {
-        guard SeriesCarryOn.isWorthAsking(seasons), let watches = await SeriesWatchDates.recent(seriesId: id) else { return nil }
+    private static func carryOn(ofSeries id: String, scope: String?, seasons: [Season]) async -> EpisodeListItem? {
+        guard scope == VividCacheScope.current, SeriesCarryOn.isWorthAsking(seasons), let watches = await SeriesWatchDates.recent(seriesId: id) else { return nil }
         let lists = SeasonLists { try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: $0).episodes }
-        let found = await SeriesCarryOn.find(watches, seasons: seasons, unavailable: SeriesCarryOn.siloUnavailable) {
+        let found = await SeriesCarryOn.findInTime(watches, seasons: seasons, unavailable: SeriesCarryOn.siloUnavailable(in: scope)) {
             await lists.page($0)
         }
         guard let found else { return nil }

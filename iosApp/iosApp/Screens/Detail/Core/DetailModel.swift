@@ -40,7 +40,7 @@ struct ItemDetailRequests: Sendable {
     /// False while there's no use asking for those: offline, or left alone.
     var mayAskForDates: @MainActor @Sendable () -> Bool = { true }
     /// The episodes a season's list leaves out, for `SeriesCarryOn`.
-    var missingEpisodes: SeriesCarryOn.Unavailable = { _ in [] }
+    var missingEpisodes: @MainActor @Sendable (_ scope: String?) -> SeriesCarryOn.Unavailable = { _ in { _ in [] } }
     /// Warms Silo's direct connection when a page opens.
     var noteIntentToPlay: @Sendable () -> Void
 
@@ -113,7 +113,7 @@ struct ItemDetailRequests: Sendable {
         watchDates: { await SeriesWatchDates.recent(seriesId: $0) },
         listsLeaveEpisodesOut: { MediaServerProvider.active == .silo },
         mayAskForDates: { ConnectionMonitor.shared.isServerReachable && SeriesWatchDates.mayAnswer() },
-        missingEpisodes: SeriesCarryOn.siloUnavailable,
+        missingEpisodes: { SeriesCarryOn.siloUnavailable(in: $0) },
         noteIntentToPlay: { SiloDirectConnection.shared.noteIntentToPlay() }
     )
 }

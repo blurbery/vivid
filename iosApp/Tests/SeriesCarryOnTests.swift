@@ -608,6 +608,10 @@ final class SeriesCarryOnTests: XCTestCase {
         (model.seasons, model.episodesBySeason) = (started.seasons, started.pages)
         model.seasons[2].userData?.inProgressCount = 1
         XCTAssertEqual(TVDetailPlaybackRules.targetAfterFirstLoad(pinned: "s2e3", earlier: earlier, of: model), "s3e2")
+        // Emby and Jellyfin don't count it, but their dates name it.
+        model.seasons[2].userData?.inProgressCount = nil
+        model.carryOn = SeriesCarryOn(episodeId: "s3e2", season: 3, episode: 2)
+        XCTAssertEqual(TVDetailPlaybackRules.targetAfterFirstLoad(pinned: "s2e3", earlier: earlier, of: model), "s3e2")
     }
 
     /// Play/Pause on the poster, with no more reads than it needs.
@@ -624,6 +628,12 @@ final class SeriesCarryOnTests: XCTestCase {
         let kept = model.dates
         _ = await model.readOpeningEpisode(seriesId: id)
         XCTAssertFalse(model.dates === kept)
+
+        // Nor is what they named, when there are no new ones.
+        let unanswered = ItemDetailViewModel(requests: server.requests)
+        unanswered.carryOn = model.carryOn
+        let usual = await unanswered.readOpeningEpisode(seriesId: id)
+        XCTAssertEqual(usual?.contentId, "s1e1")
     }
 
     func testAppleTVMovesOnOnlyFromTheEpisodesThatRanOn() throws {

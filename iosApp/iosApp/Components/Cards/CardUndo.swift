@@ -92,7 +92,7 @@ final class CardUndo {
         presses += 1
         if owed?.contentId == contentId { owed = nil }
         // A failed one stays until there's another to show.
-        if !hasFailed || isUndoing || offer?.contentId == contentId { leave() }
+        if !hasFailed || isUndoing || offer?.contentId == contentId { dismiss() }
         return Press(id: presses)
     }
 

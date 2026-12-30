@@ -160,6 +160,19 @@ final class CardWatchedMarkTests: XCTestCase {
         }
     }
 
+    /// Taken off by hand before Silo's own removal was asked about.
+    func testAFilmTakenOffByHandIsNotSilosDoing() async throws {
+        let key = CacheKey.itemUserState("film")
+        ResponseCache.shared.remove(key)
+        defer { ResponseCache.shared.remove(key) }
+        let marks = try await marks([("film", true)])
+        let left = await marks.checkWatchlist(contentId: "film", isFavorite: false, isListed: { _ in false }, pause: { _ in
+            await MainActor.run { ResponseCache.shared.set(UserItemState(isFavorite: false, inWatchlist: false), for: key) }
+        })
+        XCTAssertFalse(left)
+        XCTAssertNil(marks.leftWatchlist)
+    }
+
     func testAFilmMarkedUnwatchedAgainKeepsItsPlace() async throws {
         let marks = try await marks([("film", true), ("film", false)])
         let left = await marks.checkWatchlist(contentId: "film", isFavorite: false, isListed: { _ in false }, pause: { _ in })

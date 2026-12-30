@@ -188,6 +188,8 @@ final class NextUpReturns: @unchecked Sendable {
                 rows[scope]?.front = nil
                 rows[scope]?.cards = [:]
                 rows[scope]?.staleThrough = issued
+                // Its answer, and the check after it, are from before too.
+                rows[scope]?.search = nil
             }
         }
     }
@@ -206,6 +208,7 @@ final class NextUpReturns: @unchecked Sendable {
                 rows[scope]?.staleThrough = issued
                 let cards = rows[scope]?.cards ?? [:]
                 rows[scope]?.cards = cards.filter { !$0.value.titles.contains(show) }
+                rows[scope]?.front?.removeAll { $0.seriesId == show }
                 guard saved[scope]?.shows.contains(where: { $0.seriesId == show }) == true else { continue }
                 saved[scope]?.shows.removeAll { $0.seriesId == show }
                 save()

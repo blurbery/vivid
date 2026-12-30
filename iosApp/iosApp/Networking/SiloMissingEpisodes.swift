@@ -47,17 +47,35 @@ actor SiloMissingEpisodes {
               MediaServerProvider.forServerID(auth.account.serverId) == .silo,
               let profileId = auth.profileId else { return nil }
         let key = Key(account: auth.account, profileId: profileId)
-        guard await isOffered(key) else { return nil }
+        guard await isOffered(key) == true else { return nil }
         return { [http] seasonId in
-            await Self.episodes(seasonId: seasonId, key: key, http: http)
+            await Self.episodes(seasonId: seasonId, key: key, http: http) ?? []
         }
     }
 
-    private func isOffered(_ key: Key) async -> Bool {
+    /// One season's, as `auth` and nobody else. Empty when the server has no
+    /// list, and nil when it couldn't be asked, so nothing is known.
+    func missing(from seasonId: String, as auth: CapturedOrdinaryRequestAuth) async -> [EpisodeListItem]? {
+        guard MediaServerProvider.forServerID(auth.account.serverId) == .silo else { return [] }
+        guard let profileId = auth.profileId else { return nil }
+        let key = Key(account: auth.account, profileId: profileId)
+        guard let isOffered = await isOffered(key) else { return nil }
+        return isOffered ? await Self.episodes(seasonId: seasonId, key: key, http: http) : []
+    }
+
+    /// Nil when the server didn't answer.
+    private func isOffered(_ key: Key) async -> Bool? {
         if let answer = answers[key] { return answer }
-        guard let reply = try? await http.optionalSiloV2Exchange(
-            method: "GET", path: Self.capabilityPath, expected: (key.account, key.profileId)
-        ) else { return false }
+        let answered: HTTPRawResponse?
+        do {
+            answered = try await http.optionalSiloV2Exchange(
+                method: "GET", path: Self.capabilityPath, expected: (key.account, key.profileId)
+            )
+        } catch {
+            return nil
+        }
+        // A server that speaks only v1.
+        guard let reply = answered else { return false }
         switch reply.statusCode {
         case 200..<300:
             // The same `state` and `allowed` document as theme music's.
@@ -68,7 +86,7 @@ actor SiloMissingEpisodes {
             remember(false, for: key)
             return false
         default:
-            return false
+            return nil
         }
     }
 
@@ -90,7 +108,7 @@ actor SiloMissingEpisodes {
         }
     }
 
-    private static func episodes(seasonId: String, key: Key, http: HTTPClient) async -> [EpisodeListItem] {
+    private static func episodes(seasonId: String, key: Key, http: HTTPClient) async -> [EpisodeListItem]? {
         guard let id = SiloThemeMusic.pathSegment(seasonId),
               let reply = try? await http.optionalSiloV2Exchange(
                   method: "GET", path: "/api/v2/catalog/items/\(id)/unavailable-episodes",
@@ -98,7 +116,7 @@ actor SiloMissingEpisodes {
               ),
               (200..<300).contains(reply.statusCode),
               let page = try? HTTPClient.makeJSONDecoder().decode(Page.self, from: reply.data)
-        else { return [] }
+        else { return nil }
         // Silo sends these rows without `files`, which elsewhere means the
         // server said nothing about them. Their stills are left out: only
         // some have one, so the cards use the series' own background.

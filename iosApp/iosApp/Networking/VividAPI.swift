@@ -441,9 +441,10 @@ actor VividAPI {
     /// and profile captured first, or with `expectedAuth`, sent only while
     /// that sign-in and profile are still current. Only a confirmed watch
     /// goes on to MDBList, Simkl and Trakt, dated `watchedAt`. `onSaved` runs
-    /// as soon as the server has the mark, before they're told.
+    /// as soon as the server has the mark, before they're told, with the
+    /// server's own time when it gives one (Silo).
     func setWatched(contentId: String, played: Bool, watchedAt: Date = Date(),
-                    expectedAuth: CapturedOrdinaryRequestAuth? = nil, onSaved: (@Sendable () -> Void)? = nil) async throws {
+                    expectedAuth: CapturedOrdinaryRequestAuth? = nil, onSaved: (@Sendable (_ serverTime: Date?) -> Void)? = nil) async throws {
         #if os(iOS) || os(tvOS)
         let captured: CapturedOrdinaryRequestAuth?
         if let expectedAuth {
@@ -459,13 +460,13 @@ actor VividAPI {
             clientFamily: "apple",
             credentialGenerationID: auth.account.credentialGenerationID
         )
-        _ = try await http.requestData(
+        let reply = try await http.requestData(
             method: played ? "POST" : "DELETE",
             path: "/api/v1/watched/\(contentId)",
             requestIdentity: identity
         )
         WatchedMarkChange.post(contentId: contentId, played: played, auth: auth)
-        onSaved?()
+        onSaved?(CardWatchedMark.serverTime(reply.headers))
         if played { await sendWatchToTrackers(contentId: contentId, watchedAt: watchedAt, auth: auth) }
         #endif
         #if os(iOS)

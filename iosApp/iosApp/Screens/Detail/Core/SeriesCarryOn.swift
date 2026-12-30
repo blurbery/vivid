@@ -253,11 +253,26 @@ struct SeriesCarryOn: Equatable, Sendable {
         let episode: Int
     }
 
-    static let siloUnavailable: Unavailable = { await SeriesWatchDates.siloMissing(season: $0) }
-
-    /// The same for a caller that may only ask as `auth`.
     static func siloUnavailable(as auth: CapturedOrdinaryRequestAuth) -> Unavailable {
-        { await SeriesWatchDates.siloMissing(season: $0, expectedAuth: auth) }
+        { await SeriesWatchDates.siloMissing(season: $0, as: auth) }
+    }
+
+    /// The same for the viewer the seasons were read for: `scope`, or nobody.
+    static func siloUnavailable(in scope: String?) -> Unavailable {
+        { season in
+            guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), scope == VividCacheScope.current else { return nil }
+            return await SeriesWatchDates.siloMissing(season: season, as: auth)
+        }
+    }
+
+    /// `find` for a caller with no page of its own, which gives up after
+    /// `SeriesWatchDates.longest` and goes by the usual rule.
+    @MainActor
+    static func findInTime(_ watches: [Watch], seasons: [Season], unavailable: @escaping Unavailable,
+                           page: @escaping Page) async -> SeriesCarryOn? {
+        let search = Task { await find(watches, seasons: seasons, unavailable: unavailable, page: page) }
+        defer { search.cancel() }
+        return await SeriesWatchDates.first(search) { try? await Task.sleep(for: SeriesWatchDates.longest) } ?? nil
     }
 
     /// The whole answer, reading at most two season lists. `kept` is a list

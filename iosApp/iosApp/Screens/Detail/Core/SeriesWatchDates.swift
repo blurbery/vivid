@@ -201,33 +201,11 @@ enum SeriesWatchDates {
         return found
     }
 
-    /// The episodes a season's list leaves out, or nil when Silo has that list
-    /// but didn't answer: then nothing says the season has ended. A server
-    /// without the list has nothing to say about it.
-    /// All of it is asked as one viewer, or not answered.
-    static func siloMissing(season id: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> [SeriesCarryOn.Place]? {
-        let tokens = TokenStore.shared
-        let captured: CapturedOrdinaryRequestAuth?
-        if let expectedAuth { captured = expectedAuth } else { captured = await tokens.captureOrdinaryRequestAuth() }
-        guard let auth = captured else { return nil }
-        let hasList = await SiloMissingEpisodes.shared.seasonList() != nil
-        guard await tokens.currentOrdinaryRequestAuth(matchingIdentityOf: auth) != nil else { return nil }
-        guard hasList else { return [] }
-        guard let profile = auth.profileId,
-              let segment = SiloThemeMusic.pathSegment(id),
-              let reply = try? await HTTPClient.shared.optionalSiloV2Exchange(
-                method: "GET", path: "/api/v2/catalog/items/\(segment)/unavailable-episodes", expected: (auth.account, profile)),
-              (200..<300).contains(reply.statusCode) else { return nil }
-        return siloPlaces(reply.data)
-    }
-
-    static func siloPlaces(_ data: Data) -> [SeriesCarryOn.Place]? {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rows = object["items"] as? [[String: Any]] else { return nil }
-        return rows.compactMap { row in
-            guard let season = row["season_number"] as? Int, let episode = row["episode_number"] as? Int else { return nil }
-            return .init(season: season, episode: episode)
-        }
+    /// The episodes a season's list leaves out, or nil when Silo couldn't be
+    /// asked: then nothing says the season has ended.
+    static func siloMissing(season id: String, as auth: CapturedOrdinaryRequestAuth) async -> [SeriesCarryOn.Place]? {
+        await SiloMissingEpisodes.shared.missing(from: id, as: auth)?
+            .map { SeriesCarryOn.Place(season: $0.seasonNumber, episode: $0.episodeNumber) }
     }
 
     // MARK: - Waiting
