@@ -42,7 +42,8 @@ struct WatchedUndo: Sendable {
     /// every version and adds one play at most: anything else in `marked` has
     /// been played since. `markedAt` is the server's time as it took the mark.
     /// A title that last changed well before that was finished on another
-    /// device first, and Silo left it as it was.
+    /// device first, and Silo left it as it was. One that changed well after
+    /// it was finished there since. The time comes in whole seconds.
     init?(contentId: String, auth: CapturedOrdinaryRequestAuth, before: [SavedWatchState], marked: [SavedWatchState],
           markedAt: Date? = nil) {
         guard !before.isEmpty, before.allSatisfy({ !$0.isFinished }), marked.allSatisfy(\.isFinished),
@@ -52,7 +53,7 @@ struct WatchedUndo: Sendable {
               // say more.
               before.allSatisfy({ $0.position < 1_000_000_000 }) else { return nil }
         if let markedAt, let changed = marked.first?.changedAt.flatMap(CalendarStore.serverDate),
-           markedAt.timeIntervalSince(changed) > 1 { return nil }
+           !(-2...1).contains(markedAt.timeIntervalSince(changed)) { return nil }
         self.contentId = contentId
         self.auth = auth
         self.before = before

@@ -248,9 +248,9 @@ final class CardWatchedMarks {
                 hasTried = true
                 isBack = await add(contentId, isFavorite)
             }
-            guard current == VividCacheScope.current else { return true }
-            // Taken off again meanwhile.
-            if isBack, !isTakenOff(contentId) { leftWatchlist = WatchlistExit(contentId: contentId, isBack: true) }
+            // Marked again or taken off meanwhile, which has the last word.
+            guard current == VividCacheScope.current, isLatest(contentId, played: false), !isTakenOff(contentId) else { return true }
+            if isBack { leftWatchlist = WatchlistExit(contentId: contentId, isBack: true) }
         }
         return isBack
     }
@@ -463,9 +463,15 @@ enum CardWatchedMark {
                     contentId: contentId, isFavorite: lists.isFavorite, scope: scope, markedAt: card.madeAt, waits: waits,
                     isListed: { try await VividAPI.shared.isInWatchlist(contentId: $0, expectedAuth: undo.auth) },
                     add: { id, isFavorite in
-                        await CardWatchedMarks.shared.putBack(id, server: undo.auth.account.serverId, profile: undo.auth.profileId ?? "") {
-                            await PersonalListSync.setWatchlist(
-                                contentId: id, isFavorite: isFavorite, inWatchlist: true, expectedAuth: undo.auth, isUndo: true)
+                        // In turn with the title's marks: Silo takes it off
+                        // again for a newer one, which has to come after.
+                        await inOrder(contentId: id) {
+                            let marks = CardWatchedMarks.shared
+                            guard marks.isLatest(id, played: false), !marks.isTakenOffByHand(id, since: card.madeAt) else { return false }
+                            return await marks.putBack(id, server: undo.auth.account.serverId, profile: undo.auth.profileId ?? "") {
+                                await PersonalListSync.setWatchlist(
+                                    contentId: id, isFavorite: isFavorite, inWatchlist: true, expectedAuth: undo.auth, isUndo: true)
+                            }
                         }
                     }
                 )

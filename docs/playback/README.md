@@ -933,7 +933,7 @@ Those lines never make a server draw subtitles into the video, so picture-based 
 A saved series subtitle choice takes priority over these settings unless you choose a track or Off for this viewing.
 Vivid ignores each server's own remembered subtitle mode and track.
 Before anything is picked, the detail page's Subtitles control shows what playback will choose, worked out by the player's own rules with the audio the player will start: for example "Auto: English (Forced)" or "Auto: Off" with Auto, the track with Always, and "Off" with Off.
-A picture-based forced track it names doesn't show when Emby or Jellyfin converts the video, which isn't known until playback starts.
+With no subtitle language chosen, a picture-based forced track it names doesn't show when Emby or Jellyfin converts the video, which isn't known until playback starts.
 The control shows for every file, including one without subtitles, where it reads "Auto: Off" (or "Off") and still offers OpenSubtitles search.
 On every device, Show Forced Subtitles is greyed out while Show Subtitles is Off or Use Device Settings is on.
 With Use Device Settings on, the subtitle style comes from Accessibility, including the caption font chosen there (Apple's default system caption font uses Vivid's sans-serif), and the Appearance page keeps its style choices greyed out until Use Device Settings is turned off.

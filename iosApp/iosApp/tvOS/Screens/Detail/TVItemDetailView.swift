@@ -21,6 +21,9 @@ struct TVItemDetailView: View {
     @State private var queueSelection: PlaybackQueueSelection?
     /// The series page's Play target, pinned apart from browsing.
     @State private var activeEpisodeId: String?
+    /// Counts the episodes the viewer has played from here, so an answer that
+    /// was on its way doesn't move Play off a newer choice.
+    @State private var episodesPlayed = 0
     /// The target pinned from a kept or cached page before the first load
     /// ended, unless the viewer has played one since.
     @State private var earlyPin: String?
@@ -617,14 +620,14 @@ extension TVItemDetailView {
     /// episode rather than on. When the season has ended, a rewatch goes on
     /// too, which the rule for unwatched episodes doesn't do.
     private func settleSeasonEnd(after carriedOn: SeriesCarryOn, completed: Set<String>) {
-        let target = activeEpisodeId
+        let (target, played) = (activeEpisodeId, episodesPlayed)
         let hasMovedOn = viewModel.episodesBySeason.contains { page in
             page.key > carriedOn.season && page.value.contains { $0.contentId == target }
         }
         guard hasMovedOn || target.map(completed.contains) == true else { return }
         Task {
             guard let isMissing = await viewModel.isMissingAFinale(season: carriedOn.season),
-                  activeEpisodeId == target, viewModel.carryOn == nil else { return }
+                  activeEpisodeId == target, episodesPlayed == played, viewModel.carryOn == nil else { return }
             if isMissing {
                 if let usual = TVDetailPlaybackRules.openingEpisode(of: viewModel) { activeEpisodeId = usual.contentId }
             } else if !hasMovedOn, let next = viewModel.carryOnIntoNextSeason(from: carriedOn, finished: completed) {
@@ -904,6 +907,7 @@ extension TVItemDetailView {
     }
 
     private func activateEpisode(_ episodeId: String) {
+        episodesPlayed += 1
         activeEpisodeId = episodeId
         earlyPin = nil
         pendingCompletion = nil

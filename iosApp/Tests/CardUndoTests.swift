@@ -265,12 +265,14 @@ final class CardUndoTests: XCTestCase {
 
     // MARK: What can be put back
 
-    /// Finished on another device while the menu was open. Silo leaves such a
-    /// title as it was, so the mark wasn't what finished it.
-    func testAWatchFromJustBeforeTheMarkOffersNoUndo() throws {
+    /// Finished on another device while the menu was open, or before the
+    /// title was read again. Silo leaves the first as it was, so the mark
+    /// wasn't what finished it.
+    func testAWatchFromJustBeforeOrAfterTheMarkOffersNoUndo() throws {
         let reply = CardWatchedMark.serverTime(["date": "Wed, 30 Dec 2026 10:00:09 GMT"])
         let before = [state("film", 60)]
-        for (changed, isOffered) in [("2026-12-30T10:00:08Z", true), ("2026-12-30T10:00:07Z", false)] {
+        for (changed, isOffered) in [("2026-12-30T10:00:08Z", true), ("2026-12-30T10:00:07Z", false),
+                                     ("2026-12-30T10:00:10Z", true), ("2026-12-30T10:00:12Z", false)] {
             let undo = WatchedUndo(contentId: "film", auth: .undoTest, before: before,
                                    marked: [state(played: true, at: changed)], markedAt: try XCTUnwrap(reply))
             XCTAssertEqual(undo != nil, isOffered, changed)
@@ -602,15 +604,21 @@ final class CardUndoTests: XCTestCase {
         let undo = try XCTUnwrap(WatchedUndo(contentId: "film", auth: .undoTest, before: [state("film", 60)],
                                              marked: [state(played: true)]))
         var order: [String] = []
+        let (sending, hasBegun) = AsyncStream<Void>.makeStream()
+        let (release, finish) = AsyncStream<Void>.makeStream()
         let offer = CardWatchedMark.offer(undo, card: .init(title: "Film", type: "movie", lists: nil), scope: VividCacheScope.current) { _, _ in
-            try await Task.sleep(for: .milliseconds(200))
+            hasBegun.finish()
+            for await _ in release {}
             order.append("undo")
             return SavedWatchState(itemID: "film")
         }
         let undoing = Task { try await offer.undo() }
+        for await _ in sending {}
+        let marking = Task { try await CardWatchedMark.ordered(contentId: "film") { order.append("mark") } }
         await Task.yield()
-        try await Task.sleep(for: .milliseconds(50))
-        try await CardWatchedMark.ordered(contentId: "film") { order.append("mark") }
+        XCTAssertEqual(order, [])
+        finish.finish()
+        try await marking.value
         try await undoing.value
         XCTAssertEqual(order, ["undo", "mark"])
     }

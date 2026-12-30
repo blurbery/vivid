@@ -319,6 +319,30 @@ final class CardWatchedMarkTests: XCTestCase {
         XCTAssertTrue(marks.isTakenOffByHand("film", since: .distantPast))
     }
 
+    /// The film was marked again while it was going back: that mark takes it
+    /// off, so nothing is said or tried again.
+    func testAFilmMarkedAgainWhileGoingBackIsNoFailure() async throws {
+        defer { ResponseCache.shared.remove(CacheKey.itemUserState("film")) }
+        for isAdded in [true, false] {
+            let center = NotificationCenter()
+            let marks = CardWatchedMarks(center: center, isCurrent: { _, _ in true })
+            func mark(_ played: Bool) async throws {
+                center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "film", played: played, serverId: "s", profileId: "p"))
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            try await mark(false)
+            let isBack = await marks.returnToWatchlist(
+                contentId: "film", isFavorite: false, scope: VividCacheScope.current, waits: [.zero], isListed: { _ in false },
+                add: { _, _ in
+                    try? await mark(true)
+                    return isAdded
+                }, isTakenOff: { _ in false }, pause: { _ in }
+            )
+            XCTAssertTrue(isBack)
+            XCTAssertNil(marks.leftWatchlist)
+        }
+    }
+
     /// The server took it, but its answer was lost: the cards hear once a
     /// look finds it there.
     func testAFilmFoundBackAfterALostAnswerIsShownBack() async throws {
