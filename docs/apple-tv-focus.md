@@ -396,6 +396,7 @@ In the Apple TV simulator on tvOS 27.2, on a film with four editions, Right from
 Down from the synopsis landed on the third control in the row whichever control focus had left, with and without an Edition button.
 The [Centre Stage](apple-tv-browsing.md#centre-stage) layout has its own row, and its buttons don't change size.
 The page opens on Play, and focus coming back to the row from the synopsis or the shelves goes to the button last used, because the system's own pick is only the nearest one.
+On a series page Play keeps focus while it waits for its episode, and moving off it while the server's dates could still change that episode releases the page's one focus claim, so naming the episode doesn't pull focus back.
 Audio & Subtitles opens a full-screen cover whose two columns are separate focus sections; choosing a row or pressing Back closes it and returns focus to the button.
 Series and season pages with more than one edition, and the button going away, weren't tried.
 

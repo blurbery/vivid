@@ -16,6 +16,9 @@ Silo is one of the implemented server connections, alongside Emby and Jellyfin.
 On Silo, **Remove Show from Continue Watching** takes the whole series off Continue Watching and Next Up without clearing its watch history.
 Watching an episode again brings the show back into consideration for both rows.
 Removing a movie affects only that movie.
+On iPhone and iPad, a brief **Undo** puts the card back with `DELETE /api/v2/home/dismissals/{surface}/{item}`, which brings the whole show back.
+After Mark as Watched, Undo compares the title in `GET /api/v2/progress` with how the mark left it, then marks it unwatched and sends its old place to `POST /api/v2/sync/progress`.
+The old place comes from the same route: the 200 titles that changed last, and the 200 part-watched ones, read as the card's menu opens.
 
 Silo decides whether Next Up episodes join its Continue Watching section from the profile's `ui.next_up_mode` setting (`combined`, the default, or `separate`), when it builds Home.
 Vivid reads that setting from the server for each server and profile, and never changes it.
@@ -61,6 +64,14 @@ The two `unavailable-episodes` requests keep the account and profile from when V
 
 Silo's season list leaves out a season with no files at all, so Next Up doesn't notice when a whole season is missing.
 This has not been verified against a live Silo server.
+
+## Where a series' Play carries on
+
+When a series page opens, Vivid reads the profile's last 50 watched episodes (`POST /api/v2/catalog/query`, sorted by `date_viewed`).
+When there are 50 and fewer than two different ones are the series' own regular-season episodes, it asks again with a `show_title` rule.
+A server that speaks only v1, or doesn't know that rule, keeps the first unwatched episode for a series outside those 50.
+Whichever of the two takes over two seconds isn't asked again for ten minutes.
+When the episode finished last ends its season, Vivid reads that season's `unavailable-episodes` list first, so a missing finale isn't passed over; without that list Play keeps the first unwatched episode.
 
 ## Advisory age
 
@@ -664,7 +675,7 @@ Defining the core in documentation does not rename or refactor these files.
 
 The iPhone/iPad saved-account flow now uses the same Silo session-restoration path as TV.
 Saved Silo accounts and sessions can move through Vivid’s private iCloud vault, along with profile order, shared preferences, Live's channels and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
-Media-server passwords, playback/subtitle preferences, downloaded media and metadata caches stay out of it.
+Media-server passwords, playback/subtitle preferences, downloaded media and metadata caches stay out of it; [series choices and the spoiler options](../server-connections.md#playback-choices-that-sync) sync in a record of their own.
 Silo v2 can [manage MDBList, Simkl and Trakt connections](../server-connections.md#trackers-a-silo-server-syncs-itself) for each viewing profile.
 Those connections stay on Silo and apply across apps.
 When [Vivid syncs a tracker itself](../server-connections.md#trackers-vivid-syncs-itself), it checks individual watchlist entries because the catalogue can omit fully watched series and titles the profile can't see.

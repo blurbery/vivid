@@ -20,7 +20,7 @@ def method(marker, source=source):
 
 state = source[source.index('    var embyPlayback:'):source.index('    func reportNativePlaybackStarted(')]
 methods = '\n'.join(method(marker) for marker in [
-    '    func startSession(', '    func startSession(_ request:', '    func resolveStart(',
+    '    func startSession(', '    func startSession(_ request:', '    private func open(', '    func resolveStart(',
     '    private func validateHandoffSource(', '    func resolvedStartPosition(',
     '    func stopSession(', '    private func seeThrough(', '    func reportProgress(',
     '    func adoptSession(', '    private static func usableResumePosition(',
@@ -32,6 +32,7 @@ rules = (player / 'PlaybackSessionBridge+Rules.swift').read_text()
 methods += '\n' + '\n'.join(method(marker, rules) for marker in [
     '    static func trackIndexesApply(', '    static func startingAudioOrdinal('])
 completions = method('    final class ProgressCompletions {')
+step_back = method('struct ResumeStepBack:', (player / 'ResumeStepBack.swift').read_text())
 saved_settings = method('struct SavedStartSettings:', (player / 'MobileDataQuality.swift').read_text())
 
 # Keep the production request/route types and decision policy alongside both
@@ -68,6 +69,8 @@ struct FileVersion {
     let resolution: String? = nil
     let codecVideo: String? = nil
     let bitrate: Int? = nil
+    let intro: (start: Double, end: Double)? = nil
+    let recap: (start: Double, end: Double)? = nil
 }
 struct UserData { let durationSeconds: Double? = nil; let lastResolution: String? = nil; let positionSeconds: Double? = nil; let lastFileId: Int? = nil; var resumeFileId: Int? { lastFileId } }
 /// These titles have one file, so nothing about editions applies.
@@ -131,7 +134,8 @@ actor TokenStore { static let shared = TokenStore(); func getProfileId() -> Stri
 struct PlaybackV3TerminalFailure: Error { let reason: String; let message: String; let retryable: Bool }
 enum APIError: Error { case httpError(statusCode: Int) }
 struct PlaybackSessionResponse { let sessionId: String; var playMethod: String { "DirectPlay" } }
-struct PreparedPlayback { let session: PlaybackSessionResponse }
+struct PreparedPlayback { let session: PlaybackSessionResponse; var resumeStepBack: ResumeStepBack? = nil; var isAtAnotherCutsPlace = false; var selectedVersion: FileVersion { FileVersion() } }
+PRODUCTION_STEP_BACK
 enum PlaybackProgressReportResult { case success, deferred, transientFailure, missingSession }
 struct ProgressReport { let position: Double; let isPaused: Bool }
 struct VividAPI {
@@ -240,6 +244,7 @@ actor Bridge {
     static let pastEndBackoff: Double = 0.25
     func requestedQualityPreference(preferredQuality: String?, selectedVersion: FileVersion, hasManualSelection: Bool) -> String? { preferredQuality }
     func startSilo(_ plan: SiloStartPlan, for request: StartRequest) async throws -> PreparedPlayback { throw Failure.expected }
+    static func startsAtAnotherPlace(than plan: SiloStartPlan, on version: FileVersion, for request: StartRequest) -> Bool { false }
     func stopStaleSession(_ id: String) {}
     func emitProtocolV3Event(active: String, sessionId: String, event: String, classification: String?, fallbackReason: String?, diagnostics: [String: String]) async {}
     static func isPlaybackSessionMissing(_ error: Error) -> Bool { false }
@@ -411,6 +416,7 @@ swift = (((player / 'DeviceHandoffRecord.swift').read_text() + '\n' + policy + s
          .replace('PRODUCTION_START_TYPES', start_types)
          .replace('PRODUCTION_COMPLETIONS', completions)
          .replace('PRODUCTION_SAVED_SETTINGS', saved_settings)
+         .replace('PRODUCTION_STEP_BACK', step_back)
          .replace('PRODUCTION_STATE', state)
          .replace('PRODUCTION_METHODS', methods))
 (root / 'scratch').mkdir(exist_ok=True)

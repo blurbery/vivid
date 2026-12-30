@@ -46,6 +46,8 @@ enum SharedStorage {
     static let profileLaunchStateKey = "profileLaunchState.v1"
     static let savedAccountsKey = "vivid.accounts.v1"
     static let activeSavedAccountKey = "vivid.activeAccount.v1"
+    /// Set while nobody has chosen a profile iCloud brought to a new Apple TV.
+    static let restoredUnchosenKey = "vivid.accounts.restoredUnchosen"
     static let topShelfViewingProfilesKey = "vivid.topShelf.viewingProfiles.v1"
     /// Earlier builds kept a count here. It is only named to delete it.
     static let legacyViewingProfileCountsKey = "vivid.viewingProfileCounts.v1"

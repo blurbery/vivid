@@ -244,6 +244,7 @@ Here's how Vivid syncs MDBList itself on iPhone, iPad and Apple TV.
 - Marking a whole season or series as watched isn't sent.
   The individual episodes you finish are.
 - Marking something unwatched doesn't remove it from MDBList.
+- Undo after Mark as Watched doesn't remove it from MDBList either.
 - Disconnecting keeps your existing history and watchlist on MDBList.
 - Deleting the saved profile clears Vivid's own sync position on this device, so it starts a fresh comparison if you add the profile again.
 
@@ -321,6 +322,7 @@ Here's how Vivid syncs Simkl itself on iPhone, iPad and Apple TV.
 - Marking a whole season or series as watched isn't sent.
   The individual episodes you finish are.
 - Marking something unwatched doesn't remove it from Simkl.
+- Undo after Mark as Watched doesn't remove it from Simkl either.
 - It never moves a title Simkl already has as Watching, Completed, On Hold or Dropped back to Plan to Watch, and never removes a title you've watched any of.
 - Ratings, rewatches, live "now watching" scrobbling and custom lists aren't synced.
 - Disconnecting keeps your history and lists on Simkl.
@@ -435,6 +437,7 @@ Here's how Vivid syncs Trakt itself on iPhone, iPad and Apple TV.
 - Marking a whole season or series as watched isn't sent.
   The individual episodes you finish are.
 - Marking something unwatched doesn't remove it from Trakt.
+- Undo after Mark as Watched doesn't remove it from Trakt either.
 - Ratings, rewatches, live "now watching" scrobbling, check-ins, collections and custom lists aren't synced.
 - Disconnecting keeps your history and watchlist on Trakt.
 - Deleting the saved profile removes Vivid's own sign-in from this device.

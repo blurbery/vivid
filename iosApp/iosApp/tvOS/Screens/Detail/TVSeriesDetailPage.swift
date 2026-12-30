@@ -33,6 +33,9 @@ struct TVSeriesDetailPage: View {
     @State private var lastAction: TVDetailHeroFocus = .play
     @State private var actionHadFocusWithoutTarget = false
     @State private var shelfRetryHadFocus = false
+    /// The viewer moved off Play while it waited for the server's dates, so
+    /// naming its episode doesn't pull focus back.
+    @State private var leftWaitingPlay = false
     @State private var tmdbRating: TMDbRatingResult?
     @State private var offersMoreSeasons = false
     @Environment(AppRouter.self) private var router
@@ -66,6 +69,7 @@ struct TVSeriesDetailPage: View {
         .modifier(TVDetailLastButton(isEnabled: pageStyle == .original && extrasStyle == .list,
                                      target: returnAction, focus: $heroFocus, lastAction: $lastAction))
         .onChange(of: heroFocus) { old, focus in
+            if old == .play, focus != .play, viewModel.isChoosingEpisode { leftWaitingPlay = true }
             guard let focus, focus.isActionRow else { return }
             if focus == .play {
                 playHadFocus = true
@@ -209,7 +213,7 @@ struct TVSeriesDetailPage: View {
             versionLabel: TVDetailVersionMenu.pickedLabel(versions: playback.versions, pick: picks.fileId),
             focus: $heroFocus,
             scope: scope,
-            claimKey: TVDetailFocusClaimKey(pageKey: contentId, isReleased: shelfRetryHadFocus),
+            claimKey: TVDetailFocusClaimKey(pageKey: contentId, isReleased: shelfRetryHadFocus || leftWaitingPlay),
             lastAction: $lastAction
         ) {
             moreMenu(playback)
@@ -271,7 +275,7 @@ struct TVSeriesDetailPage: View {
                 onToggleWatchlist: actions.toggleWatchlist,
                 focus: $heroFocus,
                 scope: scope,
-                claimKey: TVDetailFocusClaimKey(pageKey: contentId, isReleased: shelfRetryHadFocus)
+                claimKey: TVDetailFocusClaimKey(pageKey: contentId, isReleased: shelfRetryHadFocus || leftWaitingPlay)
             ) {
                 moreMenu(playback)
             }
@@ -295,7 +299,7 @@ struct TVSeriesDetailPage: View {
             TVDetailMoreMenuRows.startOver { playEpisode(target.contentId, true) }
         }
         if let playTarget {
-            TVQueueMenuRows(episode: viewModel.titleHiddenIfNeeded(playTarget, reveals: reveals))
+            TVQueueMenuRows(episode: viewModel.playTitleHiddenIfNeeded(playTarget, reveals: reveals))
         }
         // Centre Stage has a Shuffle button instead.
         if pageStyle == .original {
@@ -338,9 +342,9 @@ struct TVSeriesDetailPage: View {
         let settings = PlayerSettings.shared
         let scope = settings.episodeSpoilerScope
         if scope != .off {
-            let position = EpisodeSpoilerPolicy.position(
+            let position = EpisodeSpoilerPolicy.position(EpisodeSpoilerPolicy.position(
                 for: scope, seasons: viewModel.seasons, pages: loadedPages, upcoming: upcoming
-            )
+            ), offering: viewModel.standingCarryOn)
             pages = EpisodeSpoilerPolicy.cover(
                 pages, after: position, hiding: settings.episodeSpoilerContent, hidingTitles: settings.hidesEpisodeTitles,
                 revealed: reveals?.episodeIds ?? []
@@ -356,9 +360,16 @@ struct TVSeriesDetailPage: View {
     private var futureSeasonIDs: Set<String> {
         let settings = PlayerSettings.shared
         guard settings.hideFutureEpisodeSpoilers, settings.episodeSpoilerContent.hidesDescriptions else { return [] }
-        return EpisodeSpoilerPolicy.futureSeasonIDs(
+        let future = EpisodeSpoilerPolicy.futureSeasonIDs(
             seasons: viewModel.seasons, pages: loadedPages, upcoming: viewModel.shownUpcoming
         )
+        guard let reached = viewModel.standingCarryOn?.season else { return future }
+        return future.subtracting(viewModel.seasons.filter { $0.seasonNumber <= reached }.map(\.contentId))
+    }
+
+    /// Where the list opens, which Play can still be waiting to name.
+    private var listTarget: EpisodeListItem? {
+        TVDetailPlaybackRules.listTarget(playTarget: playTarget, activeEpisodeId: activeEpisodeId, of: viewModel)
     }
 
     private func shelves(playback: PlaybackInputs) -> some View {
@@ -372,7 +383,7 @@ struct TVSeriesDetailPage: View {
                 seriesOverview: detail.overview,
                 futureSeasonIDs: futureSeasonIDs,
                 currentEpisodeId: activeEpisodeId,
-                playTarget: playTarget,
+                playTarget: listTarget,
                 isActionRowFocused: heroFocus?.isActionRow == true,
                 favoriteStates: viewModel.episodeFavoriteStates,
                 onSelectSeason: selectSeason,
@@ -440,7 +451,7 @@ struct TVSeriesDetailPage: View {
                 seriesOverview: detail.overview,
                 futureSeasonIDs: futureSeasonIDs,
                 currentEpisodeId: activeEpisodeId,
-                playTarget: playTarget,
+                playTarget: listTarget,
                 favoriteStates: viewModel.episodeFavoriteStates,
                 focus: focus,
                 onSelectSeason: selectSeason,

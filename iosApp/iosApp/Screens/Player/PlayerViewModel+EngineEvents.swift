@@ -161,6 +161,7 @@ extension PlayerViewModel {
         observeHandoffPlayback()
         updatePlaybackCompletion(at: movieTime)
         updateNextUpPresentation(for: movieTime)
+        leaveIntroAlreadyPassed(at: movieTime)
         autoSkipIntroIfNeeded(at: movieTime)
         autoSkipCreditsIfNeeded(at: movieTime)
         updateReplaySubtitles(at: movieTime)

@@ -95,7 +95,7 @@ On the last downloaded episode there is no Next Up prompt, and the end shows "No
 When Vivid has read the season's list since it opened and an aired episode follows, it names that one instead, for example "Episode 5 isn't downloaded".
 Next Up looks again as it opens and again before Play Now, so a next download deleted mid-playback (from Downloads in Picture in Picture, or by series monitoring) is never started.
 A file that is there but can't be opened shows "Couldn't start the next episode" with Try Again, as a failed streamed autoplay does.
-The episode left saves its position, and its watched state once it has reached the completion point, to the offline queue that the next download sync sends.
+The episode left saves its position, and its watched state once it has reached the completion point, to the offline queue, which is sent at the next download sync or once the connection returns.
 The next episode resumes from its own saved offline position (or starts from the beginning when it was already watched on this device, rather than in its credits), starts with the audio the usual rule picks from its own tracks, carries this viewing's audio language and subtitle choice as streaming does, and uses the intro, credits and recap markers saved with it.
 Offline Next Up has no backdrop, logo or On Deck, because those come from the server: the name shows as text over black.
 Playback that started offline stays offline when the network returns, so the chain keeps playing downloads.
@@ -127,6 +127,7 @@ Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
 Play on a collection or playlist page starts its first unwatched title, or a series' next episode, and puts up to 100 of the titles after it at the front of the queue.
 Each series adds its next episode, and the queue stops before a twenty-first series.
+That is the episode the series page's Play offers, unless it hasn't aired yet.
 An episode that hasn't aired yet isn't queued, even when its file is already there, though Play starts one.
 A title listed twice in a playlist plays twice.
 With everything watched it starts from the first title.
@@ -320,6 +321,7 @@ If either player closes during acceptance, its final progress report waits for c
 If a request expires or the edition is unavailable, keep watching on the original device.
 The devices need a connection to iCloud and the server, which must allow both streams during the switch.
 Downloads, local-only or secondary subtitles, Picture in Picture, AirPlay video, Prism sessions, time-limited Choose for me picks and queues do not transfer.
+Forced lines Auto shows with no language chosen don't stop a transfer: an embedded text track goes with it, and a picture-based one or a server's file is left off.
 After a successful transfer, Next Up uses the receiving device’s own queue.
 Subtitle Delay starts at 0 there.
 
@@ -365,8 +367,8 @@ Vivid gives the engine the speed before it opens a title, so playback starts at 
 
 The group's speed in a [Prism](#prism) session wins, then a speed brought by [Continue on another device](#continue-on-another-device), then the series' speed, then the saved one.
 A group's speed, a transferred speed and the temporary 2× while holding the video are never remembered.
-Reset to defaults in the player's Audio or Subtitles menu forgets the series' speed from the next start, and Reset Playback Settings on iPhone and iPad forgets it for every series of the profile.
-Series speeds are kept on this device for the saved profile and never sync through iCloud.
+Reset to defaults in the player's Audio or Subtitles menu forgets the series' speed from the next start, and Reset Playback Settings on iPhone and iPad forgets it for every series of the profile, on its other devices too.
+Series speeds follow the saved profile to its other devices through [private iCloud](../server-connections.md#playback-choices-that-sync).
 
 ## Sleep timer
 
@@ -607,7 +609,7 @@ When playback carries its quality into another load (the next episode, a retry, 
 The ceiling is never re-derived from the carried quality's name, which previously turned an uncapped 1080p preference into a 10 Mbps ceiling (and Auto on a 720p file into 2 Mbps) and made the server transcode files it had been sending untouched.
 A new in-player choice still sets its own ceiling, and an offline item hands the next episode the saved Settings ceiling.
 
-Playback preferences remain local per device/profile.
+Playback preferences remain local per device/profile, apart from [series choices and the spoiler options](../server-connections.md#playback-choices-that-sync).
 Lucid Engine sizes its packet cache for each device, from 272 MiB on Apple TV HD and 3 GB iPhones and iPads to 512 MiB on 8 GB devices, with a back buffer that keeps a 10 second skip back of an 80 Mbps remux in memory on Apple TV 4K and on iPhones and iPads with 4 GB or more; on Apple TV it also reads at most 60 seconds ahead (see [Buffering and quality](../cores/player-engine.md#buffering-and-quality)).
 Settings shows Automatic buffering and omits the unused lossless-audio toggle.
 AC-3 and E-AC-3 use compressed output at normal speed; other formats use decoded PCM.
@@ -630,7 +632,7 @@ Hide Episode Spoilers is a menu, off by default, that blurs the preview and scra
 Later Episodes covers the episodes after the viewer’s current position, and is what the switch in earlier versions did, so anyone who had it on keeps it.
 All Unwatched covers every episode not marked watched: the one the viewer is up to, part-watched ones, upcoming ones and Specials too.
 What to Hide, under it, chooses Images and Descriptions (the default), Images Only or Descriptions Only.
-With Later Episodes, the position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
+With Later Episodes, the position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to, or the episode the series page's Play offers when that's further on; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
 A viewer who has watched every available episode is up to the season's next [upcoming episode](../cores/silo.md#upcoming-episodes-in-a-season) on Silo, so only the upcoming ones after it are covered.
 Hide Episode Titles Too, below those and off by default, shows a covered episode as its number, "Episode 5", instead of its title.
 It dims while Hide Episode Spoilers is off, keeps its own value, and has no effect until that is on again.
@@ -648,7 +650,7 @@ Marking an episode watched or unwatched on its card uncovers or covers it straig
 While titles are hidden, a covered episode's menu has Reveal, which shows its title, preview and description until the page is closed.
 An upcoming episode has no menu, so it has no Reveal.
 A hidden episode added to the queue, from its card or from Play or More on its series or season page, is listed there by season and number only.
-These choices are saved on the device for the server and profile and don't sync through iCloud, and Reset Playback Settings puts them back to their defaults.
+These choices are saved for the server and profile and follow it to its other devices through [private iCloud](../server-connections.md#playback-choices-that-sync), and Reset Playback Settings puts them back to their defaults on all of them.
 [Live](../apple-tv-browsing.md#live) follows them too, and covers every unwatched episode with either choice, because a timetable doesn't say how far the viewer is.
 The softened preview is the still decoded at 64 by 36 points (multiplied by the screen scale) and blurred once in the image pipeline, then cached like any other decoded image, so no blur filter runs per frame and the full-size decode is skipped; if the blur cannot be produced the card shows its placeholder rather than the sharp still.
 Search, the player, Top Shelf and the widgets are unchanged by any of these settings, and so is Home unless Hide on Home Too is on.
@@ -688,7 +690,7 @@ See [After a media services reset](../cores/player-engine.md#after-a-media-servi
 Settings > Playback > Mobile Data on iPhone and iPad picks the quality for titles started on mobile data.
 It offers Same as Wi-Fi, which is the default and follows Quality, and Quality's five choices.
 Every cellular connection counts, including 5G with Allow More Data on 5G turned on, which [iOS otherwise treats like Wi-Fi](https://developer.apple.com/videos/play/wwdc2021/10103/).
-So does a Personal Hotspot, because it uses another device's allowance.
+So does a Personal Hotspot, because it uses another device's allowance, and any network with Low Data Mode on, Wi-Fi included.
 The choice stands in for the saved quality and bitrate ceiling in the request each server already gets, so it works the same on Silo, Emby and Jellyfin and also picks between a title's versions.
 Vivid doesn't use Silo's `metered` field, which Silo ignores.
 
@@ -728,9 +730,10 @@ The Audio menu saves the current language when known, and whether the track is a
 The Subtitles menu saves the primary subtitle language and track characteristics, including forced and hearing-impaired flags, or Off.
 Each menu's Reset to defaults removes that preference and the series' [playback speed](#playback-speed) for future starts, and leaves the current tracks and speed playing.
 When a saved subtitle choice applies, it's read once when the episode starts, so a later Remember or Reset, or a change to the device's caption settings, doesn't change the episode already playing.
+A choice that arrives from another device waits for the next episode too.
 A remembered full-dialogue subtitle never falls back to a forced (signs-only) track, even when Show Forced Subtitles is on.
 When an episode's signs track and full track match it equally well, the full track plays, unless the signs track is what was remembered.
-These choices stay on this device for the saved profile and series, including downloaded episodes on iPhone and iPad.
+These choices are kept for the saved profile and series, apply to downloaded episodes on iPhone and iPad too, and follow the profile to its other devices through [private iCloud](../server-connections.md#playback-choices-that-sync).
 Deleting the profile removes its choices, including when the deletion comes from another device through iCloud.
 No server's remembered audio track is used, and audio picks aren't saved to the server, so a title starts with the same audio on every server.
 Before anything is picked, the detail page's Audio control shows the track playback will start, worked out by the same rule: a default TrueHD English track with an E-AC-3 English one beside it shows as E-AC-3, because that's what plays, and the subtitle preview beside it is worked out against that track.
@@ -782,13 +785,24 @@ Emby and Jellyfin subtitle files keep the server's stream index, so a track has 
 Downloads, their artwork and subtitle files remain local to that device and do not sync through the iCloud account vault.
 Downloads belong to the server and profile that made them.
 When the profile changes, Vivid loads that profile's downloads before it shows them, the Used total or Remove All Downloads, and Remove All Downloads removes nothing when the active server or profile isn't the one its confirmation was shown for.
-A paused or retried download continues from where it stopped only when the request it was started with still fits Download over Wi-Fi only.
-One started with mobile data allowed starts again from the beginning once the setting is on.
-One started on Wi-Fi only keeps to Wi-Fi for as long as it continues from where it stopped, and a download that starts again from the beginning follows the setting at that moment.
-Each request follows the Download over Wi-Fi only setting of the profile that is active when it is handed over.
+Download over Wi-Fi Only keeps a new transfer off cellular, Personal Hotspots and any network with Low Data Mode on.
+A download it holds says "Waiting for Wi-Fi", and its hold menu offers Use Mobile Data for that download alone, which lasts until it finishes, is deleted or the server replaces its file.
+A paused or retried download continues from where it stopped only when the request it was started with still fits the setting.
+One started with mobile data allowed starts again from the beginning once the setting is on, unless Use Mobile Data was chosen for it.
+One started on Wi-Fi only by an earlier version continues from where it stopped, and until it finishes it can still use a Personal Hotspot or a network in Low Data Mode, as that version allowed.
+It says it's waiting on cellular alone.
+Turning the setting off starts the downloads waiting for Wi-Fi that have received nothing, and each keeps the place it had under its series' storage limit.
+One that has part of its file keeps to Wi-Fi for as long as it continues from where it stopped, and choosing Use Mobile Data for it asks before discarding that part.
+The answer counts for that transfer and file alone: if more has arrived it asks again, and if the server has replaced the file nothing changes.
+Each request follows the setting of the profile that is active when it is handed over.
 
-Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
+Vivid reports the real playback position from the first frame, apart from the early start below, and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.
+Play or Resume on a part-watched title, or picking one from the queue, starts seven seconds before the saved position, but not back in an intro or recap already passed when Vivid knows its times, and not when the position is under a minute.
+Until playback is back at the saved position, that position is what Vivid saves, unless the viewer seeks, so opening and closing a title doesn't move it.
+The one exception is Silo without API v2 losing the connection before the first report, which can leave the position seven seconds early once.
+Next Up starts a title exactly where it was left, with Play Now too.
+So do Prism, a transfer from another device, Play on…, a start with an AirPlay receiver already chosen, and every reload of a title already playing.
 A title left paused when Vivid leaves the screen is saved once, so coming back or closing the player doesn't replace a later position from another device; playing or seeking saves again.
 On iPhone, iPad and Apple TV, series and season pages offer Resume and Start Over only after 30 seconds and with more than five seconds left when the duration is known.
 On iPhone and iPad the same rule applies to the downloaded series button, the downloaded episode or movie page and offline playback.
@@ -914,9 +928,12 @@ Switching audio runs Auto again, so English audio keeps the forced track and Jap
 With Use Device Settings on, the device's caption display mode, languages and style take over, and Vivid reads them again each time it comes back to the foreground and when playback starts.
 As in Apple's own players, Automatic shows subtitles in the device's language when the audio is in another language (and only that language's forced track when it isn't), Forced Only shows the forced track in the audio's language (or by the caption languages when the audio's language can't be told), and Always On uses the caption languages.
 Always with Language set to None still shows subtitles: in the device's language when the file has them, otherwise the file's default track, otherwise its best full track, and a signs-only forced track only when the file has nothing else.
+Auto with Language set to None shows only the forced track in the audio's language, if Show Forced Subtitles is on, and nothing when the audio's language isn't known.
+Those lines never make a server draw subtitles into the video, so picture-based ones don't show on an Emby or Jellyfin transcode, and none are sent to an AirPlay receiver.
 A saved series subtitle choice takes priority over these settings unless you choose a track or Off for this viewing.
 Vivid ignores each server's own remembered subtitle mode and track.
 Before anything is picked, the detail page's Subtitles control shows what playback will choose, worked out by the player's own rules with the audio the player will start: for example "Auto: English (Forced)" or "Auto: Off" with Auto, the track with Always, and "Off" with Off.
+With no subtitle language chosen, a picture-based forced track it names doesn't show when Emby or Jellyfin converts the video, which isn't known until playback starts.
 The control shows for every file, including one without subtitles, where it reads "Auto: Off" (or "Off") and still offers OpenSubtitles search.
 On every device, Show Forced Subtitles is greyed out while Show Subtitles is Off or Use Device Settings is on.
 With Use Device Settings on, the subtitle style comes from Accessibility, including the caption font chosen there (Apple's default system caption font uses Vivid's sans-serif), and the Appearance page keeps its style choices greyed out until Use Device Settings is turned off.

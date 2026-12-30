@@ -49,6 +49,9 @@ targets:
       - path: Tests/SeeAllKeepsPlaceTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
+      # A series' choices and the spoiler options, in step between devices.
+      - path: Tests/SyncedChoicesTests.swift
+      - path: Tests/ChoicesCloudSyncTests.swift
       # Live's timetable, its synced channels, its store and what it reads.
       - path: Tests/LiveTimelineTests.swift
       - path: Tests/LiveChannelsSyncTests.swift
@@ -95,6 +98,8 @@ targets:
       # So is keeping a row turned back on without the server.
       - path: Tests/SpotlightRowBackOnTests.swift
       - path: Tests/EpisodeShuffleTests.swift
+      # The episode a series' Play carries on with, by the server's dates.
+      - path: Tests/SeriesCarryOnTests.swift
       - path: Tests/MovieChoiceTests.swift
       - path: Tests/MovieChoiceEpisodeTests.swift
       - path: Tests/MovieChoicePlaybackTests.swift
@@ -167,6 +172,8 @@ targets:
       - path: Tests/DownloadStateRecoveryTests.swift
       - path: Tests/DownloadTransferRecoveryTests.swift
       - path: Tests/DownloadMissingFileTests.swift
+      # Viewing queued offline, sent once the connection is back.
+      - path: Tests/ProgressAfterOutageTests.swift
       - path: Tests/SiloHistoryPullTests.swift
       # Telling Silo, Emby and Jellyfin apart from a server's public reply.
       - path: Tests/ServerTypeDetectionTests.swift
@@ -225,6 +232,8 @@ targets:
       - path: Tests/SearchGroupsTests.swift
       - path: Tests/CollectionPlayTests.swift
       - path: Tests/CalendarFinishedShowsTests.swift
+      # New seasons of finished shows at the front of Next Up.
+      - path: Tests/ReturningShowsTests.swift
       - path: Tests/WatchlistFilterTests.swift
       - path: Tests/OtherProfileParentalLimitTests.swift
       - path: Tests/SignInFailureTextTests.swift
@@ -429,6 +438,9 @@ targets:
       - path: Tests/QueryPlusSignTests.swift
       - path: Tests/OutsideServicePlusSignTests.swift
       - path: Tests/RecentSearchesTests.swift
+      # Freeze reports: Apple TV has no MetricKit, so the watchdog's own
+      # samples are its only stacks.
+      - path: Tests/AppHealthFreezeTests.swift
       # Silo's device sign-in, which Apple TV shows as a QR code.
       - path: Tests/SiloDeviceSignInTests.swift
       # Silo's one-tap sign-in over a private network such as Tailscale.

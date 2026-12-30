@@ -264,7 +264,7 @@ struct ContentView: View {
                 Color.clear.ignoresSafeArea()
             case .needsServerSetup, .needsLogin:
                 signedOutStack {
-                    TVProviderSelectionView(onRestore: { model.showsCloudRestore = true })
+                    TVProviderSelectionView(onRestore: model.beginCloudRestore)
                 }
                 .toolbar(.hidden, for: .navigationBar)
             case .needsProfile:
@@ -298,7 +298,7 @@ struct ContentView: View {
                 VividAppBackdrop()
             case .needsServerSetup:
                 signedOutStack {
-                    PhoneProviderSelectionView(router: router, onRestore: { model.showsCloudRestore = true })
+                    PhoneProviderSelectionView(router: router, onRestore: model.beginCloudRestore)
                 }
             case .needsLogin:
                 signedOutStack {

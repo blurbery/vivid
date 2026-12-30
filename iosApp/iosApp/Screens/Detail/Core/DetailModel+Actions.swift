@@ -103,6 +103,11 @@ extension ItemDetailViewModel {
     /// nothing.
     private func writeWatched(contentId target: String, played: Bool) async -> Bool {
         guard !isWatchedWritePending else { return false }
+        #if os(iOS)
+        // Newer than any mark made on a card, which a season's or a series'
+        // can cover.
+        let press = CardUndo.shared.press(target)
+        #endif
         let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
         // The write drops any episode request still out, so a page from
         // before it can't undo it. A rail that was empty and waiting for
@@ -127,6 +132,7 @@ extension ItemDetailViewModel {
         let snapshotSeasons = seasons
         let snapshotSelectedSeason = selectedSeason
         let snapshotIsWatched = isWatched
+        let snapshotCarryOn = carryOn
 
         let seriesWide = target == seriesIdInUse || target == detail?.seriesId
             || (detail?.type == "series" && detail?.contentId == target)
@@ -175,6 +181,8 @@ extension ItemDetailViewModel {
         if let selectedId, let updated = seasons.first(where: { $0.contentId == selectedId }) {
             selectedSeason = updated
         }
+        let markedCarryOn = carryOn(marking: target, played: played, season: targetSeasonNumber, coversSeries: seriesWide)
+        carryOn = markedCarryOn
 
         let coversEpisode = detail?.type == "episode" && targetSeasonNumber != nil
             && detail?.seasonNumber == targetSeasonNumber
@@ -223,6 +231,9 @@ extension ItemDetailViewModel {
             if played, inWatchlist, detail?.type == "movie", target == detail?.contentId { checkWatchlist(target) }
             succeeded = true
         } catch {
+            #if os(iOS)
+            CardUndo.shared.failed(press)
+            #endif
             // Only what this write changed goes back, so pages read meanwhile
             // and a player that closed meanwhile keep their newer state.
             let undone = before.filter { localChanges[$0.key]?.savedAt == nil }
@@ -248,6 +259,8 @@ extension ItemDetailViewModel {
                 episodes = restore(episodes)
                 episodesBySeason = episodesBySeason.mapValues(restore)
                 seasons = snapshotSeasons
+                // Unless a player that closed meanwhile moved it on.
+                if carryOn == markedCarryOn { carryOn = snapshotCarryOn }
                 isWatched = snapshotIsWatched
                 // Only a write that changed the shown item restores it; a
                 // failed write to another episode leaves its fresh progress.
@@ -288,6 +301,21 @@ extension ItemDetailViewModel {
         return succeeded
     }
 
+    /// What Play carries on with after a watched change here. Marking the
+    /// episode on offer moves to the next one. Marking its season or the whole
+    /// series leaves nothing to go by, and neither does taking back the
+    /// episode it follows.
+    private func carryOn(marking target: String, played: Bool, season: Int?, coversSeries: Bool) -> SeriesCarryOn? {
+        guard let carryOn, !coversSeries, season != carryOn.season else { return nil }
+        if target == carryOn.episodeId {
+            guard played else { return carryOn }
+            return carryOn.next(in: episodesBySeason, seasons: seasons, intoNextSeason: !requests.listsLeaveEpisodesOut())
+        }
+        guard !played, let after = carryOn.after else { return carryOn }
+        let isTakenBack = target == after || (season != nil && listedEpisode(after)?.seasonNumber == season)
+        return isTakenBack ? nil : carryOn
+    }
+
     /// Played, not in progress, back at the start.
     private nonisolated static func markedEpisode(_ episode: EpisodeListItem, played: Bool) -> EpisodeListItem {
         var marked = episode
@@ -316,6 +344,11 @@ extension ItemDetailViewModel {
         if updatedEpisodes != episodes { episodes = updatedEpisodes }
         let updatedPages = episodesBySeason.mapValues(markCompleted)
         if updatedPages != episodesBySeason { episodesBySeason = updatedPages }
+        // From the lists as they are now, past every one that finished.
+        while let finished = carryOn, contentIds.contains(finished.episodeId) {
+            carryOn = finished.next(in: episodesBySeason, seasons: seasons,
+                                    intoNextSeason: !requests.listsLeaveEpisodesOut())
+        }
     }
 
     /// The finished episodes with no newer change here, other than being

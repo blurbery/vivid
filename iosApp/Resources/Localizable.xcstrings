@@ -14787,6 +14787,48 @@
         }
       }
     },
+    "Hide Episode Spoilers and its options sync through iCloud." : {
+      "comment" : "Footer under Settings > Playback > Episodes, after the sentence saying the other rows apply to the named profile on this device",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Folgen-Spoiler ausblenden“ und die zugehörigen Optionen werden über iCloud synchronisiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Ocultar spoilers de episodios» y sus opciones se sincronizan a través de iCloud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Masquer les spoilers d’épisodes » et ses options se synchronisent via iCloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「エピソードのネタバレを隠す」とそのオプションはiCloud経由で同期されます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘Verberg spoilers van afleveringen’ en de bijbehorende opties worden gesynchroniseerd via iCloud."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“隐藏分集剧透”及其选项会通过 iCloud 同步。"
+          }
+        }
+      }
+    },
     "Hide Live" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16153,6 +16195,48 @@
         }
       }
     },
+    "Removed" : {
+      "comment" : "Brief note beside Undo, after a title is taken off Continue Watching",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retiré"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除しました"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijderd"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已移除"
+          }
+        }
+      }
+    },
     "Search your library" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16697,6 +16781,48 @@
         }
       }
     },
+    "Undo" : {
+      "comment" : "Button on the brief note after Remove from Continue Watching or Mark as Watched",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Widerrufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deshacer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取り消す"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herstel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销"
+          }
+        }
+      }
+    },
     "Unwatched Only" : {
       "comment" : "A Live channel leaves out titles already watched",
       "extractionState" : "manual",
@@ -16735,6 +16861,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅未观看"
+          }
+        }
+      }
+    },
+    "Use Mobile Data" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mobile Daten verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar datos móviles"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser les données mobiles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モバイルデータ通信を使用"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruik mobiele data"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用蜂窝数据"
+          }
+        }
+      }
+    },
+    "Used when a video starts on mobile data, a Personal Hotspot or Wi-Fi in Low Data Mode. AirPlay and Watch with Prism use Quality." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gilt, wenn ein Video über mobile Daten, einen persönlichen Hotspot oder WLAN im Datensparmodus startet. AirPlay und „Mit Prism schauen“ verwenden „Qualität“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se usa cuando un vídeo empieza con datos móviles, un punto de acceso personal o una red Wi-Fi en modo de datos reducidos. AirPlay y «Ver con Prism» usan «Calidad»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’applique lorsqu’une vidéo démarre en données mobiles, via un partage de connexion ou en Wi-Fi avec le mode données réduites. AirPlay et « Regarder avec Prism » utilisent « Qualité »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モバイルデータ通信、インターネット共有、または省データモードのWi-Fiでビデオの再生を開始するときに使われます。AirPlayと「Prismで一緒に視聴」では「画質」の設定が使われます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geldt wanneer een video start via mobiele data, een persoonlijke hotspot of wifi in de lagedatamodus. AirPlay en ‘Kijk met Prism’ gebruiken ‘Kwaliteit’."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视频在蜂窝数据、个人热点或低数据模式的无线局域网下开始播放时使用。AirPlay 和“使用 Prism 一起观看”使用“画质”设置。"
           }
         }
       }
@@ -16781,6 +16989,47 @@
         }
       }
     },
+    "Waiting for Wi-Fi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warten auf WLAN"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando Wi-Fi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente du Wi-Fi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fiを待っています"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wachten op wifi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待无线局域网"
+          }
+        }
+      }
+    },
     "Watch Now" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16818,6 +17067,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立即观看"
+          }
+        }
+      }
+    },
+    "With this on, downloads also wait on a Personal Hotspot and on Wi-Fi in Low Data Mode." : {
+      "comment" : "Settings > Downloads, the footer under Download over Wi-Fi Only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ist dies aktiviert, warten Downloads auch bei einem persönlichen Hotspot und bei WLAN im Datensparmodus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con esta opción activada, las descargas también esperan en un punto de acceso personal y en redes Wi-Fi en modo de datos reducidos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec cette option, les téléchargements attendent aussi en partage de connexion et en Wi-Fi avec le mode données réduites."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オンの場合、インターネット共有や省データモードのWi-Fiでもダウンロードは待機します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als dit aanstaat, wachten downloads ook bij een persoonlijke hotspot en bij wifi in de lagedatamodus."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，使用个人热点或低数据模式的无线局域网时，下载也会等待。"
           }
         }
       }
@@ -112690,47 +112981,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "影片没有首选语言的字幕时使用。"
-          }
-        }
-      }
-    },
-    "Used when a video starts on mobile data or a Personal Hotspot. AirPlay and Watch with Prism use Quality." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gilt, wenn ein Video über mobile Daten oder einen persönlichen Hotspot startet. AirPlay und „Mit Prism schauen“ verwenden „Qualität“."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se usa cuando un vídeo empieza con datos móviles o un punto de acceso personal. AirPlay y «Ver con Prism» usan «Calidad»."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "S’applique lorsqu’une vidéo démarre en données mobiles ou via un partage de connexion. AirPlay et « Regarder avec Prism » utilisent « Qualité »."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モバイルデータ通信またはインターネット共有でビデオの再生を開始するときに使われます。AirPlayと「Prismで一緒に視聴」では「画質」の設定が使われます。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geldt wanneer een video start via mobiele data of een persoonlijke hotspot. AirPlay en ‘Kijk met Prism’ gebruiken ‘Kwaliteit’."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "视频在蜂窝数据或个人热点下开始播放时使用。AirPlay 和“使用 Prism 一起观看”使用“画质”设置。"
           }
         }
       }

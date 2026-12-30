@@ -8,7 +8,21 @@ enum MovieChoiceEpisode {
         guard series.type == "series", !series.contentId.isEmpty, series.userData?.played != true else { return nil }
         try Task.checkCancellation()
         let response = try await VividAPI.shared.seasons(seriesId: series.contentId, expectedAuth: auth)
-        let regular = response.seasons.sortedForDisplay().filter {
+        let listed = response.seasons.sortedForDisplay()
+        let lists = SeasonLists { number in
+            try await VividAPI.shared.episodes(seriesId: series.contentId, seasonNumber: number, expectedAuth: auth).episodes
+        }
+        let found = await SeriesCarryOn.find(
+            { await SeriesWatchDates.recent(seriesId: series.contentId, title: series.title, expectedAuth: auth) }, seasons: listed,
+            unavailable: SeriesCarryOn.siloUnavailable(as: auth), page: { await lists.page($0) }
+        )
+        if let carryOn = found {
+            // The series page offers this one. An episode watched before is
+            // a rewatch, which isn't something to suggest.
+            return try await unwatchedDetail(carryOn, series: series, auth: auth)
+        }
+        try Task.checkCancellation()
+        let regular = listed.filter {
             $0.seasonNumber > 0 && $0.isSpecials != true && $0.userData?.played != true
         }
         guard let season = ItemDetailViewModel().preferredInitialSeason(seasons: regular) else { return nil }
@@ -22,11 +36,16 @@ enum MovieChoiceEpisode {
         for current in regular.drop(while: { $0.seasonNumber != season.seasonNumber }).prefix(2) {
             let number = current.seasonNumber
             try Task.checkCancellation()
-            let page = try await VividAPI.shared.episodes(
-                seriesId: series.contentId, seasonNumber: number, expectedAuth: auth
-            )
-            guard let row = candidate(in: page.episodes, season: number) else {
-                guard isComplete(page.episodes, season: number) else { return nil }
+            let page: [EpisodeListItem]
+            if let read = lists.pages[number] {
+                page = read
+            } else {
+                page = try await VividAPI.shared.episodes(
+                    seriesId: series.contentId, seasonNumber: number, expectedAuth: auth
+                ).episodes
+            }
+            guard let row = candidate(in: page, season: number) else {
+                guard isComplete(page, season: number) else { return nil }
                 completed.insert(number)
                 continue
             }
@@ -43,6 +62,18 @@ enum MovieChoiceEpisode {
             return detail
         }
         return nil
+    }
+
+    private static func unwatchedDetail(_ next: SeriesCarryOn, series: ItemDetail,
+                                        auth: CapturedOrdinaryRequestAuth) async throws -> ItemDetail? {
+        guard !next.isRewatch else { return nil }
+        try Task.checkCancellation()
+        let detail = try await VividAPI.shared.itemDetail(contentId: next.episodeId, expectedAuth: auth)
+        try Task.checkCancellation()
+        guard detail.type == "episode", detail.contentId == next.episodeId, detail.seriesId == series.contentId,
+              detail.seasonNumber == next.season, detail.episodeNumber == next.episode,
+              detail.isSpecials != true, detail.userData?.played != true else { return nil }
+        return detail
     }
 
     static func hasEarlierSeasons(before number: Int, completed: Set<Int>) -> Bool {

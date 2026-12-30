@@ -186,21 +186,30 @@ enum SeriesPlayEpisode {
         var seasons: @MainActor (String) async throws -> [Season]
         var episodes: @MainActor (String, Int) async throws -> [EpisodeListItem]
         var playable: @MainActor (AvailabilityHit) async -> Bool
+        var watchDates: @MainActor (String) async -> [SeriesCarryOn.Watch]? = { _ in nil }
+        var unavailable: SeriesCarryOn.Unavailable = { _ in [] }
 
         static func live(_ auth: CapturedOrdinaryRequestAuth) -> Self {
             Self(seasons: { try await VividAPI.shared.seasons(seriesId: $0, expectedAuth: auth).seasons },
                  episodes: { try await VividAPI.shared.episodes(seriesId: $0, seasonNumber: $1, expectedAuth: auth).episodes },
-                 playable: { await EpisodeAvailability.playable($0, auth: auth) })
+                 playable: { await EpisodeAvailability.playable($0, auth: auth) },
+                 watchDates: { await SeriesWatchDates.recent(seriesId: $0, expectedAuth: auth) },
+                 unavailable: SeriesCarryOn.siloUnavailable(as: auth))
         }
     }
 
     /// The page's own rules for the season it opens on and the episode it
     /// offers. Nil when anything is missing, so the page can open instead.
     static func find(series: String, library: Library) async -> String? {
-        guard let seasons = try? await library.seasons(series),
-              let season = ItemDetailViewModel().preferredInitialSeason(seasons: seasons.sortedForDisplay()),
-              let page = try? await library.episodes(series, season.seasonNumber),
-              let episode = MobileDetailSession.defaultEpisode(ItemDetailViewModel.sortedEpisodes(page)),
+        guard let seasons = try? await library.seasons(series).sortedForDisplay() else { return nil }
+        let lists = SeasonLists { try await library.episodes(series, $0) }
+        let carryOn = await SeriesCarryOn.find(
+            { await library.watchDates(series) }, seasons: seasons, unavailable: library.unavailable, page: { await lists.page($0) }
+        )
+        guard let number = carryOn?.season ?? ItemDetailViewModel.openingSeason(of: seasons)?.seasonNumber,
+              let page = await lists.page(number),
+              let episode = page.first(where: { $0.contentId == carryOn?.episodeId })
+                ?? MobileDetailSession.defaultEpisode(ItemDetailViewModel.sortedEpisodes(page)),
               await library.playable(AvailabilityHit(contentID: episode.contentId, seriesID: series,
                                                      season: episode.seasonNumber, episode: episode.episodeNumber))
         else { return nil }

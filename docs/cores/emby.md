@@ -151,6 +151,7 @@ The episode total comes from `RecursiveItemCount` and stays blank if Emby omits 
 For a season, Vivid limits `UserData.UnplayedItemCount` to the episode total before subtracting it to find how many episodes the viewer has watched.
 Emby counts a started episode as unplayed and gives no in-progress count, so a season's counts are only reported once an episode in it is watched; until then they stay unknown, which keeps a started series on the Trakt-synced watchlist.
 When several seasons are partly watched, the series page prefers a regular season over Specials unless a resume point or an episode in progress takes priority.
+When a series page opens, Vivid also reads the series' 50 last played episodes with their played dates, and the last one watched can decide the season.
 A fractional critic score is left out without losing the detail page or a decimal community score.
 The version summary and player badges match the hero’s 1440P and 8K labels.
 A 2560×1080 ultrawide file remains 1080p.
@@ -159,7 +160,7 @@ Next Up names it when it passes over it; see [Playback](../playback/README.md).
 
 Home, See All, library browsing and search request card metadata and user data without cast, chapters, taglines, media sources, streams, child counts or the primary image aspect ratio.
 Emby leaves ratings, the content rating and the release or air date out of a list unless `Fields` names them ([since 4.2](https://emby.media/community/index.php?/topic/74601-42-new-optional-fields/)), and the last played date too (since 4.8.1, as `UserDataLastPlayedDate`).
-Card lists ask for `OfficialRating`, `CommunityRating`, `CriticRating` and `PremiereDate`, season and episode lists ask for `PremiereDate`, and only Home, the Calendar's watch history and the downloads' progress ask for the last played date.
+Card lists ask for `OfficialRating`, `CommunityRating`, `CriticRating` and `PremiereDate`, season and episode lists ask for `PremiereDate`, and only Home, a series' Play, the Calendar's watch history and the downloads' progress ask for the last played date.
 Emby's post names list requests in general, and the season and episode lists haven't been checked on their own against a live server.
 Season and detail requests keep their counts, and playback keeps the full file details.
 A series' season list leaves out cast, chapters and file details, and a season's episode list leaves out cast and chapters, because their rows never show them.
@@ -183,6 +184,17 @@ On newer servers it pages the original Home section by ID, and that covers every
 On older servers it also pages the Collections and Recently Released Movies rows with the same queries as Home.
 The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
 On newer servers the Next Up half is the user's own Next Up section, found by type in `/Users/{id}/HomeSections`, or `/Shows/NextUp` when Home supplied the row itself.
+A new season of a show the user had finished goes to the front of Next Up for up to 30 days, five shows at most, when its first episode was added after the show was last watched and hasn't been started.
+Before Emby 4.10.0.4, when Emby merges Next Up into Resume, it follows the titles already started, and keeps the server's place when they fill the first page.
+[NextUpReturns](../../iosApp/iosApp/Networking/NextUpReturns.swift) searches the first 200 Next Up episodes in the background after Home loads, hourly at most, or ten minutes after a search that failed and at once when the libraries left out of Home change.
+It keeps only item IDs, dates and the IDs of those libraries on the device, by profile.
+Each Home load then asks about those episodes, and which libraries are left out, beside its own requests and never waits for the answer, so a slow server shows its own order.
+Shows join the front at Home's first load or after Vivid has been in the background, so an open row doesn't gain one.
+Coming back from the background they're checked again first, so one played or left out of Home meanwhile doesn't show.
+Marking one of the show's seasons, or the whole show, unwatched in Vivid takes it off the front until a later search finds it again.
+A season isn't brought forward again once its first episode has been started, or once the show has been removed from Continue Watching in Vivid; a season added after that can be.
+Libraries the user leaves out of Home stay out.
+`ReturningShowsTests` covers this with stand-in servers only.
 
 Continue Watching and Next Up name the episode beneath the series title, after its unpadded season and episode number, as in `S1 E3 · Episode title`.
 An episode missing either number keeps whichever it has, as in `S1 · Episode title` or `E3 · Episode title`.
@@ -191,6 +203,8 @@ A part-watched card in Continue Watching offers **Remove from Continue Watching*
 Vivid sends `POST /Users/{id}/Items/{itemId}/HideFromResume` with `Hide=true`, which Emby's published API schema doesn't list but other clients use; it's expected to keep the resume point.
 Hiding an episode is expected to hide its whole show until it's played again, so episodes read **Remove Show from Continue Watching** and Vivid takes the show's other cards off Continue Watching and Next Up too.
 A card that isn't part watched, such as a Next Up episode in the combined row, doesn't offer it, because Emby has no request for that.
+On iPhone and iPad, a brief **Undo** puts the card back, by sending the same request with `Hide=false`.
+After Mark as Watched, Undo reads the title again and compares its play count and last played date with how the mark left it, then sends `DELETE /Users/{id}/PlayedItems/{itemId}` and the old place through `/Sessions/Playing/Stopped`.
 This hasn't been checked against a live Emby server yet.
 On Home, episode cards in these two rows show the episode's backdrop, which Emby fills with the series background (`ParentBackdropItemId`) when the episode has no backdrop of its own, as is usual, so no extra request is made.
 The Home spotlight shows the same background.
@@ -263,7 +277,7 @@ These transcodes are covered by request tests only and haven't been checked agai
 While Emby transcodes, Stats gives a short reason read from `TranscodeReasons` in its transcode URL and the limits Vivid asked for; see [Why the server converts](../playback/README.md#why-the-server-converts).
 This is covered by request tests and hasn't been checked against a live Emby server.
 Until a new item (or a Start Over) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
-From then on it sends the real position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`.
+From then on it sends the position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`: the real one, or the saved one until a resume that started early is back at it.
 Positions convert between seconds and Emby ticks.
 When [playback moves to another device](../playback/README.md#continue-on-another-device), the original player closes an already started session with `Failed` set to true and omits `PositionTicks` to avoid overwriting the receiver's progress.
 It releases a transcode even if the stop report fails.
@@ -288,7 +302,7 @@ The receiver, and Emby's access logs, can see that URL; Vivid never logs or stor
 blurbery checked the receiver session against an Emby server with an Apple TV 4K; other Emby versions haven't been tried.
 
 Vivid’s Emby preferences are scoped per server and native user.
-Eligible shared preferences can sync through the private iCloud vault; playback and subtitle settings stay device-local.
+Eligible shared preferences can sync through the private iCloud vault, and series choices and the spoiler options through [a record of their own](../server-connections.md#playback-choices-that-sync); other playback and subtitle settings stay device-local.
 Deleting the saved profile removes the preferences kept on the device for that server and user.
 These are Vivid preferences, not a claim that Emby synchronises them between its own clients.
 The shared player exposes embedded subtitles, text subtitle files Emby keeps beside the media (SRT, VTT, ASS and SSA) and device-local caption preferences.
@@ -299,6 +313,7 @@ Emby's open-source 3.0 server converts them that way; current versions haven't b
 A transcode carries one audio track, so the Audio menu lists the file's tracks, and choosing another reloads playback at the same point with that track.
 Each row is named by Emby's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
 PGS, VobSub and DVB tracks can't travel beside a transcode, so on a transcode they're listed after the others and Emby draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Emby burning it in, and choosing anything else reloads without it.
+A forced track Auto shows only because no subtitle language is chosen is never burned in.
 Vivid only plays that burn-in once Emby's transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
 If Emby answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
 If the burn-in request fails (a dropped connection, a timeout or an HTTP error), or the stream fails for a network, sign-in or rate-limit reason, only that attempt is affected.
@@ -354,7 +369,7 @@ Episode downloads, whether picked on their own or part of a season, are recorded
 Single episodes registered by earlier versions of Vivid keep their original record and aren't migrated, so they can be missing from that menu.
 Series monitoring runs on the device, as described in [the playback architecture](../playback/architecture.md#series-monitoring-on-emby-and-jellyfin), because Emby keeps no download records for Vivid to subscribe to.
 Downloads take their watched state from Emby as well as from offline playback: when Vivid comes to the foreground and when the Downloads tab opens, it reads the played state and resume position of every downloaded item from `/Users/{UserId}/Items?Ids=…`, so an episode watched by streaming, in Vivid or another app, shows as watched and is offered by Free up space.
-Progress from offline playback goes to Emby at the next download sync as a playback stop report (`/Sessions/Playing/Stopped` with only `ItemId` and `PositionTicks`), so Emby's per-library resume settings are expected to decide what is kept, as for a streamed play, rather than a direct `UserData` write that would bypass them.
+Progress from offline playback goes to Emby at the next download sync, or once the connection returns, as a playback stop report (`/Sessions/Playing/Stopped` with only `ItemId` and `PositionTicks`), so Emby's per-library resume settings are expected to decide what is kept, as for a streamed play, rather than a direct `UserData` write that would bypass them.
 That rests on Emby's last open-source server: how current Emby handles a stop with no prior start is unverified.
 The report carries no `PlaySessionId`, so it can't end a transcode, and no `MediaSourceId`, so it updates the downloaded item itself.
 Emby's own apps have reported offline plays through its sync service (`/Sync/OfflineActions`), which in Emby's last open-source server ran the same resume calculation and kept the original play time; Vivid doesn't use it because it belongs to Emby's Downloads and Sync feature and couldn't be confirmed to work without Emby Premiere.

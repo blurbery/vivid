@@ -21,9 +21,14 @@ struct TVItemDetailView: View {
     @State private var queueSelection: PlaybackQueueSelection?
     /// The series page's Play target, pinned apart from browsing.
     @State private var activeEpisodeId: String?
+    /// Counts the episodes the viewer has played from here, so an answer that
+    /// was on its way doesn't move Play off a newer choice.
+    @State private var episodesPlayed = 0
     /// The target pinned from a kept or cached page before the first load
     /// ended, unless the viewer has played one since.
     @State private var earlyPin: String?
+    /// What that target went by, when the server's dates chose it.
+    @State private var earlyCarryOn: SeriesCarryOn?
     /// Gathering a shuffle order. A second Shuffle press is ignored until it
     /// finishes; leaving the page or pressing Play cancels it.
     @State private var shuffleTask: (task: Task<Void, Never>, start: ViewerStartStamp)?
@@ -33,6 +38,9 @@ struct TVItemDetailView: View {
     @State private var loadingDetail = false
     @State private var pendingPlay: (start: ViewerStartStamp, path: NavigationPath, season: String?, episode: String?)?
     @State private var hasLoadedOnce = false
+    /// False for the first frame, when a kept page's Play may still have to
+    /// wait for the server's dates.
+    @State private var hasStartedLoad = false
     /// False while another page or the player covers this one.
     @State private var isShowing = false
     @State private var returnRefresh: Task<Void, Never>?
@@ -309,15 +317,16 @@ struct TVItemDetailView: View {
     }
 
     private var waitingForEpisodes: Bool {
-        (loadingDetail || viewModel.isLoadingEpisodes) && viewModel.error == nil
+        (loadingDetail || viewModel.isLoadingEpisodes || viewModel.isChoosingEpisode) && viewModel.error == nil
     }
 
     private func waitForPlay() {
         guard pendingPlay == nil, waitingForEpisodes else { return }
         shuffleTask?.task.cancel()
         shuffleTask = nil
-        pendingPlay = (VividPlaybackHold.shared.waitingStart(), router.path,
-                       viewModel.selectedSeason?.contentId, activeEpisodeId)
+        // A page that's opening can settle on another season's episode.
+        let season = viewModel.isSettlingPlay ? nil : viewModel.selectedSeason?.contentId
+        pendingPlay = (VividPlaybackHold.shared.waitingStart(), router.path, season, activeEpisodeId)
     }
 
     private func resolvePlay(_ id: String?, series: Bool) {
@@ -372,6 +381,7 @@ struct TVItemDetailView: View {
         parentSeries = nil
         failedRedirectId = nil
 
+        hasStartedLoad = true
         await viewModel.loadDetail(contentId: contentId, preserveSeasonSelection: hasLoadedOnce && context == nil)
         guard !Task.isCancelled, generation == selectionGeneration else { return }
 
@@ -395,9 +405,10 @@ struct TVItemDetailView: View {
     /// A target pinned before the first load follows what the load brought.
     private func settleEarlyPin() {
         if let earlyPin, activeEpisodeId == earlyPin {
-            activeEpisodeId = TVDetailPlaybackRules.targetAfterFirstLoad(pinned: earlyPin, of: viewModel)
+            activeEpisodeId = TVDetailPlaybackRules.targetAfterFirstLoad(pinned: earlyPin, earlier: earlyCarryOn, of: viewModel)
         }
         earlyPin = nil
+        earlyCarryOn = nil
     }
 
     // MARK: - Back from the background
@@ -579,7 +590,14 @@ struct TVItemDetailView: View {
             return
         }
         pendingPlay = nil
+        let carriedOn = viewModel.carryOn
         viewModel.applyCompletedPlayback(contentIds: completed)
+        if let next = TVDetailPlaybackRules.carriedOn(from: activeEpisodeId, completed: completed, to: viewModel.carryOn,
+                                                      pages: viewModel.episodesBySeason) {
+            activeEpisodeId = next
+            pendingCompletion = nil
+            return
+        }
         guard let outcome = TVDetailPlaybackRules.completionOutcome(
             completed: completed,
             activeEpisodeId: activeEpisodeId,
@@ -589,7 +607,34 @@ struct TVItemDetailView: View {
         if let id = outcome.activeEpisodeId {
             activeEpisodeId = id
         }
+        if let carriedOn, completed.contains(carriedOn.episodeId), viewModel.carryOn == nil {
+            settleSeasonEnd(after: carriedOn, completed: completed)
+        }
         pendingCompletion = outcome.staysPending ? event : nil
+    }
+}
+
+extension TVItemDetailView {
+    /// Carrying on brought the viewer to the end of a season, which Silo can
+    /// list without its finale. When that's so, Play goes back to the usual
+    /// episode rather than on. When the season has ended, a rewatch goes on
+    /// too, which the rule for unwatched episodes doesn't do.
+    private func settleSeasonEnd(after carriedOn: SeriesCarryOn, completed: Set<String>) {
+        let (target, played) = (activeEpisodeId, episodesPlayed)
+        let hasMovedOn = viewModel.episodesBySeason.contains { page in
+            page.key > carriedOn.season && page.value.contains { $0.contentId == target }
+        }
+        guard hasMovedOn || target.map(completed.contains) == true else { return }
+        Task {
+            guard let isMissing = await viewModel.isMissingAFinale(season: carriedOn.season),
+                  activeEpisodeId == target, episodesPlayed == played, viewModel.carryOn == nil else { return }
+            if isMissing {
+                if let usual = TVDetailPlaybackRules.openingEpisode(of: viewModel) { activeEpisodeId = usual.contentId }
+            } else if !hasMovedOn, let next = viewModel.carryOnIntoNextSeason(from: carriedOn, finished: completed) {
+                viewModel.carryOn = next
+                activeEpisodeId = next.episodeId
+            }
+        }
     }
 }
 
@@ -856,10 +901,13 @@ extension TVItemDetailView {
             }
             return nil
         }
+        // The server's dates could still name another one.
+        if viewModel.datesCouldChoose, viewModel.isSettlingPlay || !hasStartedLoad { return nil }
         return TVDetailPlaybackRules.openingEpisode(of: viewModel)
     }
 
     private func activateEpisode(_ episodeId: String) {
+        episodesPlayed += 1
         activeEpisodeId = episodeId
         earlyPin = nil
         pendingCompletion = nil
@@ -916,11 +964,16 @@ extension TVItemDetailView {
     private func selectSeriesSeason(_ season: Season) {
         // Load Season pressed again while that season is still loading.
         if viewModel.isLoadingEpisodes, viewModel.selectedSeason?.contentId == season.contentId { return }
-        pendingPlay = nil
+        // The list following Play to its season isn't the viewer's choice, so
+        // a waiting press and the page's own load go on.
+        let target = TVDetailPlaybackRules.listTarget(playTarget: seriesPlayTarget, activeEpisodeId: activeEpisodeId, of: viewModel)
+        if pendingContext != nil || season.seasonNumber != target?.seasonNumber {
+            pendingPlay = nil
+            selectionGeneration += 1
+        }
         pendingContext = nil
         viewModel.initialResumeSeasonNumber = nil
         seasonSelectionTask?.cancel()
-        selectionGeneration += 1
         let generation = selectionGeneration
         seasonSelectionTask = Task { @MainActor in
             guard !Task.isCancelled, generation == selectionGeneration else { return }
@@ -958,7 +1011,10 @@ extension TVItemDetailView {
         // Later browsing or episode focus never retargets Play.
         if activeEpisodeId == nil {
             activeEpisodeId = episodeId
-            if !hasLoadedOnce { earlyPin = episodeId }
+            if !hasLoadedOnce {
+                earlyPin = episodeId
+                earlyCarryOn = viewModel.carryOn
+            }
         }
         let key = CacheKey.itemDetail(episodeId)
         let cached: ItemDetail? = ResponseCache.shared.get(key)

@@ -78,6 +78,13 @@ extension PlaybackSessionBridge {
         return starts + [start(other, at: position)]
     }
 
+    /// Whether `version` is of another cut than `plan` asked for, which
+    /// `startsKeepingEdition` starts from its own place and not the plan's.
+    static func startsAtAnotherPlace(than plan: SiloStartPlan, on version: FileVersion, for request: StartRequest) -> Bool {
+        leavesEdition(of: plan.version.fileId, for: version.fileId, in: plan.detail.versions)
+            && editions(of: plan.detail, for: request).positionEdition != nil
+    }
+
     /// Another title is starting, or the same one afresh, so the last one's
     /// watched mark is done with.
     func beginViewing(_ request: StartRequest) {

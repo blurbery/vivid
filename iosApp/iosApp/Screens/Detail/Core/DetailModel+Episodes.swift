@@ -6,17 +6,18 @@ import Foundation
 extension ItemDetailViewModel {
     // MARK: - Initial season
 
-    /// The season a page opens on: the resume season, else one in progress,
-    /// else one partly watched, else the first unwatched (regular seasons
-    /// before specials), else the first regular season.
+    /// The season a page opens on: the resume season, else the one Play
+    /// carries on in (`carryOn`), else `openingSeason`: one in progress, else
+    /// one partly watched, else the first unwatched (regular seasons before
+    /// specials), else the first regular season.
     func preferredInitialSeason(seasons: [Season]) -> Season? {
         if let resume = initialResumeSeasonNumber, let season = seasons.first(where: { $0.seasonNumber == resume }) {
             return season
         }
-        return Self.openingSeason(of: seasons)
+        return playSeason(of: seasons)
     }
 
-    /// `preferredInitialSeason` for a page opened without a resume season.
+    /// `preferredInitialSeason` without a resume season or a carry-on.
     nonisolated static func openingSeason(of seasons: [Season]) -> Season? {
         if let season = seasons.first(where: { ($0.userData?.inProgressCount ?? 0) > 0 }) {
             return season
@@ -107,6 +108,7 @@ extension ItemDetailViewModel {
         if mayShowEpisodes(of: seasonNumber) {
             isEpisodePageConfirmed = false
             if let found {
+                chooseBeforeShowing()
                 episodes = found
                 shownSeasonNumber = seasonNumber
             } else {
@@ -125,6 +127,7 @@ extension ItemDetailViewModel {
             isFresh = true
             #endif
             if mayShowEpisodes(of: seasonNumber) {
+                chooseBeforeShowing()
                 episodes = page
                 shownSeasonNumber = seasonNumber
                 isLoadingEpisodes = false
@@ -259,9 +262,13 @@ extension ItemDetailViewModel {
         let turn = episodeTurn
         seasonListRetryTurn = turn
         isLoadingEpisodes = true
+        if initialResumeSeasonNumber == nil { isSettlingPlay = true }
+        dates = nil
         await loadSeasonList(seriesId: seriesId, autoSelect: true, pooled: false)
         seasonListRetryTurn = nil
         if episodeTurn == turn { isLoadingEpisodes = false }
+        await finishSettlingPlay()
+        isSettlingPlay = false
     }
 
     // MARK: - Upcoming episodes
@@ -500,6 +507,10 @@ extension ItemDetailViewModel {
         defer {
             if needsList, initialSeasonList?.turn == writeTurn { initialSeasonList = nil }
         }
+        // A page opened from Continue Watching has its own episode, and so do
+        // season and episode pages, which select no season here.
+        let goesByDates = autoSelect && initialResumeSeasonNumber == nil
+        if goesByDates { askForDates(seriesId: seriesId) }
         let response: SeasonsResponse
         do {
             response = try await requests.seasons(seriesId, pooled)
@@ -512,13 +523,24 @@ extension ItemDetailViewModel {
         if isRecovering { seasonListFailed = false }
         ResponseCache.shared.set(response, for: CacheKey.itemSeasons(seriesId))
         seasons = response.seasons.sortedForDisplay()
-        guard autoSelect, episodeTurn == selectionTurn, let initial = preferredInitialSeason(seasons: seasons) else { return }
+        guard autoSelect, episodeTurn == selectionTurn, let initial = seasonToOpen() else { return }
         #if os(iOS)
         initialResumeSeasonNumber = nil
         #endif
         // The page still has no answer until this season's episodes arrive,
         // so a cancelled read leaves the retry.
         if isRecovering { failedSeasonNumber = initial.seasonNumber }
+        let (arrived, arrival) = AsyncStream<Void>.makeStream()
+        defer { arrival.finish() }
+        if goesByDates {
+            switch await openCarriedSeason(insteadOf: initial, seriesId: seriesId, pooled: pooled) {
+            case .opened(let number):
+                startSettlingPlay(seriesId: seriesId, opened: number, arrived: arrived, pooled: pooled)
+                return
+            case .superseded: return
+            case .usual: startSettlingPlay(seriesId: seriesId, opened: initial.seasonNumber, arrived: arrived, pooled: pooled)
+            }
+        }
         await selectSeason(initial, forceRefresh: true, coalescesMetadataRequest: pooled)
     }
 
@@ -786,7 +808,7 @@ extension ItemDetailViewModel {
     /// Moving along the continuous shelf only needs the missing flags. A
     /// page kept from earlier can hold a favourite changed since, so only a
     /// list the server has just sent answers for its episodes.
-    private func scheduleEpisodeFavoriteRefresh(page: [EpisodeListItem], isFresh: Bool, turn: Int) {
+    func scheduleEpisodeFavoriteRefresh(page: [EpisodeListItem], isFresh: Bool, turn: Int) {
         var states = episodeFavoriteStates
         var ids: [String] = []
         for episode in page where states[episode.contentId] == nil {

@@ -127,7 +127,9 @@ extension TVSettingsView {
                 TVSettingsFooter(TVSettingsScope.footer(String(localized: "Theme songs come from your server and stop when a video starts."), TVSettingsScope.profile))
                 TVSettingsSectionHeader("EPISODES")
                 episodesGroup
-                TVSettingsFooter(TVSettingsScope.profile)
+                TVSettingsFooter(TVSettingsScope.footer(
+                    TVSettingsScope.profile, String(localized: "Hide Episode Spoilers and its options sync through iCloud.")
+                ))
                 TVSettingsSectionHeader("SKIP TIMES")
                 TVSettingsGroup {
                     TVSettingsToggleRow(title: "Intro & Credit Skipper", isOn: player.introDBEnabled,

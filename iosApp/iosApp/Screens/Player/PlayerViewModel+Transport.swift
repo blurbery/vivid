@@ -45,6 +45,7 @@ extension PlayerViewModel {
             progressPosition: currentTime,
             resumePositionOverride: resumesInPlace ? currentTime : intent.resumePosition,
             allowNearEndResume: resumesInPlace || intent.allowsNearEndResume,
+            stepsBack: !resumesInPlace && intent.stepsBack,
             startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp())
         )
     }

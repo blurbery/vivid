@@ -24,6 +24,8 @@ final class PlayOnReceiver {
     private let service: any SiloRemoteService
     /// The player on screen, for the phone's list and its controls.
     weak var player: PlayerViewModel?
+    /// A title a phone chose is opening, at the place the phone gave.
+    private(set) var isStarting = false
     /// Commands being carried out, and the answers to those that are done.
     /// Silo sends a command until it has the answer, which is then repeated,
     /// also after Vivid was away for a moment.
@@ -224,6 +226,8 @@ extension PlayOnReceiver {
         guard let contentID = command.contentId, let fileID = command.fileId.flatMap(Int.init),
               let attempt = command.playbackAttemptId else { return nil }
         let position = max(0, command.position ?? 0)
+        isStarting = true
+        defer { isStarting = false }
         SiloReservedStart.shared.reserve(attemptID: attempt, contentID: contentID, fileID: fileID)
         defer { SiloReservedStart.shared.clear() }
         // Nobody pressed Play here, so a call or lost headphones still hold it.

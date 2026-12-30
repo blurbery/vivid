@@ -108,7 +108,7 @@ extension PlayerViewModel {
     /// Keeps the viewer's own subtitle for On, not one a skip-back replay is
     /// showing. It goes no further than the series, or the title outside one.
     private func noteShownSubtitle() {
-        guard let shownID = viewerSubtitleId,
+        guard !showsOnlyForcedLines, let shownID = viewerSubtitleId,
               let track = subtitleTracks.first(where: { $0.trackId == shownID }) else { return }
         lastShownSubtitle = (track, subtitleDelaySource)
     }
@@ -119,7 +119,8 @@ extension PlayerViewModel {
     /// language the viewer reads, and failing that the first full track.
     func subtitleToTurnOn() -> PlayerTrack? {
         let offered = orderedSubtitleTracks.filter(canShowSubtitle)
-        if let shownID = viewerSubtitleId, let shown = offered.first(where: { $0.trackId == shownID }) {
+        if !showsOnlyForcedLines, let shownID = viewerSubtitleId,
+           let shown = offered.first(where: { $0.trackId == shownID }) {
             return shown
         }
         let last = lastShownSubtitle.flatMap { $0.source == subtitleDelaySource ? $0.track : nil }
@@ -132,9 +133,13 @@ extension PlayerViewModel {
         let automatic = subtitleTracksForAutomaticPick.filter(canShowSubtitle)
         let candidates = automatic.isEmpty ? offered : automatic
         let settingsPrefs = Self.settingsSubtitlePrefs(settings)
+        // With no subtitle language chosen, Auto only shows forced lines.
+        // Someone asking for subtitles wants the full track.
+        let onlyForcedLines = settingsPrefs.forcedFollowsAudio && !settings.subtitleMatchesSystemAppearance
         // After a quality change or in the next episode the last one can have
         // another id, so its language and kind are looked for.
-        let choices = [last.map { Self.viewingSubtitlePrefs(for: $0) }, seriesSubtitlePrefsForCurrentItem, settingsPrefs]
+        let choices = [last.map { Self.viewingSubtitlePrefs(for: $0) }, seriesSubtitlePrefsForCurrentItem,
+                       onlyForcedLines ? nil : settingsPrefs]
         for prefs in choices.compactMap({ $0 }) {
             if case .select(let track) = automaticSubtitlePick(prefs, among: candidates) { return track }
         }

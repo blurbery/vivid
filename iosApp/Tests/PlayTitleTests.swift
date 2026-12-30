@@ -42,6 +42,59 @@ final class PlayTitleTests: XCTestCase {
         XCTAssertEqual(none, [])
     }
 
+    /// Siri can pass on the whole request, not only the title in it.
+    func testAWholeRequestFindsItsTitle() async {
+        let library = makeLibrary(titles: titles + [
+            Row(contentId: "up", type: "movie", title: "Up", year: 2009),
+            Row(contentId: "in", type: "movie", title: "In", year: 2001),
+            Row(contentId: "amelie", type: "movie", title: "Amélie", year: 2001),
+            Row(contentId: "it", type: "movie", title: "It", year: 2017),
+            Row(contentId: "sam", type: "movie", title: "Play It Again, Sam", year: 1972),
+            Row(contentId: "wild", type: "movie", title: "Something Wild", year: 1986),
+            Row(contentId: "alien", type: "movie", title: "Alien", year: 1979),
+            Row(contentId: "see", type: "series", title: "See", year: 2019),
+            Row(contentId: "you", type: "series", title: "You", year: 2018),
+            Row(contentId: "movie-43", type: "movie", title: "Movie 43", year: 2013),
+        ])
+        for (words, ids) in [
+            ("Play Severance in Vivid", ["sev"]), ("play the movie Up on Vivid", ["up"]), ("Watch dune part two", ["dune-2"]),
+            ("Spiele Severance in Vivid", ["sev"]), ("Lire Amelie dans Vivid", ["amelie"]), ("Dune", ["dune-84", "dune-21"]),
+            ("Can you play Dune: Part Two for me", ["dune-2"]), ("Kannst du bitte Severance in Vivid abspielen?", ["sev"]),
+            ("Peux-tu lancer la série Severance sur Vivid, s’il te plaît ?", ["sev"]), ("Play the show You on Vivid please", ["you"]),
+            ("Play Severence in Vivid", ["sev"]), ("Play It", ["it"]), ("Can you play You in Vivid", ["you"]),
+            // Not "In", "Alien", "See" or Something Wild, which weren't asked for.
+            ("Speel Oppenheimer in Vivid", []), ("Play Alien Romulus in Vivid", []), ("play in Vivid", []),
+            ("Play Now You See Me in Vivid", []), ("Play See in Vivid", ["see"]),
+            ("play something", []), ("Play a movie in Vivid", []), ("", []), ("Play something, in Vivid", []),
+            ("Play Severance, in Vivid", ["sev"]),
+            // Of that kind, or nothing.
+            ("Play the series Alien in Vivid", []), ("Play the movie See", []), ("Play the show See", ["see"]),
+        ] {
+            let found = await library.titles(asked: words)
+            XCTAssertEqual(Set(found.compactMap { PlayTitleLibrary.Reference(id: $0.id)?.contentID }), Set(ids), words)
+        }
+        let nobody = await makeLibrary(target: { nil }).titles(asked: "Play Severance in Vivid")
+        XCTAssertEqual(nobody, [])
+    }
+
+    /// A question that began for one viewer isn't answered for the next.
+    func testAWholeRequestIsAnsweredForOneViewer() async {
+        let targets = Targets([Self.target("me"), Self.target("other"), Self.target("other"), Self.target("other")])
+        let found = await makeLibrary(target: { targets.next() }).titles(asked: "Play Heat in Vivid")
+        XCTAssertEqual(found, [])
+    }
+
+    /// Films of the same name don't crowd out the series, or the reverse.
+    func testAKindIsChosenBeforeTheLimit() async {
+        let films = (0..<60).map { Row(contentId: "film-\($0)", type: "Movie", title: "Heidi", year: 2020) }
+        let library = makeLibrary(titles: films + [Row(contentId: "show", type: "series", title: "Heidi", year: 1974)])
+        let series = await library.titles(asked: "Heidi", kind: .series)
+        XCTAssertEqual(series.compactMap { PlayTitleLibrary.Reference(id: $0.id)?.contentID }, ["show"])
+        let movies = await library.titles(asked: "Heidi", kind: .movie)
+        XCTAssertEqual(movies.count, PlayTitleLibrary.matchLimit)
+        XCTAssertFalse(movies.contains(where: \.isSeries))
+    }
+
     func testAnUntrustedViewerHasNoTitles() async throws {
         let id = await makeLibrary().titles(matching: "heat")[0].id
         let library = makeLibrary(target: { nil }, owner: { nil })

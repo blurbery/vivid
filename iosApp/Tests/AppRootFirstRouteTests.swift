@@ -17,6 +17,7 @@ private enum FirstRouteCall: Equatable {
     case firstLaunchSync
     case saveProviderSetup(Bool)
     case prepareColdLaunch
+    case showSavedProfiles
     case tokenRead(String)
     case addressCheck
     case inactiveServerRefresh
@@ -64,6 +65,11 @@ private final class FirstRouteWorld {
     // What is saved on the device.
     var providerSetupComplete = false
     var hasSavedAccounts = false
+    /// One of the saved profiles is the one in use.
+    var hasActiveAccount = false
+    /// Someone has removed a profile here before.
+    var hasRemovedProfiles = false
+    var restoredIsUnchosen = false
     var serverIDs: [String] = []
     var activeServerID: String?
     var hasToken = false
@@ -140,6 +146,8 @@ private final class FirstRouteWorld {
                 if !world.localRestoreFailures.isEmpty { throw world.localRestoreFailures.removeFirst() }
             },
             savedAccountsAreEmpty: { !world.hasSavedAccounts },
+            noSavedProfileIsActive: { !world.hasActiveAccount },
+            hasRemovedProfiles: { world.hasRemovedProfiles },
             registryIsEmpty: { world.serverIDs.isEmpty },
             registryHasActiveServer: { world.hasActiveServer },
             activeServerID: { world.activeServerID },
@@ -155,6 +163,9 @@ private final class FirstRouteWorld {
                 world.backgroundSyncStarted.fulfill()
             },
             prepareColdLaunch: { world.calls.append(.prepareColdLaunch) },
+            showSavedProfiles: { world.calls.append(.showSavedProfiles) },
+            restoredIsUnchosen: { world.restoredIsUnchosen },
+            setRestoredIsUnchosen: { world.restoredIsUnchosen = $0 },
             hasAccessTokenForActiveServer: { serverID in
                 world.calls.append(.tokenRead(serverID))
                 await world.duringTokenRead?(world)
@@ -245,9 +256,9 @@ final class AppRootFirstRouteTests: XCTestCase {
         await runCheck(model)
 
         #if os(tvOS)
-        // A new Apple TV goes straight to provider setup: it doesn't wait
-        // for iCloud and doesn't prepare the saved-profile selector.
-        let afterOpening: [FirstRouteCall] = [.resolved(.needsServerSetup), .prefetch(.needsServerSetup)]
+        // A new Apple TV asks iCloud first, then opens provider setup without
+        // preparing the saved-profile selector.
+        let afterOpening: [FirstRouteCall] = [.firstLaunchSync, .resolved(.needsServerSetup), .prefetch(.needsServerSetup)]
         #else
         let afterOpening: [FirstRouteCall] = [
             .firstLaunchSync, .prepareColdLaunch, .resolved(.needsServerSetup), .prefetch(.needsServerSetup),
@@ -282,6 +293,192 @@ final class AppRootFirstRouteTests: XCTestCase {
         ]))
         XCTAssertTrue(model.router.path.isEmpty)
         XCTAssertFalse(model.didCompleteProviderSetup)
+    }
+
+    func testNewAppleTVOpensTheProfilesICloudRestored() async throws {
+        let world = FirstRouteWorld()
+        world.duringFirstLaunchSync = { world in
+            world.hasSavedAccounts = true
+            world.serverIDs = ["server-a"]
+            world.activeServerID = "server-a"
+            world.hasToken = true
+        }
+        let model = try makeModel(world)
+        model.splashDidFinish()
+        await runCheck(model)
+
+        // From here it's an ordinary cold launch, except that Who's watching
+        // always asks: nobody has chosen the profile iCloud signed in.
+        XCTAssertEqual(model.router.authState, .authenticated)
+        XCTAssertTrue(model.didCompleteProviderSetup)
+        XCTAssertEqual(world.firstLaunchSyncLimit, .seconds(5))
+        XCTAssertEqual(world.calls, joined([.splashFinished], openingCalls, [
+            .firstLaunchSync, .saveProviderSetup(true), .prepareColdLaunch, .tokenRead("server-a"), .addressCheck,
+            .inactiveServerRefresh, .showSavedProfiles, .profileResolve, .resolved(.authenticated), .prefetch(.authenticated),
+            .firstContent(.authenticated),
+        ]))
+        await letBackgroundWorkRun()
+        XCTAssertTrue(world.backgroundSyncRouters.isEmpty)
+    }
+
+    /// Launch stopped after the profile was saved and before Who's watching:
+    /// the token couldn't be read, or Vivid was closed.
+    func testARestoredProfileIsAskedAboutUntilSomeoneChooses() async throws {
+        let world = FirstRouteWorld()
+        world.duringFirstLaunchSync = { world in
+            XCTAssertTrue(world.restoredIsUnchosen, "on disk before any profile is")
+            world.hasSavedAccounts = true
+            world.hasActiveAccount = true
+            world.serverIDs = ["server-a"]
+            world.activeServerID = "server-a"
+            world.hasToken = true
+        }
+        let first = try makeModel(world)
+        await runCheck(first)
+        for launch in 2...3 {
+            let next = try makeModel(world)
+            next.splashDidFinish()
+            await runCheck(next)
+            XCTAssertEqual(world.count(of: .firstLaunchSync), 1, "only the first launch waits")
+            XCTAssertEqual(world.count(of: .showSavedProfiles), launch)
+        }
+        world.restoredIsUnchosen = false
+        let chosen = try makeModel(world)
+        await runCheck(chosen)
+        XCTAssertEqual(world.count(of: .showSavedProfiles), 3)
+    }
+
+    /// Restore from iCloud was asked for on the set-up page, then left, or
+    /// Vivid was closed, once the profile had arrived.
+    func testAProfileFromARestoreThatWasLeftIsAskedAbout() async throws {
+        let world = FirstRouteWorld()
+        let model = try makeModel(world)
+        model.splashDidFinish()
+        await runCheck(model)
+        XCTAssertEqual(model.router.authState, .needsServerSetup)
+        XCTAssertFalse(world.restoredIsUnchosen)
+        model.beginCloudRestore()
+        XCTAssertTrue(model.showsCloudRestore)
+        XCTAssertTrue(world.restoredIsUnchosen, "on disk before any profile is")
+        world.hasSavedAccounts = true
+        world.hasActiveAccount = true
+        world.serverIDs = ["server-a"]
+        world.activeServerID = "server-a"
+        world.hasToken = true
+
+        let next = try makeModel(world)
+        next.splashDidFinish()
+        await runCheck(next)
+        XCTAssertEqual(world.count(of: .showSavedProfiles), 1)
+    }
+
+    /// Every restored profile needs signing in, or the restore stopped before
+    /// one was signed in: Who's watching asks, not server setup.
+    func testNewAppleTVWithProfilesThatCannotOpenThemselvesAsksWhoIsWatching() async throws {
+        for finishes in [true, false] {
+            let world = FirstRouteWorld()
+            world.firstLaunchSyncFinishes = finishes
+            world.duringFirstLaunchSync = { world in
+                world.hasSavedAccounts = true
+                world.serverIDs = ["server-a"]
+            }
+            let model = try makeModel(world)
+            model.splashDidFinish()
+            await runCheck(model)
+
+            XCTAssertEqual(model.router.authState, .needsLogin)
+            XCTAssertTrue(model.router.path.isEmpty)
+            XCTAssertTrue(model.didCompleteProviderSetup)
+            XCTAssertEqual(Array(world.calls.suffix(5)), [
+                .prepareColdLaunch, .showSavedProfiles, .resolved(.needsLogin), .prefetch(.needsLogin), .firstContent(.needsLogin),
+            ])
+        }
+    }
+
+    func testNewAppleTVWithASlowICloudShowsSetupAndStaysThere() async throws {
+        let world = FirstRouteWorld()
+        world.firstLaunchSyncFinishes = false
+        let model = try makeModel(world)
+        model.splashDidFinish()
+        await runCheck(model)
+        XCTAssertEqual(model.router.authState, .needsServerSetup)
+        let callsSoFar = world.calls
+        XCTAssertFalse(callsSoFar.contains(.saveProviderSetup(true)))
+        XCTAssertFalse(world.restoredIsUnchosen, "nothing arrived, so a sign-in here opens as usual")
+
+        // The profiles arrive late: the page that's up stays as it is.
+        world.hasSavedAccounts = true
+        world.serverIDs = ["server-a"]
+        await letBackgroundWorkRun()
+        await runCheck(model)
+        XCTAssertEqual(model.router.authState, .needsServerSetup)
+        XCTAssertTrue(model.router.path.isEmpty)
+        XCTAssertFalse(model.didCompleteProviderSetup)
+        XCTAssertEqual(world.calls, callsSoFar)
+
+        // The next launch opens them. By then the server list has picked a
+        // server by itself, though no profile on it is signed in.
+        world.activeServerID = "server-a"
+        let next = try makeModel(world)
+        next.splashDidFinish()
+        await runCheck(next)
+        XCTAssertEqual(next.router.authState, .needsLogin)
+        XCTAssertEqual(world.count(of: .firstLaunchSync), 2)
+        XCTAssertEqual(world.count(of: .showSavedProfiles), 1)
+    }
+
+    /// Removing every profile is a choice. Asking iCloud again would bring
+    /// back one whose removal hadn't reached it.
+    func testAnAppleTVWhoseProfilesWereAllRemovedNeverAsksICloudForThem() async throws {
+        // The flag from setup says so, and without it the removals do.
+        for (isSetUp, removedHere) in [(true, true), (true, false), (false, true)] {
+            let world = FirstRouteWorld()
+            world.providerSetupComplete = isSetUp
+            world.hasRemovedProfiles = removedHere
+            world.duringFirstLaunchSync = { world in
+                world.hasSavedAccounts = true
+                world.serverIDs = ["server-a"]
+            }
+            let model = try makeModel(world)
+            model.splashDidFinish()
+            await runCheck(model)
+            await letBackgroundWorkRun()
+            XCTAssertEqual(model.router.authState, .needsServerSetup)
+            XCTAssertEqual(world.count(of: .firstLaunchSync), 0)
+            XCTAssertEqual(world.count(of: .showSavedProfiles), 0)
+            XCTAssertTrue(world.backgroundSyncRouters.isEmpty)
+        }
+    }
+
+    /// Every profile signed out, or the one in use removed on another device.
+    func testASetUpAppleTVWithNobodySignedInGoesOnAsBefore() async throws {
+        let world = FirstRouteWorld()
+        world.providerSetupComplete = true
+        world.hasSavedAccounts = true
+        world.serverIDs = ["server-a"]
+        world.activeServerID = "server-a"
+        let model = try makeModel(world)
+        model.splashDidFinish()
+        await runCheck(model)
+        XCTAssertEqual(model.router.authState, .needsLogin)
+        XCTAssertEqual(world.count(of: .firstLaunchSync), 0)
+        XCTAssertEqual(world.count(of: .showSavedProfiles), 0)
+        await letBackgroundWorkRun()
+        XCTAssertEqual(world.backgroundSyncRouters.count, 1)
+    }
+
+    /// Leaving in the middle of a first sign-in: the server is saved and in
+    /// use, but no profile is, so launch goes back to sign-in at once.
+    func testAppleTVPartWayThroughItsFirstSignInDoesNotWaitForICloud() async throws {
+        let world = FirstRouteWorld()
+        world.serverIDs = ["server-a"]
+        world.activeServerID = "server-a"
+        let model = try makeModel(world)
+        model.splashDidFinish()
+        await runCheck(model)
+        XCTAssertEqual(model.router.authState, .needsLogin)
+        XCTAssertEqual(world.count(of: .firstLaunchSync), 0)
+        XCTAssertEqual(world.count(of: .showSavedProfiles), 0)
     }
 
     func testAppleTVPastProviderSetupWithNoServerPushesServerSetup() async throws {
@@ -742,6 +939,7 @@ final class AppRootFirstRouteTests: XCTestCase {
         world.serverIDs = ["server-a"]
         world.activeServerID = "server-a"
         world.hasSavedAccounts = true
+        world.hasActiveAccount = true
         world.hasToken = true
         #if os(tvOS)
         world.providerSetupComplete = true

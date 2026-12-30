@@ -123,7 +123,7 @@ Detail pages keep their credit, playback-readout and action rows at fixed baseli
 Long-pressing Play or Resume opens a native context menu: Start Over when there's something to resume, and Shuffle on a series page.
 This works on iPhone, iPad, the Duo and Apple TV.
 On iPhone and iPad the menu ends with the [playback queue](playback/README.md#playback-queue) controls when the title can be queued.
-Resume on a movie, episode, series or season page starts from the saved position without asking first.
+Resume on a movie, episode, series or season page starts without asking first, up to seven seconds before the saved position.
 On iPhone, the Duo and narrow iPad windows, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and More as 52-point circles over a hairline, in that order.
 The circles have no captions, as in the iPad hero (blurbery's decision, 24 December 2026); VoiceOver still reads each action's name, state and hint.
 The row is 14 points apart, centred and always on one line: in a narrow window the gaps close, to 4 points at the least, and the circles keep their size.
@@ -314,7 +314,7 @@ Both aims for an even mix by suggesting a movie and a series in random order for
 If only one type fits, the picker keeps suggesting that type.
 When a title fails the playback checks, another eligible title of the outstanding type gets priority before personal ranking.
 A series suggestion shows the season and episode number.
-Unless you are resuming an episode, Choose for me checks that earlier numbered seasons are complete.
+Unless you are resuming an episode or carrying on after the one finished last, Choose for me checks that earlier numbered seasons are complete.
 Play opens that episode, and the time limit applies to its selected file.
 When Both still needs a movie or series to complete a pair, Vivid looks beyond the current batch within the search limit before offering the other type.
 Studio and Network use the same supported brands and aliases as Studios & Networks.
@@ -632,6 +632,17 @@ A row the viewer has scrolled, or is still scrolling, stays where it is.
 Watched posters show a small translucent pill with a white circled tick in the top-right corner.
 A film's poster offers Mark as Watched or Mark as Unwatched in its hold menu, first on iPhone and iPad and after Favourites and Watchlist on Apple TV, where the menu opens on its first item; series don't, because one press would mark every episode.
 Silo can take a film off the Watchlist once it's watched, so a saved film's card asks a moment later and offers Add to Watchlist again if it has gone, without leaving the list on screen.
+On iPhone and iPad, removing a card from Continue Watching or marking a film or episode watched from a card shows a glass pill at the top with the title's name and Undo, for five seconds, or twenty with VoiceOver or Switch Control.
+Only the newest change offers Undo, and when Live's short message shows too, the later of the two sits under the other.
+Undo puts back the watched state, the resume place and a film Silo took off the Watchlist, unless the title has been played or marked again since.
+A film taken off the Watchlist by hand after the mark stays off.
+The offer goes when Who's watching opens or the title's season or series is marked.
+One that has failed stays through a mark on the season or series, so pressing it then can still take back its own episode's mark, and it stays if the server turns down a newer mark on the title itself.
+If the server doesn't take it, the pill says so and stays for 30 seconds to be tried again.
+Putting a film back on the Watchlist is tried three times by itself first, after the pill has gone, and the pill comes back if it still isn't there.
+The old place is read as the card's menu opens, or beside a mark chosen before that answers, and the mark never waits for it, so when Vivid can't be sure of the place there's no Undo.
+No server can refuse a change because the title has just been played, so a play on another device in the instant between Undo's read and its write can still be lost.
+Marking a whole series watched has no Undo, and neither has Apple TV.
 Episode cards and Continue Watching movies carry one status row along the bottom of the artwork, on iPhone, iPad and Apple TV, on Home and on the detail pages' episode cards.
 One pill in the artwork's bottom-right corner shows the minutes left, which is the full runtime before the title is started.
 Once the title is watched, the pill shows the same white circled tick on its own, with no minutes; a rewatch in progress shows its minutes left instead.
@@ -856,7 +867,7 @@ The short server label below each avatar is separate from that address.
 Account isolation is unchanged.
 
 Group footers say who a change affects and where it applies.
-For example, playback preferences apply to the named profile on this device, Language applies to every profile on the device and poster titles sync through iCloud for the named profile.
+For example, most playback preferences apply to the named profile on this device, Language applies to every profile on the device, and poster titles, Hide Episode Spoilers and its options sync through iCloud for the named profile.
 Server addresses are shared through iCloud by all profiles on that server.
 When Vivid connects directly to Simkl or Trakt, the footer explains that each device needs its own sign-in.
 For a [tracker Silo manages](server-connections.md#trackers-a-silo-server-syncs-itself), it explains that the connection applies to every app using the profile and that disconnecting keeps the history and lists.
@@ -901,7 +912,8 @@ With two or more failed downloads, Needs Attention offers Retry All where In Pro
 Retry All does what each row's own Retry does, once each, so the queue starts them oldest first, a few at a time, under Download over Wi-Fi Only and each series' storage limit.
 
 Download settings stay on the device.
-Settings > Downloads starts with Download over Wi-Fi Only.
+Settings > Downloads starts with Download over Wi-Fi Only, whose footer says it also waits on a Personal Hotspot and on Wi-Fi in Low Data Mode.
+On Emby and Jellyfin, the Monitor Series sheet also offers Quality when the server can make smaller copies.
 New Series Downloads sets the defaults for future series, including Delete Watched Episodes and Storage Limit.
 Emby and Jellyfin also offer Episodes to Keep.
 Under Clean-Up, Keep Watched Downloads controls whether the Downloads tab suggests removing finished items.
@@ -969,13 +981,14 @@ Volume stays disabled while Play Theme Music is off (see [Detail pages and valid
 
 Episodes has Auto-Play Next Episode, the Still Watching menu (Off, 3, 5 or 8 episodes), the Show Next Up menu, Auto-Skip Intros, Auto-Skip Recaps, Auto-Skip Credits, the [Hide Episode Spoilers](playback/README.md) menu (Off, Later Episodes or All Unwatched), What to Hide (Images and Descriptions, Images Only or Descriptions Only), Hide Episode Titles Too and Hide on Home Too.
 The line under Hide Episode Spoilers says what the current choice covers.
+The footer under the group says that Hide Episode Spoilers and its options sync through iCloud, as the other rows don't.
 What to Hide and Hide Episode Titles Too dim while it is off, and Hide on Home Too dims unless it is All Unwatched.
 Skip Times contains Intro & Credit Skipper, which looks up times on TheIntroDB and IntroDB.
 Turning it off leaves the server’s markers in use.
 The switch applies to the current profile on this iPhone or iPad and to every profile on this Apple TV.
 
 On iPhone and iPad, Reset Playback Settings asks for confirmation and names the profile whose playback and subtitle settings will reset.
-It lists the player’s Audio Delay, Subtitle Delay, Speed and Fit; Speed includes the speeds remembered for series.
+It lists the player’s Audio Delay, Subtitle Delay, Speed and Fit; Speed includes the speeds remembered for series, which reset on the profile's other devices too, as do the spoiler options.
 In builds with the direct engine it also warns that the reset restores Direct Connections for every profile on the device, even when the current server hides the switch.
 Cancelling leaves the settings alone.
 
@@ -1063,11 +1076,11 @@ Saved profile order, Home sections, the Library row's order, the Tab Bar switche
 On Emby and Jellyfin, Vivid's own watchlist (title IDs with dated additions and removals) travels the same way for the matching server user.
 On Silo, the top menu, card captions and sizes, library page state and the other interface preferences belong to Vivid: they are never read from or saved to the Silo server, so a menu or card size saved in Silo's own apps doesn't change Vivid, and Vivid's choices don't change those apps.
 Other synced values are saved on the server; if it permanently rejects one, the device keeps the server's value instead of sending it again on every launch.
-Playback and subtitle settings remain device-specific, as do downloaded media and metadata caches.
+[Series choices and the spoiler options](server-connections.md#playback-choices-that-sync) sync too; other playback and subtitle settings remain device-specific, as do downloaded media and metadata caches.
 
 Fresh iPhone/iPad installs attempt the initial vault fetch and fall through to manual setup if restoration fails or takes longer than about five seconds (a session restore that has already started by then is allowed to finish first); a late restore never moves the person off setup (see [Saved accounts](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad)).
-A fresh Apple TV opens server choices immediately, with optional iCloud restoration and Back/Try Again controls.
-One saved profile opens directly when its session is valid and no PIN is required; multiple profiles retain the saved selector order.
+An Apple TV that has never been set up makes the same five-second check, then opens the server choices when nothing was found, with optional iCloud restoration and Back/Try Again controls.
+One saved profile opens directly when its session is valid and no PIN is required, except on a new Apple TV that got it from iCloud, where Who's watching asks until someone has chosen it; multiple profiles retain the saved selector order.
 Server-backed preferences reconcile after the matching session is restored.
 Changes sync after local edits and on foreground entry; delivery depends on iCloud and server availability.
 Home metadata is stored on disk per server/profile, with up to 20 items per row and 10 spotlight candidates.
@@ -1076,7 +1089,8 @@ Hiding a Home row removes its row-cache entry, while that section remains eligib
 
 Apple TV Top Shelf shows Continue Watching and Next Up for the current native user’s active saved profile, however many saved profiles or Silo viewing profiles exist.
 It is a full-screen carousel of backgrounds, each with its title, the server's summary when it has one and the time left for a title already started, and falls back to rows of posters when no title has a background.
-The saved profile must be signed in with no PIN, Vivid must still remember the viewing profile (the profile launch behaviour, which only a choice saved by an earlier version can set, doesn't ask on every launch and its time-away lock hasn't expired), and on Silo the viewing profile must have no PIN.
+The saved profile must be signed in with no PIN, Vivid must still remember the viewing profile (the profile launch behaviour, which only a choice saved by an earlier version can set, doesn't ask on every launch and its time-away lock hasn't expired), no profile choice may be pending, and on Silo the viewing profile must have no PIN.
+A profile iCloud brought to a new Apple TV counts as pending until someone chooses it in Who's watching.
 Anything else shows static Vivid artwork, including a Silo account whose profile list Vivid has not saved yet; the list is saved whenever the app reads it, which every signed-in launch does.
 See [server connections](server-connections.md) for the full rule.
 Silo uses its existing Home endpoint; Emby and Jellyfin fetch their own native resume and Next Up rows.
@@ -1181,6 +1195,14 @@ On iPhone and iPad, Vivid remembers a press of Play while episodes load and disa
 A remembered press only starts the episode it was for.
 If the season list or the chosen season's episodes can't be read, “Couldn’t load episodes. Try again” takes the place of the episode cards, like the Trailers row's retry, and Play works again once they load.
 A season you pick stays picked when it fails, episodes already on screen stay when a refresh fails, and a season with nothing in it still says “No episodes available”.
+When nothing is in progress, a series page's Play offers the episode after the one finished last, watched before or not.
+A page that looks like plain progress names its episode straight away, and dates that come later and say otherwise count from the next visit.
+It needs clear dates from the server: without them, after several episodes were marked at once, after a jump back to an earlier episode while others are unwatched, or when the next episode is missing or hasn't aired, it offers the first unwatched episode.
+The seasons and episodes never wait for those dates.
+Only for a rewatch or a skipped episode, Play can wait up to two seconds to name its episode, and a press meanwhile plays the one it settles on.
+The page opens on that episode's season when the dates arrive before the season list and that season's episodes aren't slow; otherwise the list stays on the season it opened on.
+Request alerts, Siri, Choose for me, a collection's Play and Play/Pause on an Apple TV poster choose the same way, but Choose for me leaves out a series being watched again.
+They read the dates at the press, so when those arrive too late for an open page, the page can name another episode until its next visit.
 On a series page, once the episode on Play finishes, Play moves to the one after the last finished episode, including after autoplay and into the next season, rather than back to an earlier unwatched one.
 After a shuffle it moves to the one after its own episode, and choosing another episode or season yourself always wins, so the page stays on it when it reloads after playback.
 A page opened from Continue Watching stays on that episode's season in the same way.
@@ -1302,6 +1324,8 @@ Siri, Spotlight and the Shortcuts app offer three App Shortcuts: Resume Watching
 Search opens Search with the words in the field, as Apple TV's Siri search does.
 On iPhone and iPad it closes an open item's details first, and while the player is open on screen it waits until the player closes; a video playing on in the Picture in Picture window doesn't hold it up.
 The phrases are a published contract: add new ones rather than rewording these.
+Asking Siri itself to play a title by name ("Play Severance in Vivid") needs iOS 27.3 or later on a device with Apple Intelligence, because Siri passes a request for a film or series only to apps with Apple's video schemas (`SiriVideoIntents.swift`) and otherwise opens Music or the Apple TV app.
+On earlier versions, use Play a Title from Shortcuts or Spotlight.
 
 Resume Watching is also a control on iPhone and iPad, a button people can add to Control Centre, the Lock Screen or the Action button (`iosApp/DownloadsActivity/ResumeControl.swift`).
 It has the App Shortcut's name and `play.circle` symbol, and never shows what would play.
@@ -1470,7 +1494,7 @@ Reports leave the device only when someone chooses to send them.
 | MetricKit | iPhone, iPad | Crashes, hangs, CPU and disk-write exceptions and slow launches, with call stacks. tvOS has no MetricKit. |
 | Crash capture | iPhone, iPad, Apple TV | The crash signal, and the name and redacted reason of an uncaught Objective-C exception, read on the next launch. The handler only writes four bytes and restores the previous handler, so Apple's crash reports and MetricKit still see the original crash. |
 | Exit marker | iPhone, iPad, Apple TV | The app ending while in the foreground without a crash signal: a system kill after a freeze or on low memory, or an unknown cause. |
-| Freeze watchdog | iPhone, iPad, Apple TV | The main thread not answering for 1 second, or 2 seconds while the app is still opening. |
+| Freeze watchdog | iPhone, iPad, Apple TV | The main thread not answering for 1 second, or 2 seconds while the app is still opening, and [where it was stuck](#where-the-app-froze). |
 | Playback failures | iPhone, iPad, Apple TV | Playback that ends in failure, with the failure reason, play method, server type and the position rounded to the minute. |
 | App errors | iPhone, iPad, Apple TV | Essential-tier error log lines that point at the app, such as unreadable server responses. |
 | Download failures | iPhone, iPad | A download that failed for good: the stage (registration, preparing, transfer, saving or the server's own preparation), server type, HTTP status or `URLError` code, an error token, the quality preset, whether it was part of a season or series download, and how many retries it used. No titles, item or download IDs, file names or error text. |
@@ -1526,6 +1550,7 @@ It adds the MetricKit crash details and stack to that report, marks it as a cras
 The extra MetricKit ID used to recognise a replay and the flag marking a converted stack stay on the device.
 Earlier builds kept the exit marker's ID and recording time without the extra MetricKit ID or payload end time.
 For those converted crashes, Vivid matches the process ID, build, stack and crash details to recognise a replay.
+A freeze's own stack is kept in a separate field, so it doesn't count as that report's call stack and doesn't stop the merge.
 Freeze tracking stops in the background. tvOS has no `sigaltstack`, so a main-thread stack overflow there appears as an unexpected exit.
 
 Reports have plain-English titles such as “Crashed during playback: invalid memory access”, “Froze while browsing”, “Server rejected a settings change” or “Couldn't start a download”, with the technical code (for example `SIGSEGV`, `HTTP 422 · PUT /api/v2/settings/values/{id}` or `transfer · URLError -3003`) underneath.
@@ -1536,6 +1561,7 @@ Similar reports are grouped into one row.
 App errors, playback failures, download failures and watchdog freezes often repeat on every launch, and a season download can fail episode by episode.
 A repeat of the same issue from the same source within 24 hours of the first report is counted on that report rather than added as a new one, so the list shows “happened 12 times” instead of 12 rows.
 Each report keeps the details and recent events from its first occurrence, plus how many times it happened and when it last happened.
+A repeat that froze somewhere new adds its stack too, up to three stacks that differ on one report.
 A repeat after 24 hours starts a new report.
 The 24-hour repeat count doesn't apply to crashes, unexpected exits or MetricKit reports.
 On Apple TV the QR summary's count includes these repeats.
@@ -1556,6 +1582,55 @@ Apple TV has the same list and report pages and the same sent tracking.
 Send to Vivid opens a page listing what will be sent, with Send first; Show QR Code is the fallback, a `mailto:` summary of each problem: issue ID, title, code, count and date, a line of facts (what was happening, memory use and likely cause), then as many of the app events that led up to it as fit.
 It stays under 1.8 KB so it scans easily, so the full report is still on the Apple TV.
 Delete All Reports is on both platforms.
+
+### Where the app froze
+
+A freeze report's `freezes` field says where the main thread was.
+On Apple TV, which has no MetricKit, it's the only stack a freeze leaves.
+It takes no part in the report's group, issue ID, repeat count or sent state.
+
+The watchdog checks every half second.
+While the main thread isn't answering it takes a sample at each check, up to four, which normally covers about the first two seconds of a freeze.
+Samples from a freeze too short to report are dropped.
+Each sample reads the main thread's registers in one kernel call, then follows the chain of frame pointers up its stack.
+
+- The main thread is stopped only inside that call, which always restarts it before returning.
+  Running any code of Vivid's while it's stopped could leave the app frozen for good, if the thread held the memory allocator's or dyld's lock.
+- Every stack read goes through the kernel, so a bad address is an error rather than a crash.
+- The stack can change while it's read, so a sample of a busy thread can hold a wrong or missing frame.
+- Taking a sample allocates nothing and looks nothing up.
+  Addresses are matched to images on another queue, once the freeze is over or the exit marker is written.
+
+If a freeze reaches 2 seconds, the exit marker is written first, as before, and the samples so far are added to it a moment later.
+If the system then ends the app, the unexpected exit or crash report carries the samples that reached the marker, with no `durationMs`.
+The marker keeps only the length of the freeze when the app ends before they're added, when no sample could be taken, or when the lookup needs a lock the frozen main thread holds.
+
+Each entry in `freezes` has the build it came from, `images` with the UUID of each image named, a `signature` that tells different places apart, and `samples`:
+
+| Field | Meaning |
+| --- | --- |
+| `afterMs` | How long the watchdog had been waiting for an answer when the sample was taken. The freeze can have started about half a second earlier. |
+| `count` | How many samples in a row were identical. A high count suggests it was stuck in one place; samples that differ suggest it was still working. |
+| `frames` | Innermost first, as `Vivid +0x1a2b3c +0x1f00`: an image, then the offset of each neighbouring frame in it. The first offset is where the thread was and the rest are return addresses. |
+| `linkRegister` | The caller of the first frame when that frame is a system call, which has no frame record of its own. Otherwise it's usually out of date. |
+
+A stack of more than 120 frames keeps the inner 80, the outer 40 and up to 40 of Vivid's own frames in between, and says how many it left out.
+At most 1,024 frames are read, and a sample that stops there ends with `(more frames not read)`.
+Only image names, image UUIDs and offsets are kept, never addresses, symbol names or anything else read from the stack.
+
+The app's own image is `Vivid` on iPhone and iPad and `VividTV` on Apple TV.
+To read one of its frames, find the archive for the entry's `build`, check that its dSYM's UUID matches `images`, then give `atos` the offsets:
+
+```sh
+# Apple TV; use Vivid in place of VividTV for iPhone and iPad.
+dwarfdump --uuid VividTV.app.dSYM
+atos -o VividTV.app.dSYM/Contents/Resources/DWARF/VividTV -arch arm64 -offset 0x1a2b3c 0x1f00
+```
+
+A debug build's code is in `Vivid.debug.dylib` or `VividTV.debug.dylib` inside the app, which `atos` can read directly.
+
+A return address points just after the call, so the line shown can be the next one.
+System frames need the device support files for that exact OS version, which Xcode copies from a device running it; the image names alone often show enough.
 
 ### Latest playback
 
@@ -1721,6 +1796,7 @@ A build without the engine writes no trail line and no context value either, so 
 The relay accepts the record without change, because it sits inside sections the relay doesn't inspect.
 
 Debug builds accept `-healthHangTest` and `-healthCrashTest` to block the main thread or crash shortly after launch; launch without a debugger so the monitor is active.
+The blocked main thread also gives a freeze report with a known stack, which is a quick way to check `freezes`.
 MetricKit payloads only arrive on devices, or through Xcode's Simulate MetricKit Payloads.
 
 ## Responsive layout validation

@@ -142,13 +142,15 @@ final class DetailSubtitlePreviewTests: XCTestCase {
 
     /// Arabic with an English backup, on an English film with only English
     /// subtitles: the row promises the English track. With Language set to
-    /// None, the backup does nothing.
+    /// None, the backup does nothing and only forced lines show.
     func testBackupLanguageShowsWhenTheMainLanguageIsMissing() throws {
         let settings = PlayerSettings.shared
         settings.preferredSubtitleLanguage = "ar"
         settings.preferredSubtitleBackupLanguage = "en"
         XCTAssertEqual(label(try film()), "Auto: English")
         settings.preferredSubtitleLanguage = PlaybackPrefSentinel.none
+        XCTAssertEqual(label(try film()), "Auto: English (Forced)")
+        settings.showForcedSubtitles = false
         XCTAssertEqual(label(try film()), "Auto: Off")
     }
 
@@ -176,7 +178,8 @@ final class DetailSubtitlePreviewTests: XCTestCase {
         settings.preferredSubtitleMode = SubtitleMode.always.rawValue
         XCTAssertEqual(label(try film()), "English")
         settings.preferredSubtitleMode = SubtitleMode.auto.rawValue
-        XCTAssertEqual(label(try film()), "Auto: Off")
+        XCTAssertEqual(label(try film()), "Auto: English (Forced)")
+        XCTAssertEqual(label(try film(), audio: 1), "Auto: Off", "Nothing forced in the audio's language")
     }
 
     /// Use Device Settings on Automatic follows the device's language, as

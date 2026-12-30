@@ -15,6 +15,9 @@ struct VividApp: App {
         PosterImageCache.install()
         LaunchTimeline.recordProcessStart()
         AppHealthMonitor.install()
+        // From here on a changed choice is dated as it's made, whether or not
+        // iCloud is there.
+        Task { @MainActor in ChoicesCloudSync.shared.start() }
     }
 
     var body: some Scene {

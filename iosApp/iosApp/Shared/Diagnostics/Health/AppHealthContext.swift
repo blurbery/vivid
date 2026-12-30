@@ -95,6 +95,10 @@ struct AppHealthExitMarker: Codable, Equatable {
     /// Set while the watchdog sees the main thread stalled, so an exit during
     /// a long hang reads as a likely watchdog kill.
     var hangInProgressMs: Int?
+    /// Where the main thread was in that hang. Added a moment after
+    /// `hangInProgressMs`, and optional so markers saved before it existed
+    /// still load.
+    var freeze: AppHealthFreeze?
 
     enum Verdict: Equatable {
         case none
@@ -140,6 +144,7 @@ struct AppHealthExitMarker: Codable, Equatable {
             details: details,
             context: context.attributes,
             recentEvents: recentEvents,
+            freezes: freeze.map { [$0] },
             fingerprintSeed: "\(build)|\(armedAt.timeIntervalSince1970)"
         )
     }
@@ -178,6 +183,7 @@ struct AppHealthExitMarker: Codable, Equatable {
             details: details,
             context: (marker?.context ?? backgroundContext?.context)?.attributes,
             recentEvents: recentEvents,
+            freezes: (marker?.freeze).map { [$0] },
             fingerprintSeed: "crash|\(detectedAt.timeIntervalSince1970)"
         )
     }

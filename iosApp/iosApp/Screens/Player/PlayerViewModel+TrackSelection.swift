@@ -269,15 +269,19 @@ extension PlayerViewModel {
             // A replay only borrowed it; the viewer's own selection returns.
             endReplaySubtitles(restoringSelection: true, reason: "file_failed")
         } else if selectedSubtitleId == trackID {
+            // Nobody asked for forced lines Auto shows with no language chosen.
+            let wasAskedFor = !showsOnlyForcedLines
             selectedSubtitleId = nil
             if localExternalSubtitlePick?.trackID == trackID { localExternalSubtitlePick = nil }
             if pendingSidecarSubtitleTrackId == trackID { pendingSidecarSubtitleTrackId = nil }
-            showNotice(
-                title: String(localized: "Couldn't show subtitles"),
-                message: String(localized: "The server didn't add this subtitle this time, so subtitles are off. Choose it again to retry."),
-                tone: .warning,
-                duration: 6
-            )
+            if wasAskedFor {
+                showNotice(
+                    title: String(localized: "Couldn't show subtitles"),
+                    message: String(localized: "The server didn't add this subtitle this time, so subtitles are off. Choose it again to retry."),
+                    tone: .warning,
+                    duration: 6
+                )
+            }
         }
         adoptVividInventory()
     }

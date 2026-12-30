@@ -15,6 +15,7 @@ extension DownloadScreens {
         @State private var deletesWatched = DownloadSettings.shared.monitoringDeletesWatchedByDefault
         @State private var limitGB = DownloadSettings.shared.monitoringLimitGBByDefault
         @State private var keepUnwatched = DownloadSettings.shared.monitoringKeepUnwatchedByDefault
+        @State private var quality = DownloadFormat.original.rawValue
         @State private var isSaving = false
         @State private var saveError: String?
         @Environment(\.dismiss) private var dismiss
@@ -32,6 +33,13 @@ extension DownloadScreens {
                             Picker("Episodes", selection: $keepUnwatched) {
                                 ForEach(keepChoices, id: \.self) { count in
                                     Text("Next \(count) Unwatched").tag(count)
+                                }
+                            }
+                            if offersQuality {
+                                Picker("Quality", selection: $quality) {
+                                    ForEach(qualityChoices, id: \.self) { format in
+                                        Text(verbatim: manager.qualityTitle(for: format)).tag(format.rawValue)
+                                    }
                                 }
                             }
                         } else {
@@ -99,6 +107,18 @@ extension DownloadScreens {
         /// Emby and Jellyfin keep a number of unwatched episodes.
         private var keepsUnwatched: Bool { manager.monitorsOnDevice }
 
+        /// Silo's subscriptions run on its server and have no quality.
+        private var offersQuality: Bool { keepsUnwatched && qualityChoices.count > 1 }
+
+        /// What the server offers, and the rule's own quality when it doesn't
+        /// any more. The rule waits for that one until the person picks
+        /// another here, Original included.
+        private var qualityChoices: [DownloadFormat] {
+            let offered = DownloadScreens.qualities(forVersionHeight: nil)
+            let chosen = Set([existing?.quality, quality].compactMap { $0.flatMap(DownloadFormat.init(rawValue:)) })
+            return offered + DownloadFormat.allCases.filter { chosen.contains($0) && !offered.contains($0) }
+        }
+
         private var keepChoices: [Int] {
             DownloadEngine.DeviceMonitoring.keepChoices(including: keepUnwatched)
         }
@@ -138,6 +158,7 @@ extension DownloadScreens {
             deletesWatched = existing.deleteWatched
             limitGB = Int(existing.maxStorageBytes / Self.bytesPerGB)
             if let keep = existing.keepUnwatched { keepUnwatched = keep }
+            if let saved = existing.quality { quality = saved }
         }
 
         private func save() {
@@ -146,6 +167,9 @@ extension DownloadScreens {
             let rule = keepsUnwatched ? MonitoringRule.nextUnwatched : rule
             let numbers = rule == .chosenSeasons ? chosenSeasons.sorted() : nil
             let keep = keepsUnwatched ? keepUnwatched : nil
+            // Kept when the server has stopped offering it since: the rule
+            // then waits for it rather than downloading Original.
+            let chosenQuality = keepsUnwatched ? quality : nil
             let subscription = existing
             Task { @MainActor in
                 do {
@@ -157,7 +181,8 @@ extension DownloadScreens {
                             deleteWatched: deletesWatched,
                             maxStorageBytes: bytes,
                             active: true,
-                            keepUnwatched: keep
+                            keepUnwatched: keep,
+                            quality: chosenQuality
                         )
                     } else {
                         try await manager.startMonitoring(
@@ -167,7 +192,8 @@ extension DownloadScreens {
                             seasonNumbers: numbers,
                             deleteWatched: deletesWatched,
                             maxStorageBytes: bytes,
-                            keepUnwatched: keep
+                            keepUnwatched: keep,
+                            quality: chosenQuality
                         )
                     }
                     dismiss()

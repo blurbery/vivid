@@ -196,6 +196,20 @@ final class SiloHistoryPullTests: XCTestCase {
         }
     }
 
+    /// Nothing went wrong, but nothing was read either, so a place the server
+    /// has since an outage is still to be asked for.
+    func testAHistorySiloCantGiveNowIsNotTakenForOneRead() async throws {
+        SiloHistoryStub.reset(rows: 3)
+        SiloHistoryStub.setAvailable(false)
+        let manager = try await open(a)
+        var isRead = try await manager.pullSiloSnapshot(auth, http: http, tokens: tokens)
+        XCTAssertFalse(isRead)
+        SiloHistoryStub.setAvailable(true)
+        isRead = try await manager.pullSiloSnapshot(auth, http: http, tokens: tokens)
+        XCTAssertTrue(isRead)
+        try await assertWhole(manager)
+    }
+
     /// Saving every page wrote every earlier row again each time.
     func testPagesAreNotSavedOneByOne() async throws {
         SiloHistoryStub.reset(rows: 60)
@@ -610,6 +624,7 @@ private final class SiloHistoryStub: URLProtocol {
         var snapshots: [String: String] = [:]
         var pages: [Int] = []
         var capabilityStatus = 200
+        var isAvailable = true
         var hook: (@MainActor @Sendable (Int) async -> Answer)?
     }
 
@@ -621,6 +636,7 @@ private final class SiloHistoryStub: URLProtocol {
     static var pages: [Int] { server.withLock { $0.pages } }
     static var snapshots: Int { server.withLock { $0.snapshots.count } }
     static func setCapabilityStatus(_ status: Int) { server.withLock { $0.capabilityStatus = status } }
+    static func setAvailable(_ available: Bool) { server.withLock { $0.isAvailable = available } }
     static func forgetPages() { server.withLock { $0.pages = [] } }
 
     /// Runs on the main actor before a page is answered, while the pull waits.
@@ -660,7 +676,7 @@ private final class SiloHistoryStub: URLProtocol {
         case "/api/v2/account/me":
             reply(200, ["id": "1", "username": "u", "email": "u@example.invalid", "role": "user", "download_allowed": true])
         case "/api/v2/sync/progress/capabilities":
-            reply(Self.server.withLock { $0.capabilityStatus }, ["state": "available", "allowed": true, "mode": "full_replace", "incremental": false,
+            reply(Self.server.withLock { $0.capabilityStatus }, ["state": Self.server.withLock { $0.isAvailable } ? "available" : "unavailable", "allowed": true, "mode": "full_replace", "incremental": false,
                         "installation_id": "inst", "generation": "gen"])
         case "/api/v2/sync/progress/snapshots":
             guard let id = Self.requestID(of: request) else { return reply(400, [:]) }

@@ -10,8 +10,9 @@ import Foundation
 /// does, so the title waits behind sign-in, Who's watching and the locks, and
 /// plays only for the profile it was asked of.
 ///
-/// Apple's own video schema (`AppSchema.VideoIntent.playContent`) needs the
-/// 27.3 SDK. This is an ordinary intent, which works from iOS 18. Its name,
+/// Siri itself doesn't bring "Play …" to an ordinary intent like this one: it
+/// looks for Apple's video schema, which `PlayVideoContentIntent` has from iOS
+/// 27.3. This is for the Shortcuts app and Spotlight, from iOS 18. Its name,
 /// the entity's IDs and the phrase are kept in people's shortcuts: don't
 /// change them.
 struct PlayTitleIntent: AppIntent {
@@ -29,13 +30,20 @@ struct PlayTitleIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        try await Self.play(target.id)
+        return .result()
+    }
+
+    /// Hands the app the link that plays a title, for this and for Siri's own
+    /// video request (`PlayVideoContentIntent`).
+    @MainActor
+    static func play(_ id: String) async throws {
         // The profile is checked again here, where nothing can come between
         // that and the link, which the app then keeps for the same profile.
-        guard let url = await PlayTitleLibrary.shared.link(forEntity: target.id),
-              PlayTitleLibrary.Reference(id: target.id)?.domain == PlayTitleLibrary.currentOwner()
+        guard let url = await PlayTitleLibrary.shared.link(forEntity: id),
+              PlayTitleLibrary.Reference(id: id)?.domain == PlayTitleLibrary.currentOwner()
         else { throw PlayTitleError.notInLibrary }
         IntentDeepLink.deliver(url)
-        return .result()
     }
 }
 

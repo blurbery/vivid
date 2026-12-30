@@ -421,6 +421,31 @@ final class DeviceMonitoringTests: XCTestCase {
         XCTAssertEqual(roundTrip, device)
     }
 
+    // MARK: Quality
+
+    func testARuleAsksForItsQualityAndNeverForALargerOne() throws {
+        let offered = DownloadFormat.allCases.map(\.rawValue)
+        func made(_ quality: String?) -> MonitoredSeries {
+            Monitoring.makeRule(seriesId: "show", seriesTitle: "Show", keepUnwatched: 3, deleteWatched: false,
+                                maxStorageBytes: 0, quality: quality)
+        }
+        XCTAssertEqual(Monitoring.quality(of: rule(), offered: offered), "original", "rules from before keep Original")
+        XCTAssertEqual(Monitoring.quality(of: rule(), offered: ["original"]), "original")
+        XCTAssertEqual(Monitoring.quality(of: made("5mbps"), offered: offered), "5mbps")
+        XCTAssertNil(Monitoring.quality(of: made("5mbps"), offered: ["original"]),
+                     "it waits while the server won't make smaller copies")
+
+        // Original is saved as it was before the choice.
+        XCTAssertNil(made("original").quality)
+        let smaller = made("5mbps")
+        var changed = smaller
+        XCTAssertEqual(changed, smaller)
+        changed.quality = "2mbps"
+        XCTAssertNotEqual(changed, smaller, "a changed rule stops the pass that runs the old one")
+        let saved = try JSONDecoder().decode(MonitoredSeries.self, from: JSONEncoder().encode(made("5mbps")))
+        XCTAssertEqual(saved.quality, "5mbps")
+    }
+
     // MARK: Preferences
 
     func testTheDefaultCountIsThreeAndStaysWithItsProfile() throws {

@@ -37,7 +37,7 @@ enum LiveToast {
         #if os(tvOS)
         let top = window.bounds.height - 70 - size.height
         #else
-        let top = max(62, window.safeAreaInsets.top + 8)
+        let top = top(in: window, below: CardUndo.bottom(in: window))
         #endif
         view.frame = CGRect(x: ((window.bounds.width - size.width) / 2).rounded(), y: top, width: size.width, height: size.height)
         view.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
@@ -68,7 +68,20 @@ enum LiveToast {
         }
     }
 
-    private static var keyWindow: UIWindow? {
+    #if os(iOS)
+    /// The place for a note, under the other one when that's already there:
+    /// this message and a card's Undo share it.
+    static func top(in window: UIWindow, below other: CGFloat?) -> CGFloat {
+        other.map { $0 + 8 } ?? max(62, window.safeAreaInsets.top + 8)
+    }
+
+    static func bottom(in window: UIWindow) -> CGFloat? {
+        guard let showing, showing.window === window else { return nil }
+        return showing.center.y + showing.bounds.height / 2
+    }
+    #endif
+
+    static var keyWindow: UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let active = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         return active?.windows.first(where: \.isKeyWindow) ?? active?.windows.first

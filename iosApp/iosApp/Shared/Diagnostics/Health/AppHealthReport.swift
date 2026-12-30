@@ -83,6 +83,9 @@ struct AppHealthReport: Codable, Equatable, Identifiable {
     /// The payload folded into an exit marker. The marker keeps its own
     /// ID for the report list and sent state.
     let metricKitID: String?
+    /// Where the main thread was during a freeze, and during repeats that
+    /// froze somewhere else. Nil in reports from earlier builds.
+    let freezes: [AppHealthFreeze]?
 
     var occurrenceCount: Int { max(occurrences ?? 1, 1) }
     /// When this problem last happened: the latest repeat, or when it was
@@ -104,6 +107,7 @@ struct AppHealthReport: Codable, Equatable, Identifiable {
         context: [String: DiagnosticsJSONValue]? = nil,
         callStackTree: DiagnosticsJSONValue? = nil,
         recentEvents: [String]? = nil,
+        freezes: [AppHealthFreeze]? = nil,
         fingerprintSeed: String
     ) {
         // The seed identifies the underlying event, so a payload MetricKit
@@ -126,7 +130,8 @@ struct AppHealthReport: Codable, Equatable, Identifiable {
             callStackTree: callStackTree,
             recentEvents: recentEvents?.isEmpty == true ? nil : recentEvents,
             occurrences: nil,
-            lastSeenAt: nil
+            lastSeenAt: nil,
+            freezes: freezes
         )
     }
 }
@@ -148,7 +153,8 @@ extension AppHealthReport {
             recentEvents: recentEvents,
             occurrences: occurrences,
             lastSeenAt: lastSeenAt,
-            metricKitID: other.id
+            metricKitID: other.id,
+            freezes: freezes
         )
     }
 
@@ -205,7 +211,8 @@ extension AppHealthReport {
             occurrences: occurrences,
             lastSeenAt: lastSeenAt,
             flattenedFromNestedStack: flattenedFromNestedStack,
-            metricKitID: metricKitID
+            metricKitID: metricKitID,
+            freezes: freezes
         )
     }
 
@@ -225,7 +232,8 @@ extension AppHealthReport {
             occurrences: occurrences,
             lastSeenAt: lastSeenAt,
             flattenedFromNestedStack: flattenedFromNestedStack,
-            metricKitID: metricKitID
+            metricKitID: metricKitID,
+            freezes: freezes
         )
     }
 
@@ -241,8 +249,9 @@ extension AppHealthReport {
         flattenedFromNestedStack == true && source == .metricKit && id == earlierBuildID
     }
 
-    /// This report counted once more, keeping its first details and events.
-    func repeated(at date: Date) -> AppHealthReport {
+    /// This report counted once more, keeping its first details and events,
+    /// and where the repeat froze if that was somewhere new.
+    func repeated(by repeatReport: AppHealthReport) -> AppHealthReport {
         AppHealthReport(
             id: id,
             kind: kind,
@@ -254,9 +263,10 @@ extension AppHealthReport {
             callStackTree: callStackTree,
             recentEvents: recentEvents,
             occurrences: occurrenceCount + 1,
-            lastSeenAt: max(date, lastSeenAt ?? recordedAt),
+            lastSeenAt: max(repeatReport.recordedAt, lastSeenAt ?? recordedAt),
             flattenedFromNestedStack: flattenedFromNestedStack,
-            metricKitID: metricKitID
+            metricKitID: metricKitID,
+            freezes: AppHealthFreezeBuilder.adding(repeatReport.freezes, to: freezes)
         )
     }
 
@@ -273,7 +283,9 @@ extension AppHealthReport {
         occurrences: Int?,
         lastSeenAt: Date?,
         flattenedFromNestedStack: Bool? = nil,
-        metricKitID: String? = nil
+        metricKitID: String? = nil,
+        // No default: a copy that forgets it has to fail to compile.
+        freezes: [AppHealthFreeze]?
     ) {
         self.format = Self.formatVersion
         self.id = id
@@ -289,6 +301,7 @@ extension AppHealthReport {
         self.lastSeenAt = lastSeenAt
         self.flattenedFromNestedStack = flattenedFromNestedStack
         self.metricKitID = metricKitID
+        self.freezes = freezes
     }
 }
 
