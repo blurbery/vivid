@@ -161,11 +161,29 @@ extension DownloadEngine {
             }
             task.taskDescription = description
             task.resume()
-            return .started(task: task.taskIdentifier, isWiFiOnly: savedAllowsCellular == false)
+            return .started(task: task.taskIdentifier, rule: NetworkRule(of: saved))
+        }
+
+        /// What a transfer's request lets the system use.
+        enum NetworkRule: Equatable, Sendable {
+            case any
+            /// Neither cellular, a Personal Hotspot nor Low Data Mode.
+            case wifiOnly
+            /// Wi-Fi only as earlier versions made it.
+            case notCellular
+
+            init(of requests: [URLRequest]) {
+                if requests.isEmpty || requests.contains(where: \.allowsCellularAccess) {
+                    self = .any
+                } else {
+                    let allowsHotspot = requests.contains { $0.allowsExpensiveNetworkAccess || $0.allowsConstrainedNetworkAccess }
+                    self = allowsHotspot ? .notCellular : .wifiOnly
+                }
+            }
         }
 
         enum Resumed: Equatable, Sendable {
-            case started(task: Int, isWiFiOnly: Bool)
+            case started(task: Int, rule: NetworkRule)
             /// The saved request no longer fits the Wi-Fi only setting. The
             /// task was cancelled and the download starts again.
             case refused(task: Int)
@@ -179,13 +197,12 @@ extension DownloadEngine {
             }
             guard let task else { return nil }
             let requests = [task.originalRequest, task.currentRequest].compactMap { $0 }
-            return LiveTransfer(bytes: task.countOfBytesReceived,
-                                isWiFiOnly: !requests.isEmpty && !requests.contains { $0.allowsCellularAccess })
+            return LiveTransfer(bytes: task.countOfBytesReceived, rule: NetworkRule(of: requests))
         }
 
         struct LiveTransfer: Equatable, Sendable {
             let bytes: Int64
-            let isWiFiOnly: Bool
+            let rule: NetworkRule
         }
 
         func cancel(_ identifier: Int) async {

@@ -785,10 +785,12 @@ When the profile changes, Vivid loads that profile's downloads before it shows t
 Download over Wi-Fi Only keeps a new transfer off cellular, Personal Hotspots and any network with Low Data Mode on.
 A download it holds says "Waiting for Wi-Fi", and its hold menu offers Use Mobile Data for that download alone, which lasts until it finishes, is deleted or the server replaces its file.
 A paused or retried download continues from where it stopped only when the request it was started with still fits the setting.
-One started with mobile data allowed starts again from the beginning once the setting is on.
+One started with mobile data allowed starts again from the beginning once the setting is on, unless Use Mobile Data was chosen for it.
 One started on Wi-Fi only by an earlier version continues from where it stopped, and until it finishes it can still use a Personal Hotspot or a network in Low Data Mode, as that version allowed.
+It says it's waiting on cellular alone.
 Turning the setting off starts the downloads waiting for Wi-Fi that have received nothing, and each keeps the place it had under its series' storage limit.
 One that has part of its file keeps to Wi-Fi for as long as it continues from where it stopped, and choosing Use Mobile Data for it asks before discarding that part.
+The answer counts for that transfer and file alone: if more has arrived it asks again, and if the server has replaced the file nothing changes.
 Each request follows the setting of the profile that is active when it is handed over.
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.

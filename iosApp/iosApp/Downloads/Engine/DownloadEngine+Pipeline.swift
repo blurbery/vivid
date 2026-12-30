@@ -50,9 +50,9 @@ extension DownloadManager {
             from: data, description: transferTag(forRecord: record.id), allowsCellular: mayUseMobileData(record)
         )
         switch resumed {
-        case let .started(task, isWiFiOnly):
+        case let .started(task, rule):
             record.taskIdentifier = task
-            record.isWiFiOnlyTransfer = isWiFiOnly
+            record.take(rule)
             return true
         case let .refused(task):
             intentionalCancels.insert(task)
@@ -118,7 +118,7 @@ extension DownloadManager {
                 url: url, allowsCellular: allowsMobileData, expected: identity
             )
             guard isCurrent(), var record = file.records[id] else { return }
-            record.isWiFiOnlyTransfer = !allowsMobileData
+            record.take(allowsMobileData ? .any : .wifiOnly)
             record.keepsPlace = nil
             // The transfer before this one may have got further.
             record.bytesDownloaded = 0

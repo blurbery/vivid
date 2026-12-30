@@ -405,36 +405,72 @@ extension DownloadManager {
     /// Download over Wi-Fi Only is what holds this download: it's with the
     /// system, and the device is on mobile data.
     func isWaitingForWiFi(_ record: DownloadRecord) -> Bool {
-        record.waitsForWiFi(isOnMobileData: isOnMobileData(), isMoving: transferRates[record.id] != nil,
-                            wifiOnly: DownloadSettings.shared.wifiOnlyTransfers)
+        record.waitsForWiFi(isOnMobileData: isOnMobileData(), isOnCellular: isOnCellular(),
+                            isMoving: transferRates[record.id] != nil, wifiOnly: DownloadSettings.shared.wifiOnlyTransfers)
+    }
+
+    /// What Use Mobile Data would throw away, and the transfer and file it
+    /// was asked about. A yes counts for that one alone.
+    struct MobileDataQuestion: Equatable {
+        let bytes: Int64
+        let task: Int?
+        let revision: Int?
+        let mediaFileId: Int
+        let quality: String
+
+        init(bytes: Int64, record: DownloadRecord) {
+            self.bytes = bytes
+            task = record.taskIdentifier
+            revision = record.revision
+            mediaFileId = record.mediaFileId
+            quality = record.format
+        }
+
+        func isAbout(_ record: DownloadRecord) -> Bool { self == Self(bytes: bytes, record: record) }
     }
 
     /// Lets one waiting download use mobile data until it finishes. What has
-    /// arrived can't continue under the new rule, so when that's more than the
-    /// person agreed to lose, nothing changes and the answer is how much.
-    /// Zero when there's nothing to ask, which includes Wi-Fi coming back
-    /// while they were choosing.
+    /// arrived can't continue under the new rule, so when there is any, or
+    /// more than `answered` agreed to, nothing changes and the answer is what
+    /// to ask. Nil when there's nothing to ask, which includes Wi-Fi coming
+    /// back, or the server replacing the file, while they were choosing.
     @discardableResult
-    func useMobileData(recordId id: String, discarding agreed: Int64 = 0) async -> Int64 {
-        guard let record = file.records[id], isWaitingForWiFi(record) else { return 0 }
+    func useMobileData(recordId id: String, answered: MobileDataQuestion? = nil) async -> MobileDataQuestion? {
+        guard let record = file.records[id], isWaitingForWiFi(record), answered?.isAbout(record) != false else { return nil }
         let generation = self.generation
         let live = await liveTransfer(self, record)
-        guard generation == self.generation, let now = file.records[id], now.taskIdentifier == record.taskIdentifier,
-              isWaitingForWiFi(now) else { return 0 }
+        guard generation == self.generation, let now = file.records[id], isWaitingForWiFi(now),
+              MobileDataQuestion(bytes: 0, record: record).isAbout(now) else { return nil }
         // The record can be behind: progress made while Vivid was away or
         // another profile was in use isn't noted.
         let received = max(now.bytesDownloaded, live?.bytes ?? 0)
-        guard received <= max(agreed, 0) else { return received }
+        let question = MobileDataQuestion(bytes: received, record: now)
+        guard received <= answered?.bytes ?? 0 else { return question }
         file.records[id]?.usesMobileData = true
         // One that can't be found has finished or gone, and its number may be
         // another download's by now. The choice is kept for the next
         // reconcile, which settles it.
-        guard live != nil, downloadsEnabled, !serverLostDownloads else {
+        guard live != nil else {
             persist()
-            return 0
+            return nil
+        }
+        guard downloadsEnabled, !serverLostDownloads else {
+            persist()
+            mobileDataWhenBack[id] = question
+            return nil
         }
         handOverAgain(id)
-        return 0
+        return nil
+    }
+
+    /// The server is offering downloads again. What was chosen or turned off
+    /// meanwhile was put off till now.
+    func downloadsReturned() {
+        let chosen = mobileDataWhenBack
+        mobileDataWhenBack = [:]
+        followWiFiOnlyTurnedOff()
+        guard !chosen.isEmpty else { return }
+        Task { for (id, question) in chosen { await useMobileData(recordId: id, answered: question) } }
     }
 
     /// With Download over Wi-Fi Only off, hands over again the transfers still
@@ -461,7 +497,8 @@ extension DownloadManager {
 
     func startAgainWhatWaitsForWiFi() async {
         func waits(_ record: DownloadRecord) -> Bool {
-            record.waitsForWiFi(isOnMobileData: isOnMobileData(), isMoving: transferRates[record.id] != nil, wifiOnly: true)
+            record.waitsForWiFi(isOnMobileData: isOnMobileData(), isOnCellular: isOnCellular(),
+                                isMoving: transferRates[record.id] != nil, wifiOnly: true)
         }
         let generation = self.generation
         for record in file.records.values where waits(record)
@@ -472,10 +509,10 @@ extension DownloadManager {
             // An earlier version didn't note the rule, and the setting no
             // longer tells.
             if now.isWiFiOnlyTransfer == nil {
-                file.records[record.id]?.isWiFiOnlyTransfer = live.isWiFiOnly
+                file.records[record.id]?.take(live.rule)
                 persist()
             }
-            guard live.isWiFiOnly, live.bytes <= 0, now.bytesDownloaded <= 0, waits(now), downloadsEnabled,
+            guard live.rule != .any, live.bytes <= 0, now.bytesDownloaded <= 0, waits(now), downloadsEnabled,
                   !serverLostDownloads, isServerReachable() else { continue }
             handOverAgain(record.id)
         }

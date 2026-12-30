@@ -15,7 +15,7 @@ extension DownloadScreens {
         @State private var showsCancelConfirmation = false
         @State private var showsMobileDataConfirmation = false
         /// What Use Mobile Data would throw away.
-        @State private var receivedBytes: Int64 = 0
+        @State private var mobileDataQuestion: DownloadManager.MobileDataQuestion?
 
         private var manager: DownloadManager { .shared }
 
@@ -41,9 +41,9 @@ extension DownloadScreens {
                 Button("Discard Download", role: .destructive, action: onCancel)
                 Button("Keep Download", role: .cancel) {}
             }
-            .confirmationDialog(discardTitle(receivedBytes), isPresented: $showsMobileDataConfirmation, titleVisibility: .visible) {
+            .confirmationDialog(discardTitle(mobileDataQuestion?.bytes ?? 0), isPresented: $showsMobileDataConfirmation, titleVisibility: .visible) {
                 Button("Use Mobile Data", role: .destructive) {
-                    useMobileData(discarding: receivedBytes)
+                    useMobileData(answered: mobileDataQuestion)
                 }
                 Button("Cancel", role: .cancel) {}
             }
@@ -51,11 +51,10 @@ extension DownloadScreens {
 
         /// What has arrived over Wi-Fi can't continue on mobile data, so
         /// losing it is asked about first, and again if more came meanwhile.
-        private func useMobileData(discarding agreed: Int64 = 0) {
+        private func useMobileData(answered: DownloadManager.MobileDataQuestion? = nil) {
             Task {
-                let received = await manager.useMobileData(recordId: record.id, discarding: agreed)
-                guard received > 0 else { return }
-                receivedBytes = received
+                guard let question = await manager.useMobileData(recordId: record.id, answered: answered) else { return }
+                mobileDataQuestion = question
                 showsMobileDataConfirmation = true
             }
         }

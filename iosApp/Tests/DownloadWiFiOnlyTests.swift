@@ -56,12 +56,19 @@ final class DownloadWiFiOnlyTests: XCTestCase {
             activeScope: { [unowned self] in viewer }, notifications: NotificationCenter()
         )
         manager.isOnMobileData = { isOnMobileData }
+        manager.isOnCellular = { isOnMobileData }
         manager.isServerReachable = { true }
-        manager.liveTransfer = { _, record in Live(bytes: record.bytesDownloaded, isWiFiOnly: true) }
+        manager.liveTransfer = { _, record in Live(bytes: record.bytesDownloaded, rule: .wifiOnly) }
         managers.append(manager)
         let loaded = await manager.activateScopeIfNeeded()
         XCTAssertTrue(loaded)
         return manager
+    }
+
+    /// Use Mobile Data, and yes to losing what has arrived.
+    private func agree(to id: String, in manager: DownloadManager) async {
+        let question = await manager.useMobileData(recordId: id)
+        if let question { await manager.useMobileData(recordId: id, answered: question) }
     }
 
     private func saved(by manager: DownloadManager) async throws -> DownloadStoreFile {
@@ -114,28 +121,28 @@ final class DownloadWiFiOnlyTests: XCTestCase {
         func isRefused(_ answer: DownloadEngine.Transfers.Resumed) -> Bool {
             if case .refused = answer { true } else { false }
         }
-        func isWiFiOnly(_ answer: DownloadEngine.Transfers.Resumed) -> Bool? {
-            if case .started(_, let isWiFiOnly) = answer { isWiFiOnly } else { nil }
+        func rule(_ answer: DownloadEngine.Transfers.Resumed) -> DownloadEngine.Transfers.NetworkRule? {
+            if case .started(_, let rule) = answer { rule } else { nil }
         }
 
         let strict = try await part { Request.setMobileData(false, on: &$0) }
         var answer = await resumed(strict, allowsMobileData: false)
-        XCTAssertEqual(isWiFiOnly(answer), true, "the progress made is kept")
+        XCTAssertEqual(rule(answer), .wifiOnly, "the progress made is kept")
         answer = await resumed(strict, allowsMobileData: true)
-        XCTAssertEqual(isWiFiOnly(answer), true, "still held to Wi-Fi with the setting off")
+        XCTAssertEqual(rule(answer), .wifiOnly, "still held to Wi-Fi with the setting off")
 
         // Made as 1.47 and earlier made it: only cellular is ruled out.
         let earlier = try await part { $0.allowsCellularAccess = false }
         answer = await resumed(earlier, allowsMobileData: false)
-        XCTAssertEqual(isWiFiOnly(answer), true, "what arrived before the update is kept")
+        XCTAssertEqual(rule(answer), .notCellular, "what arrived before the update is kept")
         answer = await resumed(earlier, allowsMobileData: true)
-        XCTAssertEqual(isWiFiOnly(answer), true)
+        XCTAssertEqual(rule(answer), .notCellular)
 
         let open = try await part { Request.setMobileData(true, on: &$0) }
         answer = await resumed(open, allowsMobileData: false)
         XCTAssertTrue(isRefused(answer))
         answer = await resumed(open, allowsMobileData: true)
-        XCTAssertEqual(isWiFiOnly(answer), false)
+        XCTAssertEqual(rule(answer), .any)
     }
 
     /// The whole way: a download paused in an earlier version, on disk as it
@@ -150,6 +157,7 @@ final class DownloadWiFiOnlyTests: XCTestCase {
         let task = earlier.start(request, description: nil)
         for await event in earlier.events {
             if case .progress(_, let written, _, _) = event, written > 0 { break }
+            if case .failed(_, _, _, let message, _, _) = event { throw XCTSkip("The local server failed: \(message)") }
         }
         let paused = await earlier.pause(task)
         let data = try XCTUnwrap(paused)
@@ -168,14 +176,21 @@ final class DownloadWiFiOnlyTests: XCTestCase {
         XCTAssertNotNil(resumed.taskIdentifier)
         XCTAssertEqual(resumed.bytesDownloaded, 900)
         try await eventually { media.requests.count == 2 }
-        XCTAssertTrue(media.requests.last?.contains("Range: bytes=") == true, "only the rest is asked for")
+        let offset = try XCTUnwrap(media.ranges.last ?? nil, "only the rest is asked for")
+        XCTAssertGreaterThan(offset, 0)
+        // The bytes from before the update count, and more come after them.
+        try await eventually { (manager.file.records[film.id]?.bytesDownloaded ?? 0) > offset }
+        XCTAssertEqual(media.requests.count, 2)
+        XCTAssertEqual(manager.file.records[film.id]?.allowsHotspot, true)
+        manager.remove(recordId: film.id)
     }
 
     // MARK: Saying why
 
     func testOnlyATransferHeldToWiFiWaitsForIt() {
-        func waits(_ record: DownloadRecord, mobile: Bool = true, moving: Bool = false, setting: Bool = true) -> Bool {
-            record.waitsForWiFi(isOnMobileData: mobile, isMoving: moving, wifiOnly: setting)
+        func waits(_ record: DownloadRecord, mobile: Bool = true, cellular: Bool = true, moving: Bool = false,
+                   setting: Bool = true) -> Bool {
+            record.waitsForWiFi(isOnMobileData: mobile, isOnCellular: cellular, isMoving: moving, wifiOnly: setting)
         }
         XCTAssertTrue(waits(film()))
         XCTAssertTrue(waits(film(bytes: 900)), "Wi-Fi went part way through")
@@ -192,6 +207,17 @@ final class DownloadWiFiOnlyTests: XCTestCase {
             film.localStatus = status
             XCTAssertFalse(waits(film), "\(status)")
         }
+
+        // On a hotspot or in Low Data Mode only a new one waits: an earlier
+        // version's may use it, whether it's running or was resumed since.
+        XCTAssertTrue(waits(self.film(), cellular: false))
+        XCTAssertFalse(waits(self.film(wifiOnly: nil), cellular: false))
+        var resumed = self.film()
+        resumed.take(.notCellular)
+        XCTAssertFalse(waits(resumed, cellular: false))
+        XCTAssertTrue(waits(resumed))
+        resumed.take(.wifiOnly)
+        XCTAssertTrue(waits(resumed, cellular: false))
 
         // Started by an earlier version, which didn't say.
         XCTAssertTrue(waits(self.film(wifiOnly: nil)))
@@ -224,7 +250,10 @@ final class DownloadWiFiOnlyTests: XCTestCase {
         try Data([1]).write(to: resumeFile)
         manager.file.records["one"]?.resumeDataFilename = Disk.resumeFileName
 
-        await manager.useMobileData(recordId: "one", discarding: 900)
+        let asked = await manager.useMobileData(recordId: "one")
+        XCTAssertEqual(asked?.bytes, 900)
+        XCTAssertNil(manager.file.records["one"]?.usesMobileData, "not before the answer")
+        await manager.useMobileData(recordId: "one", answered: asked)
 
         let state = try await saved(by: manager)
         let one = try XCTUnwrap(state.records["one"])
@@ -247,24 +276,55 @@ final class DownloadWiFiOnlyTests: XCTestCase {
         let manager = try await opened([film()])
         manager.liveTransfer = { [weak manager] _, _ in
             manager?.file.records["film"]?.bytesDownloaded = 500
-            return Live(bytes: 700, isWiFiOnly: true)
+            return Live(bytes: 700, rule: .wifiOnly)
         }
-        let received = await manager.useMobileData(recordId: "film")
-        XCTAssertEqual(received, 700)
+        let question = await manager.useMobileData(recordId: "film")
+        XCTAssertEqual(question?.bytes, 700)
         XCTAssertEqual(manager.file.records["film"]?.taskIdentifier, 7)
         XCTAssertNil(manager.file.records["film"]?.usesMobileData)
         // More came while the question was up.
-        let more = await manager.useMobileData(recordId: "film", discarding: 600)
-        XCTAssertEqual(more, 700, "asked again")
+        manager.liveTransfer = { _, _ in Live(bytes: 800, rule: .wifiOnly) }
+        let again = await manager.useMobileData(recordId: "film", answered: question)
+        XCTAssertEqual(again?.bytes, 800, "asked again")
         XCTAssertEqual(manager.file.records["film"]?.taskIdentifier, 7)
-        let left = await manager.useMobileData(recordId: "film", discarding: 900)
-        XCTAssertEqual(left, 0)
+        let left = await manager.useMobileData(recordId: "film", answered: again)
+        XCTAssertNil(left)
         XCTAssertNil(manager.file.records["film"]?.taskIdentifier)
+    }
+
+    /// The question was about the file the server had then.
+    func testAnAnswerIsOnlyForTheFileItWasAskedAbout() async throws {
+        for change in [{ $0.revision = 2 }, { $0.mediaFileId = 2 }, { $0.format = "2mbps" }, { $0.taskIdentifier = 8 }]
+            as [(inout DownloadRecord) -> Void] {
+            let manager = try await opened([film(bytes: 900)])
+            let asked = await manager.useMobileData(recordId: "film")
+            let question = try XCTUnwrap(asked)
+            var replaced = film()
+            change(&replaced)
+            manager.file.records["film"] = replaced
+            await manager.useMobileData(recordId: "film", answered: question)
+            XCTAssertEqual(manager.file.records["film"], replaced, "it keeps to Wi-Fi")
+        }
+    }
+
+    /// The server stopped offering downloads for a while, as during an update.
+    func testAChoiceMadeWhileDownloadsWereAwayCountsOnceTheyAreBack() async throws {
+        let manager = try await opened([film(bytes: 900), film("new")])
+        manager.wifiOnlyIsOff = { _ in true }
+        let capability = try XCTUnwrap(manager.file.capability)
+        manager.takeDownloadCheck(.failure(HTTPError.http(statusCode: 404, body: nil)))
+        XCTAssertTrue(manager.serverLostDownloads)
+        await agree(to: "film", in: manager)
+        manager.followWiFiOnlyTurnedOff()
+        await manager.wifiOnlyLook?.value
+        for id in ["film", "new"] { XCTAssertEqual(manager.file.records[id]?.taskIdentifier, 7, id) }
+        manager.takeDownloadCheck(.success(capability))
+        try await eventually { ["film", "new"].allSatisfy { manager.file.records[$0]?.taskIdentifier == nil } }
     }
 
     func testNothingIsLostWhenWiFiCameBackFirst() async throws {
         let manager = try await opened([film(bytes: 900)], isOnMobileData: false)
-        await manager.useMobileData(recordId: "film", discarding: 900)
+        await agree(to: "film", in: manager)
         XCTAssertNil(manager.file.records["film"]?.usesMobileData)
         XCTAssertEqual(manager.file.records["film"]?.bytesDownloaded, 900)
         XCTAssertEqual(manager.file.records["film"]?.taskIdentifier, 7)
@@ -274,7 +334,7 @@ final class DownloadWiFiOnlyTests: XCTestCase {
     func testATransferThatCantBeFoundIsNotStopped() async throws {
         let manager = try await opened([film(bytes: 900)])
         manager.liveTransfer = { _, _ in nil }
-        await manager.useMobileData(recordId: "film", discarding: 900)
+        await agree(to: "film", in: manager)
         let film = try await saved(by: manager).records["film"]
         XCTAssertEqual(film?.taskIdentifier, 7, "a late finish still finds its download")
         XCTAssertEqual(film?.bytesDownloaded, 900)
@@ -293,7 +353,7 @@ final class DownloadWiFiOnlyTests: XCTestCase {
         let mine = await transfers.live(task, description: "mine")
         let another = await transfers.live(task, description: "another")
         await transfers.cancel(task)
-        XCTAssertEqual(mine?.isWiFiOnly, true)
+        XCTAssertEqual(mine?.rule, .wifiOnly)
         XCTAssertNil(another)
     }
 
@@ -322,14 +382,14 @@ final class DownloadWiFiOnlyTests: XCTestCase {
         ])
         // "behind" downloaded while its profile wasn't the one open.
         manager.liveTransfer = { _, record in
-            ["new": 0, "part": 900, "open": 0, "behind": 800][record.id].map { Live(bytes: $0, isWiFiOnly: true) }
+            ["new": 0, "part": 900, "open": 0, "behind": 800][record.id].map { Live(bytes: $0, rule: .wifiOnly) }
         }
         await manager.startAgainWhatWaitsForWiFi()
         for id in ["behind", "gone"] {
             XCTAssertEqual(manager.file.records[id]?.taskIdentifier, 7, id)
         }
         let behind = await manager.useMobileData(recordId: "behind")
-        XCTAssertEqual(behind, 800, "Use Mobile Data asks before throwing it away")
+        XCTAssertEqual(behind?.bytes, 800, "Use Mobile Data asks before throwing it away")
         XCTAssertEqual(manager.file.records["behind"]?.taskIdentifier, 7)
         XCTAssertNil(manager.file.records["new"]?.taskIdentifier, "handed over again")
         XCTAssertNil(manager.file.records["new"]?.usesMobileData, "it follows the setting")
@@ -414,7 +474,7 @@ final class DownloadWiFiOnlyTests: XCTestCase {
 
     func testUseMobileDataStartsEvenInAFullSeries() async throws {
         let manager = try await fullSeries(film())
-        await manager.useMobileData(recordId: "film", discarding: 900)
+        await agree(to: "film", in: manager)
         XCTAssertNil(manager.file.records["film"]?.taskIdentifier)
         XCTAssertEqual(manager.file.records["film"]?.localStatus, .fetchingAssets, "started, not queued for ever")
     }
@@ -472,7 +532,7 @@ final class DownloadWiFiOnlyTests: XCTestCase {
             looks += 1
             // More changes while a look is under way get one more between them.
             if looks == 1 { for _ in 0..<5 { manager?.followWiFiOnlyTurnedOff() } }
-            return Live(bytes: 800, isWiFiOnly: true)
+            return Live(bytes: 800, rule: .wifiOnly)
         }
         for _ in 0..<5 { manager.followWiFiOnlyTurnedOff() }
         await manager.wifiOnlyLook?.value
@@ -494,7 +554,7 @@ final class DownloadWiFiOnlyTests: XCTestCase {
     /// With the setting off, only the transfer itself still tells.
     func testAnEarlierVersionsPartDownloadStillSaysItWaits() async throws {
         let manager = try await opened([film("held", bytes: 900, wifiOnly: nil), film("open", wifiOnly: nil)])
-        manager.liveTransfer = { _, record in Live(bytes: record.bytesDownloaded, isWiFiOnly: record.id == "held") }
+        manager.liveTransfer = { _, record in Live(bytes: record.bytesDownloaded, rule: record.id == "held" ? .notCellular : .any) }
         await manager.startAgainWhatWaitsForWiFi()
         XCTAssertEqual(manager.file.records["held"]?.isWiFiOnlyTransfer, true)
         XCTAssertEqual(manager.file.records["held"]?.bytesDownloaded, 900)
@@ -503,8 +563,8 @@ final class DownloadWiFiOnlyTests: XCTestCase {
     }
 }
 
-/// Answers every request with the first part of a large file and leaves the
-/// connection open, so a download is cut short part way. Unchecked because
+/// Answers every request with the first part of what it asks for of a large
+/// file and leaves the connection open, so a download is cut short part way. Unchecked because
 /// its state is only touched on `queue`.
 private final class PartialMediaServer: @unchecked Sendable {
     private let listener: NWListener
@@ -513,6 +573,12 @@ private final class PartialMediaServer: @unchecked Sendable {
     private var heads: [String] = []
     /// The text of each request so far.
     var requests: [String] { queue.sync { heads } }
+    /// Where each asked to start, nil for the whole file.
+    var ranges: [Int64?] {
+        requests.map { head in
+            head.range(of: #"(?<=Range: bytes=)\d+"#, options: .regularExpression).flatMap { Int64(head[$0]) }
+        }
+    }
 
     init() throws {
         let parameters = NWParameters.tcp
@@ -543,7 +609,12 @@ private final class PartialMediaServer: @unchecked Sendable {
                 connection.start(queue: self.queue)
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, _ in
                     self?.heads.append(String(decoding: data ?? Data(), as: UTF8.self))
-                    let head = "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 50000000\r\n"
+                    let request = String(decoding: data ?? Data(), as: UTF8.self)
+                    let start = request.range(of: #"(?<=Range: bytes=)\d+"#, options: .regularExpression).flatMap { Int(request[$0]) }
+                    let total = 50_000_000
+                    let head = "HTTP/1.1 \(start == nil ? "200 OK" : "206 Partial Content")\r\nContent-Type: video/mp4\r\n"
+                        + "Content-Length: \(total - (start ?? 0))\r\n"
+                        + (start.map { "Content-Range: bytes \($0)-\(total - 1)/\(total)\r\n" } ?? "")
                         + "Accept-Ranges: bytes\r\nETag: \"film\"\r\n\r\n"
                     connection.send(content: Data(head.utf8) + Data(count: 1_000_000), completion: .contentProcessed { _ in })
                 }

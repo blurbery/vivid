@@ -138,15 +138,25 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// The transfer was handed over for Wi-Fi only. Nil before one is, and for
     /// one an earlier version started.
     var isWiFiOnlyTransfer: Bool? = nil
+    /// Wi-Fi only as earlier versions meant it: a Personal Hotspot and Low
+    /// Data Mode are allowed.
+    var allowsHotspot: Bool? = nil
     /// Waits to be handed over again, and keeps the place it had under its
     /// series' storage limit. Cleared once it is.
     var keepsPlace: Bool? = nil
 
     /// The transfer is with the system, which holds it because it may only
-    /// use Wi-Fi and the device is on mobile data.
-    func waitsForWiFi(isOnMobileData: Bool, isMoving: Bool, wifiOnly: Bool) -> Bool {
+    /// use Wi-Fi and the device is on mobile data. One from an earlier
+    /// version is held on cellular alone.
+    func waitsForWiFi(isOnMobileData: Bool, isOnCellular: Bool, isMoving: Bool, wifiOnly: Bool) -> Bool {
         guard isOnMobileData, !isMoving, localStatus == .downloading, taskIdentifier != nil else { return false }
-        return isWiFiOnlyTransfer ?? (wifiOnly && usesMobileData != true)
+        guard let isWiFiOnlyTransfer else { return wifiOnly && usesMobileData != true && isOnCellular }
+        return isWiFiOnlyTransfer && (allowsHotspot != true || isOnCellular)
+    }
+
+    mutating func take(_ rule: DownloadEngine.Transfers.NetworkRule) {
+        isWiFiOnlyTransfer = rule != .any
+        allowsHotspot = rule == .notCellular ? true : nil
     }
 
     /// Counts towards its series' storage limit.
@@ -162,6 +172,7 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     mutating func forgetNetworkChoice() {
         usesMobileData = nil
         isWiFiOnlyTransfer = nil
+        allowsHotspot = nil
         keepsPlace = nil
     }
 

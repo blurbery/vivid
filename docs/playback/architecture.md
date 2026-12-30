@@ -764,7 +764,7 @@ Silo, Emby and Jellyfin receive the actual playback position and a separate watc
 Sends after a reconnect are at least a minute apart, wait for an open download's player to close, and never overlap a read of the watch history.
 When the server takes a position sent this way, or already has a newer one from another device, Vivid reads the server's places back into the downloaded copies and open title pages, so Play Downloaded doesn't start from an older one.
 If that read fails, the next reconnect tries it again.
-Unsent viewing also asks iOS for the 15-minute background refresh; iOS decides when it runs.
+Viewing the server hasn't been asked to take yet also asks iOS for the 15-minute background refresh; what it has already turned down doesn't, and iOS decides when it runs.
 Each download keeps its latest position and any watched change still waiting for the server.
 When an offline viewing finishes, Vivid sends the position before marking the title watched.
 If a rewatch starts before the first viewing syncs, Vivid sends the outstanding watched change first so it cannot clear the newer position.
@@ -908,8 +908,9 @@ A rule keeps the next 1, 2, 3, 5 or 10 unwatched episodes downloaded (mode `next
 The window is the first unwatched episodes with a file, in season and episode order, after the furthest episode watched on the server or offline; specials and missing episodes are left out, an episode in progress counts as unwatched, and a failed download is left for the person to retry and keeps its place, so a failure that repeats can't walk the window through the series.
 An episode finished offline counts as watched only while its download is on the device or its progress waits to be sent, so one marked unwatched on the server after its download was deleted is downloaded again.
 A download belongs to a rule by the series its manifest names or the series it was asked for, as Emby can file an episode under another series item for the same show; the storage limit counts it the same way.
-Downloads it asks for use the rule's Quality (Original unless another is chosen) and the episode's first file, and go through the same registration as Download Season, so an episode already downloaded, on its way or being registered is never asked for twice.
+Downloads it asks for use the rule's Quality (Original unless another is chosen) and choose no version, so Original and streamed copies use the episode's first file and an Emby conversion the one Emby picks, and go through the same registration as Download Season, so an episode already downloaded, on its way or being registered is never asked for twice.
 A rule whose quality the server no longer offers to the account asks for nothing until it does, rather than downloading Original.
+Edit Monitoring still lists that quality, so Original can be picked instead.
 A pass reads the series' seasons, skips those watched to the end, and reads further seasons only until the window is full and no later season shows a watched episode, on the server or finished on the device.
 Rules are saved in the scope's `store.json` with Silo's mirrored subscriptions, so they belong to one server account and profile, stay on the device and never reach the iCloud vault or a server; Stop Monitoring removes the rule and keeps what it downloaded.
 A pass runs with the foreground download sync (and the background refresh) after offline progress is sent and the server's watched state is read, as soon as a rule is saved, and three seconds after a watched change: an offline completion, a streamed episode marked watched at its end, a title marked watched or unwatched, or a player letting go of a watched download.

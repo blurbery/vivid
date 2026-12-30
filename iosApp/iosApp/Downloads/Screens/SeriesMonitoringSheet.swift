@@ -36,8 +36,11 @@ extension DownloadScreens {
                                 }
                             }
                             if offersQuality {
-                                QualityMenu(selection: pickedQuality, versionHeight: nil)
-                                    .labelStyle(.titleOnly)
+                                Picker("Quality", selection: $quality) {
+                                    ForEach(qualityChoices, id: \.self) { format in
+                                        Text(verbatim: manager.qualityTitle(for: format)).tag(format.rawValue)
+                                    }
+                                }
                             }
                         } else {
                             Picker("Episodes", selection: $rule) {
@@ -105,14 +108,15 @@ extension DownloadScreens {
         private var keepsUnwatched: Bool { manager.monitorsOnDevice }
 
         /// Silo's subscriptions run on its server and have no quality.
-        private var offersQuality: Bool {
-            keepsUnwatched && DownloadScreens.qualities(forVersionHeight: nil).count > 1
-        }
+        private var offersQuality: Bool { keepsUnwatched && qualityChoices.count > 1 }
 
-        /// The menu falls back to Original when the server stops offering
-        /// smaller copies. That isn't the person's choice, so it isn't taken.
-        private var pickedQuality: Binding<String> {
-            Binding(get: { quality }, set: { if offersQuality { quality = $0 } })
+        /// What the server offers, and the rule's own quality when it doesn't
+        /// any more. The rule waits for that one until the person picks
+        /// another here, Original included.
+        private var qualityChoices: [DownloadFormat] {
+            let offered = DownloadScreens.qualities(forVersionHeight: nil)
+            let chosen = Set([existing?.quality, quality].compactMap { $0.flatMap(DownloadFormat.init(rawValue:)) })
+            return offered + DownloadFormat.allCases.filter { chosen.contains($0) && !offered.contains($0) }
         }
 
         private var keepChoices: [Int] {

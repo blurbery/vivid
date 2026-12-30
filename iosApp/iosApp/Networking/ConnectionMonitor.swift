@@ -4,7 +4,8 @@ import os
 import OSLog
 
 extension Notification.Name {
-    /// Posted on the main thread when `ConnectionMonitor.isOnMobileData` changes.
+    /// Posted on the main thread when `ConnectionMonitor.isOnMobileData`
+    /// or `isOnCellular` changes.
     static let vividMobileDataChanged = Notification.Name("vivid.connection.mobileDataChanged")
 }
 
@@ -47,6 +48,9 @@ final class ConnectionMonitor {
     /// Data on 5G on, which iOS treats like Wi-Fi. Posts
     /// `vividMobileDataChanged`.
     private(set) var isOnMobileData = false
+    /// The path is cellular itself, which is all that Download over Wi-Fi Only
+    /// ruled out in earlier versions. Posts `vividMobileDataChanged` too.
+    private(set) var isOnCellular = false
     private(set) var serverStatus: ServerStatus = .unknown
 
     /// Gate for starting server work. `.unknown` passes, so the first request
@@ -141,12 +145,14 @@ final class ConnectionMonitor {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             let expensive = path.isExpensive || path.isConstrained
-            let mobileData = expensive || path.usesInterfaceType(.cellular)
+            let cellular = path.usesInterfaceType(.cellular)
+            let mobileData = expensive || cellular
             let kinds = Set(path.availableInterfaces.map { String(describing: $0.type) })
             Task { @MainActor in
                 if self?.isOnExpensiveNetwork != expensive { self?.isOnExpensiveNetwork = expensive }
-                if self?.isOnMobileData != mobileData {
+                if self?.isOnMobileData != mobileData || self?.isOnCellular != cellular {
                     self?.isOnMobileData = mobileData
+                    self?.isOnCellular = cellular
                     NotificationCenter.default.post(name: .vividMobileDataChanged, object: nil)
                 }
                 self?.devicePathChanged(online: online)
