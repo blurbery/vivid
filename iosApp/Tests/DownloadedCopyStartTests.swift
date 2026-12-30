@@ -361,6 +361,7 @@ final class DownloadedCopyStartTests: XCTestCase {
         var origins: [PlaybackStartOrigin] = []
         var error: String?
         var resume: Double?
+        var stepsBack = false
     }
 
     /// Starts "film" as Home or a link would, while the app still believes
@@ -371,6 +372,7 @@ final class DownloadedCopyStartTests: XCTestCase {
     private func start(
         failingWith error: Error, on device: Device, standIn: DownloadStandIn? = DownloadStandIn(scope: DownloadedCopyStartTests.mine),
         card: Double? = nil, origin: PlaybackStartOrigin = .automatic, chosen: Int? = nil, afterIntro: Bool = false,
+        stepsBack: Bool = false,
         whileAsking: @escaping @MainActor (PlayerViewModel) -> Void = { _ in }
     ) async throws -> Outcome {
         let model = try PlayerPolishFixture.make(in: self).model
@@ -405,11 +407,12 @@ final class DownloadedCopyStartTests: XCTestCase {
                 feature: request, featureResumePositionOverride: nil, featureTitle: "Film", intros: [intro])
             model.leaveCinemaIntro(startOrigin: origin)
         } else {
-            model.beginFreshLoad(request: request, progressPosition: nil, startOrigin: origin)
+            model.beginFreshLoad(request: request, progressPosition: nil, stepsBack: stepsBack, startOrigin: origin)
         }
         await model.freshLoadTask?.value
         outcome.error = model.error
         outcome.resume = model.testRecorder?.freshResumePosition
+        outcome.stepsBack = model.testRecorder?.freshStepsBack ?? false
         return outcome
     }
 
@@ -426,6 +429,18 @@ final class DownloadedCopyStartTests: XCTestCase {
             XCTAssertEqual(outcome.origins, [press], "the same press")
             XCTAssertEqual(outcome.resume, 720)
             XCTAssertNil(outcome.error, "no Retry screen on the way")
+        }
+    }
+
+    /// Resume starts a little early from the copy too, and nothing else does.
+    func testTheCopyStartsEarlyOnlyWhenTheStreamWould() async throws {
+        for stepsBack in [true, false] {
+            let device = Device()
+            device.isReachable = true
+            device.records = [movie("film")]
+            let outcome = try await start(failingWith: URLError(.cannotConnectToHost), on: device, card: 720, stepsBack: stepsBack)
+            XCTAssertEqual(outcome.copyLoads.count, 1)
+            XCTAssertEqual(outcome.stepsBack, stepsBack)
         }
     }
 

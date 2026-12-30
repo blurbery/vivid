@@ -719,6 +719,7 @@ struct JellyfinAdapter {
         let (views, user) = try await (viewsRequest, userRequest)
 
         let excluded = Set((user["Configuration"] as? [String: Any])?["LatestItemsExcludes"] as? [String] ?? [])
+        returns?.noteExcluded(excluded, for: storagePrefix)
         let libraries = (views["Items"] as? [[String: Any]] ?? []).compactMap { view -> (id: String, name: String)? in
             guard let id = view["Id"] as? String,
                   let name = view["Name"] as? String,

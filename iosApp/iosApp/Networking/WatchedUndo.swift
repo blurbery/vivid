@@ -19,15 +19,11 @@ struct SavedWatchState: Sendable, Equatable {
     /// Neither watched nor started.
     var isUntouched: Bool { !played && position <= 0 }
 
-    /// Whether nothing has happened to it since `earlier` was read. Servers
-    /// can round the date they store, so a second either way is the same.
+    /// Whether nothing has happened to it since `earlier` was read, from the
+    /// same place.
     func isSame(as earlier: Self) -> Bool {
-        guard played == earlier.played, (position > 0) == (earlier.position > 0), abs(position - earlier.position) < 1,
-              playCount == earlier.playCount else { return false }
-        guard changedAt != earlier.changedAt else { return true }
-        guard let now = changedAt.flatMap(CalendarStore.serverDate),
-              let then = earlier.changedAt.flatMap(CalendarStore.serverDate) else { return false }
-        return abs(now.timeIntervalSince(then)) <= 1
+        played == earlier.played && position == earlier.position && playCount == earlier.playCount
+            && changedAt == earlier.changedAt
     }
 }
 
@@ -61,22 +57,32 @@ struct WatchedUndo: Sendable {
     }
 }
 
-/// Whether an Undo has sent anything, over all its tries. Only then can a
-/// title found unwatched with no place be its own work.
+/// An Undo that failed after it had changed the title, which is left as
+/// `state` says.
+struct PartlyUndone: Error {
+    let state: SavedWatchState
+}
+
+/// What an Undo has sent, over all its tries: the title, or a version of it.
+/// Only then can one found unwatched with no place be its own work.
 final class WatchedUndoTries: Sendable {
-    private let state = Mutex(false)
-    var hasWritten: Bool { state.withLock { $0 } }
+    private let written = Mutex(Set<String>())
+    private let restored = Mutex(Set<String>())
+    func hasWritten(_ itemID: String) -> Bool { written.withLock { $0.contains(itemID) } }
+
+    /// The server took this one whole, so whatever it says now is newer.
+    func isRestored(_ itemID: String) -> Bool { restored.withLock { $0.contains(itemID) } }
+    func noteRestored(_ itemID: String) { restored.withLock { _ = $0.insert(itemID) } }
 
     /// Sends a change. One the server refused outright hasn't been made; one
     /// with no answer may have been.
-    func send(isolation: isolated (any Actor)? = #isolation, _ change: () async throws -> Void) async throws {
-        let before = hasWritten
-        state.withLock { $0 = true }
+    func send(_ itemID: String, isolation: isolated (any Actor)? = #isolation, _ change: () async throws -> Void) async throws {
+        let isFirst = written.withLock { $0.insert(itemID).inserted }
         do {
             try await change()
         } catch {
-            if !before, let status = (error as? HTTPError)?.statusCode, (400..<500).contains(status) {
-                state.withLock { $0 = false }
+            if isFirst, let status = (error as? HTTPError)?.statusCode, (400..<500).contains(status) {
+                written.withLock { _ = $0.remove(itemID) }
             }
             throw error
         }
@@ -124,24 +130,38 @@ extension VividAPI {
         let auth = try await current(undo.auth)
         if MediaServerProvider.forServerID(auth.account.serverId) == .jellyfin {
             let connection = try await JellyfinConnection.current(matching: auth)
-            let now = try await JellyfinAdapter(connection: connection).restore(undo, tries: tries)
-            WatchedMarkChange.post(contentId: undo.contentId, played: now.played, auth: auth)
-            await DownloadManager.shared.noteWatchedStateChanged()
-            return now
+            do {
+                let now = try await JellyfinAdapter(connection: connection).restore(undo, tries: tries)
+                await noteUndone(now, contentId: undo.contentId, auth: auth)
+                return now
+            } catch let partly as PartlyUndone {
+                await noteUndone(partly.state, contentId: undo.contentId, auth: auth)
+                throw partly
+            }
         }
         guard let before = undo.before.first, let marked = undo.marked.first else { throw HTTPError.invalidResponse }
         let now = try await readState(of: undo.contentId, expectedAuth: auth)
-        guard now.isSame(as: marked) || (tries.hasWritten && now.isUntouched) else {
+        guard now.isSame(as: marked) || (tries.hasWritten(undo.contentId) && now.isUntouched) else {
             WatchedMarkChange.post(contentId: undo.contentId, played: now.played, auth: auth)
             return now
         }
         if now.played, !before.played {
-            try await tries.send { try await setWatched(contentId: undo.contentId, played: false, expectedAuth: auth) }
+            try await tries.send(undo.contentId) { try await setWatched(contentId: undo.contentId, played: false, expectedAuth: auth) }
         } else {
             // An earlier try's answer can have been lost, so nobody has heard.
             WatchedMarkChange.post(contentId: undo.contentId, played: before.played, auth: auth)
         }
-        return before.position > 0 ? try await putBack(before, expectedAuth: auth) : before
+        guard before.position > 0 else { return before }
+        do {
+            return try await putBack(before, expectedAuth: auth)
+        } catch {
+            throw PartlyUndone(state: SavedWatchState(itemID: undo.contentId, played: before.played))
+        }
+    }
+
+    private func noteUndone(_ now: SavedWatchState, contentId: String, auth: CapturedOrdinaryRequestAuth) async {
+        WatchedMarkChange.post(contentId: contentId, played: now.played, auth: auth)
+        await DownloadManager.shared.noteWatchedStateChanged()
     }
 
     /// Marking the title unwatched has cleared its place by now, so a failure
@@ -197,8 +217,15 @@ extension VividAPI {
         let progress: [Entry]?
         let page: Page?
 
-        var entries: [Entry] { items ?? progress ?? [] }
-        func endsList(at limit: Int) -> Bool { !(page?.hasMore ?? (entries.count >= limit)) }
+        /// Anything else isn't a list, so it doesn't say a title isn't in it.
+        func entries() throws -> [Entry] {
+            guard let list = items ?? progress else { throw HTTPError.invalidResponse }
+            return list
+        }
+        func endsList(at limit: Int) throws -> Bool {
+            let list = try entries()
+            return !(page?.hasMore ?? (list.count >= limit))
+        }
     }
 
     private static let siloPageLimit = 200
@@ -217,17 +244,19 @@ extension VividAPI {
         async let latest: SiloProgressPage = siloProgress([:], expectedAuth)
         async let started: SiloProgressPage = siloProgress(["status": "in_progress"], expectedAuth)
         let (all, inProgress) = try await (latest, started)
-        let entry = all.entries.first { $0.mediaItemId == contentId }
-            ?? inProgress.entries.first { $0.mediaItemId == contentId }
+        let entry = try all.entries().first { $0.mediaItemId == contentId }
+            ?? inProgress.entries().first { $0.mediaItemId == contentId }
         guard let entry else {
             let isKnown = switch moment {
-            case .beforeMark: all.endsList(at: Self.siloPageLimit) || inProgress.endsList(at: Self.siloPageLimit)
-            case .besideMark: all.endsList(at: Self.siloPageLimit)
+            case .beforeMark: try all.endsList(at: Self.siloPageLimit) || inProgress.endsList(at: Self.siloPageLimit)
+            case .besideMark: try all.endsList(at: Self.siloPageLimit)
             case .afterChange: true
             }
             guard isKnown else { throw HTTPError.invalidResponse }
             return SavedWatchState(itemID: contentId)
         }
+        // One that isn't finished has a place, and this doesn't say where.
+        guard entry.positionSeconds != nil || entry.completed == true else { throw HTTPError.invalidResponse }
         return SavedWatchState(itemID: contentId, position: entry.positionSeconds ?? 0, duration: entry.durationSeconds ?? 0,
                                played: entry.completed ?? false, changedAt: entry.updatedAt)
     }
@@ -307,22 +336,30 @@ extension JellyfinAdapter {
     func restore(_ undo: WatchedUndo, tries: WatchedUndoTries) async throws -> SavedWatchState {
         guard var title = undo.before.first else { throw JellyfinError.invalidResponse }
         for (index, (before, marked)) in zip(undo.before, undo.marked).enumerated() {
-            let now = try await savedState(of: before.itemID)
-            // Unwatched with no place can be this Undo's own work: an earlier
-            // try, or a version Jellyfin changed along with the last one.
-            guard now.isSame(as: marked) || (tries.hasWritten && now.isUntouched && !before.played) else {
-                if index == 0 { title = now }
-                continue
+            do {
+                let now = try await savedState(of: before.itemID)
+                // Unwatched with no place can be an earlier try's own work.
+                let isOwnWork = tries.hasWritten(before.itemID) && now.isUntouched && !before.played
+                guard !tries.isRestored(before.itemID), now.isSame(as: marked) || isOwnWork else {
+                    if index == 0 { title = now }
+                    continue
+                }
+                var body: [String: Any] = [
+                    "Played": before.played, "PlaybackPositionTicks": Int64((before.position * 10_000_000).rounded()),
+                ]
+                body["PlayCount"] = before.playCount
+                body["LastPlayedDate"] = before.changedAt
+                MetadataRequestPool.shared.noteUserDataWrite()
+                defer { MetadataRequestPool.shared.noteUserDataWrite() }
+                // Jellyfin changes only the fields it's sent.
+                try await tries.send(before.itemID) {
+                    _ = try await connection.data("POST", "/UserItems/\(before.itemID)/UserData", body: body)
+                }
+                tries.noteRestored(before.itemID)
+            } catch {
+                // The title's own state is known by now, so it's heard about.
+                throw index > 0 ? PartlyUndone(state: title) : error
             }
-            var body: [String: Any] = [
-                "Played": before.played, "PlaybackPositionTicks": Int64((before.position * 10_000_000).rounded()),
-            ]
-            body["PlayCount"] = before.playCount
-            body["LastPlayedDate"] = before.changedAt
-            MetadataRequestPool.shared.noteUserDataWrite()
-            defer { MetadataRequestPool.shared.noteUserDataWrite() }
-            // Jellyfin changes only the fields it's sent.
-            try await tries.send { _ = try await connection.data("POST", "/UserItems/\(before.itemID)/UserData", body: body) }
         }
         return title
     }

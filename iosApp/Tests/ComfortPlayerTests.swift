@@ -585,6 +585,7 @@ final class ComfortResumeTests: XCTestCase {
                 }
                 FakeSiloTransport.with { $0.expire() }
                 let label = "v\(isV2 ? 2 : 1) closes \(closes) \(FakeSiloTransport.server.writes)"
+                XCTAssertTrue(FakeSiloTransport.server.writes.contains { $0.hasSuffix("@900") }, "It was told: \(label)")
                 XCTAssertEqual(FakeSiloTransport.server.saved, .init(file: 2, position: 900), label)
                 XCTAssertFalse(FakeSiloTransport.server.writes.contains("stop@0"), label)
             }
@@ -749,6 +750,19 @@ final class ComfortResumeTests: XCTestCase {
         model.leaveIntroAlreadyPassed(at: 158)
         XCTAssertEqual(model.currentTime, 163)
         XCTAssertEqual(model.placeToSave(at: 163), 165, "Still short of the saved place")
+    }
+
+    /// The first picture can come from just before the place asked for.
+    func testAStartAtTheEndOfAnIntroDoesNotShowItsLastSeconds() throws {
+        let intro = TimeRange(start: 100, end: 160)
+        let model = try PlayerPolishFixture.make(in: self, position: 158).model
+        model.hasStartedPlayback = true
+        model.settings.autoSkipIntro = false
+        model.resumeStepBack = ResumeStepBack(place: 164, in: version(intro: intro))
+        XCTAssertEqual(model.resumeStepBack?.start, 160)
+        model.introRange = intro
+        model.leaveIntroAlreadyPassed(at: 158)
+        XCTAssertEqual(model.currentTime, 160)
     }
 
     /// One the viewer was in the middle of is theirs to skip.

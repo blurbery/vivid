@@ -369,9 +369,29 @@ final class SeriesCarryOnTests: XCTestCase {
         await waitUntil { !model.episodes.isEmpty }
         XCTAssertEqual(model.episodes.first?.seasonNumber, 1)
         XCTAssertEqual(model.selectedSeason?.seasonNumber, 1)
-        load.cancel()
-        await server.answer("episodes:\(id):2", #"{"episodes":[]}"#)
+        // It's read again for Play, as the first read may never have ended.
+        for request in 0..<2 { await server.answer("episodes:\(id):2", request: request, show.episodesJSON[2] ?? "") }
         await load.value
+        XCTAssertEqual(offered(model), "s2e2")
+        XCTAssertEqual(model.episodes.first?.seasonNumber, 1, "The list stays")
+    }
+
+    /// Two are part-watched, so the page's usual rule decides everywhere.
+    func testTwoPartWatchedEpisodesAreLeftToTheUsualRule() async throws {
+        let show = try Show(watched: [1: 1...1], started: ["s1e2", "s1e3"])
+        let latest = Watch(episodeId: "s1e3", season: 1, episode: 3, date: Date().addingTimeInterval(-86_400), isFinished: false, isInProgress: true)
+        let found = await SeriesCarryOn.find([latest], seasons: show.seasons) { show.pages[$0] }
+        XCTAssertNil(found)
+        let alone = try Show(watched: [1: 1...2], started: ["s1e3"])
+        let resumed = await SeriesCarryOn.find([latest], seasons: alone.seasons) { alone.pages[$0] }
+        XCTAssertEqual(resumed?.episodeId, "s1e3")
+    }
+
+    func testASeasonNumberAtTheLimitHasNoNext() throws {
+        var seasons = try allWatched().seasons
+        XCTAssertNil(SeriesCarryOn.seasonAfter(.max, in: seasons))
+        seasons.removeAll()
+        XCTAssertNil(SeriesCarryOn.seasonAfter(1, in: seasons))
     }
 
     /// The end of a season takes the next one's list too.
@@ -468,8 +488,12 @@ final class SeriesCarryOnTests: XCTestCase {
 
     func testAFinishedEpisodeMovesPlayOnAcrossSeasons() async throws {
         let show = try allWatched()
-        let model = ItemDetailViewModel()
-        (model.seasons, model.episodesBySeason) = (show.seasons, show.pages)
+        var requests = DetailTestServer().requests
+        requests.listsLeaveEpisodesOut = { true }
+        let silo = ItemDetailViewModel(requests: requests)
+        requests.listsLeaveEpisodesOut = { false }
+        let model = ItemDetailViewModel(requests: requests)
+        for model in [silo, model] { (model.seasons, model.episodesBySeason) = (show.seasons, show.pages) }
         let next = SeriesCarryOn(episodeId: "s2e2", season: 2, episode: 2, after: "s2e1", isRewatch: true)
         model.carryOn = next
         model.applyCompletedPlayback(contentIds: ["s2e2"])
@@ -477,6 +501,11 @@ final class SeriesCarryOnTests: XCTestCase {
         model.carryOn = next
         model.applyCompletedPlayback(contentIds: ["s2e2", "s2e3"])
         XCTAssertEqual(model.carryOn?.episodeId, "s3e1")
+        silo.carryOn = next
+        silo.applyCompletedPlayback(contentIds: ["s2e2"])
+        XCTAssertEqual(silo.carryOn?.episodeId, "s2e3")
+        silo.applyCompletedPlayback(contentIds: ["s2e3"])
+        XCTAssertNil(silo.carryOn, "Silo's list can end before the finale")
         model.carryOn = next
         model.applyCompletedPlayback(contentIds: ["s1e1"])
         XCTAssertEqual(model.carryOn, next, "another episode")
@@ -783,20 +812,27 @@ final class SeriesCarryOnTests: XCTestCase {
     /// answer.
     private actor HeldDates {
         private var ready: [Watch]??
-        private var waiting: [CheckedContinuation<[Watch]?, Never>] = []
+        private var waiting: [UUID: CheckedContinuation<[Watch]?, Never>] = [:]
 
         init() { ready = nil }
         init(_ answer: [Watch]?) { ready = .some(answer) }
 
         func ask() async -> [Watch]? {
             if let ready { return ready }
-            return await withCheckedContinuation { waiting.append($0) }
+            let id = UUID()
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { waiting[id] = $0 }
+            } onCancel: {
+                Task { await self.cancel(id) }
+            }
         }
+
+        private func cancel(_ id: UUID) { waiting.removeValue(forKey: id)?.resume(returning: nil) }
 
         func answer(_ watches: [Watch]?) {
             ready = .some(watches)
-            for continuation in waiting { continuation.resume(returning: watches) }
-            waiting = []
+            for continuation in waiting.values { continuation.resume(returning: watches) }
+            waiting = [:]
         }
     }
 
@@ -811,7 +847,7 @@ final class SeriesCarryOnTests: XCTestCase {
         var seasons: [Season] = []
         var pages: [Int: [EpisodeListItem]] = [:]
         let seasonsJSON: String
-        private var episodesJSON: [Int: String] = [:]
+        private(set) var episodesJSON: [Int: String] = [:]
 
         init(watched: [Int: ClosedRange<Int>], unwatched: Set<String> = [], started: Set<String> = [],
              absent: Set<String> = [], empty: Set<String> = [], unaired: Set<String> = [], seasons numbers: [Int] = [1, 2, 3]) throws {

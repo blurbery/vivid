@@ -313,6 +313,7 @@ final class PlayerTestRecorder {
     var prepareFreshPlayback: (@MainActor (Double?) async throws -> PreparedPlayback)?
     private(set) var entries: [Entry] = []
     var freshResumePosition: Double?
+    var freshStepsBack = false
     var replanPosition: Double?
     /// A local session in place of the server's fresh start or replan and commit.
     var resetPlayback: PreparedPlayback?

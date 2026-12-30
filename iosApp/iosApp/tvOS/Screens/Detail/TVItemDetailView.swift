@@ -314,7 +314,7 @@ struct TVItemDetailView: View {
     }
 
     private var waitingForEpisodes: Bool {
-        (loadingDetail || viewModel.isLoadingEpisodes) && viewModel.error == nil
+        (loadingDetail || viewModel.isLoadingEpisodes || viewModel.isChoosingEpisode) && viewModel.error == nil
     }
 
     private func waitForPlay() {

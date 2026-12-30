@@ -1287,7 +1287,8 @@ A Silo catalogue row marked `matched` can have a blank status on its detail page
 The picker checks that the movie has a selectable file before offering it.
 For movies a time limit requires known catalogue minutes and a matching file duration in seconds.
 For a series the picker checks the next regular episode and uses its selected file for the time limit and audio language.
-It reads the seasons, up to two episode pages and the selected episode detail, skipping completed episodes, specials and gaps.
+It reads the seasons, when the episodes were watched, up to two episode pages to carry on after the last one watched and the selected episode detail, skipping completed episodes and specials.
+Without clear dates it looks through up to two more episode pages instead, and leaves out a series with a gap before its next episode.
 A resume position on a completed episode does not make it eligible again.
 Only regular episodes count towards season completion, and a page of specials alone cannot establish completion.
 Save for Later and Not interested act on the series.
@@ -1824,7 +1825,7 @@ This can prevent an alert for a series with many placeholder episodes or seasons
 If the season list or the current season’s episodes change, Vivid checks the changed list again before deciding the request is unavailable.
 A change to the active Seerr connection, including one from iCloud, triggers a fresh check when Request Alerts is on.
 A series alert opens the series page after checking that a matching episode is still playable.
-Its Play button then reads the season list, when the episodes were watched and one or two seasons' episodes, picks the season and episode the series page would, and checks that episode's watch details.
+Its Play button then reads the season list, when the episodes were watched and one or two seasons' episodes, with one more season's when those settle nothing, picks the season and episode the series page would, and checks that episode's watch details.
 An alert for several titles, or for a declined request, opens My Requests.
 Silo names the profile that made each request, which decides whether the alert may show its title.
 Vivid skips Seerr 4K upgrades because a standard copy cannot confirm a 4K request.

@@ -184,7 +184,7 @@ struct PhoneHomeRowPage: View {
     }
 
     private func removeFromContinueWatching(_ item: SectionItem) {
-        guard item.dismissalStamp != nil || item.dismissalSeriesID != nil else { return }
+        guard item.dismissalStamp != nil || item.dismissalSeriesID != nil, !updating.contains(item.contentId) else { return }
         let scope = VividCacheScope.current
         let press = CardUndo.shared.press(item.contentId)
         Task {

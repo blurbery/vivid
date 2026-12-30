@@ -27,7 +27,7 @@ final class CardUndoTests: XCTestCase {
 
     private func pill(stay: Duration = .seconds(60), center: NotificationCenter = .init(),
                       scope: @escaping @MainActor () -> String? = { "first" }) -> CardUndo {
-        CardUndo(center: center, stay: { stay }, currentScope: scope)
+        CardUndo(center: center, stay: { stay }, currentScope: scope, isCurrent: { server, _ in server == "server" })
     }
 
     private func offer(_ id: String = "1", scope: String? = "first",
@@ -107,6 +107,18 @@ final class CardUndoTests: XCTestCase {
         XCTAssertEqual(seen, ["c", "b", "a", nil])
     }
 
+    func testALateFailureBringsThePillBack() async {
+        let undo = pill()
+        undo.failedLate(offer("1", scope: "another"))
+        XCTAssertFalse(undo.isShowing)
+        undo.show(offer("2"), for: undo.press("2"))
+        undo.failedLate(offer("1"))
+        XCTAssertEqual(undo.offer?.contentId, "2")
+        undo.dismiss()
+        XCTAssertEqual(undo.offer?.contentId, "1")
+        XCTAssertTrue(undo.hasFailed)
+    }
+
     func testNothingIsUndoneForSomeoneElse() async {
         var scope = "first"
         var runs = 0
@@ -134,14 +146,36 @@ final class CardUndoTests: XCTestCase {
         XCTAssertFalse(long.isShowing)
     }
 
+    /// The title belongs to whoever was watching, however slow the server is.
+    func testAnUndoBeingSentLeavesTheScreenAtASwitch() async {
+        var scope = "first"
+        let undo = pill(stay: .milliseconds(50), scope: { scope })
+        let (held, release) = AsyncStream<Void>.makeStream()
+        undo.show(offer { for await _ in held {} }, for: undo.press("1"))
+        let undoing = Task { await undo.undo() }
+        try? await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(undo.isShowing, "It stays while it's being sent")
+        scope = "second"
+        await wait { !undo.isShowing }
+        XCTAssertFalse(undo.isShowing)
+        release.finish()
+        await undoing.value
+        XCTAssertFalse(undo.isShowing)
+    }
+
     /// Marked again on its own page while the pill is up.
     func testAnotherMarkForTheTitleTakesTheOfferAway() async {
         let center = NotificationCenter()
         let undo = pill(center: center)
         undo.show(offer("1"), for: undo.press("1"))
-        center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "2", played: true))
-        XCTAssertTrue(undo.isShowing)
-        center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "1", played: false))
+        func post(_ id: String, _ server: String) {
+            center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: id, played: false, serverId: server, profileId: "p"))
+        }
+        post("2", "server")
+        post("1", "another")
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(undo.isShowing, "Another title, and another viewer's")
+        post("1", "server")
         await wait { !undo.isShowing }
         XCTAssertFalse(undo.isShowing)
     }
@@ -186,9 +220,10 @@ final class CardUndoTests: XCTestCase {
 
     func testAnotherWatchIsToldApart() {
         let marked = state(played: true, count: 1, at: "2026-12-30T10:00:00.1234567Z")
-        XCTAssertTrue(state(played: true, count: 1, at: "2026-12-30T10:00:00Z").isSame(as: marked), "Rounded by the server")
-        XCTAssertFalse(state(played: true, count: 2, at: "2026-12-30T10:00:00Z").isSame(as: marked))
-        XCTAssertFalse(state(played: true, count: 1, at: "2026-12-30T10:00:04Z").isSame(as: marked))
+        XCTAssertTrue(state(played: true, count: 1, at: "2026-12-30T10:00:00.1234567Z").isSame(as: marked))
+        XCTAssertFalse(state(played: true, count: 2, at: "2026-12-30T10:00:00.1234567Z").isSame(as: marked))
+        XCTAssertFalse(state(played: true, count: 1, at: "2026-12-30T10:00:01Z").isSame(as: marked), "Watched again at once")
+        XCTAssertFalse(state("film", 0.5, played: true, count: 1, at: "2026-12-30T10:00:00.1234567Z").isSame(as: marked))
         XCTAssertFalse(state(played: true, count: 1).isSame(as: marked))
     }
 
@@ -237,6 +272,17 @@ final class CardUndoTests: XCTestCase {
                                            api: api, tokens: store)
             if isOffered { await wait { CardUndo.shared.isShowing } }
             XCTAssertEqual(CardUndo.shared.offer?.title, isOffered ? "Heat" : nil, type)
+        }
+        await store.clearTokens()
+    }
+
+    /// Neither says where the film was, so nothing is promised about it.
+    func testAnAnswerThatIsNotAListIsNotAnEmptyOne() async throws {
+        let (api, store, auth) = try await api()
+        for reply in [#"{"ok":true}"#, #"{"progress":[{"media_item_id":"film","completed":false}]}"#] {
+            UndoStub.log.withLock { $0.listReply = reply }
+            let state = await api.watchState(of: "film", .beforeMark, expectedAuth: auth)
+            XCTAssertNil(state, reply)
         }
         await store.clearTokens()
     }
@@ -354,7 +400,9 @@ final class CardUndoTests: XCTestCase {
         do {
             _ = try await api.undoWatched(undo, tries: tries)
             XCTFail("The place isn't back")
-        } catch {}
+        } catch {
+            XCTAssertEqual((error as? PartlyUndone)?.state.played, false, "What a downloaded copy is told meanwhile")
+        }
         XCTAssertEqual(changes.filter { $0.hasPrefix("POST") }.count, 3)
         UndoStub.log.withLock {
             $0.progressStatus = "ok"
@@ -391,8 +439,9 @@ final class CardUndoTests: XCTestCase {
     func testARefusedChangeDoesNotMakeTheNextTryItsOwn() async {
         let tries = WatchedUndoTries()
         for (status, isOwn) in [(403, false), (503, true)] {
-            try? await tries.send { throw HTTPError.http(statusCode: status, body: nil) }
-            XCTAssertEqual(tries.hasWritten, isOwn, "\(status)")
+            try? await tries.send("film") { throw HTTPError.http(statusCode: status, body: nil) }
+            XCTAssertEqual(tries.hasWritten("film"), isOwn, "\(status)")
+            XCTAssertFalse(tries.hasWritten("cut"), "Another version")
         }
     }
 
@@ -525,6 +574,7 @@ private final class UndoStub: URLProtocol {
         var playedOnAfterUnwatched: Double?
         var neverAnswersLists = false
         var refusesLists = false
+        var listReply: String?
         var losesUnwatchAnswer = false
         /// Holds a mark until the two lists asked for beside it are answered.
         var marksAfterRead = false
@@ -563,6 +613,7 @@ private final class UndoStub: URLProtocol {
             }
             if method == "GET", path.hasSuffix("/progress") {
                 if log.refusesLists { return (503, "") }
+                if let reply = log.listReply { return (200, reply) }
                 log.listsAnswered += 1
                 let film = log.film.map {
                     #"{"media_item_id":"film","position_seconds":\#($0.position),"duration_seconds":7200,"#

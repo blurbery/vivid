@@ -17,26 +17,42 @@ enum SeriesWatchDates {
     static let longest: Duration = .seconds(2)
 
     /// Nil when the server couldn't be asked or didn't answer, within
-    /// `longest` altogether, however many requests it takes.
-    static func recent(seriesId: String, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> [SeriesCarryOn.Watch]? {
-        let asking = Task { await ask(seriesId: seriesId, expectedAuth: expectedAuth) }
+    /// `longest` altogether, however many requests it takes. They're all sent
+    /// as one viewer. `title` is the show's, for a caller that has it.
+    static func recent(seriesId: String, title: String? = nil,
+                       expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> [SeriesCarryOn.Watch]? {
+        var auth = expectedAuth
+        if auth == nil { auth = await TokenStore.shared.captureOrdinaryRequestAuth() }
+        guard let auth else { return nil }
+        var title = title
+        if title == nil, expectedAuth == nil {
+            title = await ResponseCache.shared.get(CacheKey.itemDetail(seriesId), as: ItemDetail.self)?.title
+        }
+        let known = title
+        let asking = Task { await ask(seriesId: seriesId, title: known, expectedAuth: auth) }
         return await withTaskCancellationHandler {
             defer { asking.cancel() }
             // A little over, so one slow request is noted as that first.
-            return await first(asking, until: { try? await Task.sleep(for: longest + .milliseconds(100)) }) ?? nil
+            if let answer = await first(asking, until: { try? await Task.sleep(for: longest + .milliseconds(100)) }) { return answer }
+            // Only the second request can still be out by then.
+            let server = auth.account.serverId
+            if !Task.isCancelled { slowServers.withLock { $0.pause(titleKey(server), now: .now) } }
+            return nil
         } onCancel: {
             asking.cancel()
         }
     }
 
-    private static func ask(seriesId: String, expectedAuth: CapturedOrdinaryRequestAuth?) async -> [SeriesCarryOn.Watch]? {
-        let server = expectedAuth?.account.serverId ?? ServerRegistry.activeServerIDSnapshot ?? ""
+    private static func titleKey(_ server: String) -> String { server + "|show_title" }
+
+    private static func ask(seriesId: String, title: String?, expectedAuth: CapturedOrdinaryRequestAuth) async -> [SeriesCarryOn.Watch]? {
+        let server = expectedAuth.account.serverId
         switch MediaServerProvider.forServerID(server) {
         case .silo:
-            return await silo(seriesId: seriesId, server: server, expectedAuth: expectedAuth)
+            return await silo(seriesId: seriesId, title: title, server: server, expectedAuth: expectedAuth)
         case .jellyfin:
             return await answer(from: server) {
-                guard let connection = try? await signedIn(expectedAuth, JellyfinConnection.current, JellyfinConnection.current(matching:)),
+                guard let connection = try? await JellyfinConnection.current(matching: expectedAuth),
                       let user = connection.userID, let id = try? JellyfinConnection.id(seriesId),
                       let data = await connection.optionalData(
                         "/Items", query: nativeQuery(.jellyfin, seriesId: id).merging(["UserId": user]) { _, new in new })
@@ -45,7 +61,7 @@ enum SeriesWatchDates {
             }
         case .emby:
             return await answer(from: server) {
-                guard let connection = try? await signedIn(expectedAuth, EmbyConnection.current, EmbyConnection.current(matching:)),
+                guard let connection = try? await EmbyConnection.current(matching: expectedAuth),
                       let user = connection.userID, let id = try? EmbyConnection.id(seriesId),
                       let data = await connection.optionalData("/Users/\(user)/Items", query: nativeQuery(.emby, seriesId: id))
                 else { return nil }
@@ -70,14 +86,6 @@ enum SeriesWatchDates {
         if let answer = await first(asking, until: { try? await Task.sleep(for: longest) }) { return answer }
         if !Task.isCancelled { slowServers.withLock { $0.pause(key, now: .now) } }
         return nil
-    }
-
-    private static func signedIn<Connection>(
-        _ expected: CapturedOrdinaryRequestAuth?, _ current: () async throws -> Connection,
-        _ matching: (CapturedOrdinaryRequestAuth) async throws -> Connection
-    ) async throws -> Connection {
-        if let expected { return try await matching(expected) }
-        return try await current()
     }
 
     // MARK: - Emby and Jellyfin
@@ -132,8 +140,8 @@ enum SeriesWatchDates {
     /// and a series someone is watching is nearly always in it. A server that
     /// doesn't know the title rule, or lists the show under another title,
     /// leaves the series without dates.
-    private static func silo(seriesId: String, server: String,
-                             expectedAuth: CapturedOrdinaryRequestAuth?) async -> [SeriesCarryOn.Watch]? {
+    private static func silo(seriesId: String, title known: String?, server: String,
+                             expectedAuth: CapturedOrdinaryRequestAuth) async -> [SeriesCarryOn.Watch]? {
         let recent = await answer(from: server) { () -> SiloRows? in
             do {
                 return try await siloRows(siloBody(), seriesId: seriesId, expectedAuth: expectedAuth)
@@ -147,26 +155,19 @@ enum SeriesWatchDates {
         }
         guard let recent, !Task.isCancelled else { return nil }
         if recent.isEnough { return recent.watches }
-        guard let title = await siloTitle(recent.title, seriesId: seriesId, expectedAuth: expectedAuth) else { return nil }
-        let own = await answer(from: server + "|show_title") {
+        guard mayAnswer(titleKey(server)) else { return nil }
+        var title = recent.title ?? known
+        if title == nil { title = try? await VividAPI.shared.itemDetail(contentId: seriesId, expectedAuth: expectedAuth).title }
+        guard let title else { return nil }
+        let own = await answer(from: titleKey(server)) {
             try? await siloRows(siloBody(title: title), seriesId: seriesId, expectedAuth: expectedAuth)
         }
         guard let own, own.isEnough, !own.watches.isEmpty else { return nil }
         return own.watches
     }
 
-    private static func siloTitle(_ listed: String?, seriesId: String,
-                                  expectedAuth: CapturedOrdinaryRequestAuth?) async -> String? {
-        if let listed { return listed }
-        if expectedAuth == nil {
-            if let kept = await ResponseCache.shared.get(CacheKey.itemDetail(seriesId), as: ItemDetail.self) { return kept.title }
-            return try? await MetadataRequestPool.shared.itemDetail(contentId: seriesId).title
-        }
-        return try? await VividAPI.shared.itemDetail(contentId: seriesId, expectedAuth: expectedAuth).title
-    }
-
     private static func siloRows(_ body: Data, seriesId: String,
-                                 expectedAuth: CapturedOrdinaryRequestAuth?) async throws -> SiloRows? {
+                                 expectedAuth: CapturedOrdinaryRequestAuth) async throws -> SiloRows? {
         guard let response = try await HTTPClient.shared.optionalSiloV2Request(
             method: "POST", path: siloPath, body: body,
             quietStatuses: [400, 401, 403, 404, 422, 501], expectedAuth: expectedAuth

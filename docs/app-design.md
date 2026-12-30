@@ -123,7 +123,7 @@ Detail pages keep their credit, playback-readout and action rows at fixed baseli
 Long-pressing Play or Resume opens a native context menu: Start Over when there's something to resume, and Shuffle on a series page.
 This works on iPhone, iPad, the Duo and Apple TV.
 On iPhone and iPad the menu ends with the [playback queue](playback/README.md#playback-queue) controls when the title can be queued.
-Resume on a movie, episode, series or season page starts without asking first, a few seconds before the saved position.
+Resume on a movie, episode, series or season page starts without asking first, up to seven seconds before the saved position.
 On iPhone, the Duo and narrow iPad windows, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and More as 52-point circles over a hairline, in that order.
 The circles have no captions, as in the iPad hero (blurbery's decision, 24 December 2026); VoiceOver still reads each action's name, state and hint.
 The row is 14 points apart, centred and always on one line: in a narrow window the gaps close, to 4 points at the least, and the circles keep their size.
@@ -314,7 +314,7 @@ Both aims for an even mix by suggesting a movie and a series in random order for
 If only one type fits, the picker keeps suggesting that type.
 When a title fails the playback checks, another eligible title of the outstanding type gets priority before personal ranking.
 A series suggestion shows the season and episode number.
-Unless you are resuming an episode, Choose for me checks that earlier numbered seasons are complete.
+Unless you are resuming an episode or carrying on after the one finished last, Choose for me checks that earlier numbered seasons are complete.
 Play opens that episode, and the time limit applies to its selected file.
 When Both still needs a movie or series to complete a pair, Vivid looks beyond the current batch within the search limit before offering the other type.
 Studio and Network use the same supported brands and aliases as Studios & Networks.
@@ -633,9 +633,11 @@ Watched posters show a small translucent pill with a white circled tick in the t
 A film's poster offers Mark as Watched or Mark as Unwatched in its hold menu, first on iPhone and iPad and after Favourites and Watchlist on Apple TV, where the menu opens on its first item; series don't, because one press would mark every episode.
 Silo can take a film off the Watchlist once it's watched, so a saved film's card asks a moment later and offers Add to Watchlist again if it has gone, without leaving the list on screen.
 On iPhone and iPad, removing a card from Continue Watching or marking a film or episode watched from a card shows a glass pill at the top with the title's name and Undo, for five seconds, or twenty with VoiceOver or Switch Control.
-Only the newest change offers Undo, and the pill sits under Live's short message when both show.
+Only the newest change offers Undo, and when Live's short message shows too, the later of the two sits under the other.
 Undo puts back the watched state, the resume place and a film Silo took off the Watchlist, unless the title has been played or marked again since.
+A film taken off the Watchlist by hand after the mark stays off.
 If the server doesn't take it, the pill says so and stays for 30 seconds to be tried again.
+Putting a film back on the Watchlist is tried three times by itself first, after the pill has gone, and the pill comes back if it still isn't there.
 The old place is read as the card's menu opens, or beside a mark chosen before that answers, and the mark never waits for it, so when Vivid can't be sure of the place there's no Undo.
 No server can refuse a change because the title has just been played, so a play on another device in the instant between Undo's read and its write can still be lost.
 Marking a whole series watched has no Undo, and neither has Apple TV.
@@ -1189,11 +1191,13 @@ A remembered press only starts the episode it was for.
 If the season list or the chosen season's episodes can't be read, “Couldn’t load episodes. Try again” takes the place of the episode cards, like the Trailers row's retry, and Play works again once they load.
 A season you pick stays picked when it fails, episodes already on screen stay when a refresh fails, and a season with nothing in it still says “No episodes available”.
 When nothing is in progress, a series page's Play offers the episode after the one finished last, watched before or not.
+A page that looks like plain progress names its episode straight away, and dates that come later and say otherwise count from the next visit.
 It needs clear dates from the server: without them, after several episodes were marked at once, after a jump back to an earlier episode while others are unwatched, or when the next episode is missing or hasn't aired, it offers the first unwatched episode.
 The seasons and episodes never wait for those dates.
 Only for a rewatch or a skipped episode, Play can wait up to two seconds to name its episode, and a press meanwhile plays the one it settles on.
 The page opens on that episode's season when the dates arrive before the season list and that season's episodes aren't slow; otherwise the list stays on the season it opened on.
-Request alerts, Siri, Choose for me, a collection's Play and Play/Pause on an Apple TV poster use the same episode, but Choose for me leaves out a series being watched again.
+Request alerts, Siri, Choose for me, a collection's Play and Play/Pause on an Apple TV poster choose the same way, but Choose for me leaves out a series being watched again.
+They read the dates at the press, so when those arrive too late for an open page, the page can name another episode until its next visit.
 On a series page, once the episode on Play finishes, Play moves to the one after the last finished episode, including after autoplay and into the next season, rather than back to an earlier unwatched one.
 After a shuffle it moves to the one after its own episode, and choosing another episode or season yourself always wins, so the page stays on it when it reloads after playback.
 A page opened from Continue Watching stays on that episode's season in the same way.

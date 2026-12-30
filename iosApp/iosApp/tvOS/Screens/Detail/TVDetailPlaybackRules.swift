@@ -139,13 +139,14 @@ enum TVDetailPlaybackRules {
     static func targetAfterFirstLoad(pinned: String, earlier: SeriesCarryOn? = nil, of model: ItemDetailViewModel) -> String {
         // Something started elsewhere since comes first, also on the servers
         // whose seasons don't count what's in progress.
-        let isStartedElsewhere = model.carryOn.map { $0.after == nil && $0.episodeId != pinned } ?? false
-        if let earlier, earlier.episodeId == pinned, !isStartedElsewhere, SeriesCarryOn.isWorthAsking(model.seasons), let page = model.episodesBySeason[earlier.season],
-           earlier.stands(in: page) { return pinned }
+        if let started = model.carryOn, started.after == nil, let page = model.episodesBySeason[started.season],
+           started.stands(in: page) { return started.episodeId }
+        if let earlier, earlier.episodeId == pinned, SeriesCarryOn.isWorthAsking(model.seasons),
+           let page = model.episodesBySeason[earlier.season], earlier.stands(in: page) { return pinned }
         guard let season = ItemDetailViewModel.openingSeason(of: model.seasons),
               let page = model.episodesBySeason[season.seasonNumber],
               let usual = nextUpEpisode(in: page) else { return pinned }
-        if usual.contentId == pinned, !isStartedElsewhere { return pinned }
+        if usual.contentId == pinned { return pinned }
         return openingEpisode(of: model)?.contentId ?? usual.contentId
     }
 

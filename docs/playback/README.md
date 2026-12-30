@@ -791,8 +791,9 @@ Each request follows the Download over Wi-Fi only setting of the profile that is
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.
-Play or Resume on a part-watched title, or picking one from the queue, starts seven seconds before the saved position, but never back in an intro or recap already passed, and not when the position is under a minute.
+Play or Resume on a part-watched title, or picking one from the queue, starts seven seconds before the saved position, but not back in an intro or recap already passed when Vivid knows its times, and not when the position is under a minute.
 Until playback is back at the saved position, that position is what Vivid saves, unless the viewer seeks, so opening and closing a title doesn't move it.
+The one exception is Silo without API v2 losing the connection before the first report, which can leave the position seven seconds early once.
 Next Up starts a title exactly where it was left, with Play Now too.
 So do Prism, a transfer from another device, Play on…, a start with an AirPlay receiver already chosen, and every reload of a title already playing.
 A title left paused when Vivid leaves the screen is saved once, so coming back or closing the player doesn't replace a later position from another device; playing or seeking saves again.

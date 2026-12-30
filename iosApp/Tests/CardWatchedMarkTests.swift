@@ -1,3 +1,4 @@
+import Synchronization
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -160,6 +161,34 @@ final class CardWatchedMarkTests: XCTestCase {
         }
     }
 
+    /// Undone while the question was on its way: its late answer mustn't take
+    /// back what Undo put on the list again.
+    func testAnAnswerAfterAnUndoChangesNothing() async throws {
+        let center = NotificationCenter()
+        let marks = CardWatchedMarks(center: center, isCurrent: { _, _ in true })
+        func mark(_ played: Bool) {
+            center.post(name: .watchedMarkDidChange, object: WatchedMarkChange(contentId: "film", played: played, serverId: "s", profileId: "p"))
+        }
+        mark(true)
+        try await Task.sleep(for: .milliseconds(50))
+        let (asked, ask) = AsyncStream<Void>.makeStream()
+        let (answered, answer) = AsyncStream<Void>.makeStream()
+        let check = Task {
+            await marks.checkWatchlist(contentId: "film", isFavorite: false, isListed: { _ in
+                ask.finish()
+                for await _ in answered {}
+                return false
+            }, pause: { _ in })
+        }
+        for await _ in asked {}
+        mark(false)
+        try await Task.sleep(for: .milliseconds(50))
+        answer.finish()
+        let left = await check.value
+        XCTAssertFalse(left)
+        XCTAssertNil(marks.leftWatchlist)
+    }
+
     /// Taken off by hand before Silo's own removal was asked about.
     func testAFilmTakenOffByHandIsNotSilosDoing() async throws {
         let marks = try await marks([("film", true)])
@@ -180,7 +209,7 @@ final class CardWatchedMarkTests: XCTestCase {
     func testUndoPutsTheFilmBackOnTheWatchlist() async throws {
         let key = CacheKey.itemUserState("film")
         defer { ResponseCache.shared.remove(key) }
-        for (answers, adds) in [([true, false], 1), ([false, true], 1), ([true, true], 0)] {
+        for (answers, adds) in [([true, false, true], 1), ([false, true, true], 1), ([true, true, true], 0)] {
             ResponseCache.shared.remove(key)
             let marks = try await marks([("film", true), ("film", false)])
             let listed = Answers(answers)
@@ -210,7 +239,7 @@ final class CardWatchedMarkTests: XCTestCase {
         defer { ResponseCache.shared.remove(key) }
         let marks = try await marks([("film", true), ("film", false)])
         ResponseCache.shared.set(UserItemState(isFavorite: false, inWatchlist: false), for: key)
-        let listed = Answers([false, true])
+        let listed = Answers([false, true, true])
         var added = 0
         await marks.returnToWatchlist(contentId: "film", isFavorite: false, scope: VividCacheScope.current,
                                       isListed: { _ in listed.next() }, add: { _, _ in added += 1; return true }, pause: { _ in })
@@ -222,6 +251,51 @@ final class CardWatchedMarkTests: XCTestCase {
         let marks = try await marks([("film", true), ("film", false)])
         await marks.returnToWatchlist(contentId: "film", isFavorite: false, scope: "another", isListed: { _ in false },
                                       add: { _, _ in XCTFail("Added for someone else"); return true }, pause: { _ in })
+    }
+
+    /// Added from the card's own menu, whose row is from before that.
+    func testACardKnowsWhatWasJustDoneToTheWatchlist() throws {
+        guard let server = ServerRegistry.activeServerIDSnapshot, let profile = AuthService.shared.profileId else {
+            throw XCTSkip("Nobody is signed in here")
+        }
+        let marks = CardWatchedMarks(center: .init())
+        XCTAssertFalse(marks.isListed("film", inRow: false))
+        marks.noteWatchlistChange("film", isListed: true, server: server, profile: "another")
+        XCTAssertFalse(marks.isListed("film", inRow: false))
+        marks.noteWatchlistChange("film", isListed: true, server: server, profile: profile)
+        XCTAssertTrue(marks.isListed("film", inRow: false))
+        marks.noteWatchlistChange("film", isListed: false, server: server, profile: profile)
+        XCTAssertFalse(marks.isListed("film", inRow: true))
+        XCTAssertTrue(marks.isTakenOffByHand("film", since: .distantPast))
+        XCTAssertFalse(marks.isTakenOffByHand("film", since: Date()), "before the mark being undone")
+        // Asked for before the change, then after it was put back elsewhere.
+        marks.noteListed(["film"], askedAt: .distantPast)
+        XCTAssertFalse(marks.isListed("film", inRow: true))
+        marks.noteListed(["other"], askedAt: Date())
+        XCTAssertFalse(marks.isListed("film", inRow: true))
+        marks.noteListed(["film"], askedAt: Date())
+        XCTAssertTrue(marks.isListed("film", inRow: true))
+    }
+
+    func testAFilmThatCouldNotGoBackOnTheWatchlistIsAFailure() async throws {
+        defer { ResponseCache.shared.remove(CacheKey.itemUserState("film")) }
+        // A read that fails, one that finds it gone, and one that finds it.
+        let cases: [(listed: [Bool?], taken: Bool, isBack: Bool)] = [
+            ([nil, nil, nil], true, false), ([false, false, false], false, false), ([false, nil, nil], true, true),
+            ([nil, nil, true], false, true), ([true, true, false], false, false),
+        ]
+        for test in cases {
+            let marks = try await marks([("film", true), ("film", false)])
+            let listed = Mutex(test.listed)
+            let isBack = await marks.returnToWatchlist(
+                contentId: "film", isFavorite: false, scope: VividCacheScope.current,
+                isListed: { _ in
+                    guard let answer = listed.withLock({ $0.removeFirst() }) else { throw URLError(.timedOut) }
+                    return answer
+                }, add: { _, _ in test.taken }, pause: { _ in }
+            )
+            XCTAssertEqual(isBack, test.isBack, "\(test)")
+        }
     }
 
     /// Taken off by hand while the pill was up.

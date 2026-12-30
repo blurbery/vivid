@@ -169,7 +169,8 @@ extension ItemDetailViewModel {
             for await _ in arrived {}
             return self?.episodesBySeason[number]
         }
-        if isOpening, SeriesCarryOn.isPlain(seasons, page: nil) {
+        // A list kept from before can show a gap already, and then Play waits.
+        if isOpening, SeriesCarryOn.isPlain(seasons, page: episodesBySeason[opened]) {
             for await _ in arrived {}
             guard !Task.isCancelled else { return }
             if SeriesCarryOn.isPlain(seasons, page: episodesBySeason[opened]) {
@@ -247,7 +248,11 @@ extension ItemDetailViewModel {
         if confirms(keptEpisodes(seriesId: seriesId, season: number)) {
             carriedSeason = number
             await selectSeason(season, forceRefresh: true, coalescesMetadataRequest: pooled)
-            return .opened(number)
+            guard selectedSeason?.seasonNumber == number else { return .superseded }
+            if confirms(episodesBySeason[number]) { return .opened(number) }
+            // The list has changed since it was kept.
+            carriedSeason = nil
+            return .usual
         }
         // The usual season's kept list shows at once.
         guard keptEpisodes(seriesId: seriesId, season: usual.seasonNumber) == nil else { return .usual }

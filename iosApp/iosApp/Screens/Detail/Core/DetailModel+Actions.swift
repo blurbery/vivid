@@ -338,7 +338,8 @@ extension ItemDetailViewModel {
         if updatedPages != episodesBySeason { episodesBySeason = updatedPages }
         // From the lists as they are now, past every one that finished.
         while let finished = carryOn, contentIds.contains(finished.episodeId) {
-            carryOn = finished.next(in: episodesBySeason, seasons: seasons)
+            carryOn = finished.next(in: episodesBySeason, seasons: seasons,
+                                    intoNextSeason: !requests.listsLeaveEpisodesOut())
         }
     }
 

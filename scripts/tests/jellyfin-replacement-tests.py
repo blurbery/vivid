@@ -134,7 +134,7 @@ actor TokenStore { static let shared = TokenStore(); func getProfileId() -> Stri
 struct PlaybackV3TerminalFailure: Error { let reason: String; let message: String; let retryable: Bool }
 enum APIError: Error { case httpError(statusCode: Int) }
 struct PlaybackSessionResponse { let sessionId: String; var playMethod: String { "DirectPlay" } }
-struct PreparedPlayback { let session: PlaybackSessionResponse; var resumeStepBack: ResumeStepBack? = nil }
+struct PreparedPlayback { let session: PlaybackSessionResponse; var resumeStepBack: ResumeStepBack? = nil; var selectedVersion: FileVersion { FileVersion() } }
 PRODUCTION_STEP_BACK
 enum PlaybackProgressReportResult { case success, deferred, transientFailure, missingSession }
 struct ProgressReport { let position: Double; let isPaused: Bool }
@@ -244,6 +244,7 @@ actor Bridge {
     static let pastEndBackoff: Double = 0.25
     func requestedQualityPreference(preferredQuality: String?, selectedVersion: FileVersion, hasManualSelection: Bool) -> String? { preferredQuality }
     func startSilo(_ plan: SiloStartPlan, for request: StartRequest) async throws -> PreparedPlayback { throw Failure.expected }
+    static func startsAtAnotherPlace(than plan: SiloStartPlan, on version: FileVersion, for request: StartRequest) -> Bool { false }
     func stopStaleSession(_ id: String) {}
     func emitProtocolV3Event(active: String, sessionId: String, event: String, classification: String?, fallbackReason: String?, diagnostics: [String: String]) async {}
     static func isPlaybackSessionMissing(_ error: Error) -> Bool { false }

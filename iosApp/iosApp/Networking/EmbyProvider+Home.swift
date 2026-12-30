@@ -193,7 +193,7 @@ extension EmbyAdapter {
                     try await nextUp()
                 })
             case "latestmedia":
-                requests += try await latestMediaRequests()
+                requests += try await latestMediaRequests(returns: returns)
             case "collections":
                 requests.append(HomeSectionRequest(section: section("collections", String(localized: "Collections"), [:])) {
                     try await collections()
@@ -218,10 +218,11 @@ extension EmbyAdapter {
 
     /// A Latest row for each movie, series or mixed library the user hasn't
     /// excluded from Latest.
-    private func latestMediaRequests() async throws -> [HomeSectionRequest] {
+    private func latestMediaRequests(returns: NextUpReturns?) async throws -> [HomeSectionRequest] {
         let user = try await connection.object("GET", "/Users/\(userID)")
         let configuration = user["Configuration"] as? [String: Any] ?? [:]
         let excluded = Set(configuration["LatestItemsExcludes"] as? [String] ?? [])
+        returns?.noteExcluded(excluded, for: storagePrefix)
         let views = try await libraryViews()
         return (views["Items"] as? [[String: Any]] ?? []).compactMap { view in
             guard let id = view["Id"] as? String,

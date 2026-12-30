@@ -151,6 +151,7 @@ extension PlayerViewModel {
         if let lastLoadRequest, lastLoadRequest.contentId != request.contentId, locksInsteadOfAnotherTitle() { return }
         #if DEBUG
         testRecorder?.freshResumePosition = resumePositionOverride
+        testRecorder?.freshStepsBack = stepsBack
         if debugFreshLoadInterceptor?(request, startOrigin) == true { return }
         #endif
         let start = vividPlaybackController.pendingStart(startOrigin)
@@ -603,7 +604,7 @@ extension PlayerViewModel {
                 let copy = await self.downloadedCopy(for: request, after: error)
                 guard isCurrentLoad() else { return }
                 if let copy {
-                    self.playDownloadedCopy(copy, insteadOf: request,
+                    self.playDownloadedCopy(copy, insteadOf: request, stepsBack: stepsBack,
                                             startOrigin: self.vividPlaybackController.resolvedStart(start))
                     return
                 }

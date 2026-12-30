@@ -72,7 +72,8 @@ extension PlayerViewModel {
               !suppressHandoffProgress, !DeviceHandoff.shared.isSending,
               !vividPlaybackController.isAirPlayHandOffEngaged,
               let range = openingSkipRanges.first(where: { $0.start <= time && time < $0.end }),
-              range.end > early.start, range.end <= early.place,
+              // A start right at its end can open on a picture inside it.
+              range.end >= early.start, range.end <= early.place,
               let timeline = vividPlaybackController.activeSpec?.timeline,
               case .local = timeline.seekDisposition(forSourceTime: range.end),
               let key = currentIntroSkipKey(for: range), autoSkippedIntroKey != key else { return }

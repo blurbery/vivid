@@ -64,6 +64,7 @@ final class CardUndo {
     @ObservationIgnored private var owed: [Offer] = []
     @ObservationIgnored private var presses = 0
     @ObservationIgnored private var leaving: Task<Void, Never>?
+    @ObservationIgnored private let isCurrent: @MainActor @Sendable (_ serverId: String, _ profileId: String) -> Bool
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
     @ObservationIgnored private let presents: Bool
     @ObservationIgnored private let stay: @MainActor () -> Duration
@@ -76,15 +77,24 @@ final class CardUndo {
             // Long enough to find by ear or with a switch.
             UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning ? .seconds(20) : .seconds(5)
         },
-        currentScope: @escaping @MainActor () -> String? = { VividCacheScope.current }
+        currentScope: @escaping @MainActor () -> String? = { VividCacheScope.current },
+        isCurrent: @escaping @MainActor @Sendable (_ serverId: String, _ profileId: String) -> Bool = {
+            ServerRegistry.activeServerIDSnapshot == $0 && AuthService.shared.profileId == $1
+        }
     ) {
         self.presents = presents
+        self.isCurrent = isCurrent
         self.stay = stay
         self.currentScope = currentScope
         // Marked again on its own page, or finished in the player.
         observer = center.addObserver(forName: .watchedMarkDidChange, object: nil, queue: .main) { [weak self] notification in
-            guard let id = (notification.object as? WatchedMarkChange)?.contentId else { return }
-            MainActor.assumeIsolated { self?.titleChanged(id) }
+            guard let change = notification.object as? WatchedMarkChange, let server = change.serverId,
+                  let profile = change.profileId else { return }
+            MainActor.assumeIsolated {
+                // A late one can be for whoever was watching before.
+                guard let self, self.isCurrent(server, profile) else { return }
+                self.titleChanged(change.contentId)
+            }
         }
     }
 
@@ -103,6 +113,17 @@ final class CardUndo {
         present(offer, failed: false, for: stay())
     }
 
+    /// The last of an Undo's work failed after the pill had gone, so it's
+    /// back to be tried again, or waits for the one showing.
+    func failedLate(_ offer: Offer) {
+        guard offer.scope == currentScope() else { return }
+        if self.offer == nil {
+            present(offer, failed: true, for: max(stay(), .seconds(30)))
+        } else if self.offer?.contentId != offer.contentId {
+            owed.append(offer)
+        }
+    }
+
     private func titleChanged(_ contentId: String) {
         owed.removeAll { $0.contentId == contentId }
         if offer?.contentId == contentId, !isUndoing { dismiss() }
@@ -113,7 +134,6 @@ final class CardUndo {
         // Never for whoever is watching now.
         guard offer.scope == currentScope() else { return dismiss() }
         isUndoing = true
-        leaving?.cancel()
         do {
             try await offer.undo()
             if self.offer?.id == offer.id { dismiss() }
@@ -160,9 +180,11 @@ final class CardUndo {
         leaving?.cancel()
         let end = ContinuousClock.now + stay
         leaving = Task { [weak self] in
-            // It goes early if someone else starts watching.
-            while ContinuousClock.now < end {
-                try? await Task.sleep(until: min(end, ContinuousClock.now + .milliseconds(250)), clock: .continuous)
+            // It waits for an Undo being sent, and goes at once if someone
+            // else starts watching.
+            while ContinuousClock.now < end || self?.isUndoing == true {
+                let pause = ContinuousClock.now + .milliseconds(250)
+                try? await Task.sleep(until: ContinuousClock.now < end ? min(end, pause) : pause, clock: .continuous)
                 guard !Task.isCancelled, let self else { return }
                 if self.currentScope() != offer.scope { break }
             }

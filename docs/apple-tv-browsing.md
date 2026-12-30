@@ -1000,7 +1000,7 @@ Play on a series or season page opens the file the page shows, such as the one a
 When the file Play asks for has gone from the library since the page loaded, another file of the same edition plays if there is one.
 Without one, or when Silo can't play any of them, another edition can play instead.
 When the saved position is known to belong to another edition, it reads Play and starts from the beginning; otherwise it resumes.
-A series page opened again after browsing another season offers the next episode of the season it opens on, not of the one browsed last.
+A series page opened again after browsing another season goes back to the season it opens on, and browsing alone never changes the episode on Play.
 After playback, the series Play button skips episodes with an empty file list.
 The series page also stays on the season it was showing and reads each season that played again, so Resume starts from the new saved position.
 An unfinished episode shows the position the player closed at straight away, until the server's answer replaces it.
@@ -1020,7 +1020,7 @@ Play/Pause on a series poster starts the episode the series page's Play would, w
 It works in Home's rows and their See All pages, the Library, library, collection, playlist, person and Search grids, and on studio and network pages.
 More Like This, a movie's collection rail and another profile's search results don't offer it.
 Holding a More Like This poster opens Mark as Watched for a film, Favourites and Watchlist; no watched tick is drawn on it.
-The season list, when the episodes were watched, the episodes and the file details are read from the server at the press, so an episode watched elsewhere isn't offered again.
+The season list, when the episodes were watched, the episodes and the file details are read from the server at the press, so an episode watched elsewhere isn't offered again, unless the series is being watched again.
 If that takes longer than 0.3 seconds, the poster dims and shows the loading dots until the player opens.
 Another press while it waits does nothing.
 Moving focus off the poster, opening something, pressing Back, leaving Vivid or a call cancels it.

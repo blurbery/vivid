@@ -364,7 +364,8 @@ Its page also asks `GET /Items?Ids=` for all its versions, which answers with th
 These lookups have two seconds, are skipped on older servers, and leave the item as it was when they fail.
 A season's episode list doesn't make them, so an episode part-watched in another version shows no progress bar there until its page opens.
 They follow Jellyfin's source and are covered by request tests only.
-On iPhone and iPad, **Undo** after Mark as Watched puts the watched state, place, play count and last played date back with one `POST /UserItems/{id}/UserData` for each version (Jellyfin 10.9 and later).
+On iPhone and iPad, **Undo** after Mark as Watched puts the watched state, place, play count and last played date back with one `POST /UserItems/{id}/UserData` (Jellyfin 10.9 and later), or from Jellyfin 12 one for each version.
+Whether Jellyfin clears the date of a title that had never been played hasn't been checked.
 A version whose play count or last played date has moved on since the mark was watched somewhere else, so it keeps what it has.
 Vivid reads the versions as the card's menu opens, and offers no Undo when it can't tell what one had before the mark.
 This hasn't been checked against a live Jellyfin server yet.
@@ -383,8 +384,9 @@ Jellyfin 10.11 finds each started series' next episode in turn and stops at the 
 Home's time to load hasn't been measured with and without it.
 The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
 A new season of a show the user had finished goes to the front of Next Up for up to 30 days, five shows at most, when its first episode was added after the show was last watched and hasn't been started.
-[NextUpReturns](../../iosApp/iosApp/Networking/NextUpReturns.swift) searches the first 200 Next Up episodes in the background after Home loads, at most hourly, and keeps only their IDs and dates on the device.
-Each Home load then checks those episodes in one request beside its own and never waits for the answer, so a slow server shows its own order.
+[NextUpReturns](../../iosApp/iosApp/Networking/NextUpReturns.swift) searches the first 200 Next Up episodes in the background after Home loads, hourly at most, or ten minutes after a search that failed and at once when the libraries left out of Home change.
+It keeps only item IDs, dates and the IDs of those libraries on the device, by profile.
+Each Home load then asks about those episodes, and which libraries are left out, beside its own requests and never waits for the answer, so a slow server shows its own order.
 Shows join the front at Home's first load or after Vivid has been in the background, so an open row doesn't gain one.
 Coming back from the background they're checked again first, so one played or left out of Home meanwhile doesn't show.
 Marking one of the show's seasons, or the whole show, unwatched in Vivid takes it off the front until a later search finds it again.

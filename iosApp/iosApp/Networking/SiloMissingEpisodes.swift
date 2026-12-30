@@ -53,14 +53,15 @@ actor SiloMissingEpisodes {
         }
     }
 
-    /// One season's, as `auth` and nobody else. Empty when the server has no
-    /// list, and nil when it couldn't be asked, so nothing is known.
+    /// One season's, as `auth` and nobody else. Emby and Jellyfin have none.
+    /// Nil when Silo has no such list or couldn't be asked, as then nothing
+    /// says which episodes are missing.
     func missing(from seasonId: String, as auth: CapturedOrdinaryRequestAuth) async -> [EpisodeListItem]? {
         guard MediaServerProvider.forServerID(auth.account.serverId) == .silo else { return [] }
         guard let profileId = auth.profileId else { return nil }
         let key = Key(account: auth.account, profileId: profileId)
-        guard let isOffered = await isOffered(key) else { return nil }
-        return isOffered ? await Self.episodes(seasonId: seasonId, key: key, http: http) : []
+        guard await isOffered(key) == true else { return nil }
+        return await Self.episodes(seasonId: seasonId, key: key, http: http)
     }
 
     /// Nil when the server didn't answer.

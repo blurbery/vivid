@@ -306,7 +306,10 @@ final class NextUpReturns: @unchecked Sendable {
             var row = rows[scope] ?? Rows()
             defer { rows[scope] = row }
             let cards = row.cards
-            let chosen = row.front ?? waiting(scope, now: now).filter { show in
+            // Only what's still waiting: a show can have been removed, marked
+            // unwatched, left out of Home or gone from the last search.
+            let eligible = waiting(scope, now: now)
+            let chosen = row.front?.filter(eligible.contains) ?? eligible.filter { show in
                 guard let card = cards[show.episodeId] else { return false }
                 return card.item != nil && !card.isWatched
             }
@@ -325,12 +328,14 @@ final class NextUpReturns: @unchecked Sendable {
                 if let shown = own ?? card.item.flatMap(Self.object) { front.append(shown) }
                 return true
             }
-            guard !front.isEmpty else { return items }
+            // On a page of nothing but started titles, the next page can have
+            // more of them, so the shows keep the server's place.
+            let place = afterStarted ? items.firstIndex { !Self.isStarted($0) } : 0
+            guard !front.isEmpty, place != nil else { return items }
             row.mostFronted = max(row.mostFronted, front.count)
             let ids = Set(front.compactMap { $0["contentId"] as? String })
             var ordered = items.filter { !ids.contains($0["contentId"] as? String ?? "") }
-            let place = afterStarted ? ordered.firstIndex { !Self.isStarted($0) } ?? ordered.count : 0
-            ordered.insert(contentsOf: front, at: place)
+            ordered.insert(contentsOf: front, at: afterStarted ? ordered.firstIndex { !Self.isStarted($0) } ?? ordered.count : 0)
             return ordered
         }
     }
@@ -399,8 +404,7 @@ final class NextUpReturns: @unchecked Sendable {
             guard !row.isForgotten else { return nil }
             rows[scope] = row
             var seen = Set<String>()
-            let shows = waiting(scope, now: now) + (row.front ?? [])
-            let ids = shows.map(\.episodeId).filter { seen.insert($0).inserted }
+            let ids = waiting(scope, now: now).map(\.episodeId).filter { seen.insert($0).inserted }
             guard !ids.isEmpty else { return nil }
             issued += 1
             return (ids, issued)
@@ -450,20 +454,28 @@ final class NextUpReturns: @unchecked Sendable {
                     started.append(episode.id)
                 }
             }
-            // Which of these shows a changed setting covers isn't known, so a
-            // library newly left out takes them all off until the next search.
-            let searched = saved[scope]?.excluded ?? []
-            if answer.excluded != searched, saved[scope] != nil {
-                saved[scope]?.searchAfter = .distantPast
-                if !answer.excluded.isSubset(of: searched) {
-                    saved[scope]?.shows = []
-                    row.cards = [:]
-                }
-                save()
-            }
             rows[scope] = row
+            leaveOut(answer.excluded, in: scope)
             retire(started, in: scope, now: now)
         }
+    }
+
+    /// Home has just read which libraries the user leaves out of it.
+    func noteExcluded(_ excluded: Set<String>, for scope: String) {
+        lock.withLock { leaveOut(excluded, in: scope) }
+    }
+
+    /// Which shows a changed setting covers isn't known, so a library newly
+    /// left out takes them all off until the next search. Called with `lock`
+    /// held.
+    private func leaveOut(_ excluded: Set<String>, in scope: String) {
+        guard let record = saved[scope], excluded != record.excluded else { return }
+        saved[scope]?.searchAfter = .distantPast
+        if !excluded.isSubset(of: record.excluded) {
+            saved[scope]?.shows = []
+            rows[scope]?.cards = [:]
+        }
+        save()
     }
 
     // MARK: Searching

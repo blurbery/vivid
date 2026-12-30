@@ -183,7 +183,10 @@ final class ReturningShowsTests: XCTestCase {
         server.setDown(false)
         server.setFailsHistory(true)
         let before = server.requests.count
-        await store.searchIfDue(for: scope, reads: server.reads, now: later.addingTimeInterval(700))?.value
+        let retry = store.searchIfDue(for: scope, reads: server.reads, now: later.addingTimeInterval(700))
+        XCTAssertNotNil(retry)
+        await retry?.value
+        XCTAssertTrue(server.requests.dropFirst(before).contains { $0.hasPrefix("nextUp") }, "\(server.requests)")
         XCTAssertEqual(server.requests.dropFirst(before).filter { $0.hasPrefix("history") }, [])
         await comeBack(store, server)
         XCTAssertEqual(row(store), ["back", "e0", "e1"])
@@ -235,6 +238,31 @@ final class ReturningShowsTests: XCTestCase {
         await search?.value
         await comeBack(store, server)
         XCTAssertEqual(row(store), ["e0", "e1"])
+    }
+
+    /// Home is open all along, and its check answers before its rows.
+    func testAShowRemovedOrLeftOutStaysAwayFromAnOpenHome() async throws {
+        for change in ["removed", "left out", "a month old"] {
+            let server = Server([Self.raw("back", added: Self.daysAgo(3))])
+            let store = try await searched(server)
+            XCTAssertEqual(row(store), ["back", "e0", "e1"])
+            var now = Date()
+            switch change {
+            case "removed": store.viewerRemoved(["another", "show-back"], serverID: "server", userID: "user")
+            case "left out": store.noteExcluded(["shows"], for: scope)
+            default: now = now.addingTimeInterval(28 * 86_400)
+            }
+            await store.check(for: scope, reads: server.reads, now: now)?.value
+            XCTAssertEqual(ids(store.arranged([Self.item("e0")], for: scope, now: now)), ["e0"], change)
+        }
+    }
+
+    /// Older Emby puts Next Up after what's started, which can fill a page.
+    func testAPageOfStartedTitlesKeepsItsOrder() async throws {
+        let store = try await searched(Server([Self.raw("back")]))
+        let started = [Self.item("a", started: true), Self.item("b", started: true)]
+        XCTAssertEqual(ids(store.arranged(started, afterStarted: true, for: scope)), ["a", "b"])
+        XCTAssertEqual(ids(store.arranged(started + [Self.item("e0")], afterStarted: true, for: scope)), ["a", "b", "back", "e0"])
     }
 
     /// Its first season was marked unwatched, so the new one isn't next.
@@ -399,7 +427,9 @@ final class ReturningShowsTests: XCTestCase {
         let answer = server.hold()
         let check = store.check(for: scope, reads: server.reads)
         // Let it read what the server holds now.
-        while server.requests.last != "episodes back" || server.requests.count < 4 { await Task.yield() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while server.requests.last != "episodes back" || server.requests.count < 4, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(server.requests.last, "episodes back")
         store.marked("back", watched: true, serverID: "server", userID: "user")
         answer.finish()
         await check?.value

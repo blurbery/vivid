@@ -13,7 +13,7 @@ enum MovieChoiceEpisode {
             try await VividAPI.shared.episodes(seriesId: series.contentId, seasonNumber: number, expectedAuth: auth).episodes
         }
         let found = await SeriesCarryOn.find(
-            { await SeriesWatchDates.recent(seriesId: series.contentId, expectedAuth: auth) }, seasons: listed,
+            { await SeriesWatchDates.recent(seriesId: series.contentId, title: series.title, expectedAuth: auth) }, seasons: listed,
             unavailable: SeriesCarryOn.siloUnavailable(as: auth), page: { await lists.page($0) }
         )
         if let carryOn = found {

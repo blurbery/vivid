@@ -160,7 +160,7 @@ Next Up names it when it passes over it; see [Playback](../playback/README.md).
 
 Home, See All, library browsing and search request card metadata and user data without cast, chapters, taglines, media sources, streams, child counts or the primary image aspect ratio.
 Emby leaves ratings, the content rating and the release or air date out of a list unless `Fields` names them ([since 4.2](https://emby.media/community/index.php?/topic/74601-42-new-optional-fields/)), and the last played date too (since 4.8.1, as `UserDataLastPlayedDate`).
-Card lists ask for `OfficialRating`, `CommunityRating`, `CriticRating` and `PremiereDate`, season and episode lists ask for `PremiereDate`, and only Home, the Calendar's watch history and the downloads' progress ask for the last played date.
+Card lists ask for `OfficialRating`, `CommunityRating`, `CriticRating` and `PremiereDate`, season and episode lists ask for `PremiereDate`, and only Home, a series' Play, the Calendar's watch history and the downloads' progress ask for the last played date.
 Emby's post names list requests in general, and the season and episode lists haven't been checked on their own against a live server.
 Season and detail requests keep their counts, and playback keeps the full file details.
 A series' season list leaves out cast, chapters and file details, and a season's episode list leaves out cast and chapters, because their rows never show them.
@@ -185,9 +185,10 @@ On older servers it also pages the Collections and Recently Released Movies rows
 The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
 On newer servers the Next Up half is the user's own Next Up section, found by type in `/Users/{id}/HomeSections`, or `/Shows/NextUp` when Home supplied the row itself.
 A new season of a show the user had finished goes to the front of Next Up for up to 30 days, five shows at most, when its first episode was added after the show was last watched and hasn't been started.
-Before Emby 4.10.0.4, when Emby merges Next Up into Resume, it follows the titles already started.
-[NextUpReturns](../../iosApp/iosApp/Networking/NextUpReturns.swift) searches the first 200 Next Up episodes in the background after Home loads, at most hourly, and keeps only their IDs and dates on the device.
-Each Home load then checks those episodes in one request beside its own and never waits for the answer, so a slow server shows its own order.
+Before Emby 4.10.0.4, when Emby merges Next Up into Resume, it follows the titles already started, and keeps the server's place when they fill the first page.
+[NextUpReturns](../../iosApp/iosApp/Networking/NextUpReturns.swift) searches the first 200 Next Up episodes in the background after Home loads, hourly at most, or ten minutes after a search that failed and at once when the libraries left out of Home change.
+It keeps only item IDs, dates and the IDs of those libraries on the device, by profile.
+Each Home load then asks about those episodes, and which libraries are left out, beside its own requests and never waits for the answer, so a slow server shows its own order.
 Shows join the front at Home's first load or after Vivid has been in the background, so an open row doesn't gain one.
 Coming back from the background they're checked again first, so one played or left out of Home meanwhile doesn't show.
 Marking one of the show's seasons, or the whole show, unwatched in Vivid takes it off the front until a later search finds it again.

@@ -117,9 +117,10 @@ struct SeriesCarryOn: Equatable, Sendable {
     static func lead(_ watches: [Watch], seasons: [Season], now: Date = Date()) -> Lead? {
         guard isWorthAsking(seasons) else { return nil }
         var seen = Set<String>()
+        let regular = Set(seasons.filter(isRegular).map(\.seasonNumber))
         // Specials never interrupt the run. Copies of one episode are one.
         let rows = watches
-            .filter { $0.season > 0 && $0.episode > 0 && ($0.isFinished || $0.isInProgress) }
+            .filter { regular.contains($0.season) && $0.episode > 0 && ($0.isFinished || $0.isInProgress) }
             .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
             .filter { seen.insert("\($0.season)-\($0.episode)").inserted }
         guard let newest = rows.first, isReliable(newest.date, now: now) else { return nil }
@@ -146,7 +147,7 @@ struct SeriesCarryOn: Equatable, Sendable {
 
     /// The season whose first episode follows the last one of `season`.
     static func seasonAfter(_ season: Int, in seasons: [Season]) -> Int? {
-        seasons.first { isRegular($0) && $0.seasonNumber == season + 1 && $0.episodeCount > 0 }?.seasonNumber
+        seasons.first { isRegular($0) && $0.seasonNumber == season &+ 1 && $0.episodeCount > 0 }?.seasonNumber
     }
 
     /// The season the next episode should be in, going by the season list
@@ -175,7 +176,10 @@ struct SeriesCarryOn: Equatable, Sendable {
         switch lead {
         case .resume:
             guard let row = rows.first(where: { $0.contentId == watch.episodeId }),
-                  isInProgress(row), EpisodeShuffleQueue.canPlay(row, now: now) else { return .none }
+                  isInProgress(row), EpisodeShuffleQueue.canPlay(row, now: now),
+                  // With two part-watched, every way in goes by the page's
+                  // usual rule.
+                  !hasOtherProgress(rows, besides: row.contentId, abandoned: []) else { return .none }
             return .found(SeriesCarryOn(episodeId: row.contentId, season: row.seasonNumber, episode: row.episodeNumber,
                                         isRewatch: row.userData?.played == true))
         case .after(_, let abandoned):
@@ -188,7 +192,7 @@ struct SeriesCarryOn: Equatable, Sendable {
             guard !later.isEmpty else {
                 return hasOtherProgress(rows, besides: nil, abandoned: abandoned) ? .none : .seasonEnded
             }
-            return first(at: end + 1, in: rows, after: watch, abandoned: abandoned, now: now)
+            return first(at: end &+ 1, in: rows, after: watch, abandoned: abandoned, now: now)
         }
     }
 

@@ -60,6 +60,8 @@ extension PlaybackSessionBridge {
         notePreparedStartUse(resolved.preparedUse, since: began)
         var opened = try await open(resolved, for: request, attempt: attempt)
         opened.resumeStepBack = resolved.stepBack
+        if case .silo(let plan) = resolved.route,
+           Self.startsAtAnotherPlace(than: plan, on: opened.selectedVersion, for: request) { opened.resumeStepBack = nil }
         return opened
     }
 

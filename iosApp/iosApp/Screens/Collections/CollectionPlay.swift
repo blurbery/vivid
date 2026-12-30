@@ -273,7 +273,8 @@ final class CollectionPlay {
     /// The episode the series page's Play would start.
     nonisolated private static func nextEpisode(ofSeries id: String, scope: String?, forQueue: Bool) async throws -> EpisodeListItem? {
         let seasons = try await MetadataRequestPool.shared.seasons(seriesId: id).seasons.sortedForDisplay()
-        if let next = await carryOn(ofSeries: id, scope: scope, seasons: seasons) {
+        let lists = await SeasonLists { try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: $0).episodes }
+        if let next = await carryOn(ofSeries: id, scope: scope, seasons: seasons, lists: lists) {
             return mayPlay(airDate: next.airDate, forQueue: forQueue) ? next : nil
         }
         try Task.checkCancellation()
@@ -284,8 +285,11 @@ final class CollectionPlay {
         for season in seasons.drop(while: { $0.seasonNumber != opening.seasonNumber })
         where season.seasonNumber == opening.seasonNumber || season.userData?.played != true {
             try Task.checkCancellation()
-            let page = try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: season.seasonNumber)
-            guard let episode = EpisodeShuffleQueue.defaultEpisode(ItemDetailViewModel.sortedEpisodes(page.episodes)) else {
+            var page = await lists.pages[season.seasonNumber]
+            if page == nil {
+                page = try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: season.seasonNumber).episodes
+            }
+            guard let episode = EpisodeShuffleQueue.defaultEpisode(ItemDetailViewModel.sortedEpisodes(page ?? [])) else {
                 continue
             }
             // Caught up, with the next one here early: nothing to queue yet.
@@ -298,11 +302,10 @@ final class CollectionPlay {
     }
 
     /// Where the page's Play carries on by the server's dates, as in a
-    /// rewatch. Nil leaves the choice to the seasons, which are read again
-    /// after a failure, so that is still reported.
-    private static func carryOn(ofSeries id: String, scope: String?, seasons: [Season]) async -> EpisodeListItem? {
+    /// rewatch. Nil leaves the choice to the seasons. One that failed is read
+    /// again there, so that is still reported.
+    private static func carryOn(ofSeries id: String, scope: String?, seasons: [Season], lists: SeasonLists) async -> EpisodeListItem? {
         guard scope == VividCacheScope.current else { return nil }
-        let lists = SeasonLists { try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: $0).episodes }
         let found = await SeriesCarryOn.find(
             { await SeriesWatchDates.recent(seriesId: id) }, seasons: seasons,
             unavailable: SeriesCarryOn.siloUnavailable(in: scope), page: { await lists.page($0) }

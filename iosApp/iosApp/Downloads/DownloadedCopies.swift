@@ -322,7 +322,8 @@ extension PlayerViewModel {
 
     /// Plays `copy` in place of the start that failed, as if it had been
     /// asked for: same title, same `startOrigin`, and Retry stays on the copy.
-    func playDownloadedCopy(_ copy: DownloadRecord, insteadOf request: LoadRequest, startOrigin: PlaybackStartOrigin) {
+    func playDownloadedCopy(_ copy: DownloadRecord, insteadOf request: LoadRequest, stepsBack: Bool,
+                            startOrigin: PlaybackStartOrigin) {
         Self.logger.info("The server didn't answer; playing the downloaded copy")
         attachPlaybackQueue(to: request.contentId, offline: true)
         beginFreshLoad(
@@ -335,6 +336,7 @@ extension PlayerViewModel {
             resumePositionOverride: downloadedCopies.resumePosition(
                 of: request.contentId, card: request.cardPosition, cardSavedAt: request.downloadStandIn?.cardSavedAt
             ),
+            stepsBack: stepsBack,
             startOrigin: startOrigin
         )
     }

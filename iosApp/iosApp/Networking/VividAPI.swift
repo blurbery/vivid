@@ -127,7 +127,18 @@ actor VividAPI {
 
     /// `expectedAuth` pins the request to that sign-in, profile and address.
     func homeSections(expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> SectionsResponse {
-        try await http.get("/api/v1/home/sections", query: await imageSizeQuery, expectedAuth: expectedAuth)
+        #if os(iOS) || os(tvOS)
+        let (askedAt, scope) = (Date(), VividCacheScope.current)
+        let response: SectionsResponse = try await http.get(
+            "/api/v1/home/sections", query: await imageSizeQuery, expectedAuth: expectedAuth)
+        if scope == VividCacheScope.current {
+            let listed = response.sections.flatMap(\.items).filter { $0.userState?.inWatchlist == true }
+            await CardWatchedMarks.shared.noteListed(listed.map(\.contentId), askedAt: askedAt)
+        }
+        return response
+        #else
+        return try await http.get("/api/v1/home/sections", query: await imageSizeQuery, expectedAuth: expectedAuth)
+        #endif
     }
 
     /// Emby only: whether the server already puts Next Up inside Continue
