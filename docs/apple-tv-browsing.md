@@ -1020,7 +1020,7 @@ Play/Pause on a series poster starts the episode the series page's Play would, w
 It works in Home's rows and their See All pages, the Library, library, collection, playlist, person and Search grids, and on studio and network pages.
 More Like This, a movie's collection rail and another profile's search results don't offer it.
 Holding a More Like This poster opens Mark as Watched for a film, Favourites and Watchlist; no watched tick is drawn on it.
-The season list, the episodes and the file details are read from the server at the press, so an episode watched elsewhere isn't offered again.
+The season list, when the episodes were watched, the episodes and the file details are read from the server at the press, so an episode watched elsewhere isn't offered again.
 If that takes longer than 0.3 seconds, the poster dims and shows the loading dots until the player opens.
 Another press while it waits does nothing.
 Moving focus off the poster, opening something, pressing Back, leaving Vivid or a call cancels it.
@@ -1147,6 +1147,7 @@ Its season action changes that episode's season even while another season is sel
 Saving a favourite, watchlist or watched change reloads the page without changing its season.
 The main series Play button retains its initial resume/next episode while browsing other episodes or seasons; explicitly playing a card and playback completion can update that target.
 A page that opens from kept details checks the target once its first load ends, so an episode watched on another device isn't offered again.
+Play stays dimmed for up to two seconds while the server's dates could still name another episode, and dates that arrive later count from the next visit.
 If the target is finished on another device while Vivid is in the background, Play moves on when you come back.
 Finishing a shuffled or queued episode leaves Play on its own episode while that one is still unwatched.
 Profile arrangement suppresses the large native button highlight and uses a ring around the selected avatar.

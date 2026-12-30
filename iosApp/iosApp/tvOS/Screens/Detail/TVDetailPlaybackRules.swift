@@ -115,23 +115,35 @@ enum TVDetailPlaybackRules {
     /// the next one of the season the page opens on, whichever season a kept
     /// model was left browsing, else of the season it shows.
     static func openingEpisode(of model: ItemDetailViewModel) -> EpisodeListItem? {
-        if let season = ItemDetailViewModel.openingSeason(of: model.seasons),
+        if let season = model.playSeason(of: model.seasons),
            let page = model.episodesBySeason[season.seasonNumber],
-           let episode = nextUpEpisode(in: page) {
+           let episode = model.playEpisode(in: page) {
             return episode
         }
         return nextUpEpisode(in: model.episodes)
     }
 
+    /// The episode the list opens on: Play's, or while Play waits for the
+    /// dates, the one it would offer without them.
+    static func listTarget(playTarget: EpisodeListItem?, activeEpisodeId: String?, of model: ItemDetailViewModel) -> EpisodeListItem? {
+        if playTarget != nil || activeEpisodeId != nil || model.episodes.isEmpty { return playTarget }
+        return openingEpisode(of: model)
+    }
+
     /// The Play target once a page's first load has ended. `pinned` came from
     /// a kept or cached page, whose episode can have been watched elsewhere
     /// since. It stays when the opening season couldn't be read, rather than
-    /// follow a season the viewer browsed to meanwhile.
-    static func targetAfterFirstLoad(pinned: String, of model: ItemDetailViewModel) -> String {
+    /// follow a season the viewer browsed to meanwhile. Dates that came after
+    /// it was shown don't move it either: `earlier` is what it went by, and
+    /// the next visit goes by the new ones.
+    static func targetAfterFirstLoad(pinned: String, earlier: SeriesCarryOn? = nil, of model: ItemDetailViewModel) -> String {
+        if let earlier, earlier.episodeId == pinned, let page = model.episodesBySeason[earlier.season],
+           earlier.stands(in: page) { return pinned }
         guard let season = ItemDetailViewModel.openingSeason(of: model.seasons),
               let page = model.episodesBySeason[season.seasonNumber],
-              let episode = nextUpEpisode(in: page) else { return pinned }
-        return episode.contentId
+              let usual = nextUpEpisode(in: page) else { return pinned }
+        if usual.contentId == pinned { return pinned }
+        return openingEpisode(of: model)?.contentId ?? usual.contentId
     }
 
     /// What Play hands the player for one of a series' episodes.
@@ -417,6 +429,20 @@ enum TVDetailPlaybackRules {
         var activeEpisodeId: String?
         /// Whether the event waits for more pages to load.
         var staysPending: Bool
+    }
+
+    /// The episode after the ones that just finished, by the server's dates,
+    /// watched before or not. Only when they ran on from the one on Play: a
+    /// shuffle or the queue can finish others, and leaves Play where it was.
+    static func carriedOn(from active: String?, completed: Set<String>, to carryOn: SeriesCarryOn?,
+                          pages: [Int: [EpisodeListItem]]) -> String? {
+        guard let active, let carryOn, let last = carryOn.after, completed.contains(last) else { return nil }
+        let run = pages.keys.sorted().filter { $0 > 0 }.flatMap { pages[$0] ?? [] }
+        guard let from = run.firstIndex(where: { $0.contentId == active }),
+              let end = run.firstIndex(where: { $0.contentId == last }), from <= end,
+              Set(run[from...end].map(\.contentId)) == completed,
+              run.contains(where: { $0.contentId == carryOn.episodeId }) else { return nil }
+        return carryOn.episodeId
     }
 
     /// Moves Play on to the next episode after one finished. Returns nil

@@ -42,7 +42,10 @@ final class MobileDetailSession {
     private var pickedEdition: String?
     // A series may still be fetching its seasons before episode loading begins.
     private var pageLoad: UUID?
-    var waitingForEpisodes: Bool { pageLoad != nil || model.isLoadingEpisodes }
+    var waitingForEpisodes: Bool { pageLoad != nil || model.isLoadingEpisodes || waitsForDates }
+    /// The dates could still name another episode, so Play has none yet. One
+    /// the viewer chose, or a season, doesn't wait.
+    var waitsForDates: Bool { selectedEpisodeId == nil && chosenSeasonNumber == nil && model.isChoosingEpisode }
 
     /// The movie or episode page's choices. Nil follows the defaults.
     var movieVersionId: Int?
@@ -193,6 +196,7 @@ final class MobileDetailSession {
 
     /// The viewer chose an episode, or with nil its whole season.
     func chooseEpisode(_ episodeId: String?, seasonNumber: Int) {
+        model.stopSettlingPlay()
         selectedEpisodeId = episodeId
         chosenSeasonNumber = seasonNumber
         episodeChoiceCount += 1
@@ -262,7 +266,7 @@ final class MobileDetailSession {
 
     /// The same for the next episode, whose progress in the list is the newer.
     private func nextUpEditions(of detail: WatchDetail) -> EditionState {
-        let listed = model.episodes.first { $0.contentId == detail.contentId }?.userData
+        let listed = model.listedEpisode(detail.contentId)?.userData
         let state = editionMemory.state(
             contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
             versions: detail.versions, userData: detail.userData, listed: listed
@@ -439,15 +443,31 @@ final class MobileDetailSession {
     /// The episode whose playback options the page loads. The series page
     /// follows the episode the viewer chose. Jellyfin waits for it to load,
     /// and falls back to the season's default only once the server has
-    /// answered without it: after a failed read it may still be there.
+    /// answered without it: after a failed read it may still be there. With
+    /// none chosen it's the one the series carries on with, which can be in
+    /// another season than the page shows until the viewer picks a season.
     func playbackEpisode(isSeries: Bool, provider: MediaServerProvider = .active) -> EpisodeListItem? {
         let episodes = model.episodes
-        guard isSeries, let selectedEpisodeId else { return Self.defaultEpisode(episodes) }
+        guard isSeries else { return Self.defaultEpisode(episodes) }
+        guard let selectedEpisodeId else {
+            if waitsForDates { return nil }
+            if chosenSeasonNumber == nil, let carried = model.carriedEpisode { return carried }
+            return model.playEpisode(in: episodes)
+        }
         if let chosen = episodes.first(where: { $0.contentId == selectedEpisodeId }) {
-            return EpisodeShuffleQueue.canPlay(chosen) ? chosen : Self.defaultEpisode(episodes)
+            return EpisodeShuffleQueue.canPlay(chosen) ? chosen : model.playEpisode(in: episodes)
         }
         if provider == .jellyfin, waitingForEpisodes || !model.isEpisodePageConfirmed { return nil }
-        return Self.defaultEpisode(episodes)
+        return model.playEpisode(in: episodes)
+    }
+
+    /// The episode the series page's list is at: the one on Play, or its
+    /// season's usual one while Play has none yet or is in another season.
+    var listEpisode: EpisodeListItem? {
+        guard let next = playbackEpisode(isSeries: true) else {
+            return waitsForDates ? Self.defaultEpisode(model.episodes) : nil
+        }
+        return model.episodes.contains { $0.contentId == next.contentId } ? next : Self.defaultEpisode(model.episodes)
     }
 
     private enum NextUpResult {
@@ -544,7 +564,8 @@ final class MobileDetailSession {
         }
 
         guard !abandoned, hasPlaybackDetail else { return }
-        let episodes = model.episodes
+        let shown = model.episodes
+        let episodes = shown.contains { $0.contentId == episodeId } ? shown : model.episodesBySeason[episode.seasonNumber] ?? []
         guard let index = episodes.firstIndex(where: { $0.contentId == episodeId }) else { return }
         let neighbours = [index + 1, index - 1]
             .filter { episodes.indices.contains($0) }
@@ -686,7 +707,7 @@ final class MobileDetailSession {
         _ episodeId: String, fromBeginning: Bool, isSeries: Bool, router: AppRouter,
         viewerStart: ViewerStartStamp? = nil
     ) {
-        let live = model.episodes.first { $0.contentId == episodeId }
+        let live = model.listedEpisode(episodeId)
         let pick = episodeSelection(live, isSeries: isSeries)
         let detail = pick == nil ? nil : nextUpDetail
         let shown = detail == nil ? nil : effectiveNextUpVersion
@@ -813,6 +834,7 @@ final class MobileDetailSession {
                 offer: SeriesStart? = nil) {
         refreshesWhenPlayerCloses = true
         seriesStart = offer ?? currentOffer()
+        model.keepsCarryOn = offer?.isShuffle == true
         let ownItem = model.detail?.contentId == request.contentId ? model.detail : nil
         router.presentPlayer(
             contentId: request.contentId,

@@ -41,8 +41,8 @@ struct TVDetailFocusClaimKey: Equatable {
     /// claim.
     var seasonKey: String?
     var requiresSeasonKey = false
-    /// Focus has reached a retry in the shelf, so the episodes it brings
-    /// don't pull focus up to Play.
+    /// Focus has reached a retry in the shelf, or left Play while its episode
+    /// was still unknown, so naming one doesn't pull focus back to Play.
     var isReleased = false
 }
 

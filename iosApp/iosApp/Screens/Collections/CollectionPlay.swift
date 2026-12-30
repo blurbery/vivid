@@ -11,8 +11,9 @@ final class CollectionPlay {
     /// The most titles read, and the most put in the queue.
     nonisolated static let titleLimit = 5_000
     nonisolated static let queueLimit = 100
-    /// Each series costs a request for its seasons and one for its episodes,
-    /// so the queue stops before one more than this rather than skip it.
+    /// Each series costs a request for its seasons, one or two for its
+    /// episodes and, once started, one for when they were watched. So the
+    /// queue stops before one more than this rather than skip it.
     nonisolated static let seriesLimit = 20
 
     /// A film or episode ready to play.
@@ -272,6 +273,10 @@ final class CollectionPlay {
     /// The episode the series page's Play would start.
     nonisolated private static func nextEpisode(ofSeries id: String, forQueue: Bool) async throws -> EpisodeListItem? {
         let seasons = try await MetadataRequestPool.shared.seasons(seriesId: id).seasons.sortedForDisplay()
+        if let next = await carryOn(ofSeries: id, seasons: seasons) {
+            return mayPlay(airDate: next.airDate, forQueue: forQueue) ? next : nil
+        }
+        try Task.checkCancellation()
         guard let opening = ItemDetailViewModel.openingSeason(of: seasons) else { return nil }
         var finished: EpisodeListItem?
         // Emby can leave out a season's counts, so one that turns out to be
@@ -290,6 +295,19 @@ final class CollectionPlay {
             if finished == nil { finished = episode }
         }
         return finished
+    }
+
+    /// Where the page's Play carries on by the server's dates, as in a
+    /// rewatch. Nil leaves the choice to the seasons, which are read again
+    /// after a failure, so that is still reported.
+    private static func carryOn(ofSeries id: String, seasons: [Season]) async -> EpisodeListItem? {
+        guard SeriesCarryOn.isWorthAsking(seasons), let watches = await SeriesWatchDates.recent(seriesId: id) else { return nil }
+        let lists = SeasonLists { try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: $0).episodes }
+        let found = await SeriesCarryOn.find(watches, seasons: seasons, unavailable: SeriesCarryOn.siloUnavailable) {
+            await lists.page($0)
+        }
+        guard let found else { return nil }
+        return lists.pages[found.season]?.first { $0.contentId == found.episodeId }
     }
 
     nonisolated static func mayPlay(airDate: String?, forQueue: Bool, now: Date = Date()) -> Bool {

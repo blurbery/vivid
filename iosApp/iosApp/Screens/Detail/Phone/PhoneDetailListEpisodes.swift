@@ -9,9 +9,9 @@ extension ItemDetailViewModel {
         if let selectedSeason, !(isLoadingEpisodes && episodes.isEmpty) {
             shown = UpcomingEpisodes.joined(episodes, with: shownUpcoming[selectedSeason.seasonNumber])
         }
-        let position = EpisodeSpoilerPolicy.position(
+        let position = EpisodeSpoilerPolicy.position(EpisodeSpoilerPolicy.position(
             for: settings.episodeSpoilerScope, seasons: seasons, pages: loadedEpisodePages, upcoming: shownUpcoming
-        )
+        ), offering: standingCarryOn)
         // A server that lists an episode twice gets one row for it, as rows
         // are told apart by ID.
         var seen = Set<String>()
