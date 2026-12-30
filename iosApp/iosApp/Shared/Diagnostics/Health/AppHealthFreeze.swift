@@ -94,14 +94,21 @@ enum AppHealthFreezeBuilder {
             while index + count < raw.count, first.isSamePlace(as: raw[index + count]) { count += 1 }
             index += count
             let stack = first.addresses.map(frame)
-            stacks.append(stack)
             var lines = lines(for: stack, names: &names)
             if first.isCutShort { lines.append("(more frames not read)") }
             var linkRegister: String?
+            var place = stack
             if first.linkRegister != 0, !first.addresses.prefix(2).contains(first.linkRegister) {
                 let caller = frame(first.linkRegister)
-                if let image = caller.image { linkRegister = "\(names.name(for: image)) \(hex(caller.offset))" }
+                if let image = caller.image {
+                    linkRegister = "\(names.name(for: image)) \(hex(caller.offset))"
+                    // A system call keeps no frame, so the line of Vivid's
+                    // that made it is only here. With Vivid's own code
+                    // running, it may be left over from an earlier call.
+                    if image.isInApp, stack.first?.image?.isInApp != true { place.insert(caller, at: 0) }
+                }
             }
+            stacks.append(place)
             samples.append(.init(afterMs: first.stalledMs, count: count, frames: lines, linkRegister: linkRegister))
         }
         return AppHealthFreeze(

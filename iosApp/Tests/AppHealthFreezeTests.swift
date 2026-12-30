@@ -143,13 +143,15 @@ final class AppHealthFreezeTests: XCTestCase {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
         }
         letTheMainThreadRun(1)
-        // Sampled, but too short to report, so it mustn't add to the next.
-        freezeTheMainThreadHere(for: 0.6)
-        letTheMainThreadRun(1)
-        // Anything reported so far was a slow test host, not these blocks.
+        // Anything reported so far was the test host starting up.
         recovered.withLock { $0.removeAll() }
         events.withLock { $0.removeAll() }
+        freezeTheMainThreadHere(for: 0.6)
+        letTheMainThreadRun(0.3)
+        XCTAssertTrue(recovered.withLock { $0.isEmpty }, "too short to report")
+        XCTAssertTrue(events.withLock { $0.isEmpty })
 
+        let longFreezeStart = DispatchTime.now().uptimeNanoseconds
         freezeTheMainThreadHere(for: 4)
         letTheMainThreadRun(1)
         let reported = recovered.withLock { $0 }
@@ -159,6 +161,7 @@ final class AppHealthFreezeTests: XCTestCase {
         XCTAssertEqual(events.withLock { $0 }, ["stall", "sampled"], "the exit marker is written first")
         XCTAssertGreaterThanOrEqual(ongoing.withLock { $0.count }, 3)
         for sample in reported.first?.1 ?? [] {
+            XCTAssertGreaterThan(sample.takenAt, longFreezeStart, "left over from the short freeze")
             XCTAssertTrue(sample.addresses.compactMap(symbol).contains { $0.contains("freezeTheMainThreadHere") })
         }
     }
@@ -314,8 +317,23 @@ final class AppHealthFreezeTests: XCTestCase {
         XCTAssertEqual(freeze.images, ["Vivid": Self.vivid.uuid, "Vivid (2)": other.uuid])
     }
 
+    func testTheSameSystemCallFromAnotherLineIsAnotherPlace() throws {
+        func signature(lr: UInt, pc: UInt = Self.system.base + 1) throws -> String {
+            try XCTUnwrap(Builder.freeze(
+                from: [raw([pc, Self.vivid.base + 5, Self.system.base + 9, Self.vivid.base + 7], lr: lr)],
+                recordedAt: Self.now, durationMs: 1, build: "55", locate: Self.locate)).signature
+        }
+        let vivid = Self.vivid.base
+        XCTAssertNotEqual(try signature(lr: vivid + 0x10), try signature(lr: vivid + 0x20))
+        XCTAssertEqual(try signature(lr: vivid + 0x10), try signature(lr: vivid + 0x10))
+        // Inside another library, or with Vivid's own code running, it says
+        // nothing about where Vivid is.
+        XCTAssertEqual(try signature(lr: Self.system.base + 2), try signature(lr: Self.system.base + 3))
+        XCTAssertEqual(try signature(lr: vivid + 0x10, pc: vivid + 1), try signature(lr: vivid + 0x20, pc: vivid + 1))
+    }
+
     func testADeepStackKeepsBothEndsAndVividsOwnFrames() throws {
-        var addresses = (0..<1_024).map { Self.system.base + UInt($0) }
+        var addresses: [UInt] = (0..<1_024).map { (index: Int) -> UInt in Self.system.base + UInt(index) }
         addresses[500] = Self.vivid.base + 0xabc
         let freeze = try XCTUnwrap(Builder.freeze(
             from: [raw(addresses)], recordedAt: Self.now, durationMs: 1, build: "55", locate: Self.locate))
@@ -326,25 +344,33 @@ final class AppHealthFreezeTests: XCTestCase {
         XCTAssertEqual(frames.filter { $0.hasSuffix("frames left out)") }, ["(420 frames left out)", "(483 frames left out)"])
     }
 
-    func testTheLargestReportsStayWellInsideTheStoreAndTheRelay() throws {
-        // Alternating images is the least compact a stack can be.
-        func worst(_ seed: UInt) throws -> AppHealthFreeze {
-            let samples = (0..<MainThreadStackSampler.maxSamples).map { sample in
-                raw((0..<MainThreadStackSampler.maxFrames).map { frame in
-                    (frame % 2 == 0 ? Self.vivid.base : Self.system.base) + 0x100_0000 + seed + UInt(sample * 5_000 + frame)
-                })
+    func testAFullReportStaysWellInsideTheStoreAndTheRelay() throws {
+        // Every frame kept and none sharing a line, with names of the usual
+        // length.
+        func full(_ seed: UInt) throws -> AppHealthFreeze {
+            // Spelled out: one long expression is too slow to type-check in
+            // the Xcode that CI uses.
+            var samples: [Raw] = []
+            for sample in 0..<MainThreadStackSampler.maxSamples {
+                var addresses: [UInt] = []
+                for frame in 0..<MainThreadStackSampler.maxFrames {
+                    let base: UInt = frame.isMultiple(of: 2) ? Self.vivid.base : Self.system.base
+                    let offset: UInt = 0x100_0000 + seed + UInt(sample * 5_000 + frame)
+                    addresses.append(base + offset)
+                }
+                samples.append(raw(addresses))
             }
             return try XCTUnwrap(Builder.freeze(
                 from: samples, recordedAt: Self.now, durationMs: 1, build: "55", locate: Self.locate))
         }
-        var report = hang(try worst(0))
-        for seed in 1...5 { report = report.repeated(by: hang(try worst(UInt(seed) * 0x10_0000))) }
+        var report = hang(try full(0))
+        for seed in 1...5 { report = report.repeated(by: hang(try full(UInt(seed) * 0x10_0000))) }
         XCTAssertEqual(report.freezes?.count, Builder.maxFreezes)
         let size = try AppHealthStore.encoder.encode(report).count
-        print("FREEZE SIZE largest report bytes=\(size)")
+        print("FREEZE SIZE full report bytes=\(size)")
         XCTAssertLessThan(size, 1_048_576 / 10)
         // Settings on Apple TV refuse much larger values than this.
-        XCTAssertLessThan(try JSONEncoder().encode(marker(freeze: try worst(0))).count, 64 * 1_024)
+        XCTAssertLessThan(try JSONEncoder().encode(marker(freeze: try full(0))).count, 64 * 1_024)
     }
 
     // MARK: - Reports are identified, counted and merged as before
@@ -379,6 +405,22 @@ final class AppHealthFreezeTests: XCTestCase {
             try freeze(at: 1), try freeze(at: 1, build: "56"), try freeze(at: 2),
         ])
         XCTAssertTrue(String(decoding: store.exportData([report]), as: UTF8.self).contains("Vivid +0x2"))
+    }
+
+    func testAStackAddedByARepeatStaysInsideTheSizeLimit() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let plain = hang(nil, at: Self.now - 600)
+        let used = try AppHealthStore.encoder.encode(plain).count
+        let limit = used + 200
+        let store = AppHealthStore(
+            directory: folder, limits: .init(maxReports: 20, maxBytes: limit, maxAge: 604_800),
+            now: { AppHealthFreezeTests.now })
+        XCTAssertTrue(store.add(plain))
+        XCTAssertFalse(store.add(hang(try freeze(at: 1))))
+        // Read straight from disk: `reports()` would apply the limit itself.
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let bytes = try files.reduce(0) { total, file in total + (try Data(contentsOf: file).count) }
+        XCTAssertLessThanOrEqual(bytes, limit)
     }
 
     func testReportsAndMarkersFromEarlierBuildsStillLoad() throws {

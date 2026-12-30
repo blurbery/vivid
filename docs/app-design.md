@@ -1566,7 +1566,7 @@ On Apple TV, which has no MetricKit, it's the only stack a freeze leaves.
 It takes no part in the report's group, issue ID, repeat count or sent state.
 
 The watchdog checks every half second.
-While the main thread isn't answering it takes a sample at each check, up to four, so the first two seconds of a freeze are covered.
+While the main thread isn't answering it takes a sample at each check, up to four, which normally covers about the first two seconds of a freeze.
 Samples from a freeze too short to report are dropped.
 Each sample reads the main thread's registers in one kernel call, then follows the chain of frame pointers up its stack.
 
@@ -1578,19 +1578,20 @@ Each sample reads the main thread's registers in one kernel call, then follows t
   Addresses are matched to images on another queue, once the freeze is over or the exit marker is written.
 
 If a freeze reaches 2 seconds, the exit marker is written first, as before, and the samples so far are added to it a moment later.
-If the system then ends the app, the unexpected exit or crash report carries them, with no `durationMs`.
-If the lookup itself needs a lock the frozen main thread holds, the marker keeps only the length of the freeze.
+If the system then ends the app, the unexpected exit or crash report carries the samples that reached the marker, with no `durationMs`.
+The marker keeps only the length of the freeze when the app ends before they're added, when no sample could be taken, or when the lookup needs a lock the frozen main thread holds.
 
 Each entry in `freezes` has the build it came from, `images` with the UUID of each image named, a `signature` that tells different places apart, and `samples`:
 
 | Field | Meaning |
 | --- | --- |
-| `afterMs` | How long the app had been frozen when the sample was taken. |
-| `count` | How many samples in a row were identical. A high count means it was stuck in one place; several samples with a count of 1 mean it was busy. |
+| `afterMs` | How long the watchdog had been waiting for an answer when the sample was taken. The freeze can have started about half a second earlier. |
+| `count` | How many samples in a row were identical. A high count suggests it was stuck in one place; samples that differ suggest it was still working. |
 | `frames` | Innermost first, as `Vivid +0x1a2b3c +0x1f00`: an image, then the offset of each neighbouring frame in it. The first offset is where the thread was and the rest are return addresses. |
 | `linkRegister` | The caller of the first frame when that frame is a system call, which has no frame record of its own. Otherwise it's usually out of date. |
 
 A stack of more than 120 frames keeps the inner 80, the outer 40 and up to 40 of Vivid's own frames in between, and says how many it left out.
+At most 1,024 frames are read, and a sample that stops there ends with `(more frames not read)`.
 Only image names, image UUIDs and offsets are kept, never addresses, symbol names or anything else read from the stack.
 
 The app's own image is `Vivid` on iPhone and iPad and `VividTV` on Apple TV.
