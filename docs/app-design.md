@@ -183,7 +183,6 @@ The bounce travels equally above and below the centre line, and Reduce Motion ke
 Downloads and the episode picker place their loading captions below the centred dots.
 
 On Home and Calendar, pulling down 90 points shows four dots in a glass pill centred across the screen.
-Home keeps its place when you open another tab and come back in the same session, and starts at the top for another profile or server.
 On supported devices, a selection tick marks the threshold and a firmer tap confirms that releasing started the refresh.
 Ease the pull back to less than 90 points before letting go to cancel.
 Calendar refreshes the selected page, Upcoming or Trending.
@@ -629,11 +628,7 @@ Continue Watching has no play icon in its heading.
 On iPhone and iPad, a Home row resting at its first card stays at its start when another title takes the front, so the new first card shows.
 A row the viewer has scrolled, or is still scrolling, stays where it is.
 Watched posters show a small translucent pill with a white circled tick in the top-right corner.
-A film's poster offers Mark as Watched or Mark as Unwatched first in its hold menu, on iPhone, iPad and Apple TV; series don't, because one press would mark every episode.
-On iPhone and iPad, removing a card from Continue Watching or marking a film or episode watched from a card shows a glass pill at the top with Undo for five seconds, or twenty with VoiceOver or Switch Control.
-Undo puts back the watched state and the resume place, unless the title has been played since.
-Marking a whole series watched has no Undo.
-Apple TV has no Undo, so with Jellyfin, where removing clears the saved place, it asks before removing a title from Continue Watching.
+A film's poster offers Mark as Watched or Mark as Unwatched in its hold menu, first on iPhone and iPad and after Favourites and Watchlist on Apple TV, where the menu opens on its first item; series don't, because one press would mark every episode.
 Episode cards and Continue Watching movies carry one status row along the bottom of the artwork, on iPhone, iPad and Apple TV, on Home and on the detail pages' episode cards.
 One pill in the artwork's bottom-right corner shows the minutes left, which is the full runtime before the title is started.
 Once the title is watched, the pill shows the same white circled tick on its own, with no minutes; a rewatch in progress shows its minutes left instead.
@@ -904,8 +899,6 @@ Retry All does what each row's own Retry does, once each, so the queue starts th
 
 Download settings stay on the device.
 Settings > Downloads starts with Download over Wi-Fi Only.
-It covers Personal Hotspots and Low Data Mode as well as cellular.
-On Emby and Jellyfin, the Monitor Series sheet also offers Quality when the server can make smaller copies.
 New Series Downloads sets the defaults for future series, including Delete Watched Episodes and Storage Limit.
 Emby and Jellyfin also offer Episodes to Keep.
 Under Clean-Up, Keep Watched Downloads controls whether the Downloads tab suggests removing finished items.

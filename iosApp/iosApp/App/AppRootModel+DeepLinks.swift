@@ -102,7 +102,7 @@ extension AppRootModel {
             // A shared title was sent to the person, not to a profile.
             let isOwned = host != "title"
             #endif
-            pendingDeepLinkAccountID = isOwned && selectingAccount() ? selectedAccount() : nil
+            pendingDeepLinkAccountID = isOwned ? selectedAccount() : nil
             return
         }
         #if os(iOS)
@@ -244,6 +244,10 @@ extension AppRootModel {
         router.presentedPlayer != nil || router.searchRouter?.presentedPlayer != nil || openPlayer.isOnScreen
     }
 
+    private var openVideoID: UUID? {
+        router.presentedPlayer?.id ?? router.searchRouter?.presentedPlayer?.id
+    }
+
     /// Queues `url` until the open video closes, as nothing stops a video to
     /// show a page. It belongs to whoever is watching, so another profile
     /// chosen meanwhile drops it. False with no video open.
@@ -267,7 +271,7 @@ extension AppRootModel {
     /// viewer, or a video opened meanwhile, ends it.
     private func playSeries(_ series: String, url: URL, viewerStart: ViewerStartStamp?) {
         let account = selectedAccount()
-        let (scope, wasOpen) = (VividCacheScope.current, isVideoOpen)
+        let (scope, wasOpen, video) = (VividCacheScope.current, isVideoOpen, openVideoID)
         availabilityTap = Task { @MainActor [weak self] in
             let search = Task { await Self.nextEpisode(series) }
             let limit = Task {
@@ -278,7 +282,8 @@ extension AppRootModel {
             limit.cancel()
             guard let self, !Task.isCancelled else { return }
             self.availabilityTap = nil
-            guard self.selectedAccount() == account, VividCacheScope.current == scope, wasOpen || !self.isVideoOpen else { return }
+            guard self.selectedAccount() == account, VividCacheScope.current == scope,
+                  !self.isVideoOpen || (wasOpen && self.openVideoID == video) else { return }
             guard self.router.authState == .authenticated, !self.returnLocked(), !self.selectingAccount() else {
                 guard self.pendingDeepLink == nil else { return }
                 self.pendingDeepLink = url

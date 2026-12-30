@@ -27,6 +27,9 @@ final class WhosWatchingReturn {
         openedOver = Self.inUse(store)
     }
 
+    /// Whether the page is up because the avatar was held.
+    var isOpen: Bool { openedOver != nil }
+
     func forget() {
         if openedOver != nil { openedOver = nil }
     }
@@ -58,7 +61,10 @@ final class WhosWatchingReturn {
         if MediaServerProvider.active == .silo {
             isChecking = true
             defer { isChecking = false }
+            let opening = openedOver
             let profiles = try? await AuthService.shared.getProfiles()
+            // Another page opened meanwhile, so Back still counts afterwards.
+            guard !Task.isCancelled, openedOver == opening else { return false }
             guard tvSiloProfileIsUnlocked(AuthService.shared.profileId, in: profiles) else {
                 forget()
                 return false
@@ -83,16 +89,19 @@ final class WhosWatchingReturn {
 struct WhosWatchingBack: ViewModifier {
     @State private var store = TVSavedAccountStore.shared
     @State private var opening = WhosWatchingReturn.shared
+    @State private var goingBack: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
             // Without an action the press goes to tvOS, as at launch.
             .onExitCommand(perform: opening.isAllowed(store) ? { goBack() } : nil)
+            // A page opened over this one while Silo is asked stays open.
+            .onDisappear { goingBack?.cancel() }
     }
 
     private func goBack() {
-        Task {
-            guard await opening.confirm(store) else { return }
+        goingBack = Task {
+            guard await opening.confirm(store), !Task.isCancelled else { return }
             store.showsSelector = false
             // A link that waited behind the page can open now, as after a choice.
             NotificationCenter.default.post(name: .vividSavedProfileChosen, object: nil)

@@ -40,7 +40,7 @@ These are the main differences:
     <tr><td>Requests</td><td><a href="#silos-own-requests-on-apple-tv-iphone-and-ipad">Silo's own</a>, or <a href="#optional-seerr-requests-on-apple-tv-iphone-and-ipad">Seerr</a> when they're off</td><td><a href="#optional-seerr-requests-on-apple-tv-iphone-and-ipad">Seerr</a></td><td><a href="#optional-seerr-requests-on-apple-tv-iphone-and-ipad">Seerr</a></td></tr>
     <tr><td>MDBList, Simkl and Trakt</td><td>Synced by <a href="#trackers-a-silo-server-syncs-itself">the server</a> or <a href="#trackers-vivid-syncs-itself">Vivid</a></td><td>Synced by <a href="#trackers-vivid-syncs-itself">Vivid</a></td><td>Synced by <a href="#trackers-vivid-syncs-itself">Vivid</a></td></tr>
     <tr><td>Skip markers from the server</td><td>Intro, credits and recap</td><td>Intro and credits</td><td>Intro, credits and recap</td></tr>
-    <tr><td>Remove from Continue Watching</td><td>Yes</td><td>Titles you've started</td><td>Titles you've started</td></tr>
+    <tr><td>Remove from Continue Watching</td><td>Yes</td><td>Titles you've started</td><td>No</td></tr>
     <tr><td><a href="playback/README.md#cinema-intros">Cinema intros</a></td><td>No</td><td>Yes</td><td>Yes</td></tr>
     <tr><td>Starting a title on Apple TV from an iPhone or iPad (<a href="#widgets-siri-and-spotlight-on-iphone-and-ipad">Where to Watch</a>)</td><td>When the server supports it</td><td>No</td><td>No</td></tr>
     <tr><td><a href="cores/silo.md#direct-connections">Direct connections</a></td><td>When the server offers them</td><td>No</td><td>No</td></tr>
@@ -119,7 +119,8 @@ A host that doesn't answer can keep it busy for about half a minute, or longer w
 Cancel, Back and leaving the page all stop the search: the form is free again straight away, no further address is tried, and a stopped search shows no error afterwards, and only moves on to sign-in when the server had already answered (see below).
 A request already on its way is cancelled where it can be; one that can't be, such as Silo's shared API version check, is left to finish and its answer is ignored.
 The address and settings stay as typed.
-An address copied from a browser, such as `http://192.168.1.10:8096/web/index.html#!/home`, is tried as it is and then without `/web` and anything after it, keeping a reverse proxy's path before that.
+An address copied from a browser, such as `http://192.168.1.10:8096/web/index.html#!/home`, is tried as it is and then without `/web` or `/web/index.html`, keeping a reverse proxy's path before that.
+An address with any other path after `/web` is only tried as it is.
 The address that answers is the one saved.
 An address copied with `https://` is never shortened onto plain HTTP.
 Extra server addresses, and Apple TV's Add Server and Add Profile form, do the same.
@@ -164,7 +165,8 @@ Silo servers are, as Silo announces `_silo._tcp` over Bonjour, which needs no en
 While the Silo address page is open, in setup and Add Server, the servers found show in place of the line under the title, or beside the title in Apple TV's Settings, so nothing else moves and focus stays put.
 A server is listed only when it's at a private IPv4 address and answers Silo's identity check with the ID it announced, and choosing one is the same as typing its address.
 Up to eight are listed, each stays until the page closes or Vivid goes to the background, and looking stops when either happens.
-On iPhone and iPad opening that page can bring up the Local Network question; refusing it only leaves the list out.
+On iPhone and iPad opening that page can bring up the Local Network question.
+Refusing it leaves the list out, and as for any app also stops Vivid reaching a server by its home network address until it's allowed in Settings > Privacy & Security > Local Network.
 
 The first-run marker belongs to the installation.
 Removing the app removes its sandbox, preferences, caches and downloads.

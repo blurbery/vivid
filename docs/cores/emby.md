@@ -182,10 +182,6 @@ Before Emby 4.10.0.4, it reads the user's Home settings to choose `IncludeNextUp
 On newer servers it pages the original Home section by ID, and that covers every server-defined row.
 On older servers it also pages the Collections and Recently Released Movies rows with the same queries as Home.
 The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
-A new season of a show the user had finished goes to the front of Next Up for 30 days, up to five shows, when its first episode was added after the show was last watched and hasn't been started.
-Once its first episode has been started or watched, a show isn't brought forward for that season again, including after Remove from Continue Watching.
-[NextUpReturns](../../iosApp/iosApp/Networking/NextUpReturns.swift) looks for them in the background after Home loads, at most hourly, in the first 200 Next Up episodes, and Home uses what it found once Vivid has been off screen.
-Before Emby 4.10.0.4, when Emby merges Next Up into Resume, they follow the titles already started.
 On newer servers the Next Up half is the user's own Next Up section, found by type in `/Users/{id}/HomeSections`, or `/Shows/NextUp` when Home supplied the row itself.
 
 Continue Watching and Next Up name the episode beneath the series title, after its unpadded season and episode number, as in `S1 E3 · Episode title`.
@@ -194,7 +190,6 @@ Partly watched cards use the same white progress bar along the artwork's bottom 
 A part-watched card in Continue Watching offers **Remove from Continue Watching** in its menu, on Home and on the row's See All page.
 Vivid sends `POST /Users/{id}/Items/{itemId}/HideFromResume` with `Hide=true`, which Emby's published API schema doesn't list but other clients use; it's expected to keep the resume point.
 Hiding an episode is expected to hide its whole show until it's played again, so episodes read **Remove Show from Continue Watching** and Vivid takes the show's other cards off Continue Watching and Next Up too.
-On iPhone and iPad, a brief **Undo** puts the card back, by sending the same request with `Hide=false`.
 A card that isn't part watched, such as a Next Up episode in the combined row, doesn't offer it, because Emby has no request for that.
 This hasn't been checked against a live Emby server yet.
 On Home, episode cards in these two rows show the episode's backdrop, which Emby fills with the series background (`ParentBackdropItemId`) when the episode has no backdrop of its own, as is usual, so no extra request is made.
@@ -359,7 +354,7 @@ Episode downloads, whether picked on their own or part of a season, are recorded
 Single episodes registered by earlier versions of Vivid keep their original record and aren't migrated, so they can be missing from that menu.
 Series monitoring runs on the device, as described in [the playback architecture](../playback/architecture.md#series-monitoring-on-emby-and-jellyfin), because Emby keeps no download records for Vivid to subscribe to.
 Downloads take their watched state from Emby as well as from offline playback: when Vivid comes to the foreground and when the Downloads tab opens, it reads the played state and resume position of every downloaded item from `/Users/{UserId}/Items?Ids=…`, so an episode watched by streaming, in Vivid or another app, shows as watched and is offered by Free up space.
-Progress from offline playback goes to Emby at the next download sync or once the connection returns, as a playback stop report (`/Sessions/Playing/Stopped` with only `ItemId` and `PositionTicks`), so Emby's per-library resume settings are expected to decide what is kept, as for a streamed play, rather than a direct `UserData` write that would bypass them.
+Progress from offline playback goes to Emby at the next download sync as a playback stop report (`/Sessions/Playing/Stopped` with only `ItemId` and `PositionTicks`), so Emby's per-library resume settings are expected to decide what is kept, as for a streamed play, rather than a direct `UserData` write that would bypass them.
 That rests on Emby's last open-source server: how current Emby handles a stop with no prior start is unverified.
 The report carries no `PlaySessionId`, so it can't end a transcode, and no `MediaSourceId`, so it updates the downloaded item itself.
 Emby's own apps have reported offline plays through its sync service (`/Sync/OfflineActions`), which in Emby's last open-source server ran the same resume calculation and kept the original play time; Vivid doesn't use it because it belongs to Emby's Downloads and Sync feature and couldn't be confirmed to work without Emby Premiere.
@@ -395,6 +390,8 @@ A 1 Mbps streamed episode download was checked end to end against a live Emby 4.
 
 The watchlist is Vivid's own, stored on the device per server and user, and syncs between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
 Watchlists too long for one address are read in batches (see [Long watchlists](../server-connections.md#long-watchlists)).
+The Watchlist page lists the last title added first, from the dates Vivid keeps (`WatchlistOrderRequest`); trackers, Live and the Calendar still read it in the server's order.
+Search reads the account's own policy (`MaxParentalRating` and `BlockUnratedItems`) before it looks in other saved profiles, and shows none for an account with a limit.
 Vivid syncs watchlist changes directly with MDBList, Simkl or Trakt when connected.
 It uses the full list without the extra checks for hidden entries on Silo.
 Vivid sends completed or explicitly marked watches after Emby confirms the write.

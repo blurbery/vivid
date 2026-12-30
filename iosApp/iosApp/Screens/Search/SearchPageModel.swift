@@ -193,6 +193,9 @@ final class SearchViewModel {
             await SearchGroups.warmUp()
             #if os(iOS)
             self?.groupListsDidLoad()
+            // Studios and networks can still be on their way.
+            await StudiosNetworksStore.shared.loadIfNeeded()
+            self?.groupListsDidLoad()
             #endif
         }
         Task { @MainActor in

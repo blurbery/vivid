@@ -142,7 +142,6 @@ extension DownloadManager {
         }
         let finishedAt = Date()
         record.localStatus = .completed
-        record.forgetNetworkChoice()
         record.mediaFilename = name
         record.downloadedAt = finishedAt
         record.taskIdentifier = nil
@@ -285,7 +284,6 @@ extension DownloadManager {
             do {
                 try DownloadEngine.Disk.move(staged, to: destination)
                 record.localStatus = .completed
-                record.forgetNetworkChoice()
                 record.mediaFilename = name
                 record.downloadedAt = Date()
                 record.lastError = nil
@@ -396,92 +394,6 @@ extension DownloadManager {
 
     func retryFailed(recordId id: String) {
         guard file.retryFailed(recordId: id) else { return }
-        persist()
-        runQueue()
-    }
-
-    // MARK: Waiting for Wi-Fi
-
-    /// Download over Wi-Fi Only is what holds this download: it's with the
-    /// system, and the device is on mobile data.
-    func isWaitingForWiFi(_ record: DownloadRecord) -> Bool {
-        record.waitsForWiFi(isOnMobileData: isOnMobileData(), isMoving: transferRates[record.id] != nil,
-                            wifiOnly: DownloadSettings.shared.wifiOnlyTransfers)
-    }
-
-    /// What the download has so far. The record can be behind: another
-    /// profile's progress, and any made while Vivid was away, isn't noted.
-    func bytesReceived(by record: DownloadRecord) async -> Int64 {
-        max(record.bytesDownloaded, await liveTransfer(self, record)?.bytes ?? 0)
-    }
-
-    /// Lets one waiting download use mobile data until it finishes. Nothing
-    /// changes when Wi-Fi came back while the person was choosing.
-    func useMobileData(recordId id: String) async {
-        guard let record = file.records[id], isWaitingForWiFi(record) else { return }
-        let generation = self.generation
-        let live = await liveTransfer(self, record)
-        guard generation == self.generation, let now = file.records[id], now.taskIdentifier == record.taskIdentifier,
-              isWaitingForWiFi(now) else { return }
-        file.records[id]?.usesMobileData = true
-        // One that can't be found has finished or gone, and its number may be
-        // another download's by now. The choice is kept for the next
-        // reconcile, which settles it.
-        guard live != nil, downloadsEnabled, !serverLostDownloads else {
-            persist()
-            return
-        }
-        handOverAgain(id)
-    }
-
-    /// With Download over Wi-Fi Only off, hands over again the transfers still
-    /// waiting for Wi-Fi: the system keeps each to the rule it was handed over
-    /// with. One that has part of its file keeps it and goes on waiting,
-    /// unless the person picks Use Mobile Data for it. Runs when the setting
-    /// is turned off, and when mobile data, the server or the profile's list
-    /// arrives.
-    func followWiFiOnlyTurnedOff() {
-        guard loadedScope != nil, loadedScope == DownloadScope.activeNow(), transfersMayUseCellular() else { return }
-        Task { await startAgainWhatWaitsForWiFi() }
-    }
-
-    func startAgainWhatWaitsForWiFi() async {
-        func waits(_ record: DownloadRecord) -> Bool {
-            record.waitsForWiFi(isOnMobileData: isOnMobileData(), isMoving: transferRates[record.id] != nil, wifiOnly: true)
-        }
-        let generation = self.generation
-        for record in file.records.values where waits(record)
-            && (record.bytesDownloaded <= 0 || record.isWiFiOnlyTransfer == nil) {
-            // A transfer that can't be found is left to the next reconcile.
-            guard let live = await liveTransfer(self, record), generation == self.generation,
-                  let now = file.records[record.id], now.taskIdentifier == record.taskIdentifier else { continue }
-            // An earlier version didn't note the rule, and the setting no
-            // longer tells.
-            if now.isWiFiOnlyTransfer == nil {
-                file.records[record.id]?.isWiFiOnlyTransfer = live.isWiFiOnly
-                persist()
-            }
-            guard live.isWiFiOnly, live.bytes <= 0, now.bytesDownloaded <= 0, waits(now), downloadsEnabled,
-                  !serverLostDownloads, isServerReachable() else { continue }
-            handOverAgain(record.id)
-        }
-    }
-
-    /// Starts a transfer again from the beginning. What it had can only
-    /// continue under the rule it was first handed over with. The caller has
-    /// just found the transfer, as stopping it goes by its number alone.
-    private func handOverAgain(_ id: String) {
-        guard var record = file.records[id] else { return }
-        stopWork(on: record)
-        if let name = record.resumeDataFilename, let saved = fileURL(named: name, forRecord: id) {
-            DownloadEngine.Disk.remove(saved)
-        }
-        record.resumeDataFilename = nil
-        record.taskIdentifier = nil
-        record.bytesDownloaded = 0
-        record.localStatus = .queued
-        file.records[id] = record
-        clearRate(id)
         persist()
         runQueue()
     }

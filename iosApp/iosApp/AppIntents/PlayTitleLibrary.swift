@@ -131,6 +131,8 @@ actor PlayTitleLibrary {
             // Newest first, as a large library doesn't fit.
             Array(library.order.sorted { ($0.year ?? 0) > ($1.year ?? 0) }.prefix(Self.suggestionLimit))
         }
+        // The system keeps these, so the whole library needn't stay in memory.
+        loaded = nil
         // The setting can be turned off while a large library is read.
         return await source.suggests(target) ? titles : []
     }

@@ -196,7 +196,8 @@ struct TVPosterRail: View {
     /// The server's answer with what has been changed in Vivid since: the
     /// suggestions are kept for half an hour.
     private func menuState(of contentId: String, from state: SimilarPosterItem.ListState) -> MediaItemUserState {
-        let lists = ResponseCache.shared.get(CacheKey.itemUserState(contentId), as: UserItemState.self)
+        let kept = ResponseCache.shared.get(CacheKey.itemUserState(contentId), as: UserItemState.self)
+        let lists = kept.flatMap { $0.readAt > state.readAt ? $0 : nil }
         return MediaItemUserState(
             played: CardWatchedMarks.shared.played(contentId, since: state.readAt) ?? state.userState.played,
             isFavorite: lists?.isFavorite ?? state.userState.isFavorite,

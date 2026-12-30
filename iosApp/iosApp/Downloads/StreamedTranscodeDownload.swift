@@ -177,6 +177,14 @@ enum StreamedTranscodeDownload {
             // The file's default first, as streaming picks. Untagged tracks
             // count as one language.
             let kept = tracks[serverDefault].language ?? ""
+            // As streaming does when the device asks for audio description.
+            if AudioDescriptionPreference.isOn, let described = tracks.indices.first(where: { index in
+                let language = tracks[index].language ?? ""
+                return AudioTrackPurpose(tracks[index]) == .description
+                    && (kept.isEmpty ? language.isEmpty : SubtitleAutoResolver.languagesMatch(language, kept))
+            }), let describedIndex = streams[described]["Index"] as? Int {
+                return (ordinal: described, streamIndex: describedIndex)
+            }
             let mains = tracks.indices.filter { index in
                 let language = tracks[index].language ?? ""
                 return AudioTrackPurpose(tracks[index]) == .main

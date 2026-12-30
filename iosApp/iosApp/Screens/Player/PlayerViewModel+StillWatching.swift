@@ -32,7 +32,8 @@ extension PlayerViewModel {
             noteViewer()
             return
         }
-        unattendedStarts += 1
+        // Nothing is counted while it's off, so turning it on starts afresh.
+        unattendedStarts = settings.stillWatchingEpisodes > 0 ? unattendedStarts + 1 : 0
     }
 
     /// Whether Next Up waits for the viewer instead of playing on.
@@ -49,6 +50,8 @@ extension PlayerViewModel {
         #if os(iOS)
         guard isAirPlayVideoHandedOff, isPlaying, !isLoading, !hasReachedEndOfFile, startedVividLoadEpoch == epoch,
               seekTargetTime == nil, !vividPlaybackController.isSeeking,
+              // An administrator's pause reaches the receiver from here.
+              vividPlaybackController.shouldPlayWhenReady,
               duration <= 0 || currentTime < duration - 10 else { return }
         noteViewer()
         #endif

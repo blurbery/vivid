@@ -12,7 +12,7 @@ actor VividAPI {
 
     /// Shared with the endpoint extensions in other files.
     let http: HTTPClient
-    let tokenStore: TokenStore
+    private let tokenStore: TokenStore
     /// Vivid's own `ui.*` and `nav.*` settings on Silo servers.
     let localInterfaceSettings: SiloLocalInterfaceSettings
 
@@ -138,13 +138,9 @@ actor VividAPI {
 
     /// Both removals are sent only while `expectedAuth`, the sign-in the card
     /// was chosen under, is still the active one, and never without it.
-    /// Jellyfin has no dismissals, so its adapter clears the title's place.
     func dismissContinueWatchingItem(contentId: String, progressUpdatedAt: String,
                                      expectedAuth: CapturedOrdinaryRequestAuth?) async throws {
         guard let expectedAuth else { throw HTTPError.requestIdentityChanged }
-        if MediaServerProvider.forServerID(expectedAuth.account.serverId) == .jellyfin {
-            return try await clearJellyfinPlaces(contentId: contentId, expectedAuth: expectedAuth)
-        }
         try await http.putVoid(
             "/api/v1/home/dismissals/continue_watching/\(contentId)",
             body: HomeDismissalBody(progressUpdatedAt: progressUpdatedAt), expectedAuth: expectedAuth

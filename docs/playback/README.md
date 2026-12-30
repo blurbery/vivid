@@ -628,7 +628,7 @@ Hide Episode Spoilers is a menu, off by default, that blurs the preview and scra
 Later Episodes covers the episodes after the viewer’s current position, and is what the switch in earlier versions did, so anyone who had it on keeps it.
 All Unwatched covers every episode not marked watched: the one the viewer is up to, part-watched ones, upcoming ones and Specials too.
 What to Hide, under it, chooses Images and Descriptions (the default), Images Only or Descriptions Only.
-With Later Episodes, the position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to, or the episode the series page's Play offers when that's further on; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
+With Later Episodes, the position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
 A viewer who has watched every available episode is up to the season's next [upcoming episode](../cores/silo.md#upcoming-episodes-in-a-season) on Silo, so only the upcoming ones after it are covered.
 Hide Episode Titles Too, below those and off by default, shows a covered episode as its number, "Episode 5", instead of its title.
 It dims while Hide Episode Spoilers is off, keeps its own value, and has no effect until that is on again.
@@ -686,7 +686,7 @@ See [After a media services reset](../cores/player-engine.md#after-a-media-servi
 Settings > Playback > Mobile Data on iPhone and iPad picks the quality for titles started on mobile data.
 It offers Same as Wi-Fi, which is the default and follows Quality, and Quality's five choices.
 Every cellular connection counts, including 5G with Allow More Data on 5G turned on, which [iOS otherwise treats like Wi-Fi](https://developer.apple.com/videos/play/wwdc2021/10103/).
-So does a Personal Hotspot, because it uses another device's allowance, and any network with Low Data Mode on.
+So does a Personal Hotspot, because it uses another device's allowance.
 The choice stands in for the saved quality and bitrate ceiling in the request each server already gets, so it works the same on Silo, Emby and Jellyfin and also picks between a title's versions.
 Vivid doesn't use Silo's `metered` field, which Silo ignores.
 
@@ -726,7 +726,6 @@ The Audio menu saves the current language when known, and whether the track is a
 The Subtitles menu saves the primary subtitle language and track characteristics, including forced and hearing-impaired flags, or Off.
 Each menu's Reset to defaults removes that preference and the series' [playback speed](#playback-speed) for future starts, and leaves the current tracks and speed playing.
 When a saved subtitle choice applies, it's read once when the episode starts, so a later Remember or Reset, or a change to the device's caption settings, doesn't change the episode already playing.
-A choice that arrives from another device waits for the next episode too.
 A remembered full-dialogue subtitle never falls back to a forced (signs-only) track, even when Show Forced Subtitles is on.
 When an episode's signs track and full track match it equally well, the full track plays, unless the signs track is what was remembered.
 These choices stay on this device for the saved profile and series, including downloaded episodes on iPhone and iPad.

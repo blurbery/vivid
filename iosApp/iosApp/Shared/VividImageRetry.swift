@@ -20,12 +20,11 @@ extension Notification.Name {
 
     /// Posted on the main thread by `VividConnectionReturn.announce()`. A
     /// notification, not observed state, so the many artwork views on a page
-    /// can act on it without any of them being redrawn. Downloads send the
-    /// viewing queued offline then too.
+    /// can act on it without any of them being redrawn.
     static let vividConnectionReturned = Notification.Name("vivid.connection.returned")
 }
 
-/// The end of an outage, as artwork and downloads hear of it. The app's `ConnectionMonitor`
+/// The end of an outage, as artwork hears of it. The app's `ConnectionMonitor`
 /// announces it; it's kept here because Top Shelf compiles the artwork code
 /// without the monitor, and never announces one.
 enum VividConnectionReturn {

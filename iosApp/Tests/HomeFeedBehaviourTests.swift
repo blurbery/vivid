@@ -695,7 +695,7 @@ final class HomeFeedBehaviourTests: XCTestCase {
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
         var received: (contentId: String, played: Bool)?
         let model = HomeViewModel(
-            setWatched: { id, played, _ in received = (id, played) },
+            setWatched: { received = ($0, $1) },
             fetchHomeSections: { throw StubFailure() }
         )
 
@@ -718,7 +718,7 @@ final class HomeFeedBehaviourTests: XCTestCase {
         prime([makeRow("next", type: "next_up", total: 2, items: [target, try makeItem("other")])])
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
         let model = HomeViewModel(
-            setWatched: { _, _, _ in throw StubFailure() },
+            setWatched: { _, _ in throw StubFailure() },
             fetchHomeSections: { throw StubFailure() }
         )
 

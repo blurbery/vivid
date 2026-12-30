@@ -820,65 +820,12 @@ struct JellyfinAdapter {
     private func playbackRow(
         nextUp: Bool, counted: Bool, parent: String? = nil, offset: String? = nil, limit: String = "20"
     ) async throws -> [String: Any] {
-        let load: (String?) async throws -> [String: Any] = { offset in
-            var query = ["Limit": limit, "MediaTypes": "Video", "Fields": Self.homeFields]
-            query["ParentId"] = parent
-            query["StartIndex"] = offset
-            if !counted { query["EnableTotalRecordCount"] = "false" }
-            if nextUp { query["EnableResumable"] = "false" }
-            return try await items(nextUp ? "/Shows/NextUp" : "/UserItems/Resume", query: query)
-        }
-        // A library's own page keeps the server's order.
-        return nextUp && parent == nil ? try await withReturningShows(offset: offset, load) : try await load(offset)
-    }
-
-    /// The episodes that start a new season of a show the profile had
-    /// finished, found as the Calendar finds them, by when each was added.
-    private func returningShows() async throws -> [ReturningShow] {
-        let page = try await items("/Shows/NextUp", query: [
-            "Limit": "200", "Fields": "DateCreated", "EnableImages": "false", "MediaTypes": "Video",
-            "EnableResumable": "false", "EnableTotalRecordCount": "false",
-        ])
-        let candidates = NextUpReturnPolicy.candidates(
-            try Self.decode(page, as: NextUpReturnPolicy.Page.self).items, now: Date()
-        )
-        var lastWatched: [String: Date] = [:]
-        for show in candidates {
-            // The show's last played episode, or nothing if it can't be read.
-            var query = CalendarStore.nativeHistoryQuery(.jellyfin, page: 0)
-            query["ParentId"] = show.seriesId
-            query["Limit"] = "1"
-            query["UserId"] = userID
-            guard let data = await connection.optionalData("/Items", query: query) else { continue }
-            lastWatched[show.seriesId] = CalendarStore.nativeRecentWatches(data).first?.watchedAt
-        }
-        return NextUpReturnPolicy.returned(candidates, lastWatched: lastWatched)
-    }
-
-    /// `load`'s page of Next Up with returning shows first. The search for
-    /// them follows Home's first page in the background, for the next time.
-    private func withReturningShows(
-        offset: String?, _ load: (String?) async throws -> [String: Any]
-    ) async throws -> [String: Any] {
-        guard connection.identity != nil else { return try await load(offset) }
-        let scope = storagePrefix
-        let page = try await NextUpReturns.shared.page(
-            scope: scope, offset: offset.flatMap { Int($0) } ?? 0,
-            load: { try await load($0 == 0 ? offset : String($0)) },
-            next: { series in
-                try await items("/Shows/NextUp", query: [
-                    "SeriesId": series, "Limit": "1", "Fields": Self.homeFields, "MediaTypes": "Video",
-                    "EnableResumable": "false", "EnableTotalRecordCount": "false",
-                ])
-            }
-        )
-        if offset == nil, connection.sessionOverride == nil {
-            let adapter = self
-            Task(priority: .utility) {
-                await NextUpReturns.shared.refreshIfDue(scope) { try await adapter.returningShows() }
-            }
-        }
-        return page
+        var query = ["Limit": limit, "MediaTypes": "Video", "Fields": Self.homeFields]
+        query["ParentId"] = parent
+        query["StartIndex"] = offset
+        if !counted { query["EnableTotalRecordCount"] = "false" }
+        if nextUp { query["EnableResumable"] = "false" }
+        return try await items(nextUp ? "/Shows/NextUp" : "/UserItems/Resume", query: query)
     }
 
     func homePage(id: String, offset: String, limit: String) async throws -> [String: Any] {

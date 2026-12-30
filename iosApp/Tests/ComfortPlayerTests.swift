@@ -216,6 +216,16 @@ final class ComfortStillWatchingTests: XCTestCase {
         XCTAssertTrue(model.allowsDeviceSleep)
     }
 
+    /// Turning it on part-way through a run of episodes starts afresh.
+    func testNothingIsCountedWhileItsOff() throws {
+        let (model, _) = try player(limit: 0, starts: 0)
+        for _ in 0..<4 { model.noteNextTitle(.automatic) }
+        model.settings.stillWatchingEpisodes = 3
+        XCTAssertFalse(model.stillWatchingStopsAutoplay)
+        for _ in 0..<3 { model.noteNextTitle(.automatic) }
+        XCTAssertTrue(model.stillWatchingStopsAutoplay)
+    }
+
     func testOffAndFewerStartsPlayOn() throws {
         for (limit, starts) in [(0, 50), (3, 2)] {
             let (model, epoch) = try player(limit: limit, starts: starts)

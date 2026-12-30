@@ -76,14 +76,17 @@ final class CollectionPlay {
         }
         task = Task { [weak self] in
             do {
-                let ordered = Self.fromFirstUnwatched(try await titles())
+                let ordered = Self.supported(try await titles())
                 let first = try await Self.first(in: ordered, resolve: resolve)
                 let following = first.map { Self.following(in: ordered, after: $0.index) } ?? []
                 // Titles up to the next series need no request, so they're
                 // queued before the first one starts, and its Next Up is right
-                // from the beginning. Read before the checks below, so nothing
-                // can change between those and the player opening.
-                let ready = following.prefix { !VividMediaType.isSeries($0.type) }
+                // from the beginning. So is a series that comes straight after
+                // it, or a title the viewer queued could play in between. Read
+                // before the checks below, so nothing can change between those
+                // and the player opening.
+                let films = following.prefix { !VividMediaType.isSeries($0.type) }.count
+                let ready = following.prefix(max(films, 1))
                 let playableNow = await Self.resolved(Array(ready), resolve: resolve)
                 guard let self, !Task.isCancelled else { return }
                 isPreparing = false
@@ -129,25 +132,22 @@ final class CollectionPlay {
 
     // MARK: Order
 
-    /// The titles from the first one not watched to the end, or all of them
-    /// when every one is watched.
-    nonisolated static func fromFirstUnwatched(_ titles: [BrowseItem]) -> [BrowseItem] {
-        let playable = titles.filter {
-            VividMediaType.isSeries($0.type) || VividMediaType.isDirectlyPlayable($0.type)
-        }
-        guard let start = playable.firstIndex(where: { $0.userState?.played != true }) else { return playable }
-        return Array(playable[start...])
+    /// The films, episodes and series, in order.
+    nonisolated static func supported(_ titles: [BrowseItem]) -> [BrowseItem] {
+        titles.filter { VividMediaType.isSeries($0.type) || VividMediaType.isDirectlyPlayable($0.type) }
     }
 
-    /// The first title that can play, and its place. A series with nothing to
-    /// play is passed over; a request that fails isn't, so the wrong title
-    /// never starts.
+    /// The first title that can play, and its place, watched ones only when
+    /// no other can. A series with nothing to play is passed over; a request
+    /// that fails isn't, so the wrong title never starts.
     nonisolated static func first(
         in titles: [BrowseItem], resolve: Resolve
     ) async throws -> (title: Playable, index: Int)? {
-        for (index, item) in titles.enumerated() {
-            try Task.checkCancellation()
-            if let title = try await resolve(item) { return (title, index) }
+        for watched in [false, true] {
+            for (index, item) in titles.enumerated() where (item.userState?.played == true) == watched {
+                try Task.checkCancellation()
+                if let title = try await resolve(item) { return (title, index) }
+            }
         }
         return nil
     }
@@ -220,7 +220,7 @@ final class CollectionPlay {
             let hides = item.isEpisode && item.userState?.played != true && hidesUnwatchedTitles
             return Playable(
                 contentId: item.contentId, title: title(item.title, episode: item.episodeNumber, hides: hides),
-                seriesTitle: item.seriesTitle, seasonNumber: item.seasonNumber, episodeNumber: item.episodeNumber,
+                seriesId: item.episodeContext?.seriesId, seriesTitle: item.seriesTitle, seasonNumber: item.seasonNumber, episodeNumber: item.episodeNumber,
                 hidesTitle: hides
             )
         }
@@ -239,14 +239,16 @@ final class CollectionPlay {
         guard let opening = ItemDetailViewModel.openingSeason(of: seasons) else { return nil }
         var finished: EpisodeListItem?
         // Emby can leave out a season's counts, so one that turns out to be
-        // finished is followed by the next.
-        for season in seasons.drop(while: { $0.seasonNumber != opening.seasonNumber }).prefix(3) {
+        // finished is followed by the next, except those known to be.
+        for season in seasons.drop(while: { $0.seasonNumber != opening.seasonNumber })
+        where season.seasonNumber == opening.seasonNumber || season.userData?.played != true {
             try Task.checkCancellation()
             let page = try await MetadataRequestPool.shared.episodes(seriesId: id, seasonNumber: season.seasonNumber)
             guard let episode = EpisodeShuffleQueue.defaultEpisode(ItemDetailViewModel.sortedEpisodes(page.episodes)) else {
                 continue
             }
-            if episode.userData?.played != true { return episode }
+            // One being watched again counts, as it does on the series' page.
+            if episode.userData?.played != true || episode.userData?.isInProgress == true { return episode }
             if finished == nil { finished = episode }
         }
         return finished

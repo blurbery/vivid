@@ -82,6 +82,8 @@ struct EpisodeContext: Codable, Hashable, Sendable {
     var seriesTitle: String?
     var seasonNumber: Int?
     var episodeNumber: Int?
+    /// Emby and Jellyfin only.
+    var seriesId: String?
 
     init(seriesTitle: String?, seasonNumber: Int?, episodeNumber: Int?) {
         self.seriesTitle = seriesTitle
@@ -94,6 +96,7 @@ struct EpisodeContext: Codable, Hashable, Sendable {
         seriesTitle = try? c.decodeIfPresent(String.self, forKey: .seriesTitle)
         seasonNumber = try? c.decodeIfPresent(Int.self, forKey: .seasonNumber)
         episodeNumber = try? c.decodeIfPresent(Int.self, forKey: .episodeNumber)
+        seriesId = try? c.decodeIfPresent(String.self, forKey: .seriesId)
     }
 
     /// A route's page with each episode's context added from the series
@@ -106,6 +109,7 @@ struct EpisodeContext: Codable, Hashable, Sendable {
             var item = item
             var context: [String: Any] = [:]
             if let series = item["seriesTitle"] { context["seriesTitle"] = series }
+            if let series = item["seriesId"] { context["seriesId"] = series }
             if let season = item["seasonNumber"] { context["seasonNumber"] = season }
             if let episode = item["episodeNumber"] { context["episodeNumber"] = episode }
             if !context.isEmpty { item["episodeContext"] = context }

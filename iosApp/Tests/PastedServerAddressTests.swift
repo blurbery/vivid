@@ -22,7 +22,9 @@ final class PastedServerAddressTests: XCTestCase {
         XCTAssertEqual(shortened("https://media.example.test/WEB/index.html?x=1"), "https://media.example.test")
         XCTAssertEqual(shortened("https://media.example.test/jellyfin/web/#/details?id=1"), "https://media.example.test/jellyfin")
         XCTAssertEqual(shortened("https://media.example.test/web/media/web/index.html"), "https://media.example.test/web/media")
-        for address in ["https://media.example.test", "https://web.example.test/jellyfin", "https://media.example.test/website/index.html"] {
+        for address in ["https://media.example.test", "https://web.example.test/jellyfin", "https://media.example.test/website/index.html",
+                        // Another path after it is a server's own.
+                        "https://media.example.test/web/family", "https://media.example.test/web/index.html/x"] {
             XCTAssertNil(shortened(address), address)
         }
     }

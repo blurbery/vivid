@@ -432,7 +432,6 @@ A move command with no press behind it, as a swipe sends, counts on its own.
 Keep both handlers and send any new selection step through the filter.
 
 Settings' Reopen Vivid, Reset Custom Appearance?, Delete All Reports? and Remove this address? alerts use `tvSystemAlert`, which presents a `UIAlertController` directly.
-So does Remove from Continue Watching? on Home and its See All pages, which only Jellyfin asks, with Cancel focused first.
 In Settings on tvOS 27, SwiftUI's `.alert` left the focused button's label white on its white platter, and changing the alert's UIKit tint or forcing a dark appearance didn't fix it.
 UIKit's own alert looks the same and turns the focused label dark itself.
 My Requests' Cancel Request? confirmation and the incoming playback handoff prompt on Home use `tvSystemAlert` on Apple TV for the same reason.
@@ -441,7 +440,7 @@ Vivid's other SwiftUI alerts and confirmation dialogs on Apple TV haven't been c
 
 A requestable title's page uses the native detail page's shell, so it has the same focus sections: the request button in the hero, a series' seasons under it while they can be chosen, and the Cast & Crew rail below.
 The request button is the page's default focus, and the page gives it focus once when it appears.
-It stays one focusable button in every state, because a disabled control can't hold focus; states other than Request Movie or Request Series ignore Select, as does a Request Series dimmed because no season can be requested or none is chosen.
+It stays one focusable button in every state, because a disabled control can't hold focus; states other than Request Movie, Request Series and Open in Library ignore Select, as does a Request Series dimmed because no season can be requested or none is chosen.
 A season that can't be chosen stays focusable too, so it can be read and never drops focus.
 If the seasons go while one has focus, the row stays until the button has taken it.
 The synopsis can take focus only after the button has, as on a library page, and Up from the button never acts as Back.

@@ -305,13 +305,17 @@ final class ServerAddressForm {
     }
 
     /// An address copied from a browser without the web app's own ending:
-    /// `/web` or `/web/index.html`, and anything after it. The last `web` in
+    /// `/web` or `/web/index.html`, and any query or fragment. The last `web` in
     /// the path is the app's, so a reverse proxy's path before it stays. Nil
     /// when there's no such ending.
     nonisolated static func withoutWebAppPath(_ address: String) -> String? {
         guard var components = URLComponents(string: address) else { return nil }
         let parts = components.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
         guard let web = parts.lastIndex(where: { $0.lowercased() == "web" }) else { return nil }
+        // Anything else after it is a path of its own, such as /web/family,
+        // and what's left without it can be another server.
+        let rest = parts[(web + 1)...].filter { !$0.isEmpty }
+        guard rest.isEmpty || (rest.count == 1 && rest[0].lowercased() == "index.html") else { return nil }
         components.percentEncodedPath = parts[..<web].joined(separator: "/")
         components.percentEncodedQuery = nil
         components.percentEncodedFragment = nil

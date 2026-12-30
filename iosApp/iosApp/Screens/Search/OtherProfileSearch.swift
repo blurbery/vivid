@@ -98,6 +98,8 @@ enum OtherProfileSearch {
         guard store.accounts.count > 1, let active = store.activeAccount else { return }
         var hasParentalLimit: Bool?
         if MediaServerProvider.forServerID(active.serverID) != .silo {
+            // Nothing to ask about with no other profile to look in.
+            guard store.accounts.contains(where: { $0.id != active.id && !$0.requiresLogin }) else { return }
             hasParentalLimit = await OtherProfileParentalLimit.shared.isLimited(serverID: active.serverID)
             // The answer is this profile's only.
             guard !Task.isCancelled, store.activeID == active.id else { return }

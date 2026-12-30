@@ -290,7 +290,12 @@ final class CalendarStore {
         }
         guard self.context == context, !Task.isCancelled else { return }
         upcomingReadIncomplete = !read.failed.isEmpty
-        let following = Self.candidates(read.candidates, carryingOver: saved.candidates, from: read.failed)
+        // Finished shows are added below, beside the list's own places. Carried
+        // over with a source that failed, they would take a place each.
+        let own = (saved.candidates ?? []).filter { $0.source != .caughtUp || saved.finished?[$0.contentId] == nil }
+        let following = Self.candidates(read.candidates, carryingOver: own, from: read.failed)
+        // One marked unwatched since it was found isn't finished any more.
+        saved.finished = saved.finished?.filter { CardWatchedMarks.shared.played($0.key, since: $0.value) != false }
         let window = Self.upcomingWindow()
         var candidates = Self.adding(finished: saved.finished, saved: saved.series, window: window, to: following)
         saved.candidates = candidates
@@ -1746,10 +1751,8 @@ final class CalendarStore {
         }
     }
 
-    /// Removes what the Calendar, and Next Up's search for returning shows,
-    /// keep for every profile of a deleted account.
+    /// Removes what the Calendar keeps for every profile of a deleted account.
     nonisolated static func deleteSavedData(serverID: String, accountID: String) {
-        Task { await NextUpReturns.shared.forget(serverID: serverID, accountID: accountID) }
         guard let folder = folder(serverID: serverID, accountID: accountID) else { return }
         files.async { try? FileManager.default.removeItem(at: folder) }
     }

@@ -553,6 +553,7 @@ It dims while the page checks or sends a request, when the source rules out ever
 On the button, Select does something only on Request Movie or Request Series, and only while it isn't dimmed.
 A series whose source lists more than one season shows them in a row under the button while it can be requested, in the season page's chips, and the poster, text and button sit 60 points higher to make room.
 They all start chosen, and Select leaves one out or puts it back.
+After a request that left some out, none is chosen, so a second press of the button can't ask for the rest by mistake.
 A plus marks a season the request will ask for, a tick one in the library and a clock one already requested; the last two are dimmed and ignore Select, as does a season Seerr has only part of, which has no mark.
 VoiceOver says why a season can't be chosen, and “Unavailable” for one Seerr has only part of.
 Moving down scrolls the hero away to a Cast & Crew rail with the cast, and the director, then writers and a series' creators ahead of it once a source sends their photos; selecting a card does nothing, because a request source doesn't say who a person is in the library.

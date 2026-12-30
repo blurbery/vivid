@@ -277,9 +277,12 @@ struct MobileGlassNavigationBar: View {
         let name = account.displayName
         let namesakes = accounts.accounts.filter { $0.id != account.id && $0.displayName == name }
         guard !namesakes.isEmpty else { return name }
+        let entry = ServerRegistry.shared.entry(with: account.serverID)
         var server = account.serverLabel
+        // A Silo server that hasn't given its name has its address there.
+        if server == entry?.url { server = MediaServerProvider.forServerID(account.serverID).name }
         if namesakes.contains(where: { $0.serverLabel == server }),
-           let ownName = ServerRegistry.shared.entry(with: account.serverID)?.fetchedName, !ownName.isEmpty {
+           let ownName = entry?.fetchedName, !ownName.isEmpty {
             server = ownName
         }
         return String(localized: "\(name) (\(server))",

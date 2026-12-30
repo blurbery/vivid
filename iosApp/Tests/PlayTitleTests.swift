@@ -183,6 +183,35 @@ final class PlayTitleTests: XCTestCase {
         XCTAssertEqual(model.router.presentedPlayer?.contentId, "s2e2")
     }
 
+    /// The video that was open when it was asked for can be replaced, but not
+    /// one the viewer started since.
+    func testAVideoStartedMeanwhileIsNotReplaced() async throws {
+        let usual = AppRootModel.nextEpisode
+        defer { AppRootModel.nextEpisode = usual }
+        var answer: CheckedContinuation<String?, Never>?
+        AppRootModel.nextEpisode = { _ in await withCheckedContinuation { answer = $0 } }
+        let link = try XCTUnwrap(SeriesPlayLink.url(series: "show"))
+        func wait(until isDone: () -> Bool) async throws {
+            for _ in 0..<200 where !isDone() { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        for (startsAnother, playing) in [(false, "s2e2"), (true, "second")] {
+            answer = nil
+            let model = makeModel()
+            model.router.presentPlayer(contentId: "first")
+            model.handleDeepLink(link)
+            try await wait { answer != nil }
+            if startsAnother {
+                model.router.presentedPlayer = nil
+                model.router.presentPlayer(contentId: "second")
+            }
+            try XCTUnwrap(answer).resume(returning: "s2e2")
+            try await wait { model.availabilityTap == nil && model.router.presentedPlayer?.contentId == playing }
+            // Any start it made has landed by now.
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(model.router.presentedPlayer?.contentId, playing)
+        }
+    }
+
     /// A lock, another profile or a newer link while the episode is looked up.
     func testWhatHappensMeanwhileWins() async throws {
         let usual = AppRootModel.nextEpisode

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// The last watched mark the server took for the profile in use, wherever it
@@ -20,6 +21,9 @@ final class CardWatchedMarks {
     }
 
     private(set) var latest: Mark?
+    /// Each mark as it's made. `latest` alone can miss one of two that land
+    /// before SwiftUI updates, which a list counting them can't afford.
+    @ObservationIgnored let made = PassthroughSubject<Mark, Never>()
     /// This session's marks, for a list read before one of them. Emptied
     /// when someone else starts watching.
     @ObservationIgnored private var marks: [String: Mark] = [:]
@@ -50,6 +54,7 @@ final class CardWatchedMarks {
         scope = current
         marks[mark.contentId] = mark
         latest = mark
+        made.send(mark)
     }
 
     /// How the title was marked after `date`, or nil when it wasn't.
@@ -84,8 +89,8 @@ enum CardWatchedMark {
         return VividMediaType.isMovieLibrary(mediaType)
     }
 
-    /// Runs one title's changes one at a time, in the order asked, so an
-    /// undo or a second press can't overtake the first.
+    /// Runs one title's changes one at a time, in the order asked, so a
+    /// second press can't overtake the first.
     static func inOrder(contentId: String, _ save: @escaping @MainActor () async -> Bool) async -> Bool {
         let key = SaveKey(scope: VividCacheScope.current, contentId: contentId)
         let previous = lastSaves[key]?.task
@@ -106,27 +111,23 @@ enum CardWatchedMark {
         return await inOrder(contentId: contentId) {
             guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
                   scope == VividCacheScope.current else { return false }
-            #if os(iOS)
-            CardUndo.shared.withdraw(contentId: contentId)
-            let before = played ? await stateBefore(contentId: contentId, auth: auth) : nil
-            #endif
             let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
             do {
                 try await VividAPI.shared.setWatched(contentId: contentId, played: played, expectedAuth: auth)
             } catch {
-                #if os(iOS)
-                if scope == VividCacheScope.current { CardUndo.shared.showFailure() }
-                #endif
                 return false
             }
+            #if os(iOS)
+            if let profile = auth.profileId {
+                await DownloadManager.shared.changeState(of: DownloadScope(serverId: auth.account.serverId, profileId: profile)) {
+                    $0.applyWatchedChange(.init(contentId: contentId, seriesId: nil, seasonNumber: nil), played: played)
+                }
+            }
+            #endif
             // The mark is that profile's; another one's caches aren't stale.
             guard scope == VividCacheScope.current else { return true }
             dropStaleCopies(contentId: contentId, played: played)
             refreshHome()
-            #if os(iOS)
-            CardUndo.Offer.refreshWidgets()
-            if let before { CardUndo.shared.show(undoOffer(before, scope: scope)) }
-            #endif
             return true
         }
     }
@@ -148,50 +149,4 @@ enum CardWatchedMark {
         ItemDetailCache.shared.titleChanges.send(TVTitleStateChange(contentId: contentId, played: played))
         #endif
     }
-
-    /// Drops the kept pages of a title whose saved place has changed, and of
-    /// its series, so Resume isn't offered from a place that has gone.
-    static func dropPagesShowingPlace(contentId: String, seriesId: String?) {
-        let cache = ResponseCache.shared
-        cache.remove(CacheKey.itemDetail(contentId))
-        cache.remove(CacheKey.itemWatchDetail(contentId))
-        if let seriesId, !seriesId.isEmpty { cache.removeAll(withPrefix: CacheKey.itemDetail(seriesId)) }
-        #if os(tvOS)
-        ItemDetailCache.shared.markStaleFamily(contentId: contentId)
-        #endif
-    }
-
-    #if os(iOS)
-    /// `VividAPI.stateBeforeWatched`, for as long as a press can wait. A
-    /// slow answer means no Undo, not a slow mark.
-    static func stateBefore(contentId: String, auth: CapturedOrdinaryRequestAuth) async -> StateBeforeWatched? {
-        await ThemeSongFiles.withDeadline(seconds: 4) {
-            await VividAPI.shared.stateBeforeWatched(contentId: contentId, expectedAuth: auth)
-        }
-    }
-
-    /// Undo for a mark just saved. The cards hear about it through
-    /// `CardWatchedMarks`, as they do about any mark.
-    static func undoOffer(
-        _ before: StateBeforeWatched, scope: String?,
-        send: @escaping @MainActor (StateBeforeWatched) async throws -> Void = { try await VividAPI.shared.undoWatched($0) },
-        undone: @escaping @MainActor () -> Void = {}
-    ) -> CardUndo.Offer {
-        let contentId = before.contentId
-        return CardUndo.Offer(contentId: contentId, change: .watched, scope: scope) {
-            let saved = await inOrder(contentId: contentId) {
-                let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
-                let isDone = (try? await send(before)) != nil
-                guard scope == VividCacheScope.current else { return isDone }
-                // A failed one can have put some of it back already.
-                dropStaleCopies(contentId: contentId, played: false)
-                if isDone { undone() }
-                refreshHome()
-                CardUndo.Offer.refreshWidgets()
-                return isDone
-            }
-            if !saved { throw HTTPError.invalidResponse }
-        }
-    }
-    #endif
 }

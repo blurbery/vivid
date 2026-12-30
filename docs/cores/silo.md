@@ -16,7 +16,6 @@ Silo is one of the implemented server connections, alongside Emby and Jellyfin.
 On Silo, **Remove Show from Continue Watching** takes the whole series off Continue Watching and Next Up without clearing its watch history.
 Watching an episode again brings the show back into consideration for both rows.
 Removing a movie affects only that movie.
-On iPhone and iPad, a brief **Undo** puts the card back with `DELETE /api/v2/home/dismissals/{surface}/{item}`, which brings the whole show back.
 
 Silo decides whether Next Up episodes join its Continue Watching section from the profile's `ui.next_up_mode` setting (`combined`, the default, or `separate`), when it builds Home.
 Vivid reads that setting from the server for each server and profile, and never changes it.

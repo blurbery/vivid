@@ -20,14 +20,9 @@ enum DownloadBackgroundRefresh {
         }
     }
 
-    /// Asks for a refresh in 4 hours, or 15 minutes when `soon` or when offline
-    /// viewing waits to be sent. iOS decides when it runs. Replaces any
+    /// Asks for a refresh in 4 hours, or 15 minutes when `soon`. Replaces any
     /// earlier request.
-    @MainActor static func schedule(soon: Bool) {
-        submit(soon: soon || DownloadManager.shared.hasUnsentViewing)
-    }
-
-    private static func submit(soon: Bool) {
+    static func schedule(soon: Bool = false) {
         let request = BGAppRefreshTaskRequest(identifier: identifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: soon ? 15 * 60 : 4 * 3600)
         do {
@@ -40,7 +35,7 @@ enum DownloadBackgroundRefresh {
 
     private static func handle(_ task: BGAppRefreshTask) {
         // Scheduled first, so an expiry or crash can't drop the schedule.
-        submit(soon: false)
+        schedule()
         let work = Task { @MainActor in
             // A cold background launch arrives before startup has retargeted.
             if let serverId = ServerRegistry.shared.activeServerId, !serverId.isEmpty {
@@ -48,9 +43,9 @@ enum DownloadBackgroundRefresh {
             }
             let manager = DownloadManager.shared
             await manager.onAppActive()
-            let isWaiting = manager.hasServerPreparingDownloads || !manager.waitingDownloads.isEmpty
-                || manager.hasUnsentViewing
-            if manager.downloadsEnabled, isWaiting { submit(soon: true) }
+            if manager.downloadsEnabled, manager.hasServerPreparingDownloads || !manager.waitingDownloads.isEmpty {
+                schedule(soon: true)
+            }
             task.setTaskCompleted(success: !Task.isCancelled)
         }
         task.expirationHandler = { work.cancel() }

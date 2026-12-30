@@ -14,14 +14,22 @@ final class CollectionPlayTests: XCTestCase {
         return try JSONDecoder().decode(BrowseItem.self, from: JSONSerialization.data(withJSONObject: row))
     }
 
-    func testItStartsAtTheFirstTitleNotWatched() throws {
+    func testItStartsAtTheFirstTitleNotWatched() async throws {
+        func plan(_ titles: [BrowseItem]) async throws -> [String] {
+            let titles = CollectionPlay.supported(titles)
+            let first = try await CollectionPlay.first(in: titles) { .init(contentId: $0.contentId, title: $0.title) }
+            guard let first else { return [] }
+            return [first.title.contentId] + CollectionPlay.following(in: titles, after: first.index).map(\.contentId)
+        }
         let titles = try [item("1", played: true), item("2", played: true), item("3"), item("4", played: true), item("5")]
-        XCTAssertEqual(CollectionPlay.fromFirstUnwatched(titles).map(\.contentId), ["3", "4", "5"])
-        let watched = try [item("1", played: true), item("2", played: true)]
-        XCTAssertEqual(CollectionPlay.fromFirstUnwatched(watched).map(\.contentId), ["1", "2"])
-        let mixed = try [item("season", type: "season"), item("1", played: nil), item("show", type: "series")]
-        XCTAssertEqual(CollectionPlay.fromFirstUnwatched(mixed).map(\.contentId), ["1", "show"])
-        XCTAssertEqual(CollectionPlay.fromFirstUnwatched([]), [])
+        let fromThree = try await plan(titles)
+        XCTAssertEqual(fromThree, ["3", "4", "5"])
+        let watched = try await plan([item("1", played: true), item("2", played: true)])
+        XCTAssertEqual(watched, ["1", "2"])
+        let mixed = try await plan([item("season", type: "season"), item("1", played: nil), item("show", type: "series")])
+        XCTAssertEqual(mixed, ["1", "show"])
+        let empty = try await plan([])
+        XCTAssertEqual(empty, [])
     }
 
     func testASeriesWithNothingToPlayIsPassedOverButAFailureIsNot() async throws {
@@ -36,6 +44,16 @@ final class CollectionPlayTests: XCTestCase {
             XCTFail("a failed read must not start a later title")
         } catch {
             XCTAssertEqual(CollectionPlay.failure(for: error), .unreachable)
+        }
+    }
+
+    func testAWatchedTitleStartsOnlyWhenNothingElseCan() async throws {
+        let titles = try [item("2", played: true), item("empty", type: "series"), item("3")]
+        for (unplayable, expected) in [(["empty"], "3"), (["empty", "3"], "2")] {
+            let first = try await CollectionPlay.first(in: titles) { item in
+                unplayable.contains(item.contentId) ? nil : .init(contentId: item.contentId, title: item.title)
+            }
+            XCTAssertEqual(first?.title.contentId, expected)
         }
     }
 

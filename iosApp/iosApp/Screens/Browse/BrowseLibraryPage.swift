@@ -40,9 +40,7 @@ struct BrowseView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.18), value: isOffline)
-            .onChange(of: CardWatchedMarks.shared.latest) { _, mark in
-                if let mark { model.titleWasMarked(mark.contentId, played: mark.played) }
-            }
+            .onReceive(CardWatchedMarks.shared.made) { model.titleWasMarked($0.contentId, played: $0.played) }
             .onChange(of: isOffline) { _, offline in
                 // The server is back, so the page that failed is asked for again.
                 if !offline, model.loadMoreFailed {

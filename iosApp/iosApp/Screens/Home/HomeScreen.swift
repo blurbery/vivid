@@ -121,7 +121,6 @@ struct HomeView: View {
 
     #if os(tvOS)
     @State private var hiddenSince: Date?
-    @State private var removalQuestion = TVRemovalQuestion()
     #else
     @State private var chromeScroll = PageChromeScrollState()
     @State private var refreshState = PageRefreshState.idle
@@ -236,13 +235,7 @@ struct HomeView: View {
 
     private func removeFromContinueWatching(_ item: SectionItem) {
         let scope = VividCacheScope.current
-        #if os(tvOS)
-        removalQuestion.removing(item) {
-            Task { await model.dismissContinueWatchingItem(item, chosenIn: scope) }
-        }
-        #else
         Task { await model.dismissContinueWatchingItem(item, chosenIn: scope) }
-        #endif
     }
 
     // Rows get this through a
@@ -321,7 +314,6 @@ struct HomeView: View {
                     .preference(key: TVHomeTopMenuAvailabilityKey.self, value: isSettledEmpty)
                     .preference(key: TVHomeIsEmptyKey.self, value: isSettledEmpty)
             }
-            .modifier(TVRemovalQuestionAlert(question: removalQuestion))
             .onDisappear {
                 isOnScreen = false
                 if hiddenSince == nil { hiddenSince = Date() }
@@ -401,7 +393,6 @@ struct HomeView: View {
             let topInset = proxy.safeAreaInsets.top
             let spotlightHeight = min(650, max(420, proxy.size.height * 0.68)) - topInset
             let rows = shownRows
-            let viewer = VividCacheScope.current
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 30) {
                     if rows.isEmpty || TVHomeSpotlightPreferences.shared.slides(from: model.regularSections).isEmpty {
@@ -420,7 +411,7 @@ struct HomeView: View {
                         await StudiosNetworksStore.shared.loadIfNeeded()
                     }
                     PhoneStudiosNetworksRow()
-                    HomeRowStack(viewer: viewer, spacing: 30) {
+                    LazyVStack(alignment: .leading, spacing: 30) {
                         ForEach(rows) { row in
                             HomeFeedRow(
                                 section: row,
@@ -434,7 +425,6 @@ struct HomeView: View {
                 }
                 .padding(.bottom, 96)
             }
-            .modifier(KeepsHomeScrollPlace(viewer: viewer))
             .reportsPageChromeScroll(to: chromeScroll)
             .modifier(PagePullToRefresh(state: $refreshState))
             .modifier(MobileTopScrollEdgeModifier())

@@ -200,9 +200,6 @@ private struct ActivityContent {
         case .preparing:
             return Text("Preparing…", comment: "Downloads Live Activity status")
         case .downloading:
-            if state.waitsForWiFi == true {
-                return Text("Waiting for Wi-Fi", comment: "Downloads Live Activity status")
-            }
             if isStale {
                 return Text("Continuing in background…", comment: "Downloads Live Activity status")
             }

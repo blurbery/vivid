@@ -48,6 +48,7 @@ final class MovieChoiceModel {
     /// The library the filter options were read for.
     private var facetsLibraryId: Int?
     @ObservationIgnored private var facetTask: Task<Void, Never>?
+    @ObservationIgnored private var libraryTask: Task<Void, Never>?
     private(set) var genres: [String] = []
     private(set) var detail: ItemDetail?
     private(set) var runtimeMinutes: Int?
@@ -266,14 +267,22 @@ final class MovieChoiceModel {
     func cancelFacets() {
         facetTask?.cancel()
         facetTask = nil
+        libraryTask?.cancel()
+        libraryTask = nil
     }
 
     // Filter options are optional. A slow retry must not keep the page's
     // Play, Another or Save actions locked after a suggestion is ready.
     private func loadFacets(for pages: MovieChoiceCatalogue) {
+        // On its own, so a slow or failed one doesn't hold up the rest.
+        if libraries.isEmpty, libraryTask == nil, catalogue === pages, !Task.isCancelled {
+            libraryTask = Task { [weak self] in
+                await self?.loadLibraries(for: pages)
+                if !Task.isCancelled { self?.libraryTask = nil }
+            }
+        }
         guard !loadedFacets, facetTask == nil, catalogue === pages, !Task.isCancelled else { return }
         facetTask = Task { [weak self] in
-            await self?.loadLibraries(for: pages)
             let values = try? await pages.facets()
             guard !Task.isCancelled, let self, self.catalogue === pages else { return }
             self.facetTask = nil

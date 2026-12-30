@@ -599,10 +599,6 @@ private struct HomeCardMenu: ViewModifier {
                     favoriteOverride = nil
                     watchlistOverride = nil
                 }
-                .onChange(of: CardWatchedMarks.shared.latest) { _, mark in
-                    guard let mark, mark.contentId == item.contentId else { return }
-                    playedOverride = mark.shown(over: item.userState?.played)
-                }
         } else {
             content.addToLiveMenu(liveCandidate) { router.presentItemDetail(contentId: item.contentId) }
         }

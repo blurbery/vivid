@@ -15,7 +15,6 @@ extension DownloadScreens {
         @State private var deletesWatched = DownloadSettings.shared.monitoringDeletesWatchedByDefault
         @State private var limitGB = DownloadSettings.shared.monitoringLimitGBByDefault
         @State private var keepUnwatched = DownloadSettings.shared.monitoringKeepUnwatchedByDefault
-        @State private var quality = DownloadFormat.original.rawValue
         @State private var isSaving = false
         @State private var saveError: String?
         @Environment(\.dismiss) private var dismiss
@@ -34,10 +33,6 @@ extension DownloadScreens {
                                 ForEach(keepChoices, id: \.self) { count in
                                     Text("Next \(count) Unwatched").tag(count)
                                 }
-                            }
-                            if offersQuality {
-                                QualityMenu(selection: pickedQuality, versionHeight: nil)
-                                    .labelStyle(.titleOnly)
                             }
                         } else {
                             Picker("Episodes", selection: $rule) {
@@ -104,17 +99,6 @@ extension DownloadScreens {
         /// Emby and Jellyfin keep a number of unwatched episodes.
         private var keepsUnwatched: Bool { manager.monitorsOnDevice }
 
-        /// Silo's subscriptions run on its server and have no quality.
-        private var offersQuality: Bool {
-            keepsUnwatched && DownloadScreens.qualities(forVersionHeight: nil).count > 1
-        }
-
-        /// The menu falls back to Original when the server stops offering
-        /// smaller copies. That isn't the person's choice, so it isn't taken.
-        private var pickedQuality: Binding<String> {
-            Binding(get: { quality }, set: { if offersQuality { quality = $0 } })
-        }
-
         private var keepChoices: [Int] {
             DownloadEngine.DeviceMonitoring.keepChoices(including: keepUnwatched)
         }
@@ -154,7 +138,6 @@ extension DownloadScreens {
             deletesWatched = existing.deleteWatched
             limitGB = Int(existing.maxStorageBytes / Self.bytesPerGB)
             if let keep = existing.keepUnwatched { keepUnwatched = keep }
-            if let saved = existing.quality { quality = saved }
         }
 
         private func save() {
@@ -163,9 +146,6 @@ extension DownloadScreens {
             let rule = keepsUnwatched ? MonitoringRule.nextUnwatched : rule
             let numbers = rule == .chosenSeasons ? chosenSeasons.sorted() : nil
             let keep = keepsUnwatched ? keepUnwatched : nil
-            // Kept when the server has stopped offering it since: the rule
-            // then waits for it rather than downloading Original.
-            let chosenQuality = keepsUnwatched ? quality : nil
             let subscription = existing
             Task { @MainActor in
                 do {
@@ -177,8 +157,7 @@ extension DownloadScreens {
                             deleteWatched: deletesWatched,
                             maxStorageBytes: bytes,
                             active: true,
-                            keepUnwatched: keep,
-                            quality: chosenQuality
+                            keepUnwatched: keep
                         )
                     } else {
                         try await manager.startMonitoring(
@@ -188,8 +167,7 @@ extension DownloadScreens {
                             seasonNumbers: numbers,
                             deleteWatched: deletesWatched,
                             maxStorageBytes: bytes,
-                            keepUnwatched: keep,
-                            quality: chosenQuality
+                            keepUnwatched: keep
                         )
                     }
                     dismiss()

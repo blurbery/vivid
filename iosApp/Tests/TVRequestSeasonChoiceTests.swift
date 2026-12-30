@@ -77,7 +77,12 @@ final class TVRequestSeasonChoiceTests: XCTestCase {
         // The page has read the series again by now.
         XCTAssertEqual(model.primaryAction, .request)
         XCTAssertEqual(requested(model), [2])
-        XCTAssertEqual(model.selectedSeasons, [3])
+        #if os(tvOS)
+        XCTAssertEqual(model.selectedSeasons, [], "Left out on purpose, with the button still in focus")
+        await model.submit()
+        XCTAssertEqual(SeasonChoiceStub.sentSeasons(), ["2"], "so a second press sends nothing")
+        model.toggleSeason(3)
+        #endif
         model.toggleSeason(2)
         XCTAssertEqual(model.selectedSeasons, [3], "A requested season can't be chosen")
         await model.submit()
@@ -95,8 +100,12 @@ final class TVRequestSeasonChoiceTests: XCTestCase {
         await model.submit()
         XCTAssertEqual(model.primaryAction, .request)
         XCTAssertEqual(requested(model), [2])
-        XCTAssertEqual(model.selectedSeasons, [1, 3])
+        #if os(tvOS)
+        XCTAssertEqual(model.selectedSeasons, [])
+        for season in [1, 3] { model.toggleSeason(season) }
+        #endif
         model.toggleSeason(2)
+        XCTAssertEqual(model.selectedSeasons, [1, 3])
         await model.submit()
         XCTAssertEqual(SeasonChoiceStub.sentSeasons(), ["2", "1,3"])
         XCTAssertEqual(model.primaryAction, .status(.pending))

@@ -176,52 +176,18 @@ struct PhoneHomeRowPage: View {
     }
 
     private func setWatched(_ item: SectionItem, played: Bool) async -> Bool {
-        CardUndo.shared.withdraw(contentId: item.contentId)
-        let scope = VividCacheScope.current
-        var saved: StateBeforeWatched?
-        let done = await update(item) {
-            guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), scope == VividCacheScope.current else {
-                throw HTTPError.requestIdentityChanged
-            }
-            // Not a series: its mark covers episodes that were watched already.
-            if played, VividMediaType.isDirectlyPlayable(item.type) {
-                saved = await CardWatchedMark.stateBefore(contentId: item.contentId, auth: auth)
-            }
-            try await VividAPI.shared.setWatched(contentId: item.contentId, played: played, expectedAuth: auth)
+        await update(item) {
+            try await VividAPI.shared.setWatched(contentId: item.contentId, played: played)
         }
-        guard done, scope == VividCacheScope.current else { return done }
-        CardWatchedMark.dropStaleCopies(contentId: item.contentId, played: played)
-        if let saved {
-            CardUndo.shared.show(CardWatchedMark.undoOffer(saved, scope: scope, undone: reloadAfterUndo))
-        }
-        return true
     }
 
     private func removeFromContinueWatching(_ item: SectionItem) {
         guard item.dismissalStamp != nil || item.dismissalSeriesID != nil else { return }
         let scope = VividCacheScope.current
         Task {
-            var auth: CapturedOrdinaryRequestAuth?
-            let dismissed = await update(item) { auth = try await item.dismissFromContinueWatching(chosenIn: scope) }
-            guard dismissed else { return }
-            model.removeDismissed(item)
-            guard let auth else { return }
-            CardUndo.shared.show(.removal(
-                of: item.contentId, nextUp: item.dismissalStamp == nil, auth: auth, scope: scope,
-                undone: {
-                    item.removalChangedItsPlace()
-                    reloadAfterUndo()
-                }
-            ))
+            let dismissed = await update(item) { try await item.dismissFromContinueWatching(chosenIn: scope) }
+            if dismissed { model.removeDismissed(item) }
         }
-    }
-
-    /// The server's list has the title where it was. A page of stills hears
-    /// about the change with Home and reloads by itself.
-    private func reloadAfterUndo() {
-        let cards = HomeFeedCards(sectionType: model.request.sectionType,
-                                  items: model.items.isEmpty ? model.request.seedItems : model.items)
-        if !cards.usesStills { Task { await reloadLoadedPages() } }
     }
 
     @discardableResult

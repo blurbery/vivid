@@ -35,8 +35,7 @@ struct SavedStartSettings: Equatable, Sendable {
 /// kept with its load, so a retry, seek, renewal or replan never moves it to
 /// another quality because the network changed.
 struct StartQuality: Equatable, Sendable {
-    /// Settings > Playback > Mobile Data, for a title it applied to: one
-    /// started on cellular, a Personal Hotspot or a network in Low Data Mode.
+    /// Settings > Playback > Mobile Data, for a title it applied to.
     /// Nil follows Settings > Playback > Quality.
     var mobileData: SavedQuality?
     /// The viewer changed the quality in the player, and the change held.

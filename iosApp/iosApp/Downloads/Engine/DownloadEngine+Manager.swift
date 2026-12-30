@@ -51,7 +51,6 @@ final class DownloadManager {
 
     let transfers: DownloadEngine.Transfers
     let store: DownloadEngine.Store
-    @ObservationIgnored private let notifications: NotificationCenter
     @ObservationIgnored private let activeScope: @MainActor () async -> DownloadScope
     #if os(iOS)
     let liveActivity: DownloadLiveActivityController
@@ -85,25 +84,6 @@ final class DownloadManager {
     @ObservationIgnored var flushingProgress = false
     @ObservationIgnored var flushProgressAgain = false
     @ObservationIgnored var pullingProgress = false
-    /// Sends queued viewing once the connection is back and has settled.
-    @ObservationIgnored var progressAfterOutage: Task<Void, Never>?
-    /// The connection came back while a player had a download open, so the
-    /// queue is sent once it closes.
-    @ObservationIgnored var owesProgressAfterPlayback = false
-    @ObservationIgnored var lastProgressAfterOutage: ContinuousClock.Instant?
-    /// How long the connection has to last first, and the shortest time
-    /// between two sends. Tests pass their own.
-    @ObservationIgnored var progressAfterOutageWaits: (settle: Duration, spacing: Duration) = (.seconds(5), .seconds(60))
-    @ObservationIgnored var sendProgressAfterOutage: @MainActor (DownloadManager) async -> Void = { await $0.flushProgressQueue() }
-    /// The send running now. Reading watch history waits for it.
-    @ObservationIgnored var progressAfterOutageSend: Task<Void, Never>?
-    @ObservationIgnored var liveTransfer: @MainActor (DownloadManager, DownloadRecord) async
-        -> DownloadEngine.Transfers.LiveTransfer? = { manager, record in
-            guard let task = record.taskIdentifier else { return nil }
-            return await manager.transfers.live(task, description: manager.transferTag(forRecord: record.id))
-        }
-    @ObservationIgnored var isServerReachable: @MainActor () -> Bool = { ConnectionMonitor.shared.isServerReachable }
-    @ObservationIgnored var isOnMobileData: @MainActor () -> Bool = { ConnectionMonitor.shared.isOnMobileData }
     /// The download each open player is playing, which series monitoring
     /// never deletes from under it.
     @ObservationIgnored var playbackHolds: [ObjectIdentifier: String] = [:]
@@ -139,10 +119,8 @@ final class DownloadManager {
 
     /// The app uses `shared`. Tests pass their own files, session and viewer.
     init(store: DownloadEngine.Store = .shared, transfers: DownloadEngine.Transfers = DownloadEngine.Transfers(),
-         activeScope: @escaping @MainActor () async -> DownloadScope = { await DownloadScope.current() },
-         notifications: NotificationCenter = .default) {
+         activeScope: @escaping @MainActor () async -> DownloadScope = { await DownloadScope.current() }) {
         self.store = store
-        self.notifications = notifications
         self.transfers = transfers
         self.activeScope = activeScope
         #if os(iOS)
@@ -153,32 +131,6 @@ final class DownloadManager {
         Task { @MainActor [self] in
             for await event in events { receive(event) }
         }
-        watchConnection(notifications)
-    }
-
-    /// An open title page took its place from the server before offline
-    /// viewing reached it, so it reads it again.
-    func refreshOpenTitlePages() {
-        notifications.post(name: .titlePagesShouldRefresh, object: nil)
-    }
-
-    /// Both are posted on the main thread, by the connection monitor.
-    private func watchConnection(_ center: NotificationCenter) {
-        center.addObserver(forName: .vividConnectionReturned, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.connectionReturned()
-                self?.followWiFiOnlyTurnedOff()
-            }
-        }
-        #if os(iOS)
-        // The Live Activity says when a download waits for Wi-Fi.
-        center.addObserver(forName: .vividMobileDataChanged, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.syncRunningLiveActivity()
-                self?.followWiFiOnlyTurnedOff()
-            }
-        }
-        #endif
     }
 
     // MARK: Derived state
@@ -217,7 +169,6 @@ final class DownloadManager {
         liveActivity.sync(
             active: unfinishedRecords,
             completedIds: Set(file.records.values.lazy.filter { $0.localStatus == .completed }.map(\.id)),
-            waitingForWiFi: Set(file.records.values.lazy.filter { self.isWaitingForWiFi($0) }.map(\.id)),
             totalRate: transferRates.values.reduce(0, +),
             hidesTitles: { DownloadEngine.hidesTitles(of: self.currentScope) }
         )
@@ -227,10 +178,6 @@ final class DownloadManager {
     /// synced: that would end the Live Activity kept from the last launch
     /// before the saved records can claim it.
     func profilePINsMayHaveChanged() {
-        syncRunningLiveActivity()
-    }
-
-    private func syncRunningLiveActivity() {
         guard loadedScope != nil, file.records.values.contains(where: { $0.localStatus.isActive }) else { return }
         syncLiveActivity()
     }
@@ -379,7 +326,6 @@ final class DownloadManager {
         releaseHeldEvents()
         if installedHere {
             refreshStorageUsage()
-            followWiFiOnlyTurnedOff()
             await fillMissingDetails()
         }
         return loadedScope == target
@@ -451,11 +397,6 @@ final class DownloadManager {
     func transfersMayUseCellular() -> Bool {
         DownloadSettings.shared.reloadForCurrentProfile()
         return !DownloadSettings.shared.wifiOnlyTransfers
-    }
-
-    /// The same for one download, which may have been allowed it by itself.
-    func mayUseMobileData(_ record: DownloadRecord) -> Bool {
-        transfersMayUseCellular() || record.usesMobileData == true
     }
 
     /// Any registration finishing after this fails, and every preparation stops.

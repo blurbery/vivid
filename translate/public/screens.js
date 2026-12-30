@@ -350,6 +350,7 @@ function subtitles(kit) {
         (line => line && (line.classList.add('is-dim'), line))(value(kit, 'Backup Language', t('None'))),
         menu(kit, 'Show Subtitles', t('Auto')),
         big(kit, 'Show Forced Subtitles'),
+        big(kit, 'Prefer SDH', false),
       ], foot(kit, mine())),
       panel(kit, null, [explained(kit, 'Show Subtitles on Skip Back', 'When subtitles are off, skipping back up to a minute shows them until playback returns to where you were.')]),
       panel(kit, 'Appearance', [value(kit, 'Appearance', t('Default'))], foot(kit, mine()))));
@@ -527,7 +528,7 @@ const tvSubtitles = tvSettingsPage('Subtitles', 'Language, behavior, and on-scre
   k.head('LANGUAGE'), k.choice('Language', 'The language Vivid picks first for subtitles.', k.t('No preference')),
   k.choice('Backup Language', 'Used when a title has no subtitles in your first language.', k.t('None')),
   k.choice('Show Subtitles', 'Auto shows subtitles when the audio isn’t in your language.', k.t('Auto')),
-  k.flip('Show Forced Subtitles', 'Subtitles for foreign-language lines and signs.'), k.note(k.mine()),
+  k.flip('Show Forced Subtitles', 'Subtitles for foreign-language lines and signs.'), k.flip('Prefer SDH', 'Choose subtitles that also describe sounds when a title has them.', false), k.note(k.mine()),
   k.flip('Show Subtitles on Skip Back', 'When subtitles are off, skipping back up to a minute shows them until playback returns to where you were.'),
   k.head('APPEARANCE'), k.choice('Appearance', 'Font, size, colour, outline, background and position.', k.t('Default')), k.note(k.mine()),
 ]);

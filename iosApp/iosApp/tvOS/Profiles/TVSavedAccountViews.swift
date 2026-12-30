@@ -674,6 +674,8 @@ struct TVSavedAccountEditor: View {
         // a password sign-in, before the code is asked for.
         if account == nil, ServerAddressForm.withoutWebAppPath(requestAddress) != nil {
             let typed = requestAddress, chosen = selectedProvider
+            // An earlier code can't be approved while this is checked.
+            if codeSignIn.canCancel { codeSignIn.cancel() }
             codeCheckTask = Task {
                 let answer = await identify(typed, order: [chosen], picked: chosen)
                 guard !Task.isCancelled, typed == requestAddress, chosen == selectedProvider else { return }

@@ -169,8 +169,7 @@ extension DownloadManager {
             Task { if await self.activateScopeIfNeeded() { await self.flushProgressQueue() } }
         } else if flushProgressAgain {
             flushProgressAgain = false
-            // Waited for, so a watch history isn't read before it has ended.
-            await flushProgressQueue()
+            Task { await self.flushProgressQueue() }
         }
     }
 
@@ -357,59 +356,11 @@ extension DownloadManager {
         ))
     }
 
-    // MARK: After an outage
-
-    /// Viewing queued while the network or the server was away is sent now
-    /// rather than at the next foreground. A connection that comes and goes
-    /// starts the wait again, so it sends once, when it has settled.
-    func connectionReturned() {
-        progressAfterOutage?.cancel()
-        let settled = ContinuousClock.now + progressAfterOutageWaits.settle
-        let due = lastProgressAfterOutage.map { max(settled, $0 + progressAfterOutageWaits.spacing) } ?? settled
-        progressAfterOutage = Task { @MainActor [weak self] in
-            try? await Task.sleep(until: due, clock: .continuous)
-            guard !Task.isCancelled else { return }
-            await self?.sendProgressNowConnected()
-        }
-    }
-
-    private func sendProgressNowConnected() async {
-        progressAfterOutage = nil
-        // Away again: its return asks again.
-        guard isServerReachable() else { return }
-        // An open download's progress waits for the player to close, so a
-        // finish isn't marked watched twice on a server that counts each mark.
-        owesProgressAfterPlayback = !playbackHolds.isEmpty
-        guard playbackHolds.isEmpty, loadedScope != nil, downloadsEnabled, !serverLostDownloads,
-              !file.progressQueue.isEmpty else { return }
-        // A history being read may have been taken before this send, and
-        // only what's still queued keeps its place over it.
-        guard !pullingProgress, !flushingProgress, progressAfterOutageSend == nil else {
-            connectionReturned()
-            return
-        }
-        lastProgressAfterOutage = .now
-        let unsent = Set(file.progressQueue.map(\.mediaItemId).filter { file.hasUnsentPosition(for: $0) })
-        let generation = self.generation
-        let send = Task { await sendProgressAfterOutage(self) }
-        progressAfterOutageSend = send
-        await send.value
-        progressAfterOutageSend = nil
-        guard generation == self.generation, unsent.contains(where: { !file.hasUnsentPosition(for: $0) }) else { return }
-        refreshOpenTitlePages()
-    }
-
-    /// Offline viewing the server hasn't been asked to take yet. One it has
-    /// turned down doesn't count, so it can't ask for refreshes for ever.
-    var hasUnsentViewing: Bool { file.progressQueue.contains { $0.attempts == 0 } }
-
     // MARK: Pulling
 
     /// Brings watch progress from the server into the local entries. Errors
     /// end it quietly; it runs again on the next foreground.
     func pullProgress() async {
-        // Read any sooner, the server's place could be from before the send.
-        await progressAfterOutageSend?.value
         guard !pullingProgress else { return }
         pullingProgress = true
         let generation = self.generation

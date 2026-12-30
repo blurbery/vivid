@@ -139,7 +139,14 @@ final class MoreSeasonsLookupTests: XCTestCase {
             XCTAssertEqual(sent.map(\.seasons), [[2]])
             XCTAssertEqual(model.primaryAction, offersRest ? .request : .status(.pending))
             XCTAssertEqual(model.detail?.requestableSeasons, [3])
+            #if os(tvOS)
+            // Its button keeps focus, so what was left out isn't chosen again.
+            XCTAssertEqual(model.selectedSeasons, [])
+            model.toggleSeason(3)
+            XCTAssertEqual(model.selectedSeasons, offersRest ? [3] : [])
+            #else
             XCTAssertEqual(model.selectedSeasons, [3])
+            #endif
             await model.submit()
             XCTAssertEqual(sent.map(\.seasons), offersRest ? [[2], [3]] : [[2]], "No season is sent twice")
             // Fresh detail takes over.

@@ -68,9 +68,13 @@ final class SiloServerBrowser {
     /// the background the device may be on another network, so the list
     /// starts again.
     func follow(_ phase: ScenePhase) async {
-        if phase == .background { servers = [] }
+        if phase == .background { forget() }
         if phase == .active { await run() }
     }
+
+    /// The page went away. The device may be on another network by the time
+    /// it's back.
+    func forget() { servers = [] }
 
     /// Looks for servers until the task is cancelled, as the page's `task` is
     /// when it closes.

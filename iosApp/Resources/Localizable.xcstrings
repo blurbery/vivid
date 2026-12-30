@@ -78053,48 +78053,6 @@
         }
       }
     },
-    "Remove from Continue Watching?" : {
-      "comment" : "Title of the question before removing a title on Apple TV with Jellyfin",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aus „Weiter ansehen“ entfernen?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Quitar de Seguir viendo?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retirer de Continuer à regarder ?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「視聴中」から削除しますか？"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verwijderen uit Verder kijken?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要从“继续观看”中移除吗？"
-          }
-        }
-      }
-    },
     "Remove from Home?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -78454,48 +78412,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要移除此服务器吗？"
-          }
-        }
-      }
-    },
-    "Removed" : {
-      "comment" : "Brief note beside Undo, after a title is taken off Continue Watching",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entfernt"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quitado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retiré"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "削除しました"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verwijderd"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已移除"
           }
         }
       }
@@ -110226,48 +110142,6 @@
         }
       }
     },
-    "Undo" : {
-      "comment" : "Button on the brief note after Remove from Continue Watching or Mark as Watched",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Widerrufen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deshacer"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Annuler"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取り消す"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herstel"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "撤销"
-          }
-        }
-      }
-    },
     "Unexpected exit" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -111901,47 +111775,6 @@
         }
       }
     },
-    "Use Mobile Data" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mobile Daten verwenden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usar datos móviles"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Utiliser les données mobiles"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モバイルデータ通信を使用"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gebruik mobiele data"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用蜂窝数据"
-          }
-        }
-      }
-    },
     "Use Profile Default" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -112862,7 +112695,7 @@
       }
     },
     "Used when a video starts on mobile data or a Personal Hotspot. AirPlay and Watch with Prism use Quality." : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -112898,47 +112731,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "视频在蜂窝数据或个人热点下开始播放时使用。AirPlay 和“使用 Prism 一起观看”使用“画质”设置。"
-          }
-        }
-      }
-    },
-    "Used when a video starts on mobile data, a Personal Hotspot or in Low Data Mode. AirPlay and Watch with Prism use Quality." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gilt, wenn ein Video über mobile Daten, einen persönlichen Hotspot oder im Datensparmodus startet. AirPlay und „Mit Prism schauen“ verwenden „Qualität“."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se usa cuando un vídeo empieza con datos móviles, un punto de acceso personal o el modo de datos reducidos. AirPlay y «Ver con Prism» usan «Calidad»."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "S’applique lorsqu’une vidéo démarre en données mobiles, via un partage de connexion ou en mode données réduites. AirPlay et « Regarder avec Prism » utilisent « Qualité »."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "モバイルデータ通信、インターネット共有、または省データモードでビデオの再生を開始するときに使われます。AirPlayと「Prismで一緒に視聴」では「画質」の設定が使われます。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geldt wanneer een video start via mobiele data, een persoonlijke hotspot of in de lagedatamodus. AirPlay en ‘Kijk met Prism’ gebruiken ‘Kwaliteit’."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "视频在蜂窝数据、个人热点或低数据模式下开始播放时使用。AirPlay 和“使用 Prism 一起观看”使用“画质”设置。"
           }
         }
       }
@@ -115631,47 +115423,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等待中"
-          }
-        }
-      }
-    },
-    "Waiting for Wi-Fi" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Warten auf WLAN"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esperando Wi-Fi"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En attente du Wi-Fi"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wi-Fiを待っています"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wachten op wifi"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在等待无线局域网"
           }
         }
       }
@@ -119452,48 +119203,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "媒体库和观看记录不会改变。"
-          }
-        }
-      }
-    },
-    "Your place in %@ will be cleared." : {
-      "comment" : "Under Remove from Continue Watching?. The placeholder is a film's title, or a series, episode number and episode title",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine Position in %@ wird gelöscht."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se borrará el punto por el que ibas en %@."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre position dans %@ sera effacée."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@の視聴位置が消去されます。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Je positie in %@ wordt gewist."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你在 %@ 中的观看进度将被清除。"
           }
         }
       }

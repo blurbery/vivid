@@ -11,6 +11,9 @@ struct LibraryCollectionDetailView: View {
 
     @State private var model = Model()
     @State private var play = CollectionPlay()
+    #if os(tvOS)
+    @FocusState private var playIsFocused: Bool
+    #endif
     @Environment(AppRouter.self) private var router
 
     init(libraryId: Int, collectionId: String, title: String?, kind: LibraryCollectionKind?) {
@@ -130,6 +133,10 @@ struct LibraryCollectionDetailView: View {
         #if os(tvOS)
         .buttonStyle(TVBrowseControlPillStyle())
         .focusEffectDisabled()
+        .focused($playIsFocused)
+        // Moving off it gives up its Play, as on a poster, so it can't win
+        // over one pressed later.
+        .onChange(of: playIsFocused) { if !playIsFocused { play.cancel() } }
         #endif
     }
 

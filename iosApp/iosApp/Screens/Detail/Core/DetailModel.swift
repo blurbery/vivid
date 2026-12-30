@@ -6,6 +6,8 @@ import Observation
 struct UserItemState {
     let isFavorite: Bool
     let inWatchlist: Bool
+    /// When the server or a change here last said so.
+    let readAt = Date()
 }
 
 /// Detail page requests. The app uses `live`; tests supply their own

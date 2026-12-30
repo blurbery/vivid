@@ -60,6 +60,9 @@ extension TVMainTabView {
         @State private var items: [BrowseItem] = []
         @State private var isLoading = false
         @State private var hasMore = true
+        /// A refresh of Emby's or Jellyfin's Watchlist failed. Its order can
+        /// have changed, so more is only read once the list has loaded again.
+        @State private var needsReload = false
         @State private var error: ErrorState?
         /// A later page failed, so the grid waits for Try Again.
         @State private var loadMoreFailed = false
@@ -305,10 +308,17 @@ extension TVMainTabView {
                     hasMore: hasMore,
                     onItemTap: { router.navigate(to: .itemDetail(browseItem: $0)) },
                     onNearEnd: { _ in Task { await loadPage(reset: false) } },
-                    onRetry: loadMoreFailed ? { Task { await loadPage(reset: false, retry: true) } } : nil,
+                    onRetry: loadMoreFailed ? { Task { await tryAgain() } } : nil,
                     fixedColumnCount: VividTheme.Skyline.posterGridColumns,
                     isFocusElsewhere: isFocusAboveContent,
                     onUserStateChanged: { change in
+                        if let index = items.firstIndex(where: { $0.contentId == change.contentId }),
+                           let state = items[index].userState {
+                            // Kept for a card built again further along.
+                            items[index].userState = MediaItemUserState(
+                                played: change.played ?? state.played, isFavorite: change.isFavorite ?? state.isFavorite,
+                                inWatchlist: change.inWatchlist ?? state.inWatchlist)
+                        }
                         finishedTitleLeft(change)
                         removeIfNoLongerSaved(change)
                     }
@@ -388,6 +398,7 @@ extension TVMainTabView {
                 items = []
                 nextOffset = 0
                 hasMore = true
+                needsReload = false
                 morePending = false
                 shownList = list
                 guard tab.isCatalogueList else { return }
@@ -403,8 +414,19 @@ extension TVMainTabView {
             if !Task.isCancelled { await loadPage(reset: false) }
         }
 
-        private func loadPage(reset: Bool, retry: Bool = false) async {
+        /// Try Again under the list: the page that failed, or the whole list
+        /// first and then the next page.
+        private func tryAgain() async {
+            let readsListFirst = needsReload
+            await loadPage(reset: false, retry: true)
+            if readsListFirst, !needsReload { await loadPage(reset: false) }
+        }
+
+        private func loadPage(reset asksForReset: Bool, retry: Bool = false) async {
             guard tab.isCatalogueList else { return }
+            // Only Try Again reads the whole list again, not moving near its end.
+            if needsReload, !asksForReset, !retry { return }
+            let reset = asksForReset || needsReload
             if !reset && (!hasMore || loadMoreFailed != retry) { return }
             guard !isLoading else {
                 if isRefreshing { morePending = true }
@@ -474,6 +496,7 @@ extension TVMainTabView {
                 }
                 guard isCurrent() else { return }
                 loadMoreFailed = false
+                needsReload = false
 
                 var shown = reset ? [] : items
                 var end = reset ? 0 : nextOffset
@@ -502,6 +525,8 @@ extension TVMainTabView {
                     self.error = failure
                 } else if reset {
                     self.error = failure
+                    needsReload = tab == .watchlist && !items.isEmpty && hasMore && MediaServerProvider.active.usesNativeUser
+                    if needsReload { loadMoreFailed = true }
                 } else if !ItemDetailViewModel.isCancellation(error) {
                     loadMoreFailed = true
                 }

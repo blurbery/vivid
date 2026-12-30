@@ -16,7 +16,7 @@ struct WatchedMenuItem: View {
     }
 }
 
-/// Favourite and watchlist buttons for a card's context menu, after its
+/// Favourite and watchlist buttons for a card's context menu, with its
 /// watched one when it has one. They only forward taps; the caller updates
 /// its state and the server.
 struct PersonalListMenuItems: View {
@@ -29,7 +29,9 @@ struct PersonalListMenuItems: View {
 
     var body: some View {
         Group {
+            #if os(iOS)
             if let watched { watched }
+            #endif
             Button(action: onToggleFavorite) {
                 if isFavorite {
                     Label("Remove from Favourites", systemImage: "heart.slash")
@@ -44,6 +46,10 @@ struct PersonalListMenuItems: View {
                     Label("Add to Watchlist", systemImage: "bookmark")
                 }
             }
+            #if os(tvOS)
+            // Last, as the menu opens with its first item in focus.
+            if let watched { watched }
+            #endif
         }
     }
 }

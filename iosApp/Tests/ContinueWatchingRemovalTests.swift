@@ -29,8 +29,7 @@ final class ContinueWatchingRemovalTests: XCTestCase {
         XCTAssertFalse(try makeItem("4", type: "episode").canLeaveContinueWatching(on: .emby))
         for item in [film, episode, nextUp] {
             XCTAssertTrue(item.canLeaveContinueWatching(on: .silo))
-            // Jellyfin clears a place, so it needs one, as Emby does.
-            XCTAssertEqual(item.canLeaveContinueWatching(on: .jellyfin), item.canLeaveContinueWatching(on: .emby))
+            XCTAssertFalse(item.canLeaveContinueWatching(on: .jellyfin))
         }
     }
 
@@ -39,7 +38,6 @@ final class ContinueWatchingRemovalTests: XCTestCase {
     func testAPartWatchedEmbyCardWithoutADateStillGoesToContinueWatching() throws {
         let film = try makeItem("1", type: "movie", position: 600)
         XCTAssertNotNil(film.dismissalStamp(on: .emby))
-        XCTAssertNotNil(film.dismissalStamp(on: .jellyfin))
         XCTAssertNil(film.dismissalStamp(on: .silo))
         XCTAssertNil(try makeItem("2", type: "episode", series: "10").dismissalStamp(on: .emby))
         XCTAssertEqual(try makeItem("3", type: "movie", stamp: "now").dismissalStamp(on: .silo), "now")

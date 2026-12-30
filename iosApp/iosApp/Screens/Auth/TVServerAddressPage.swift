@@ -53,7 +53,10 @@ struct TVServerSetupView: View {
         .ignoresSafeArea()
         .onAppear(perform: prepareForm)
         // Back pops the page, which stops the search here.
-        .onDisappear { form.cancel() }
+        .onDisappear {
+            form.cancel()
+            nearby.forget()
+        }
         // Leaving the page ends this too.
         .task(id: scenePhase) {
             if (prefillCurrentServer ? .active : provider) == MediaServerProvider.silo { await nearby.follow(scenePhase) }

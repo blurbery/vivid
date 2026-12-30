@@ -46,7 +46,10 @@ struct ServerSetupView: View {
             LoginView(router: router, adding: server)
         }
         // Back, or anything else that takes the page away, stops the search.
-        .onDisappear { form.cancel() }
+        .onDisappear {
+            form.cancel()
+            nearby.forget()
+        }
         // Leaving the page ends this too. The Local Network question makes
         // Vivid inactive, so the answer starts it afresh.
         .task(id: scenePhase) {

@@ -127,6 +127,15 @@ struct PhoneStudioNetworkPage: View {
         .onChange(of: filter) { _, newFilter in
             filtered = newFilter.apply(to: all)
         }
+        .onReceive(CardWatchedMarks.shared.made) { mark in
+            // For cards built later, further down or once the filter changes.
+            if let index = all.firstIndex(where: { $0.contentId == mark.contentId }) {
+                all[index].userState = CardWatchedMarks.shared.state(of: all[index], readAt: readAt)
+            }
+            if let index = filtered.firstIndex(where: { $0.contentId == mark.contentId }) {
+                filtered[index].userState = CardWatchedMarks.shared.state(of: filtered[index], readAt: readAt)
+            }
+        }
     }
 
     /// In landscape on the iPhone Duo the side status bar strip narrows the

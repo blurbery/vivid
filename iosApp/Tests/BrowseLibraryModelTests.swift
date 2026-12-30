@@ -106,6 +106,31 @@ final class BrowseLibraryModelTests: XCTestCase {
         }
     }
 
+    /// Marked and taken back while the page was on its way: the page can be
+    /// from in between, so it's asked for again.
+    func testAMarkTakenBackWhileAPageLoadsAsksAgain() async throws {
+        let id = library(990_235)
+        defer { BrowsePrefsStore.shared.clearState(libraryId: id) }
+        var offsets: [String] = []
+        var marked: BrowseView.Model?
+        let first = try page(["a", "b"], hasMore: true), empty = try page([]), next = try page(["c"])
+        let model = await pagedModel(libraryId: id, first: first) { offset in
+            offsets.append(offset)
+            guard offsets.count == 1 else { return next }
+            marked?.titleWasMarked("a", played: true)
+            marked?.titleWasMarked("a", played: false)
+            return empty
+        }
+        var filter = CatalogFilterState.none
+        filter.watchStatus = .unwatched
+        await model.apply(filter)
+        marked = model
+        await model.load(reset: false)
+        marked = nil
+        XCTAssertEqual(offsets, ["60", "60"])
+        XCTAssertEqual(model.items.map(\.contentId), ["a", "b", "c"])
+    }
+
     func testMarkingTitlesWithoutAWatchedFilterPagesAsBefore() async throws {
         var offsets: [String] = []
         let next = try page(["d"])
