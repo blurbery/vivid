@@ -440,6 +440,41 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(room.server.opened.count, 2)
     }
 
+    /// One button does both, and there's no picture yet to go by.
+    func testTheButtonPausesAChannelThatsStillOpening() async throws {
+        let room = try await Room(self) { $0.reconnecting = [1.5, 1.5] }
+        room.paths = [".m3u8"]
+        room.server.isSlow = true
+        room.playback.press(channel(1))
+        room.playback.togglePause()
+        try await settle("it waits for Play") { !room.player.isWaiting }
+        XCTAssertFalse(room.player.controller.shouldPlayWhenReady)
+        XCTAssertEqual(room.server.nowOpen, 0)
+        room.playback.togglePause()
+        try await settle("it plays") { room.hasPicture && room.player.isPlaying }
+
+        room.server.dropAll()
+        try await settle("reconnecting", within: 15) { room.isReconnecting }
+        let opened = room.server.opened.count
+        room.playback.togglePause()
+        try await settle("it waits again") { !room.player.isWaiting }
+        XCTAssertEqual(room.server.opened.count, opened)
+        room.playback.togglePause()
+        try await settle("it plays again") { room.hasPicture && room.player.isPlaying }
+    }
+
+    func testTheButtonPlaysAChannelACallPausedWhileItOpened() async throws {
+        let room = try await Room(self)
+        room.paths = [".m3u8"]
+        room.server.isSlow = true
+        room.playback.press(channel(1))
+        VividPlaybackHold.shared.audioSessionChanged(.interruptionBegan)
+        VividPlaybackHold.shared.audioSessionChanged(.interruptionEnded)
+        room.playback.togglePause()
+        try await settle("it plays") { room.hasPicture && room.player.isPlaying }
+        XCTAssertEqual(room.server.opened, ["1.m3u8"])
+    }
+
     func testAPauseBetweenTriesIsKept() async throws {
         let room = try await Room(self) { $0.busy = [0.6, 0.6, 0.6] }
         room.server.refusals = [429]
@@ -742,6 +777,36 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(room.server.opened, ["1.ts"])
         XCTAssertEqual(room.playback.phase, .idle)
         XCTAssertNil(room.playback.failure)
+    }
+
+    /// Plays, fills the screen, and gives up there, where it keeps the channel
+    /// for Retry.
+    private func failAtFullScreen(_ room: Room) async throws {
+        try await watch(1, in: room)
+        try await open(room)
+        room.server.refusals = Array(repeating: 404, count: 20)
+        room.server.dropAll()
+        try await settle("it gives up", within: 20) { room.player.failure != nil }
+        room.server.refusals = []
+    }
+
+    func testRetryDoesntOpenAnotherAccountsChannel() async throws {
+        let room = try await Room(self)
+        try await failAtFullScreen(room)
+        let opened = room.server.opened.count
+        room.account = ["lantern"]
+        room.player.retry()
+        let message = LiveBroadcastPlayer.message(for: .noAddress, hadPicture: false)
+        try await settle("it has nowhere to go") { room.player.failure == message }
+        XCTAssertEqual(room.server.opened.count, opened)
+    }
+
+    func testRetryOpensAChannelWithANewName() async throws {
+        let room = try await Room(self)
+        try await failAtFullScreen(room)
+        room.refreshed[channel(1).id] = channel(1, "Harbour v Lantern")
+        room.player.retry()
+        try await settle("it plays") { room.hasPicture && room.player.isPlaying }
     }
 
     /// It's changed on another device while the channel plays.

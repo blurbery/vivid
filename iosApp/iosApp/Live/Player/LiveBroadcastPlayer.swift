@@ -647,8 +647,12 @@ final class LiveBroadcastPlayer {
 
     // MARK: Play and pause
 
+    /// Pauses what's wanted, whether or not it has a picture yet, and plays
+    /// anything that's paused, whoever by.
     func togglePause() {
-        if isPlaying { pause() } else { play() }
+        let isWanted = failure == nil && !isStale && !isPausedOnPurpose && !isPausedWhileAway && !isHeldForACall
+            && (run != nil && isPress || controller.shouldPlayWhenReady)
+        if isWanted { pause() } else { play() }
     }
 
     func pause() {
