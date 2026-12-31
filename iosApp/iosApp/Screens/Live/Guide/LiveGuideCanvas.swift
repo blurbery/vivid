@@ -61,6 +61,9 @@ final class LiveGuideCanvas: UIView {
     private(set) var rowMetrics: LivePlaylistGuideMetrics
     /// The logo or backdrop on each channel's tile.
     let tiles: LiveGuideTiles
+    /// It was on screen and has left it. One that was never on screen, as in
+    /// a test, reads as it's given rows.
+    private var isDetached = false
 
     private(set) var rows: [LiveGuideRow] = []
     private(set) var showsAdd = false
@@ -415,6 +418,8 @@ final class LiveGuideCanvas: UIView {
     /// Asks for the tiles of what's on, then of what follows on each
     /// channel, so a tile is there when its title starts.
     private func wantTiles() {
+        // Nothing is read for a guide that's off the screen.
+        guard !isDetached else { return }
         var titles: [LiveTitle] = []
         var following: [LiveTitle] = []
         for row in rowViews {
@@ -575,7 +580,14 @@ final class LiveGuideCanvas: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window != nil else { return }
+        guard window != nil else {
+            // Left the screen: what its tiles were still reading is dropped,
+            // and nothing more is asked for until it's back.
+            isDetached = true
+            tiles.stop()
+            return
+        }
+        isDetached = false
         setNeedsLayout()
         // The screen's own scale is known now, which is what tiles are made at.
         tilesArrived()

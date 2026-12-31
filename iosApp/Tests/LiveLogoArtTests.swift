@@ -229,4 +229,51 @@ final class LiveLogoArtTests: XCTestCase {
         XCTAssertEqual(shelf.requests.count, asked)
         LiveChannelLogos.forgetAll()
     }
+
+    /// Who the artwork is for, standing in for the signed-in server, account
+    /// and profile.
+    @MainActor
+    private final class Viewer {
+        var name = "one"
+    }
+
+    /// A logo made ready for one profile is never drawn for another, nor is
+    /// what couldn't be read for one held against the other, and one that
+    /// arrives after the profile changed belongs to neither.
+    func testALogoReadyForOneProfileIsntAnothers() async throws {
+        LiveChannelLogos.forgetAll()
+        let shelf = Shelf()
+        let shared = "http://logos.example/shared.png", missing = "http://logos.example/missing.png", late = "http://logos.example/late.png"
+        shelf.pictures = [shared: png(), late: png()]
+        let viewer = Viewer()
+        let logos = LiveChannelLogos(read: { try await shelf.read($0) }, scope: { viewer.name })
+        let size = CGSize(width: 120, height: 64)
+
+        let first = await logos.image(shared, room: size, scale: 2)
+        XCTAssertNotNil(first)
+        let none = await logos.image(missing, room: size, scale: 2)
+        XCTAssertNil(none)
+        guard case .ready = logos.look(shared, room: size, scale: 2) else { return XCTFail("It should be ready for the one it was read for") }
+        guard case .none = logos.look(missing, room: size, scale: 2) else { return XCTFail("It should have failed for the one it was read for") }
+
+        // Another profile, with the same address at the same size.
+        viewer.name = "two"
+        guard case .waiting = logos.look(shared, room: size, scale: 2) else { return XCTFail("One profile's logo was drawn for another") }
+        guard case .waiting = logos.look(missing, room: size, scale: 2) else { return XCTFail("One profile's failure was held against another") }
+        let before = shelf.requests.count
+        let again = await logos.image(shared, room: size, scale: 2)
+        XCTAssertNotNil(again)
+        XCTAssertEqual(shelf.requests.count, before + 1, "It's read again for the profile that asks")
+
+        // One that's still being read when the profile changes.
+        let reading = Task { await logos.image(late, room: size, scale: 2) }
+        for _ in 0..<500 where !shelf.requests.contains(late) { try await Task.sleep(for: .milliseconds(1)) }
+        viewer.name = "one"
+        let arrived = await reading.value
+        XCTAssertNil(arrived, "It finished after the profile changed")
+        guard case .waiting = logos.look(late, room: size, scale: 2) else { return XCTFail("It was kept for the profile that took over") }
+        viewer.name = "two"
+        guard case .waiting = logos.look(late, room: size, scale: 2) else { return XCTFail("It was kept for the profile that left") }
+        LiveChannelLogos.forgetAll()
+    }
 }

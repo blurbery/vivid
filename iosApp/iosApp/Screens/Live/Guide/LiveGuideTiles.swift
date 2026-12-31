@@ -6,7 +6,8 @@ import UIKit
 /// and Live's plain symbol when it has neither.
 ///
 /// Both are read through the cache posters use, at the size they're drawn
-/// and away from the main actor, and what's ready is kept. A guide asks for
+/// and away from the main actor, and what's ready is kept for the server,
+/// account and profile it was read for (`VividCacheScope`). A guide asks for
 /// the titles that are on and the ones that follow them, so a tile changes
 /// with its row's hand-over and not a moment after it.
 @MainActor
@@ -36,13 +37,16 @@ final class LiveGuideTiles {
 
     private let logos: LiveChannelLogos
     private let backdrop: Backdrop
+    /// Whose artwork this is now. A test can stand in its own.
+    private let scope: @MainActor () -> String
     private var reading: [String: Task<Void, Never>] = [:]
     /// Something is ready, or turned out not to be there.
     var onArrival: (() -> Void)?
 
     /// The app's own readers unless a test brings others.
-    init(logos: LiveChannelLogos? = nil, backdrop: Backdrop? = nil) {
-        self.logos = logos ?? LiveChannelLogos(ground: LivePlaylistGuideCell.Tile.ground)
+    init(logos: LiveChannelLogos? = nil, backdrop: Backdrop? = nil, scope: @escaping @MainActor () -> String = { VividCacheScope.artwork }) {
+        self.scope = scope
+        self.logos = logos ?? LiveChannelLogos(ground: LivePlaylistGuideCell.Tile.ground, scope: scope)
         self.backdrop = backdrop ?? { await LiveLineUpArtwork.image($0, size: $1, isCovered: false, scale: $2) }
         self.logos.onArrival = { [weak self] _ in self?.onArrival?() }
     }
@@ -52,8 +56,8 @@ final class LiveGuideTiles {
         return trimmed
     }
 
-    private static func key(_ link: String, _ size: CGSize, _ scale: CGFloat) -> String {
-        "\(Int(size.width * scale))x\(Int(size.height * scale))|\(link)"
+    private func key(_ link: String, _ size: CGSize, _ scale: CGFloat) -> String {
+        "\(scope())|\(Int(size.width * scale))x\(Int(size.height * scale))|\(link)"
     }
 
     private static func hasFailed(_ key: String) -> Bool {
@@ -74,7 +78,7 @@ final class LiveGuideTiles {
             }
         }
         guard let link = Self.address(title.backdropURL), let tile = metrics.tile else { return .symbol }
-        let key = Self.key(link, tile, scale)
+        let key = key(link, tile, scale)
         if let image = Self.ready.object(forKey: key as NSString) { return .backdrop(image) }
         return Self.hasFailed(key) ? .symbol : .waiting
     }
@@ -89,12 +93,15 @@ final class LiveGuideTiles {
                 if case .none = logos.look(logo, room: metrics.logoRoom, scale: scale) {} else { continue }
             }
             guard let link = Self.address(title.backdropURL) else { continue }
-            let key = Self.key(link, tile, scale)
+            let key = key(link, tile, scale), owner = scope()
             guard reading[key] == nil, Self.ready.object(forKey: key as NSString) == nil, !Self.hasFailed(key) else { continue }
             reading[key] = Task { [weak self, backdrop] in
                 let image = await backdrop(link, tile, scale)
                 guard let self, !Task.isCancelled else { return }
                 reading[key] = nil
+                // Another profile or account took over while it was read:
+                // it's nobody's now.
+                guard scope() == owner else { return }
                 if let image {
                     Self.ready.setObject(image, forKey: key as NSString, cost: Int(tile.width * tile.height * scale * scale * 4))
                 } else {

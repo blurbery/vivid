@@ -115,13 +115,23 @@ struct TVLiveChannelLogo: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: UIImage?
     @State private var isMissing = false
+    /// The address `image` and `isMissing` are for. A channel that's read
+    /// again can have another logo while it stays the same channel.
+    @State private var shown: String?
+
+    private struct Load: Equatable {
+        let address: String?
+        let isEnabled: Bool
+    }
 
     var body: some View {
+        // Never the logo of an address the channel no longer has.
+        let picture = shown == address ? image : nil
         ZStack {
-            if let image {
-                Image(uiImage: image)
+            if let picture {
+                Image(uiImage: picture)
                     .transition(.opacity)
-            } else if isMissing || address == nil {
+            } else if (shown == address && isMissing) || address == nil {
                 Image(systemName: LiveSidebarModel.librarySymbol)
                     .font(.system(size: 60, weight: .medium))
                     .foregroundStyle(Color.vividTextBody)
@@ -130,9 +140,21 @@ struct TVLiveChannelLogo: View {
         .frame(width: room.width, height: room.height)
         .onAppear {
             // One that's ready shows at once, as a poster in memory does.
+            shown = address
             if let address, case .ready(let ready) = logos.look(address, room: room, scale: displayScale) { image = ready }
         }
-        .task(id: isLoadingEnabled) {
+        .task(id: Load(address: address, isEnabled: isLoadingEnabled)) {
+            if shown != address {
+                // Another logo for the same channel: the old one and what was
+                // learnt of it go, and the new one is read.
+                shown = address
+                isMissing = false
+                if let address, case .ready(let ready) = logos.look(address, room: room, scale: displayScale) {
+                    image = ready
+                } else {
+                    image = nil
+                }
+            }
             guard isLoadingEnabled, image == nil, let address else { return }
             let found = await logos.image(address, room: room, scale: displayScale)
             guard !Task.isCancelled else { return }

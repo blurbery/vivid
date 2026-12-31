@@ -32,6 +32,13 @@ struct TVLivePlaylistAccessibleList: View {
                             .onMoveCommand { direction in
                                 if index == first, direction == .up { onTopBar() }
                             }
+                            // By the channel it shows as well as its place: a
+                            // list that changes under a row on screen makes it
+                            // another row, so the channel that left stops
+                            // being asked about and the one that came starts.
+                            // A playlist can list a channel twice, so the
+                            // place stays part of it.
+                            .id(Place(index: index, id: item.id))
                     }
                 }
             }
@@ -42,6 +49,11 @@ struct TVLivePlaylistAccessibleList: View {
         .onExitCommand { side.back() }
     }
 
+    private struct Place: Hashable {
+        let index: Int
+        let id: String
+    }
+
     private struct Row: View {
         let side: TVLivePlaylists
         let item: LivePlaylistGuideItem
@@ -49,6 +61,7 @@ struct TVLivePlaylistAccessibleList: View {
 
         @State private var store = LivePlaylistStore.shared
         @State private var library = LiveStore.shared
+        @State private var playback = LivePlayback.shared
 
         var body: some View {
             let _ = (side.minute, side.handovers)
@@ -92,7 +105,11 @@ struct TVLivePlaylistAccessibleList: View {
         private func current(at now: Date) -> LiveProgramme? {
             if item.kind == .own {
                 guard library.status(item.id) == .ready else { return nil }
-                return library.programmes(item.id, from: now, to: now.addingTimeInterval(1)).first { $0.isOn(at: now) }
+                // As the drawn guide reads it (`LivePlaylistGuideFeed`): what
+                // plays here leads, however far it has been paused or started
+                // over, so this says what a press would show.
+                let listed = library.programmes(item.id, from: now, to: now.addingTimeInterval(Double(LiveStore.hoursAhead) * 3600))
+                return LivePlaylistGuideRow(state: .listed, programmes: playback.asItAirs(listed, on: item.id), isContinuous: true).current(at: now)
             }
             _ = store.guide.revision(item.id)
             let found = store.guide.programme(item.id, at: now)
