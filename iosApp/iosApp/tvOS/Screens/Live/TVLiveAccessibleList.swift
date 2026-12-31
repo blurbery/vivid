@@ -86,8 +86,16 @@ struct TVLiveAccessibleList: View {
         .accessibilityLabel(Text(verbatim: [row.name, words, left ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")))
         .accessibilityActions {
             if let channel = store.channel(row.id) {
-                ForEach(LiveChannelMenu.sections(for: channel).flatMap { $0 }) { action in
-                    Button(action.title) { model.perform(action, on: channel) }
+                let sections = LiveChannelMenu.sections(for: channel)
+                ForEach(sections.indices, id: \.self) { index in
+                    ForEach(sections[index]) { action in
+                        Button(action.title) { model.perform(action, on: channel) }
+                    }
+                    // Where the drawn menu has it, and only while there's a
+                    // playlist, as there.
+                    if sections[index].contains(.edit), TVLivePlaylists.isOffered {
+                        Button(TVLivePlaylistMenu.mark(for: channel.id).title) { model.markFavourite(channel) }
+                    }
                 }
             }
         }

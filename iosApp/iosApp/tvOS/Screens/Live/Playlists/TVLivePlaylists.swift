@@ -109,6 +109,9 @@ final class TVLivePlaylists {
     @ObservationIgnored private(set) var focus: Focus?
     @ObservationIgnored private var anchor: Date?
     @ObservationIgnored private var edit = LiveEditOrderRemote()
+    /// The favourites' order as this device last left it, while one is picked
+    /// up. Any other order came from somewhere else.
+    @ObservationIgnored private var liftedOrder: [String]?
     @ObservationIgnored private var clock: Timer?
     @ObservationIgnored private var lastMinute = -1
     @ObservationIgnored private var hasFeed = false
@@ -121,6 +124,7 @@ final class TVLivePlaylists {
     @ObservationIgnored private var hasLeftForTopBar = false
     /// The spoiler settings the guide's words were last drawn with.
     @ObservationIgnored private var drawnSpoilers = ""
+    @ObservationIgnored private var isWatchingSpoilers = false
     @ObservationIgnored private unowned let page: TVLiveModel
     @ObservationIgnored private let store: LivePlaylistStore
     @ObservationIgnored private lazy var quickRefresh = LiveQuickRefresh(store: store)
@@ -176,10 +180,15 @@ final class TVLivePlaylists {
             page.standDown()
             showSection(from: nil)
             claimFocus()
+        } else if hasFeed, feed.section != section {
+            // The store chose another section while the page was away with
+            // the sidebar open: a category had gone from its playlist.
+            showSection(from: nil)
         } else {
             feed.start(at: clockNow())
             startClock()
             if drawnSpoilers != TVLiveWords.spoilerSettings { redrawWords() }
+            watchSpoilers()
         }
     }
 
@@ -267,12 +276,24 @@ final class TVLivePlaylists {
     func closeSidebar() {
         guard zone == .sidebar else { return }
         shutSidebar()
+        // The store may have chosen another section while the panel was
+        // open, which `sectionChanged` leaves for here: a category that has
+        // gone from its playlist, or a playlist that was removed. The guide
+        // shows the section there is now, never the one it had.
         if section == .library {
+            let hadGuide = hasFeed && feed.isRunning
+            if hadGuide { leaveGuide() }
             zone = .own
-            page.standUp(landing: false)
+            page.standUp(landing: hadGuide)
         } else {
             zone = .guide
-            if let focus { show(focus, animated: true) } else { landIfEmptyHanded() }
+            if !hasFeed || feed.section != section {
+                showSection(from: nil)
+            } else if let focus {
+                show(focus, animated: true)
+            } else {
+                landIfEmptyHanded()
+            }
             claimFocus()
         }
     }
@@ -400,6 +421,7 @@ final class TVLivePlaylists {
         let now = clockNow()
         lastMinute = Int((now.timeIntervalSinceReferenceDate / 60).rounded(.down))
         drawnSpoilers = TVLiveWords.spoilerSettings
+        watchSpoilers()
         feed.show(section, at: now)
         feed.canvas.tunedChannelID = playingID
         startClock()
@@ -455,14 +477,41 @@ final class TVLivePlaylists {
         feed.canvas.redrawWords()
     }
 
+    /// Hide Episode Spoilers changed, in Settings or from another device,
+    /// while a playlist's guide or Favourites shows: its words are drawn
+    /// again, as the page's own guide draws its own. While it doesn't show,
+    /// `appeared` and `showSection` catch up and set this again.
+    private func watchSpoilers() {
+        guard !isWatchingSpoilers else { return }
+        isWatchingSpoilers = true
+        withObservationTracking {
+            _ = TVLiveWords.spoilerSettings
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isWatchingSpoilers = false
+                guard self.hasFeed, self.clock != nil else { return }
+                if self.drawnSpoilers != TVLiveWords.spoilerSettings { self.redrawWords() }
+                self.watchSpoilers()
+            }
+        }
+    }
+
     /// The list changed under the guide, a row's titles arrived, or a title
     /// ended: the box stays on something that exists.
     private func guideChanged() {
         guard zone != .own else { return }
         changes &+= 1
+        endLiftIfChangedElsewhere()
         if isEditingOrder, let lifted = edit.lifted, list.index(of: lifted) == nil {
             edit.drop()
+            liftedOrder = nil
             feed.canvas.setEditing(.init(lifted: nil), animated: true)
+        }
+        // Another device took the last favourite away or chose another sort:
+        // there's no order left to edit, so editing ends by itself.
+        if isEditingOrder, section != .favourites || store.favouriteSort != .custom || list.playable(from: 0) == nil {
+            leaveEditOrder(animated: true)
         }
         if let menu, list.index(of: menu.item.id) == nil { closeMenu() }
         settleFocus()
@@ -896,9 +945,23 @@ final class TVLivePlaylists {
         show(.channel(list[row].id, row: row), animated: true)
     }
 
+    /// Another device changed the favourites while a channel is picked up
+    /// here. The row it was picked up from, and the rows either side of it,
+    /// no longer mean what they did, so it's put down where the order now has
+    /// it and nothing more is moved for it. True when that ended a lift.
+    @discardableResult
+    private func endLiftIfChangedElsewhere() -> Bool {
+        guard isEditingOrder, edit.lifted != nil, let liftedOrder, store.favourites.map(\.id) != liftedOrder else { return false }
+        edit.drop()
+        self.liftedOrder = nil
+        if hasFeed { feed.canvas.setEditing(.init(lifted: nil), animated: true) }
+        return true
+    }
+
     private func leaveEditOrder(animated: Bool) {
         guard isEditingOrder else { return }
         isEditingOrder = false
+        liftedOrder = nil
         edit = LiveEditOrderRemote()
         if hasFeed { feed.canvas.setEditing(nil, animated: animated) }
         refreshSubject()
@@ -908,12 +971,27 @@ final class TVLivePlaylists {
     /// being edited. One rule covers both ways of moving a channel: see
     /// `LiveEditOrderRemote`.
     func editOrder(_ event: LiveEditOrderRemote.Event) {
-        guard isEditingOrder, zone == .guide, let focus else { return }
+        guard isEditingOrder, zone == .guide else { return }
+        guard let focus else {
+            // Nothing has the box, as when the list emptied under it: Back
+            // still gets out, and the box lands wherever it can.
+            if event == .back {
+                leaveEditOrder(animated: true)
+                landIfEmptyHanded()
+            }
+            return
+        }
+        // The list here can be a moment behind the store while the guide
+        // moves: a change from elsewhere is caught before anything is carried.
+        if endLiftIfChangedElsewhere() { return feed.reload(animated: true) }
         let canvas = feed.canvas
-        switch edit.handle(event, row: focus.row, id: focus.channelID, count: list.count) {
+        let action = edit.handle(event, row: focus.row, id: focus.channelID, count: list.count)
+        if edit.lifted == nil { liftedOrder = nil }
+        switch action {
         case .stay:
             break
         case .pickUp(let id):
+            liftedOrder = store.favourites.map(\.id)
             canvas.setEditing(.init(lifted: id), animated: true)
         case .moveBox(let row):
             show(.channel(list[row].id, row: row), animated: true)
@@ -933,6 +1011,8 @@ final class TVLivePlaylists {
     /// into the place it left, and the box goes with it.
     private func carry(_ id: String, to row: Int) {
         store.moveFavourite(id, to: row)
+        // This device's own move, which the guide is about to hear of.
+        if edit.lifted != nil { liftedOrder = store.favourites.map(\.id) }
         feed.reload(animated: true)
         guard let place = list.index(of: id, near: row) else { return }
         show(.channel(id, row: place), animated: true)

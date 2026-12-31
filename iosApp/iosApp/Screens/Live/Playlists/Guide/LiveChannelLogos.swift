@@ -6,7 +6,9 @@ import UIKit
 /// back has its logo at once.
 ///
 /// Each guide has its own, so it can say which logos it still wants. What
-/// they've made ready is shared.
+/// they've made ready is shared, within the server, account and profile it
+/// was read for: the scope the artwork cache itself keeps (`VividCacheScope`),
+/// so another profile never sees a picture this one was allowed.
 @MainActor
 final class LiveChannelLogos {
     enum Look {
@@ -31,6 +33,8 @@ final class LiveChannelLogos {
     private static var failures: [String: Date] = [:]
 
     private let read: @Sendable (URL) async throws -> Data
+    /// Whose artwork this is now. A test can stand in its own.
+    private let scope: @MainActor () -> String
     /// How bright what the logos are drawn on is, out of 100: black, or a
     /// guide's tiles.
     private let ground: Int
@@ -41,8 +45,10 @@ final class LiveChannelLogos {
     /// A logo is ready, or turned out not to be one.
     var onArrival: ((_ address: String) -> Void)?
 
-    init(ground: Int = 0, read: @escaping @Sendable (URL) async throws -> Data = { try await LiveChannelLogos.readThroughCache($0) }) {
+    init(ground: Int = 0, read: @escaping @Sendable (URL) async throws -> Data = { try await LiveChannelLogos.readThroughCache($0) },
+         scope: @escaping @MainActor () -> String = { VividCacheScope.artwork }) {
         self.ground = ground
+        self.scope = scope
         self.read = read
     }
 
@@ -51,8 +57,9 @@ final class LiveChannelLogos {
     }
 
     private func key(_ address: String, _ room: CGSize, _ scale: CGFloat) -> String {
-        // A logo made ready for a tile isn't the one made ready for black.
-        "\(Int(room.width * scale))x\(Int(room.height * scale))\(ground > 0 ? "g\(ground)" : "")|\(address)"
+        // A logo made ready for a tile isn't the one made ready for black,
+        // and one read for another profile isn't this one's.
+        "\(scope())|\(Int(room.width * scale))x\(Int(room.height * scale))\(ground > 0 ? "g\(ground)" : "")|\(address)"
     }
 
     /// What to draw for a logo now. Never reads anything.
@@ -119,6 +126,7 @@ final class LiveChannelLogos {
         case .ready(let image): return image
         case .waiting: break
         }
+        let owner = scope()
         let key = key(address, room, scale)
         guard let url = URL(string: address) else {
             Self.failures[key] = Date()
@@ -127,6 +135,9 @@ final class LiveChannelLogos {
         let pixels = CGSize(width: room.width * scale, height: room.height * scale)
         let art = await Self.make(url, pixels, ground, read)
         guard !Task.isCancelled else { return nil }
+        // Another profile or account took over while it was read: it's
+        // nobody's now, and says nothing about what this one may see.
+        guard scope() == owner else { return nil }
         guard let art else {
             Self.failures[key] = Date()
             return nil

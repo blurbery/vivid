@@ -727,7 +727,24 @@ final class LivePlaylistGuideCanvas: UIView {
     /// logos are read while it's still on its way.
     func willLand(at y: CGFloat) { logoReach.landing = rows(from: y, to: y, margin: 0) }
 
+    /// The page has gone: no logo is asked for and nothing more is drawn off
+    /// screen until it's back. What a pass still to come would have drawn,
+    /// and the logos it would have asked for, wait for `resumeReading()`.
+    private(set) var isReadingStopped = false
+
+    func stopReading() {
+        isReadingStopped = true
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(fillSlice), object: nil)
+        logoReach.stop()
+        logos.stop()
+    }
+
+    /// The page is back. Whoever calls this lays the guide out again, which
+    /// asks for what it shows.
+    func resumeReading() { isReadingStopped = false }
+
     private func readLogosAhead() {
+        guard !isReadingStopped else { return }
         guard let rows = logoReach.rows(onScreen: rowsOnScreen, y: offset.y, rowHeight: guide.rowHeight, count: list.count,
                                         at: CACurrentMediaTime()) else { return }
         logos.want(rows.compactMap { list[$0].logoURL }, room: metrics.logoRoom, scale: scale)
@@ -735,6 +752,7 @@ final class LivePlaylistGuideCanvas: UIView {
 
     /// The ones on screen first, then the ones either side.
     private func readLogos() {
+        guard !isReadingStopped else { return }
         logoReach.stop()
         let onScreen = rowsOnScreen
         let beside = near.keys.filter { !onScreen.contains($0) }.sorted { abs($0 - onScreen.lowerBound) < abs($1 - onScreen.lowerBound) }
@@ -750,7 +768,7 @@ final class LivePlaylistGuideCanvas: UIView {
     /// Draws what lies a screen either side of what's on screen, ready for the
     /// next move, a few milliseconds at a time.
     @objc private func fillSlice() {
-        guard !isMoving, !bounds.isEmpty, origin != nil else { return }
+        guard !isReadingStopped, !isMoving, !bounds.isEmpty, origin != nil else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let isDone = fill(until: CACurrentMediaTime() + Self.sliceLength)
@@ -759,6 +777,7 @@ final class LivePlaylistGuideCanvas: UIView {
     }
 
     private func fillLater() {
+        guard !isReadingStopped else { return }
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(fillSlice), object: nil)
         perform(#selector(fillSlice), with: nil, afterDelay: 0.008, inModes: [.common])
     }

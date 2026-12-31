@@ -452,7 +452,22 @@ final class TVLivePlaylistsTests: XCTestCase {
         guard case .programme(let item, let programme) = side.subject else { return XCTFail("Its own title is on") }
         XCTAssertEqual(item.kind, .own)
         XCTAssertEqual(programme.channelID, own[0].id)
+        // A player of Vivid's own that reads this test's channels, so the
+        // press is seen to start one.
+        let library = try XCTUnwrap(standIn.store)
+        let player = LivePlayback(timetable: .init(channels: { library.channels.map(\.id) }, on: { library.programme($0, at: $1) },
+                                                   after: { library.programme(after: $0) }, couldNotPlay: { _ in })) {
+            let model = PlayerViewModel()
+            model.vividPlaybackController.setMuted(true)
+            model.debugFreshLoadInterceptor = { _, _ in true }
+            return model
+        }
+        player.asksWhoIsWatching = { false }
+        addTeardownBlock { @MainActor in player.stop() }
+        side.own = player
+        XCTAssertNil(player.channelID)
         side.select()
+        XCTAssertEqual(player.channelID, own[0].id, "The press starts the channel on Vivid's own player")
         XCTAssertEqual(pressed, [], "It plays on Vivid's own player, not the live one")
     }
 
@@ -530,6 +545,72 @@ final class TVLivePlaylistsTests: XCTestCase {
         side.hold()
         XCTAssertEqual(pressed, [])
         XCTAssertNil(side.menu)
+    }
+
+    /// The last favourite goes from another device while the order is being
+    /// edited: editing ends by itself, and the remote still has its ways out.
+    func testEditOrderEndsWhenTheLastFavouriteGoesElsewhere() async throws {
+        let side = try await editing(["Harbour One"])
+        let only = try XCTUnwrap(side.focus?.channelID)
+        // As sync applies it: straight to the store, with no press here.
+        playlists.setFavourite(only, false)
+        for _ in 0..<300 where side.isEditingOrder {
+            try await Task.sleep(for: .milliseconds(10))
+            side.timePassed()
+        }
+        XCTAssertFalse(side.isEditingOrder, "Nothing is left to put in order")
+        XCTAssertNil(side.feed.canvas.editing)
+        XCTAssertNil(side.focus)
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertNotEqual(side.subject, .editOrder)
+        // Back goes to the top bar and Left opens the sidebar, as on any
+        // section with nothing in it.
+        side.back()
+        XCTAssertEqual(topBar, 1)
+        side.move(Direction.left)
+        XCTAssertTrue(side.isSidebarOpen)
+    }
+
+    /// Another device chooses another sort: there's no order of the viewer's
+    /// own left to edit, and the box stays on a channel.
+    func testEditOrderEndsWhenAnotherSortIsChosenElsewhere() async throws {
+        let side = try await editing(["Harbour One", "Lantern"])
+        playlists.setFavouriteSort(.name)
+        for _ in 0..<300 where side.isEditingOrder {
+            try await Task.sleep(for: .milliseconds(10))
+            side.timePassed()
+        }
+        XCTAssertFalse(side.isEditingOrder)
+        XCTAssertNil(side.feed.canvas.editing)
+        XCTAssertNotNil(side.focus)
+        XCTAssertEqual(side.zone, .guide)
+    }
+
+    /// Another device changes the favourites while one is picked up here:
+    /// it's put down where the order now has it, and Back carries nothing to
+    /// a row that no longer means what it did.
+    func testALiftEndsWhenTheFavouritesChangeElsewhere() async throws {
+        let side = try await editing(["Harbour One", "Lantern", "Tide"], startingOn: 1)
+        let lifted = try XCTUnwrap(side.focus?.channelID)
+        side.editOrder(.selectDown)
+        side.editOrder(.selectUp)
+        XCTAssertEqual(side.feed.canvas.editing?.lifted, lifted)
+        // As sync applies it: the first favourite goes, with no press here.
+        let first = try XCTUnwrap(playlists.favourites.first?.id)
+        XCTAssertNotEqual(first, lifted)
+        playlists.setFavourite(first, false)
+        for _ in 0..<300 where side.feed.canvas.editing?.lifted != nil {
+            try await Task.sleep(for: .milliseconds(10))
+            side.timePassed()
+        }
+        XCTAssertEqual(side.feed.canvas.editing, .init(lifted: nil), "It's put down")
+        XCTAssertTrue(side.isEditingOrder)
+        XCTAssertEqual(favouriteNames, ["Lantern", "Tide"])
+        XCTAssertEqual(side.focus?.channelID, lifted)
+        // Back leaves, and moves nothing.
+        side.back()
+        XCTAssertFalse(side.isEditingOrder)
+        XCTAssertEqual(favouriteNames, ["Lantern", "Tide"], "Nothing went to the row it used to have")
     }
 
     /// Hold, move and let go.

@@ -37,6 +37,10 @@ final class LivePlaylistGuideFeed {
     /// The rows being watched. A watch that goes off for any other is let
     /// pass.
     private var watched: Set<String> = []
+    /// The rows with a watch that hasn't gone off yet. A watch can't be taken
+    /// back, so a row that leaves the screen and comes back keeps the one it
+    /// has and isn't given another.
+    private var armed: Set<String> = []
     /// The section whose list is being watched, and which watch it is. Another
     /// section can be another playlist, so it has a watch of its own, and the
     /// one before is let pass if it goes off.
@@ -61,6 +65,7 @@ final class LivePlaylistGuideFeed {
         self.section = section
         isListWaiting = false
         isRunning = true
+        canvas.resumeReading()
         canvas.apply(currentList(), at: .zero, now: now)
         canvas.reportAgain()
     }
@@ -69,6 +74,7 @@ final class LivePlaylistGuideFeed {
     func start(at now: Date = Date()) {
         guard !isRunning else { return }
         isRunning = true
+        canvas.resumeReading()
         follow(at: now)
         canvas.reportAgain()
         onChange?()
@@ -78,7 +84,8 @@ final class LivePlaylistGuideFeed {
     func stop() {
         isRunning = false
         watched = []
-        canvas.logos.stop()
+        // Its logos, and the drawing still to come that would ask for more.
+        canvas.stopReading()
         store.guide.stop()
     }
 
@@ -232,18 +239,25 @@ final class LivePlaylistGuideFeed {
 
     /// Reads a row again when its guide arrives or changes.
     private func watch(_ ids: [String]) {
-        let ids = Set(ids), new = ids.subtracting(watched)
-        watched = ids
-        for id in new {
-            withObservationTracking {
-                if id.hasPrefix(LiveBroadcast.prefix) {
-                    _ = (store.guide.revision(id), store.guide.knowledge(id))
-                } else {
-                    // What's playing has times of its own once it has drifted.
-                    _ = (library.revision(id), library.status(id), playback.airing)
-                }
-            } onChange: { [weak self] in
-                Task { @MainActor in self?.rowChanged(id) }
+        watched = Set(ids)
+        for id in ids where !armed.contains(id) { arm(id) }
+    }
+
+    /// One watch on a row's guide. It goes off once.
+    private func arm(_ id: String) {
+        armed.insert(id)
+        withObservationTracking {
+            if id.hasPrefix(LiveBroadcast.prefix) {
+                _ = (store.guide.revision(id), store.guide.knowledge(id))
+            } else {
+                // What's playing has times of its own once it has drifted.
+                _ = (library.revision(id), library.status(id), playback.airing)
+            }
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.armed.remove(id)
+                self.rowChanged(id)
             }
         }
     }
