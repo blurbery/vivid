@@ -277,7 +277,7 @@ private final class XMLTVDownload: NSObject, URLSessionDataDelegate, @unchecked 
         if let problem { return answer(.failure(problem)) }
         switch (error as? URLError)?.networkUnavailableReason {
         case .constrained: answer(.success(.later))
-        default: answer(.failure(LiveExternalGuideProblem.unreachable))
+        default: answer(.failure(error.map(XtreamClient.isUntrusted) == true ? LiveExternalGuideProblem.untrusted : .unreachable))
         }
     }
 }

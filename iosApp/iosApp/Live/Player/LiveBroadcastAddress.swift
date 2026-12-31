@@ -73,14 +73,15 @@ enum LiveBroadcastAddress {
 
     /// What an answer carries, without its first lines. One sent in chunks has
     /// a length before each, and a chunk can end in the middle of a word.
-    static func body(of answer: Data) -> Data {
+    /// Stops once it has `enough`.
+    static func body(of answer: Data, enough: Int = .max) -> Data {
         guard let gap = answer.range(of: Data("\r\n\r\n".utf8)) else { return Data() }
         let head = String(decoding: answer[..<gap.lowerBound], as: UTF8.self).lowercased()
         var rest = answer[gap.upperBound...]
         let isChunked = head.components(separatedBy: "\r\n").contains { $0.hasPrefix("transfer-encoding:") && $0.contains("chunked") }
         guard isChunked else { return Data(rest) }
         var whole = Data()
-        while let end = rest.range(of: Data("\r\n".utf8)) {
+        while whole.count < enough, let end = rest.range(of: Data("\r\n".utf8)) {
             // Anything after a semicolon is the server's own note.
             let length = String(decoding: rest[..<end.lowerBound], as: UTF8.self).prefix { $0.isHexDigit }
             guard let count = Int(length, radix: 16), count > 0 else { break }
@@ -99,15 +100,17 @@ enum LiveBroadcastAddress {
         let head = String(decoding: answer[..<gap.lowerBound], as: UTF8.self).lowercased()
         guard head.split(separator: " ").dropFirst().first?.first == "2" else { return true }
         let body = answer[gap.upperBound...]
-        // Some services call a playlist text, so its first word decides. A
-        // chunked answer has a length on the line before that.
-        guard body.count >= 16 else { return false }
-        guard body.prefix(64).range(of: Data("#EXTM3U".utf8)) != nil else { return true }
+        let isOver = body.suffix(7) == Data("\r\n0\r\n\r\n".utf8)
+        // Some services call a playlist text, so its first word decides, which
+        // a chunk can end in the middle of.
+        let start = Self.body(of: answer, enough: 64)
+        guard start.count >= 16 else { return isOver }
+        guard start.prefix(64).range(of: Data("#EXTM3U".utf8)) != nil else { return true }
         let field = head.components(separatedBy: "\r\n").first { $0.hasPrefix("content-length:") }
         if let length = field.flatMap({ Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) }) {
             return body.count >= length
         }
-        return body.count > 262_144 || body.suffix(7) == Data("\r\n0\r\n\r\n".utf8)
+        return body.count > 262_144 || isOver
     }
 
     /// Reads an answer as far as it's wanted and hangs up. Unchecked:

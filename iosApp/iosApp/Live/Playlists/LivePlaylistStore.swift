@@ -549,8 +549,10 @@ final class LivePlaylistStore {
         let logins = try XtreamLogin.logins(from: form), client = environment.client
         var problem = LivePlaylistError.unreachable
         for (place, login) in logins.enumerated() {
+            var hasAnswered = false
             do {
                 let account = try await client.account(login, isQuick: place < logins.count - 1)
+                hasAnswered = true
                 guard account.isActive else { throw LivePlaylistError.expired }
                 let lists = try await client.lists(login, takesOne: false, needsGroups: false)
                 guard lists.channels.contains(where: { !XtreamReply.isHeading($0.name) }) else { throw LivePlaylistError.noLiveChannels }
@@ -560,9 +562,10 @@ final class LivePlaylistStore {
                 return found
             } catch {
                 problem = try Self.problem(error)
-                // It answered over https with a certificate that isn't trusted,
-                // so the login isn't sent again without any.
-                if problem != .unreachable || error as? XtreamClient.Failure == .untrusted { break }
+                // It took the login, so whatever went wrong after that is no
+                // reason to send it anywhere else. Nor is a certificate that
+                // isn't trusted: the login isn't sent again without any.
+                if hasAnswered || problem != .unreachable || error as? XtreamClient.Failure == .untrusted { break }
             }
         }
         throw problem
@@ -889,7 +892,7 @@ final class LivePlaylistStore {
             switch own {
             case .done, .unchanged: break
             case .later: isDone = false
-            case .failed(.unreachable), .failed(.notSaved):
+            case .failed(.unreachable), .failed(.untrusted), .failed(.notSaved):
                 // Asking channel by channel may still do.
                 shelf.failedGuides.insert(.own)
                 isDone = false

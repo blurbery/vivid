@@ -914,6 +914,12 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertTrue(isWhole("HTTP/1.1 200 OK\r\ncontent-length: 19\r\n\r\n#EXTM3U\n#EXTINF:6,\n"))
         XCTAssertFalse(isWhole("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n13\r\n#EXTM3U\n#EXTINF:6,\n"))
         XCTAssertTrue(isWhole("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n13\r\n#EXTM3U\n#EXTINF:6,\n\r\n0\r\n\r\n"))
+        // A playlist's first word in two chunks still says it's one.
+        let split = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n#EXT\r\nf\r\nM3U\n#EXTINF:6,\n\r\n"
+        XCTAssertFalse(isWhole(split))
+        XCTAssertTrue(isWhole(split + "0\r\n\r\n"))
+        // And something that's over before a word can be made out is over.
+        XCTAssertTrue(isWhole("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nBusy\r\n0\r\n\r\n"))
     }
 
     /// Each length is split between two chunks.

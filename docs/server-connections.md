@@ -1580,6 +1580,8 @@ Playing a channel is the exception: the player goes where the service sends it.
 These requests keep no cookies and use none of the media server's sign-in.
 
 - **http and https.** An address typed without either is tried with https first and then http, and the one that answers is kept.
+  Plain http isn't tried once https has taken the login, or when its certificate isn't trusted.
+  An External EPG address typed without either works the same way, and isn't sent on over http after an untrusted certificate.
   Xtream puts the username and password in every address, so over http they aren't encrypted.
 - **Streams.** The account says how many streams it allows at once, which Settings > Live shows, and the player keeps to it (see [Vivid core](cores/vivid.md#live-tvs-own-player)).
 - **Busy services.** The categories and channels are asked for together.

@@ -517,6 +517,15 @@ final class LiveExternalGuideTests: XCTestCase {
             XCTAssertEqual(error as? LiveExternalGuideProblem, .refused)
         }
         XCTAssertEqual(guides.asked.last?.absoluteString, "https://other.example/guide.xml", "A login that's refused isn't sent again in the clear")
+
+        guides.next = .problem(.untrusted)
+        do {
+            _ = try await store.checkExternalGuide("third.example/guide.xml", for: id)
+            XCTFail("Its certificate isn't trusted")
+        } catch {
+            XCTAssertEqual(error as? LiveExternalGuideProblem, .untrusted)
+        }
+        XCTAssertEqual(guides.asked.last?.absoluteString, "https://third.example/guide.xml", "Nor is one after a certificate that isn't trusted")
     }
 
     func testAddingOneFillsTheGuide() async throws {

@@ -184,7 +184,7 @@ enum LiveSettingsCopy {
         switch problem {
         case .notAnAddress:
             String(localized: "That isn’t a guide’s web address. Check it and try again.")
-        case .unreachable:
+        case .unreachable, .untrusted:
             String(localized: "Couldn’t reach that address. Check it, or try again later.")
         case .refused:
             String(localized: "That address asked for a login or turned Vivid away. Use the full address your provider gave you.")

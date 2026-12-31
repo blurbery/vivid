@@ -37,6 +37,9 @@ enum LiveExternalGuideProblem: String, Codable, Error, Sendable {
     case notAnAddress
     /// The address didn't answer, or has nothing there.
     case unreachable
+    /// It answered on https with a certificate this device doesn't trust, so
+    /// it isn't asked again over plain http: the address can hold a login.
+    case untrusted
     /// It answered, but wants a login or refused this one.
     case refused
     /// Something is there, but it isn't an XMLTV guide.

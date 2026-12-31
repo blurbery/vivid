@@ -115,6 +115,14 @@ final class LivePlaylistStoreTests: XCTestCase {
         form.password = "wrong"
         await assertProblem(.wrongLogin, form)
         XCTAssertEqual(service.requests.compactMap(\.scheme), ["https"])
+
+        // Once it has taken the login over https, a list that fails is no
+        // reason to send the login again without it.
+        service.clear()
+        form.password = Self.password
+        service.failsLists = true
+        await assertProblem(.unreachable, form)
+        XCTAssertEqual(Set(service.requests.compactMap(\.scheme)), ["https"])
     }
 
     func testAnotherProfileNeverSeesThem() async throws {
@@ -570,7 +578,6 @@ final class LivePlaylistStoreTests: XCTestCase {
     }
 }
 
-/// An Xtream service in memory, which keeps every address it was asked for.
 /// Keeps a stand-in's answers back until it's opened, and says when the first
 /// was asked for.
 private final class HeldAnswers: @unchecked Sendable {
@@ -598,6 +605,7 @@ private final class HeldAnswers: @unchecked Sendable {
     }
 }
 
+/// An Xtream service in memory, which keeps every address it was asked for.
 final class StandInXtream: @unchecked Sendable {
     private let lock = NSLock()
     private var asked: [URL] = []
@@ -614,6 +622,8 @@ final class StandInXtream: @unchecked Sendable {
     var account: String?
     var isDown = false
     var refusedScheme: String?
+    /// Its sign-in answers, and its lists don't.
+    var failsLists = false
     /// The next answers' statuses.
     var statuses: [Int] = []
     var beforeAnswer: (@Sendable () -> Void)?
@@ -655,6 +665,7 @@ final class StandInXtream: @unchecked Sendable {
             asked.append(url)
             sent.formUnion(request.allHTTPHeaderFields?.keys.map { $0 } ?? [])
             if isDown || url.scheme == refusedScheme { throw URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLErrorKey: url]) }
+            if failsLists, url.query()?.contains("action=") == true { throw URLError(.serverCertificateUntrusted) }
             if !statuses.isEmpty { return (Data(), statuses.removeFirst()) }
             let items = URLComponents(url: url, resolvingAgainstBaseURL: true)?.queryItems ?? []
             func value(_ name: String) -> String? { items.first { $0.name == name }?.value }

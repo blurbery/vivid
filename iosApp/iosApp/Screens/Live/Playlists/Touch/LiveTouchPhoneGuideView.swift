@@ -284,6 +284,9 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             return
         }
         guard next != input else { return }
+        // Every row is made again for these, the one that's held with them,
+        // and it could come back as another channel's.
+        if let input, input.metrics != next.metrics || input.section != next.section || input.spoilers != next.spoilers { dropLifted() }
         let previous = input
         input = next
         let isResized = previous?.metrics != next.metrics
@@ -846,6 +849,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     @objc private func timeFormatChanged() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            self.dropLifted()
             self.startAgain(at: self.source.clock())
         }
     }
