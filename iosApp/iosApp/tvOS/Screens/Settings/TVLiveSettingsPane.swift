@@ -304,7 +304,9 @@ struct TVLivePlaylistPage: View {
     /// the rows.
     private var problemValue: Text {
         var mark = AttributedString("● ")
-        mark.foregroundColor = .red
+        // By its type: the key path that `foregroundColor` goes through isn't
+        // Sendable, which Swift 6 refuses.
+        mark[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = .red
         return Text(mark + AttributedString(LiveSettingsCopy.refreshFailed))
     }
 
