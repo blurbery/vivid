@@ -129,8 +129,11 @@ final class LiveSidebarModelTests: XCTestCase {
         XCTAssertEqual(feed.canvas.near[0]?.cell.titleLabel.text ?? "", "")
         let quiet = feed.list[0].id
         try await wait("it to be read") { self.store.guide.knowledge(quiet) == .read }
-        feed.tick(now.addingTimeInterval(2))
-        XCTAssertEqual(feed.canvas.near[0]?.cell.titleLabel.text, String(localized: "No Guide"))
+        // The row is drawn again a moment after its guide has answered.
+        try await wait("it to be said") {
+            feed.tick(self.now.addingTimeInterval(2))
+            return feed.canvas.near[0]?.cell.titleLabel.text == String(localized: "No Guide")
+        }
 
         // A favourite taken away leaves the list by itself.
         store.setFavourite(feed.list[0].id, true)

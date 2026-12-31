@@ -376,12 +376,17 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         // Moved to another address, it's still the same playlist.
         tv.now += 120
         try await tv.store.signIn(there, .init(address: "http://other.example", username: "harbour", password: "tide-4417"))
+        phone.now += 180
+        let before = phone.store.readAt(id)
         await inStep(tv, phone)
         XCTAssertEqual(phone.store.playlists.map(\.id), [id])
         XCTAssertEqual(phone.store.playlists[0].server.host(), "other.example")
         XCTAssertEqual(phone.password(id), "tide-4417")
         XCTAssertEqual(phone.favourites, ["Harbour One"])
-        XCTAssertNil(phone.store.readAt(id), "Its channels are read again")
+        // Its channels are read again, which may have begun already.
+        XCTAssertNotEqual(phone.store.readAt(id), before)
+        for _ in 0..<500 where phone.store.readAt(id) != phone.now { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(phone.store.readAt(id), phone.now)
     }
 
     func testRemovingTakesItFromEveryDeviceForGood() async throws {
