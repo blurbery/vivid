@@ -108,11 +108,15 @@ Why a channel failed goes from the preview when another plays there or the page 
   No new try is planned once 90 seconds have gone by, though one that's already waiting can run past that.
   A server that's busy is asked again for the same address, and one that refuses it outright for the other.
   While a channel opens, a fault on the server also moves to the other address, and so does a 401 or 403 once Vivid has asked under both of the player names it uses.
+  An address with nothing there (404 or 410) isn't asked again until the viewer picks the channel afresh or chooses Retry.
   Then the preview empties with the reason, or full screen shows Retry and Back.
 - **Always live.** Nothing seeks.
   Play after a pause of two seconds or more, and coming back to Vivid after falling behind, open the stream again.
 - **Pausing.** A pause by the viewer or the sleep timer holds while a channel is still opening and through every try, until somebody asks for it again.
-  With Background Playback off, Vivid pauses a channel as it leaves the screen, and only that pause ends by itself on coming back: one made in the Picture in Picture window, by the sleep timer or by a call stays.
+  With Background Playback off, Vivid pauses a channel as it leaves the screen, and only that pause ends by itself on coming back: one made in the Picture in Picture window, by the sleep timer or by a call stays, even a call that came and went while the channel opened.
+  A channel still opening at full screen waits until the viewer is back, and one in a Picture in Picture window is paused when that window closes.
+- **Names.** A refresh can give a channel another name, as playlists do with their event channels.
+  The player and Now Playing take it within five seconds, on the same stream.
 - **Match Content on Apple TV.** The engine's own matching stays off, and `LiveBroadcastDisplayPlan` decides.
   The TV is never asked for the preview, once when the picture has filled the screen, and back to 60 Hz before it shrinks.
   The rate is the one measured from the decoded pictures, doubled for interlaced channels; the rate a stream claims only chooses between two close ones, such as 59.94 and 60.
