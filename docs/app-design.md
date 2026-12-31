@@ -594,7 +594,7 @@ The page's own width decides, so folding the Duo, Split View and resizing a Stag
   Live holds at most ten channels, and Add Channel goes once it has them.
   The iPhone page uses the same sheets.
 - **Folding and resizing:** the page's width picks this layout or the iPhone's, and the player and the open sheet belong to the page above both.
-  Folding the Duo or resizing a window changes the guide under a sheet and keeps a half-finished set-up, with its name and options, as it was.
+  Folding the Duo, resizing a window, or the first playlist arriving from another device changes the guide under a sheet and keeps a half-finished set-up, with its name and options, as it was.
 - **A set-up that can't be saved:** when another device has taken the last place meanwhile, the sheet stays open with everything that was chosen and says why under its main button.
 - **Hardware keyboard:** the channels and Add Channel take the keyboard's focus, and Return or Space presses the focused one.
 - **The Duo's side strip:** in landscape the page keeps to the width beside the strip and takes its proportions from that width.
@@ -802,10 +802,12 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   Favourites lists them together in the same rows, and its menu adds Sort By and Edit Order.
   In Edit Order each row shows its tile, its name and a grip; a row is picked up by its grip, the others make room, and holding it near the top or bottom scrolls the list.
   The time bar is hidden until Done, and VoiceOver has Move Up and Move Down in its place.
+  Edit Order ends by itself when another device chooses another sort, as only Custom Order can be moved.
 - **Folding and resizing:** the page's width picks the layout, the picture carries on through the change, and the guide opens at the same channel.
 
 Playlists on touch were checked in the iOS simulator, on the iPhone Duo closed and open, with a stand-in playlist server.
 blurbery has used them on a physical iPhone Duo, folded and unfolded, with a playlist from a real service.
+On iPad and the open Duo a three-finger swipe sideways moves the guide on, and VoiceOver then reads each channel's title at that time with when it starts; pressing one of the viewer's own channels opens that title.
 They haven't been checked on a physical iPhone or iPad, with VoiceOver in use, or right to left or at larger text on a device.
 
 ### Add to Live
