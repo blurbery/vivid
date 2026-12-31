@@ -1323,7 +1323,7 @@ Earlier Vivid versions don't read the record.
 | Favourites of both kinds, with their channels' names, custom order, chosen sort and when each was added | Logos, and when each playlist was refreshed |
 
 - **When.** After each sync of the saved accounts, unless it has read the record within 15 seconds and there's nothing new, two seconds after a change, and when Live is turned on.
-  Someone with no playlist has it read at most every five minutes, and never with Live off unless this device has synced playlists before.
+  Someone with no playlist has it read at most every five minutes, or sooner when a saved profile was added or removed, and never with Live off unless this device has synced playlists before.
   There's no push, so another device takes a change when Vivid next syncs there.
 - **Merging.** Each part of a playlist and each favourite carries the time it was changed, and the later change wins.
   Playlists added on two devices are both kept.
@@ -1593,6 +1593,7 @@ An empty list from a service that had channels before counts as a failed refresh
 
 Some playlists keep channels for single events and put the event in the channel's name.
 [LiveChannelEvent](../iosApp/iosApp/Live/Playlists/LiveChannelEvent.swift) reads a name only when it's plainly written that way: a channel with its number, a colon or a bar, then the event, with or without a time.
+A dash counts too after a channel named for events, games, matches or pay-per-view, because radio stations are written with a dash as well.
 The time is shown as the playlist wrote it, because its time zone can't always be known.
 An event counts as over four hours after its start, or later when its time zone isn't clear.
 A name that says "No Event" shows No Event, and any other name is left alone.
