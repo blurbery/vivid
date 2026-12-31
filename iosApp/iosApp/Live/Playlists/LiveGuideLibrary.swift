@@ -18,6 +18,9 @@ struct LiveExternalGuide: Equatable, Sendable {
     let isRefreshing: Bool
     /// Why it couldn't be read again. What it had before is still used.
     let problem: LiveExternalGuideProblem?
+    /// Moves on when another device gives the playlist another guide, which
+    /// nothing else here shows until that one has been read.
+    var addressVersion = 0
 }
 
 /// The two whole guides a playlist can have.
@@ -125,6 +128,14 @@ final class LiveGuideLibrary {
     /// Moves on when someone else's playlists take over.
     @ObservationIgnored private var owner = 0
     @ObservationIgnored private var isTidy = false
+    /// How many times each playlist's external guide has been taken away for
+    /// one from somewhere else. Watched, so a page naming it looks again.
+    private var addressVersions: [String: Int] = [:]
+
+    /// What's kept of a guide stops three days after it was read. One that
+    /// went on past that is read again whole once less than this is left,
+    /// which is a little more than the longest wait between refreshes.
+    private static let runsOutWithin: TimeInterval = 25 * 3600
 
     init(source: Source) { self.source = source }
 
@@ -132,7 +143,8 @@ final class LiveGuideLibrary {
     func state(of playlistID: String) -> LiveExternalGuide? {
         guard let record = source.record(playlistID, .external) else { return nil }
         let shelf = shelf(playlistID, .external)
-        return LiveExternalGuide(summary: record.summary, readAt: record.readAt, isRefreshing: shelf.isReading, problem: shelf.problem)
+        return LiveExternalGuide(summary: record.summary, readAt: record.readAt, isRefreshing: shelf.isReading, problem: shelf.problem,
+                                 addressVersion: addressVersions[playlistID] ?? 0)
     }
 
     // MARK: Adding
@@ -171,6 +183,7 @@ final class LiveGuideLibrary {
     func forget(_ playlistID: String, _ kind: LiveGuideKind) {
         if checked?.playlistID == playlistID { forgetCheck() }
         drop(playlistID, kind)
+        if kind == .external { addressVersions[playlistID, default: 0] += 1 }
     }
 
     /// Takes the guide the viewer added away, with its address and what was
@@ -325,8 +338,13 @@ final class LiveGuideLibrary {
                 return .unavailable(error as? LivePlaylistError ?? .unreachable)
             }
             guard let open else { return .none }
-            let old = shelf.file, isCurrent = old.map { !$0.isPartial && !shelf.map.needsReading } ?? false
-            let validators = isCurrent ? source.record(playlistID, kind)?.validators : nil
+            let old = shelf.file, record = source.record(playlistID, kind)
+            var isCurrent = old.map { !$0.isPartial && !shelf.map.needsReading } ?? false
+            // The service saying it hasn't changed is no use once what was
+            // kept of it is nearly over and the guide itself went on: it's
+            // asked for whole, for the days that weren't kept last time.
+            if old?.hasMore == true, let until = record?.summary.until, until.timeIntervalSince(source.now()) < Self.runsOutWithin { isCurrent = false }
+            let validators = isCurrent ? record?.validators : nil
             let task = Task { try await read(playlistID, old: old, isUrgent: byHand) { try await open(!byHand, validators) } }
             shelf.reading = task
             shelf.isReading = true

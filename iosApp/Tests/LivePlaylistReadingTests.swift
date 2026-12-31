@@ -223,6 +223,10 @@ final class LivePlaylistReadingTests: XCTestCase {
         // Never runs out, no limit given, formats as an object.
         let loose = try account(#"{"user_info":{"auth":1,"exp_date":null,"max_connections":0,"allowed_output_formats":{"1":"ts","0":"m3u8"}},"server_info":[]}"#)
         XCTAssertEqual(loose, XtreamAccount(formats: ["m3u8", "ts"]))
+        // Padded, either would be lost as a way to play.
+        let padded = try account(#"{"user_info":{"auth":1,"allowed_output_formats":["ts"," M3U8\n","  ",""]}}"#)
+        XCTAssertEqual(padded.formats, ["ts", "m3u8"])
+        XCTAssertEqual(XtreamClient.streams(Self.login, streamID: 7, formats: padded.formats).map(\.pathExtension), ["ts", "m3u8"])
         XCTAssertFalse(try account(#"{"user_info":{"auth":1,"status":"Expired"}}"#).isActive)
         XCTAssertFalse(try account(#"{"user_info":{"auth":1,"status":"Banned"}}"#).isActive)
         XCTAssertFalse(try account(#"{"user_info":{"auth":1,"exp_date":1000}}"#).isActive)
@@ -238,6 +242,20 @@ final class LivePlaylistReadingTests: XCTestCase {
         for wrong in [#"{"user_info":{"auth":" 0 "}}"#, #"{"user_info":{"auth":"false ","status":"Active"}}"#, #"{"user_info":{"auth":"  "}}"#] {
             XCTAssertThrowsError(try account(wrong), wrong) { XCTAssertEqual($0 as? XtreamClient.Failure, .wrongLogin) }
         }
+    }
+
+    /// A stream ID that isn't a whole number is no channel. Rounded, it
+    /// would take the place of the channel that really has that number.
+    func testAChannelsNumberIsNeverRounded() throws {
+        let json = ##"""
+        [{"stream_id":1.6,"name":"Nearly two"}, {"stream_id":"2.4","name":"Nearly two as well"}, {"stream_id":2,"name":"Two"},
+         {"stream_id":3.0,"name":"Three"}, {"stream_id":"4.0","name":"Four"}, {"stream_id":" 5 ","name":"Five"}, {"stream_id":0.4,"name":"Nearly none"}]
+        """##
+        let channels = try XtreamReply.list(XtreamChannel.self, Data(json.utf8))
+        XCTAssertEqual(channels.map(\.id), [2, 3, 4, 5])
+        XCTAssertEqual(channels.map(\.name), ["Two", "Three", "Four", "Five"])
+        let contents = LivePlaylistContents(groups: [], channels: channels, playlistID: "p", login: Self.login, readAt: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(contents.channels.first?.name, "Two")
     }
 
     func testOneBadEntryNeverLosesTheList() throws {
@@ -301,6 +319,42 @@ final class LivePlaylistReadingTests: XCTestCase {
         }
     }
 
+    /// `false` and `null` where the categories should be say nothing either
+    /// way. A playlist that had categories keeps them, and one that never did
+    /// still gets its channels. An empty list is taken at its word.
+    func testNothingForCategoriesIsNotAnEmptySidebar() async throws {
+        for nothing in ["false", "null"] {
+            let client = XtreamClient(send: { request in
+                let isCategories = request.url?.query?.contains("get_live_categories") == true
+                return (Data((isCategories ? nothing : #"[{"stream_id":1,"name":"One","category_id":"2"}]"#).utf8), 200)
+            }, wait: { _ in })
+            for takesOne in [false, true] {
+                do {
+                    let lists = try await client.lists(Self.login, takesOne: takesOne, needsGroups: true)
+                    XCTFail("\(nothing) was taken for a playlist with \(lists.groups.count) categories")
+                } catch { XCTAssertEqual(error as? XtreamClient.Failure, .refused, nothing) }
+                let bare = try await client.lists(Self.login, takesOne: takesOne, needsGroups: false)
+                XCTAssertEqual(bare.groups.count, 0, nothing)
+                XCTAssertEqual(bare.channels.map(\.name), ["One"], nothing)
+                XCTAssertEqual(bare.takesOne, takesOne, "It wasn't turned away, so nothing is held against it")
+            }
+        }
+        let empty = XtreamClient(send: { request in
+            let isCategories = request.url?.query?.contains("get_live_categories") == true
+            return (Data((isCategories ? "[]" : #"[{"stream_id":1,"name":"One","category_id":"2"}]"#).utf8), 200)
+        }, wait: { _ in })
+        let lists = try await empty.lists(Self.login, takesOne: false, needsGroups: true)
+        XCTAssertEqual(lists.groups.count, 0)
+        XCTAssertEqual(lists.channels.count, 1)
+        for nothing in ["false", "null"] {
+            XCTAssertEqual(try XtreamReply.list(XtreamGroup.self, Data(nothing.utf8)), [])
+            XCTAssertThrowsError(try XtreamReply.list(XtreamGroup.self, Data(nothing.utf8), orNothing: false)) { XCTAssertEqual($0 as? XtreamClient.Failure, .refused) }
+        }
+        for list in ["[]", "{}", #"[{"category_id":"1","category_name":"A"}]"#] {
+            XCTAssertNoThrow(try XtreamReply.list(XtreamGroup.self, Data(list.utf8), orNothing: false), list)
+        }
+    }
+
     func testGuideReplies() throws {
         func text(_ plain: String) -> String { Data(plain.utf8).base64EncodedString() }
         let json = """
@@ -338,6 +392,28 @@ final class LivePlaylistReadingTests: XCTestCase {
             XCTAssertThrowsError(try XtreamReply.guide(Data(other.utf8)), other) { XCTAssertEqual($0 as? XtreamClient.Failure, .notXtream) }
         }
         XCTAssertEqual(try XtreamReply.guide(Data("{}".utf8)), [])
+        // Nor are words where the programmes should be, or a refusal beside
+        // an empty guide.
+        for other in [#"{"epg_listings":{"error":"busy"}}"#, #"{"epg_listings":{"0":{"title":"News at Six","start_timestamp":2000,"stop_timestamp":3000},"message":"x"}}"#] {
+            XCTAssertThrowsError(try XtreamReply.guide(Data(other.utf8)), other) { XCTAssertEqual($0 as? XtreamClient.Failure, .notXtream) }
+        }
+        for refusal in [#"{"epg_listings":[],"user_info":{"auth":0}}"#, #"{"user_info":{"auth":" false "},"epg_listings":null}"#] {
+            XCTAssertThrowsError(try XtreamReply.guide(Data(refusal.utf8)), refusal) { XCTAssertEqual($0 as? XtreamClient.Failure, .wrongLogin) }
+        }
+        let signedIn = #"{"user_info":{"auth":1},"epg_listings":{"0":{"title":"News at Six","start_timestamp":2000,"stop_timestamp":3000}}}"#
+        XCTAssertEqual(try XtreamReply.guide(Data(signedIn.utf8)).map(\.title), ["News at Six"])
+        XCTAssertEqual(try XtreamReply.guide(Data(#"{"epg_listings":{}}"#.utf8)), [])
+
+        // A short word is base64 to look at. Beside a description in plain
+        // words it's a title, and so is a description beside such a title.
+        let plain = #"{"epg_listings":[{"title":"Rio","description":"A parrot flies home to Brazil.","start_timestamp":1000,"stop_timestamp":2000},{"title":"The Parrot Returns","description":"Rio","start_timestamp":2000,"stop_timestamp":3000}]}"#
+        XCTAssertEqual(try XtreamReply.guide(Data(plain.utf8)), [
+            XtreamListing(start: 1000, end: 2000, title: "Rio", overview: "A parrot flies home to Brazil."),
+            XtreamListing(start: 2000, end: 3000, title: "The Parrot Returns", overview: "Rio"),
+        ])
+        // Packed, a short title is still unpacked, with or without a description.
+        let packed = #"{"epg_listings":[{"title":"\#(text("Rio"))","description":"\#(text("A parrot flies home."))","start_timestamp":1000,"stop_timestamp":2000},{"title":"\#(text("ER"))","description":"","start_timestamp":2000,"stop_timestamp":3000}]}"#
+        XCTAssertEqual(try XtreamReply.guide(Data(packed.utf8)).map(\.title), ["Rio", "ER"])
     }
 
     // MARK: Lists
