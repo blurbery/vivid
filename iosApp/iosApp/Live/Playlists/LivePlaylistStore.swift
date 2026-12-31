@@ -412,7 +412,7 @@ final class LivePlaylistStore {
     func summary(of playlistID: String) -> LivePlaylistSummary? {
         guard let entry = entry(playlistID), let contents = shelf(playlistID)?.contents else { return nil }
         return LivePlaylistSummary(channelCount: contents.count, groupCount: contents.groups.count, expires: entry.expires,
-                                   maxConnections: entry.maxConnections)
+                                   maxConnections: entry.maxConnections, isEndUnknown: entry.isEndUnknown == true)
     }
 
     // MARK: Adding
@@ -631,7 +631,7 @@ final class LivePlaylistStore {
     private nonisolated static func summary(_ found: Found) async -> LivePlaylistSummary {
         LivePlaylistSummary(channelCount: Set(found.channels.lazy.filter { !XtreamReply.isHeading($0.name) }.map(\.id)).count,
                             groupCount: Set(found.groups.map(\.id)).count, expires: found.account.expires,
-                            maxConnections: found.account.maxConnections)
+                            maxConnections: found.account.maxConnections, isEndUnknown: found.account.isEndUnknown)
     }
 
     private nonisolated static func contents(_ found: Found, _ id: String, groups: [XtreamGroup] = []) async -> LivePlaylistContents {

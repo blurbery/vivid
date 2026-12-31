@@ -810,6 +810,14 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         return LivePhoneText.rowTitle(programme, in: channel)
     }
 
+    /// What VoiceOver calls it. A channel of several series shows only the
+    /// series, so which episode it is goes after that.
+    func spokenTitle(_ programme: LiveProgramme, in item: LivePlaylistGuideItem) -> String {
+        let title = titleText(programme, in: item)
+        guard item.kind == .own, programme.episode != nil, title == programme.title.title else { return title }
+        return "\(title), \(LivePhoneText.detail(programme))"
+    }
+
     /// The half hours on offer, again: time has passed, or more of the
     /// guide has been seen.
     private func refreshTimes() {

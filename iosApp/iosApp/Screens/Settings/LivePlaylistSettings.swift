@@ -240,20 +240,23 @@ enum LiveSettingsCopy {
 
 /// When a playlist's account ends, as its own page shows it.
 enum LiveAccountEnd: Equatable {
-    /// The service gives no date, which is how it says there isn't one.
+    /// The service says there's no end.
     case never
     case on(Date)
     /// Ended, or turned off by its provider. The date is there once it has
     /// passed.
     case expired(Date?)
 
-    init(expires: Date?, problem: LivePlaylistError? = nil, now: Date = Date()) {
+    /// Nil when there's no telling, and then there's no row for it.
+    init?(expires: Date?, isUnknown: Bool = false, problem: LivePlaylistError? = nil, now: Date = Date()) {
         if let expires, expires <= now {
             self = .expired(expires)
         } else if problem == .expired {
             self = .expired(nil)
         } else if let expires {
             self = .on(expires)
+        } else if isUnknown {
+            return nil
         } else {
             self = .never
         }

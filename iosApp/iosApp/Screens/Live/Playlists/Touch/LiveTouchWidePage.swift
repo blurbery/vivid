@@ -80,6 +80,10 @@ struct LiveTouchWidePage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = .now }
         }
+        .onChange(of: isEditingOrder) { _, isEditing in
+            // The clock stands still behind Edit Order.
+            if !isEditing { now = .now }
+        }
         .task(id: LiveTouchSubjectKey(subject: subject, now: now)) {
             // A title that's playing brings its own minutes.
             let next = subject.nextChange(after: .now)

@@ -8,6 +8,9 @@ struct LivePlaylistDocument: Codable, Equatable {
         var playlist: LivePlaylist
         var formats: [String] = []
         var expires: Date?
+        /// `expires` is nil because nobody has said, not because it never
+        /// ends. Nil once they have, and for playlists saved before this.
+        var isEndUnknown: Bool?
         var maxConnections: Int?
         /// Nil for the playlist's own order.
         var sort: LiveGroupSort?
@@ -32,6 +35,7 @@ struct LivePlaylistDocument: Codable, Equatable {
         mutating func take(_ account: XtreamAccount) {
             formats = account.formats
             expires = account.expires
+            isEndUnknown = account.isEndUnknown ? true : nil
             maxConnections = account.maxConnections
         }
 
@@ -43,6 +47,7 @@ struct LivePlaylistDocument: Codable, Equatable {
         mutating func forgetAccount() {
             formats = []
             expires = nil
+            isEndUnknown = true
             maxConnections = nil
             whole = nil
             channelsReadAt = .distantPast

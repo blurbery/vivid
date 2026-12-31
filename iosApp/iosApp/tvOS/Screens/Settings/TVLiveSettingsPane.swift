@@ -324,15 +324,18 @@ struct TVLivePlaylistPage: View {
 
     /// When the account ends and how many streams it plays, as of the last
     /// refresh. Before the list has been read there's only an account that
-    /// has ended to tell of. The rows only inform, so they never take focus.
+    /// has ended to tell of, and an end that isn't known has no row. The rows only inform, so they never take focus.
     @ViewBuilder
     private var accountGroup: some View {
         let summary = store.summary(of: playlistID), problem = store.problem(with: playlistID)
-        if summary != nil || problem == .expired {
-            let end = LiveAccountEnd(expires: summary?.expires, problem: problem)
+        let end = LiveAccountEnd(expires: summary?.expires, isUnknown: summary?.isEndUnknown ?? true, problem: problem)
+        let streams = summary?.maxConnections.flatMap { $0 > 0 ? $0 : nil }
+        if end != nil || streams != nil {
             TVSettingsGroup {
-                TVSettingsInfoRow(title: "Account Ends", value: LiveSettingsCopy.accountEnds(end), dot: end.isExpired ? .red : nil)
-                if let streams = summary?.maxConnections, streams > 0 {
+                if let end {
+                    TVSettingsInfoRow(title: "Account Ends", value: LiveSettingsCopy.accountEnds(end), dot: end.isExpired ? .red : nil)
+                }
+                if let streams {
                     TVSettingsInfoRow(title: "Streams at Once", value: streams.formatted())
                 }
             }
@@ -372,6 +375,9 @@ private struct TVLiveRenamePlaylistPage: View {
                     TVSettingsRowLabel(title: "Save")
                 }
                 .buttonStyle(TVSettingsPaneRowStyle())
+                // A blank name would be ignored, and the page close as if it
+                // had been taken.
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.top, 20)
         }
@@ -561,7 +567,9 @@ private struct TVLiveFoundPlaylistPage: View {
                 TVSettingsGroup {
                     TVSettingsInfoRow(title: "Live Channels", value: summary.channelCount.formatted())
                     TVSettingsInfoRow(title: "Categories", value: summary.groupCount.formatted())
-                    TVSettingsInfoRow(title: "Account Ends", value: LiveSettingsCopy.accountEnds(LiveAccountEnd(expires: summary.expires)))
+                    if let end = LiveAccountEnd(expires: summary.expires, isUnknown: summary.isEndUnknown) {
+                        TVSettingsInfoRow(title: "Account Ends", value: LiveSettingsCopy.accountEnds(end))
+                    }
                     if let streams = summary.maxConnections, streams > 0 {
                         TVSettingsInfoRow(title: "Streams at Once", value: streams.formatted())
                     }

@@ -260,6 +260,9 @@ final class LiveSettingsModelTests: XCTestCase {
         XCTAssertEqual(LiveAccountEnd(expires: ahead, problem: .expired, now: now), .expired(nil))
         XCTAssertEqual(LiveAccountEnd(expires: nil, problem: .expired, now: now), .expired(nil))
         XCTAssertEqual(LiveAccountEnd(expires: ahead, problem: .unreachable, now: now), .on(ahead))
+        // Not known: no row at all, unless the service says it's over.
+        XCTAssertNil(LiveAccountEnd(expires: nil, isUnknown: true, now: now))
+        XCTAssertEqual(LiveAccountEnd(expires: nil, isUnknown: true, problem: .expired, now: now), .expired(nil))
         XCTAssertFalse(LiveAccountEnd.never.isExpired || LiveAccountEnd.on(ahead).isExpired)
         XCTAssertTrue(LiveAccountEnd.expired(nil).isExpired && LiveAccountEnd.expired(past).isExpired)
 

@@ -205,29 +205,32 @@ struct LivePlaylistPage: View {
 
     /// When the account ends and how many streams it plays, as of the last
     /// refresh. Before the list has been read there's only an account that
-    /// has ended to tell of.
+    /// has ended to tell of. An end that isn't known has no row.
     @ViewBuilder
     private var accountGroup: some View {
         let summary = store.summary(of: playlistID), problem = store.problem(with: playlistID)
-        if summary != nil || problem == .expired {
-            let end = LiveAccountEnd(expires: summary?.expires, problem: problem)
+        let end = LiveAccountEnd(expires: summary?.expires, isUnknown: summary?.isEndUnknown ?? true, problem: problem)
+        let streams = summary?.maxConnections.flatMap { $0 > 0 ? $0 : nil }
+        if end != nil || streams != nil {
             HomeSettingsGroup {
-                LabeledContent("Account Ends") {
-                    HStack(spacing: 6) {
-                        // A problem, as Requests marks one.
-                        if end.isExpired {
-                            Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
+                if let end {
+                    LabeledContent("Account Ends") {
+                        HStack(spacing: 6) {
+                            // A problem, as Requests marks one.
+                            if end.isExpired {
+                                Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
+                            }
+                            Text(verbatim: LiveSettingsCopy.accountEnds(end))
                         }
-                        Text(verbatim: LiveSettingsCopy.accountEnds(end))
+                        .foregroundStyle(SettingsStagePalette.secondary)
                     }
-                    .foregroundStyle(SettingsStagePalette.secondary)
+                    .homeSettingsRow()
                 }
-                .homeSettingsRow()
-                if let streams = summary?.maxConnections, streams > 0 {
+                if let streams {
                     LabeledContent("Streams at Once") {
                         Text(verbatim: streams.formatted()).foregroundStyle(SettingsStagePalette.secondary)
                     }
-                    .homeSettingsRow(divided: true)
+                    .homeSettingsRow(divided: end != nil)
                 }
             }
         }
@@ -487,7 +490,9 @@ private struct LiveFoundPlaylistPage: View {
                 HomeSettingsGroup(footer: LiveSettingsCopy.onlyLive) {
                     fact("Live Channels", summary.channelCount.formatted())
                     fact("Categories", summary.groupCount.formatted(), divided: true)
-                    fact("Account Ends", LiveSettingsCopy.accountEnds(LiveAccountEnd(expires: summary.expires)), divided: true)
+                    if let end = LiveAccountEnd(expires: summary.expires, isUnknown: summary.isEndUnknown) {
+                        fact("Account Ends", LiveSettingsCopy.accountEnds(end), divided: true)
+                    }
                     if let streams = summary.maxConnections, streams > 0 {
                         fact("Streams at Once", streams.formatted(), divided: true)
                     }

@@ -604,7 +604,8 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
                 nowElement.accessibilityTraits = .button
                 nowElement.frame = { [weak self] in
                     guard let self else { return nil }
-                    return CGRect(x: 0, y: 0, width: canvas.guide.pinnedWidth, height: canvas.guide.headerHeight)
+                    let width = canvas.guide.pinnedWidth
+                    return CGRect(x: isMirrored ? bounds.width - width : 0, y: 0, width: width, height: canvas.guide.headerHeight)
                 }
                 nowElement.activate = { [weak self] in self?.returnToNow() }
                 all.append(nowElement)

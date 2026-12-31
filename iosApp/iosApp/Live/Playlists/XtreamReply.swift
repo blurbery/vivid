@@ -5,6 +5,9 @@ struct XtreamAccount: Hashable, Sendable {
     /// False once it has run out or been turned off.
     var isActive = true
     var expires: Date?
+    /// The reply has no end date, or one that can't be read, which isn't the
+    /// same as saying the account never ends.
+    var isEndUnknown = false
     var maxConnections: Int?
     /// "ts", "m3u8" and others, in no useful order.
     var formats: [String] = []
@@ -52,6 +55,7 @@ enum XtreamReply {
         guard auth != nil || status != nil else { throw XtreamClient.Failure.wrongLogin }
         var account = XtreamAccount()
         account.expires = info.expires.int.flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
+        account.isEndUnknown = info.isEndUnknown
         account.maxConnections = info.maxConnections.int.flatMap { $0 > 0 ? $0 : nil }
         account.formats = info.formats.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }
         // The service's own word comes before the date, as this device's
@@ -106,6 +110,7 @@ enum XtreamReply {
             let auth: Loose
             let status: Loose
             let expires: Loose
+            let isEndUnknown: Bool
             let maxConnections: Loose
             let formats: [Loose]
 
@@ -114,6 +119,10 @@ enum XtreamReply {
                 auth = values.loose("auth")
                 status = values.loose("status")
                 expires = values.loose("exp_date")
+                // Nothing, 0 and these words are how services say never.
+                let end = expires.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+                isEndUnknown = !values.contains("exp_date")
+                    || (expires.int == nil && !["", "null", "none", "false", "never", "unlimited"].contains(end))
                 maxConnections = values.loose("max_connections")
                 formats = (try? values.decode(LooseList<Loose>.self, forKey: "allowed_output_formats"))?.elements ?? []
             }

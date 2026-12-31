@@ -62,6 +62,8 @@ struct LivePlaylistSummary: Hashable, Sendable {
     var expires: Date?
     /// How many streams the account may have open at once.
     var maxConnections: Int?
+    /// There's no telling when it ends, as opposed to it never ending.
+    var isEndUnknown = false
 }
 
 enum LivePlaylistError: Error, Equatable, Sendable {

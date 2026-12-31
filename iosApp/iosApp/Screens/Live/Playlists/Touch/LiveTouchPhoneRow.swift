@@ -545,14 +545,14 @@ final class LiveTouchPhoneRow: UIView {
             }
             var parts: [String] = []
             if let programme = content.on {
-                let title = guide?.titleText(programme, in: item) ?? programme.title.title
+                let title = guide?.spokenTitle(programme, in: item) ?? programme.title.title
                 parts.append(chosenText.map { LiveTouchText.at($0, title) } ?? title)
                 if programme.isTonightsFilm { parts.append(LivePhoneText.tonightsFilm) }
             } else if !message.isEmpty {
                 parts.append(message)
             }
             if let programme = content.next {
-                let title = guide?.titleText(programme, in: item) ?? programme.title.title
+                let title = guide?.spokenTitle(programme, in: item) ?? programme.title.title
                 parts.append(LiveTouchText.next(LivePhoneText.time(programme.start), title))
             }
             return parts.isEmpty ? nil : parts.joined(separator: ", ")

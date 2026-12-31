@@ -223,6 +223,18 @@ final class LivePlaylistReadingTests: XCTestCase {
         // Never runs out, no limit given, formats as an object.
         let loose = try account(#"{"user_info":{"auth":1,"exp_date":null,"max_connections":0,"allowed_output_formats":{"1":"ts","0":"m3u8"}},"server_info":[]}"#)
         XCTAssertEqual(loose, XtreamAccount(formats: ["m3u8", "ts"]))
+        // No date at all, or one that can't be read, isn't a promise that it
+        // never ends.
+        for never in ["null", "0", "\"\"", "\"0\"", "false", "\" Unlimited \"", "\"null\""] {
+            let account = try account(#"{"user_info":{"auth":1,"exp_date":\#(never)}}"#)
+            XCTAssertNil(account.expires, never)
+            XCTAssertFalse(account.isEndUnknown, never)
+        }
+        for unknown in [#"{"user_info":{"auth":1}}"#, #"{"user_info":{"auth":1,"exp_date":"1 March 2027"}}"#] {
+            let account = try account(unknown)
+            XCTAssertNil(account.expires, unknown)
+            XCTAssertTrue(account.isEndUnknown, unknown)
+        }
         // Padded, either would be lost as a way to play.
         let padded = try account(#"{"user_info":{"auth":1,"allowed_output_formats":["ts"," M3U8\n","  ",""]}}"#)
         XCTAssertEqual(padded.formats, ["ts", "m3u8"])

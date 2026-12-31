@@ -387,6 +387,22 @@ final class LivePhoneGuideTests: XCTestCase {
         XCTAssertFalse(guide.view.accessibilityActions(for: row).contains { $0.name == action.name })
     }
 
+    /// Rows of several series show only the series. VoiceOver says which
+    /// episode it is too, or one after another would sound the same.
+    @MainActor
+    func testVoiceOverSaysWhichEpisodeOfASeriesIsOn() {
+        let guide = Guide(at: now)
+        let item = LivePlaylistGuideItem(id: "studio.a", name: "Studio", kind: .own)
+        let series = LiveTitle(id: "s", kind: .series, title: "Fleabag")
+        let episode = LiveEpisode(id: "e", seriesID: "s", season: 1, number: 3, title: "Bliss")
+        let programme = LiveProgramme(channelID: "studio.a", start: now, end: now.addingTimeInterval(1800), title: series, episode: episode)
+        XCTAssertEqual(guide.view.titleText(programme, in: item), "Fleabag")
+        XCTAssertEqual(guide.view.spokenTitle(programme, in: item), "Fleabag, \(LivePhoneText.detail(programme))")
+        let film = LiveProgramme(channelID: "studio.a", start: now, end: now.addingTimeInterval(1800),
+                                 title: LiveTitle(id: "f", kind: .movie, title: "Heat"), episode: nil)
+        XCTAssertEqual(guide.view.spokenTitle(film, in: item), "Heat")
+    }
+
     /// A playlist's rows have no Add Channel.
     @MainActor
     func testOnlyVividsOwnChannelsOfferAddChannel() throws {
