@@ -31,6 +31,19 @@ final class LiveTouchPlaylistsTests: XCTestCase {
 
     // MARK: With no playlist
 
+    private struct PlaylistSaved: Error, CustomStringConvertible {
+        let description = "A playlist is saved on this device. This test is for a viewer with none, and stops before it could reach the playlist's service."
+    }
+
+    /// A test that puts the real Live page or its sidebar on screen works
+    /// from the playlists saved on the device, and the page asks their
+    /// service as it appears. With one saved the test fails here, before it
+    /// makes anything: no test may ever reach a real service. Looking only
+    /// reads what's saved.
+    private func stopIfAPlaylistIsSaved() throws {
+        guard LivePlaylistStore.shared.playlists.isEmpty else { throw PlaylistSaved() }
+    }
+
     /// The Live page as it was before playlists: `LivePage`'s body without
     /// the two wrappers.
     private struct TodaysLivePage: View {
@@ -64,7 +77,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
     }
 
     func testWithNoPlaylistThePageIsTodaysViewForViewAndGestureForGesture() async throws {
-        XCTAssertTrue(LivePlaylistStore.shared.playlists.isEmpty, "This test is for a viewer with no playlist")
+        try stopIfAPlaylistIsSaved()
         for size in [CGSize(width: 402, height: 874), CGSize(width: 1000, height: 800), CGSize(width: 669, height: 951)] {
             let new = try await window(size, root: UIHostingController(rootView: LivePage().environment(AppRouter())))
             let old = try await window(size, root: UIHostingController(rootView: TodaysLivePage().environment(AppRouter())))
@@ -81,7 +94,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
     }
 
     func testWithNoPlaylistNothingOfTheSidebarExists() async throws {
-        XCTAssertTrue(LivePlaylistStore.shared.playlists.isEmpty, "This test is for a viewer with no playlist")
+        try stopIfAPlaylistIsSaved()
         let page = try await window(CGSize(width: 402, height: 874), root: UIHostingController(rootView: LivePage().environment(AppRouter())))
         try await Task.sleep(for: .milliseconds(300))
         // The page never said where its guide is, so the shell draws nothing.
@@ -97,7 +110,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
     }
 
     func testWithNoPlaylistAChannelsMenuIsExactlyAsItWas() async throws {
-        XCTAssertTrue(LivePlaylistStore.shared.playlists.isEmpty, "This test is for a viewer with no playlist")
+        try stopIfAPlaylistIsSaved()
         let channel = LiveChannel(source: .series(id: "one"), sourceName: "Blockbusters", seed: 1, anchor: .now)
         XCTAssertNil(LiveFavouriteMark.menu(for: channel))
         let menu = LiveChannelMenu.uiMenu(for: channel, onEdit: {})
@@ -265,6 +278,9 @@ final class LiveTouchPlaylistsTests: XCTestCase {
     }
 
     func testClosedTheSidebarTakesOnlyTouchesAtTheEdgeAndOpenAllOfThem() async throws {
+        // The sidebar is the app's own, and opening it reads every saved
+        // playlist's categories.
+        try stopIfAPlaylistIsSaved()
         let stage = LiveTouchSidebarStage.shared
         let controller = LiveTouchSidebarController(page: .init(leading: 0, guideTop: 300, rowsTop: 350, isWide: false))
         _ = try await window(CGSize(width: 402, height: 874), root: controller)
@@ -301,6 +317,25 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         (0..<count).map { LiveBroadcast(playlistID: "p", streamID: $0, name: "Channel \($0)", groupID: nil, logoURL: nil) }
     }
 
+    /// A guide's surroundings with nothing left to the app's own stores,
+    /// where a playlist saved on the device would be: no rows are told to
+    /// anything, and a channel is one nothing has been heard of. Each test
+    /// fills in what it's about.
+    private func standIn() -> LiveTouchPhoneGuideView.Source {
+        LiveTouchPhoneGuideView.forgetGuides()
+        var source = LiveTouchPhoneGuideView.Source()
+        source.clock = { [now] in now }
+        source.scope = { "test" }
+        source.list = { _ in .empty }
+        source.read = { _, _, _ in ([], "", 1) }
+        source.showing = { _, _ in }
+        source.revision = { _ in 1 }
+        source.isKnown = { _ in false }
+        source.event = { _ in nil }
+        source.isReading = { false }
+        return source
+    }
+
     private func programme(_ id: String, _ from: Int, _ to: Int, _ title: String, isFiller: Bool = false) -> LiveProgramme {
         LiveProgramme(channelID: id, start: now.addingTimeInterval(Double(from) * 60), end: now.addingTimeInterval(Double(to) * 60),
                       title: LiveTitle(id: id + title, kind: .movie, title: title), episode: nil, isFiller: isFiller)
@@ -310,7 +345,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         let channels = broadcasts(50_000)
         var shown: [([String], Bool)] = []
         var reads = 0
-        var source = LiveTouchPhoneGuideView.Source()
+        var source = standIn()
         source.clock = { [now] in now }
         source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
         source.read = { [self] item, _, _ in
@@ -369,7 +404,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
     }
 
     private func phoneGuide(_ channels: @escaping () -> [LiveBroadcast], place: LiveTouchGuidePlace) async throws -> LiveTouchPhoneGuideView {
-        var source = LiveTouchPhoneGuideView.Source()
+        var source = standIn()
         source.clock = { [now] in now }
         source.list = { _ in LivePlaylistGuideList(broadcasts: channels()) }
         source.read = { [self] item, _, _ in ([programme(item.id, -10, 50, "On Now")], "No Guide", 1) }
@@ -384,10 +419,39 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         return guide
     }
 
-    private func phoneInput(_ key: String) -> LiveTouchPhoneGuideInput {
+    private func phoneInput(_ key: String, section: LiveSection = .playlist(id: "p")) -> LiveTouchPhoneGuideInput {
         let page = LivePhoneGuideMetrics(width: 402, leading: 0, timeStart: 190, isShort: false, typeSize: .large, isRightToLeft: false)
-        return LiveTouchPhoneGuideInput(section: .playlist(id: "p"), listKey: key, playing: nil, metrics: LiveTouchPhoneMetrics(page: page),
+        return LiveTouchPhoneGuideInput(section: section, listKey: key, playing: nil, metrics: LiveTouchPhoneMetrics(page: page),
                                         bottomRoom: 104, isActive: true)
+    }
+
+    @MainActor
+    private final class Saved {
+        var data: Data?
+        var passwords: [String: String] = [:]
+    }
+
+    /// A store of the test's own with one playlist of `count` channels, over
+    /// a stand-in for the service. Its guide is never fetched from anywhere.
+    private func storeWithAPlaylist(of count: Int) async throws -> (store: LivePlaylistStore, section: LiveSection) {
+        let service = StandInXtream()
+        service.channels = (1...count).map { ["stream_id": $0, "name": "Channel \($0)", "category_id": "2"] }
+        let saved = Saved()
+        let store = LivePlaylistStore(environment: LivePlaylistEnvironment(
+            scope: { LiveScope(server: "server-a", profile: "one") }, client: service.client, disk: LivePlaylistDiskCache(folder: nil),
+            load: { _ in saved.data }, save: { data, _ in saved.data = data }, password: { saved.passwords[$0] },
+            savePassword: { password, id in
+                saved.passwords[id] = password
+                return true
+            },
+            removePassword: { saved.passwords[$0] = nil },
+            guides: XMLTVDownloader(open: { _ in throw URLError(.cannotConnectToHost) }), guidePatience: .milliseconds(30)
+        ))
+        let playlist = try await store.add(LivePlaylistForm(address: "http://tv.example:8080", username: "harbour", password: "tide-4417"))
+        let section = LiveSection.playlist(id: playlist.id)
+        store.choose(section)
+        try await wait("the playlist's channels") { store.broadcasts(in: section).count == count }
+        return (store, section)
     }
 
     func testARefreshDoesNotMoveTheGuideOrLoseTheRow() async throws {
@@ -419,24 +483,46 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         XCTAssertEqual(moved.frame.minY - scroller.contentOffset.y, onScreen)
     }
 
+    /// Unfolding iPhone Duo swaps the phone's guide for the wide one, and
+    /// folding it swaps them back. Their rows are different heights, and each
+    /// opens with the same channel at its top, as far scrolled past.
     func testAFoldOpensTheNextLayoutsGuideAtTheSameRow() async throws {
-        let channels = broadcasts(2_000)
+        let (store, section) = try await storeWithAPlaylist(of: 600)
+        let channels = store.broadcasts(in: section)
         let place = LiveTouchGuidePlace()
-        let first = try await phoneGuide({ channels }, place: place)
-        first.apply(phoneInput("1"))
-        first.layoutIfNeeded()
-        first.channelScroller.contentOffset = CGPoint(x: 0, y: 300 * 78 + 31)
-        first.scrollViewDidScroll(first.channelScroller)
-        first.scrollViewDidEndDecelerating(first.channelScroller)
-        first.removeFromSuperview()
+        let input = phoneInput("1", section: section)
+        let closed = try await phoneGuide({ channels }, place: place)
+        closed.apply(input)
+        closed.layoutIfNeeded()
+        closed.channelScroller.contentOffset = CGPoint(x: 0, y: 300 * 78 + 31)
+        closed.scrollViewDidScroll(closed.channelScroller)
+        closed.scrollViewDidEndDecelerating(closed.channelScroller)
+        closed.removeFromSuperview()
 
-        // Another layout, with a guide of its own, for the same section.
-        let second = try await phoneGuide({ channels }, place: place)
-        second.apply(phoneInput("1"))
-        second.layoutIfNeeded()
-        XCTAssertEqual(second.channelScroller.contentOffset.y, 300 * 78 + 31, accuracy: 0.5)
-        XCTAssertNotNil(second.rows[300])
-        XCTAssertNil(second.rows[0])
+        // Unfolded. The page shows the section before the guide has a size,
+        // as it does on screen.
+        let metrics = LiveTouchWideMetrics.playlist(pageWidth: 932)
+        let open = LiveTouchWideGuideView(metrics: metrics, place: place, store: store)
+        open.show(section, arrival: LiveTouchArrival(), from: LiveNowLineMove.Place(metrics))
+        let host = UIViewController()
+        host.view.addSubview(open)
+        open.frame = CGRect(x: 0, y: 0, width: 932, height: 560)
+        _ = try await window(CGSize(width: 932, height: 874), root: host)
+        open.layoutIfNeeded()
+        let height = open.canvas.guide.rowHeight
+        XCTAssertGreaterThan(height, 0)
+        XCTAssertEqual(open.feed.list.count, 600)
+        XCTAssertEqual(open.scrollView.contentOffset.y, (300 + 31.0 / 78) * height, accuracy: 1)
+
+        // Folded again from somewhere else: the phone's guide opens there.
+        open.scrollView.contentOffset = CGPoint(x: 0, y: 120.25 * height)
+        open.removeFromSuperview()
+        let folded = try await phoneGuide({ channels }, place: place)
+        folded.apply(input)
+        folded.layoutIfNeeded()
+        XCTAssertEqual(folded.channelScroller.contentOffset.y, 120.25 * 78, accuracy: 1)
+        XCTAssertNotNil(folded.rows[120])
+        XCTAssertNil(folded.rows[0])
     }
 
     // MARK: Now and next
@@ -565,7 +651,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         let channels = broadcasts(200)
         var time = now
         var reads = 0
-        var source = LiveTouchPhoneGuideView.Source()
+        var source = standIn()
         source.clock = { time }
         // The half hours are counted in a zone of the test's own, so the
         // slots are the same wherever it runs.
@@ -653,7 +739,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
     func testASectionWithNoGuideHasNoTimeBar() async throws {
         LiveTouchPhoneGuideView.forgetGuides()
         let channels = broadcasts(20)
-        var source = LiveTouchPhoneGuideView.Source()
+        var source = standIn()
         source.clock = { [now] in now }
         source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
         source.read = { _, _, _ in ([], "", 1) }
@@ -729,7 +815,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
     func testEventChannelsCountAsHavingNoGuide() async throws {
         LiveTouchPhoneGuideView.forgetGuides()
         let channels = (0..<6).map { LiveBroadcast(playlistID: "p", streamID: $0, name: "Kayo AU 0\($0): Match \($0)", groupID: nil, logoURL: nil) }
-        var source = LiveTouchPhoneGuideView.Source()
+        var source = standIn()
         source.clock = { [now] in now }
         source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
         // A filler guide, as event channels often have.
@@ -768,7 +854,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
     func testScrollingPastTheEndOfAShortListIsSafe() async throws {
         LiveTouchPhoneGuideView.forgetGuides()
         let channels = broadcasts(2)
-        var source = LiveTouchPhoneGuideView.Source()
+        var source = standIn()
         source.clock = { [now] in now }
         source.scope = { "test" }
         source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
@@ -838,7 +924,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         LiveTouchPhoneGuideView.forgetGuides()
         let channels = broadcasts(60)
         var time = now
-        var source = LiveTouchPhoneGuideView.Source()
+        var source = standIn()
         source.clock = { time }
         source.scope = { "test" }
         source.calendar = utc
@@ -892,7 +978,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         LiveTouchPhoneGuideView.forgetGuides()
         let channels = broadcasts(6)
         var hasGuide = true
-        var source = LiveTouchPhoneGuideView.Source()
+        var source = standIn()
         source.clock = { [now] in now }
         source.scope = { "test" }
         source.calendar = utc
@@ -936,7 +1022,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         LiveTouchPhoneGuideView.forgetGuides()
         let channels = broadcasts(6)
         var told: [([String], Bool)] = []
-        var source = LiveTouchPhoneGuideView.Source()
+        var source = standIn()
         source.clock = { [now] in now }
         source.scope = { "test" }
         source.list = { section in
@@ -970,6 +1056,56 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         guide.scrollViewDidEndDecelerating(guide.channelScroller)
         XCTAssertEqual(told.count, count)
         LiveTouchPhoneGuideView.forgetGuides()
+    }
+
+    /// What the row of one of Vivid's own channels is read from, standing in
+    /// for the app's timetables and player. It changes without the channel's
+    /// revision moving.
+    @MainActor
+    @Observable
+    fileprivate final class OwnListing {
+        var programmes: [LiveProgramme] = []
+        var words = ""
+    }
+
+    /// One of Vivid's own channels in Favourites, whose list's key says
+    /// nothing of what's on it. Start Over, a title started from later on and
+    /// a timetable that can't be read all leave the channel's revision where
+    /// it was, and its row follows each of them all the same.
+    func testOneOfVividsOwnInFavouritesFollowsWhatPlaysAndWhatItHasLoaded() async throws {
+        let listing = OwnListing()
+        let listed = programme("studio.a", -10, 50, "Listed")
+        listing.programmes = [listed, programme("studio.a", 50, 110, "After")]
+        var source = standIn()
+        source.list = { _ in LivePlaylistGuideList(items: [LivePlaylistGuideItem(id: "studio.a", name: "Own", kind: .own)]) }
+        source.read = { _, _, _ in (listing.programmes, listing.words, 1) }
+        source.isKnown = { _ in true }
+        let guide = LiveTouchPhoneGuideView(model: LiveTouchPhoneGuideModel(), source: source)
+        let host = UIViewController()
+        host.view.addSubview(guide)
+        guide.frame = CGRect(x: 0, y: 0, width: 402, height: 560)
+        _ = try await window(CGSize(width: 402, height: 874), root: host)
+        guide.apply(phoneInput("1", section: .favourites))
+        guide.layoutIfNeeded()
+        let row = try XCTUnwrap(guide.rows[0])
+        XCTAssertEqual(row.content.on, listed)
+
+        // Start Over: the same title, at the times it's really on.
+        let restarted = listed.airing(from: now.addingTimeInterval(-60), to: now.addingTimeInterval(59 * 60))
+        listing.programmes = [restarted, programme("studio.a", 59, 119, "After")]
+        try await wait("the row to follow Start Over") { row.content.on == restarted }
+        XCTAssertEqual(row.content.next?.start, now.addingTimeInterval(59 * 60))
+
+        // A title started from later on plays in its place.
+        let picked = programme("studio.a", -5, 90, "Picked")
+        listing.programmes = [picked]
+        try await wait("the row to say what plays") { row.content.on == picked }
+
+        // And then its timetable can't be read.
+        listing.programmes = []
+        listing.words = "Couldn't Load"
+        try await wait("the row to say why it has nothing") { row.content.on == nil && row.accessibilityValue == "Couldn't Load" }
+        XCTAssertTrue(guide.rows[0] === row)
     }
 
     /// Sync can bring a favourite's name and logo after the channel itself,
@@ -1091,8 +1227,8 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         XCTAssertNotEqual(LiveQuickRefresh.failedWords(.channels(.wrongLogin)), LiveQuickRefresh.failedWords(.channels(.unreachable)))
     }
 
-    func testWithNoPlaylistVoiceOversActionsAreExactlyAsTheyWere() {
-        XCTAssertTrue(LivePlaylistStore.shared.playlists.isEmpty, "This test is for a viewer with no playlist")
+    func testWithNoPlaylistVoiceOversActionsAreExactlyAsTheyWere() throws {
+        try stopIfAPlaylistIsSaved()
         let channel = LiveChannel(source: .series(id: "one"), sourceName: "Blockbusters", seed: 1, anchor: .now)
         let actions = LiveChannelMenu.sections(for: channel).joined().map { UIAccessibilityCustomAction(name: $0.title) { _ in true } }
         let after = LiveFavouriteMark.adding(to: actions, for: channel)

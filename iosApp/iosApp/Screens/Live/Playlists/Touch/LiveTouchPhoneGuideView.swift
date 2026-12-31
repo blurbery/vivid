@@ -109,8 +109,10 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     /// Everything outside the view. Tests bring their own.
     struct Source {
         var clock: () -> Date = { .now }
-        /// The calendar the half hours are counted in.
-        var calendar: Calendar = .current
+        /// The calendar the half hours are counted in and the bar's times
+        /// are written by. It follows the device, so a change of time zone
+        /// while Live is open reaches the bar as it reaches the rows.
+        var calendar: Calendar = .autoupdatingCurrent
         /// Whose guides these are: the server and the profile.
         var scope: @MainActor () -> String = { LiveScope.current.map { "\($0.server)|\($0.profile)" } ?? "" }
         var list: @MainActor (LiveSection) -> LivePlaylistGuideList = LiveTouchPhoneGuideView.list
@@ -167,6 +169,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         swipe.delegate = self
         addGestureRecognizer(swipe)
         list.panGestureRecognizer.require(toFail: swipe)
+        addRow.activate = { [weak self] in self?.pressAdd() ?? false }
         logos.onArrival = { [weak self] address in self?.logoArrived(address) }
         edgeScroll.step = { [weak self] seconds in self?.scrollUnderLift(for: seconds) }
         let centre = NotificationCenter.default
@@ -665,17 +668,28 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     }
 
     /// Reads a row again when its guide arrives or changes.
+    ///
+    /// One of Vivid's own is watched for everything its row is read from:
+    /// what it has loaded, its titles and their artwork, and what's really
+    /// playing on it. A status, a logo found later and the playing title's
+    /// real times change what the row says without moving its revision, in
+    /// My Channels and in Favourites alike. Nothing watched the row while
+    /// it stood beside the screen or the list moved, so it's read once more
+    /// as the watching starts.
     private func watch(_ shown: [LivePlaylistGuideItem]) {
         let ids = Set(shown.map(\.id))
         let new = shown.filter { !watched.contains($0.id) }
         watched = ids
+        let time = chosen ?? now
         for item in new {
-            let revision = source.revision, isKnown = source.isKnown
+            let revision = source.revision, isKnown = source.isKnown, listing = source.read
             withObservationTracking {
                 _ = (revision(item), isKnown(item))
+                if item.kind == .own { _ = listing(item, time, time.addingTimeInterval(Self.window)) }
             } onChange: { [weak self] in
                 Task { @MainActor in self?.rowChanged(item.id) }
             }
+            if item.kind == .own, let row = rows.values.first(where: { $0.item.id == item.id }) { read(row, animated: true) }
         }
     }
 
@@ -851,6 +865,8 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             guard let self else { return }
             self.dropLifted()
             self.startAgain(at: self.source.clock())
+            // The same half hours are written another way now.
+            self.publish()
         }
     }
 
@@ -1017,9 +1033,18 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         let point = gesture.location(in: list)
         if let row = row(at: point) {
             press(row)
-        } else if !addRow.isHidden, addRow.frame.contains(point) {
-            onOwn(.add)
+        } else if addRow.frame.contains(point) {
+            pressAdd()
         }
+    }
+
+    /// Add Channel, from a tap or from VoiceOver. False when it isn't there
+    /// to be pressed.
+    @discardableResult
+    private func pressAdd() -> Bool {
+        guard let input, !input.isEditing, !addRow.isHidden else { return false }
+        onOwn(.add)
+        return true
     }
 
     /// A playlist's channel plays as it is now, whatever time is chosen. One
@@ -1416,11 +1441,12 @@ struct LiveTouchPhoneGuide: View {
         switch section {
         case .library:
             // Everything a row of Vivid's own says: which channels, in what
-            // order, what each has loaded and what's really playing.
+            // order and by what name, which another device can change, what
+            // each has loaded and what's really playing.
             let library = LiveStore.shared
             let airing = LivePlayback.shared.airing
-            return library.channels.map { "\($0.id).\($0.seed).\(library.status($0.id)).\(library.revision($0.id))" }.joined(separator: "|")
-                + "|\(airing?.id ?? "")"
+            return library.channels.map { "\($0.id).\($0.seed).\(library.status($0.id)).\(library.revision($0.id))\u{1F}\($0.name)" }
+                .joined(separator: "|") + "|\(airing?.id ?? "")"
         case .favourites:
             return favouritesKey(store.favourites)
         case .playlist(let id), .group(let id, _):

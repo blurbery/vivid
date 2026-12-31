@@ -102,8 +102,9 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
     private let focusColumn = UIView()
     private var focusTargets: [Int: LiveTouchFocusTarget] = [:]
 
-    init(metrics: LivePlaylistGuideMetrics, place: LiveTouchGuidePlace? = nil) {
-        feed = LivePlaylistGuideFeed(metrics: metrics)
+    /// `store` is the app's own unless a test brings one.
+    init(metrics: LivePlaylistGuideMetrics, place: LiveTouchGuidePlace? = nil, store: LivePlaylistStore? = nil) {
+        feed = LivePlaylistGuideFeed(metrics: metrics, store: store)
         self.place = place ?? LiveTouchGuidePlace()
         super.init(frame: .zero)
         edgeScroll.step = { [weak self] seconds in self?.scrollUnderLift(for: seconds) }
@@ -622,7 +623,14 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
                 element.value = { [weak self] in self?.spokenValue(index) }
                 element.activate = { [weak self] in
                     guard let self, !isEditing else { return }
-                    LiveTouchChannels.press(item)
+                    // One of Vivid's own with a later title in view opens
+                    // that title, as a tap on it does. A playlist's channel
+                    // is only ever live.
+                    if item.kind == .own, let later = spokenProgramme(index), later.start > canvas.now {
+                        onRequest?(.programme(later))
+                    } else {
+                        LiveTouchChannels.press(item)
+                    }
                 }
                 element.actions = { [weak self] in self?.spokenActions(item) ?? [] }
                 kept[index] = element
@@ -634,16 +642,36 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
         set {}
     }
 
+    /// The moment at the head of the evening while the guide is scrolled
+    /// on, or nil at now. VoiceOver's scroll sideways says this time, so each
+    /// channel says what's on then, as the guide of Vivid's own channels
+    /// does.
+    private var spokenMoment: Date? {
+        let guide = canvas.guide
+        guard position.x > 2, guide.pointsPerMinute > 0 else { return nil }
+        return canvas.now.addingTimeInterval(Double(position.x / guide.pointsPerMinute) * 60)
+    }
+
+    /// What VoiceOver says is on a channel: at now, or at the moment the
+    /// guide is scrolled to.
+    private func spokenProgramme(_ index: Int) -> LiveProgramme? {
+        canvas.data(at: index)?.current(at: spokenMoment ?? canvas.now)
+    }
+
     private func spokenValue(_ index: Int) -> String? {
         guard let row = canvas.data(at: index) else { return nil }
         let now = canvas.now
-        guard let programme = row.current(at: now) else {
+        guard let programme = row.current(at: spokenMoment ?? now) else {
             // The event in its name, and its time as the playlist wrote it.
             guard let event = row.event, let title = event.title else { return row.words }
             return [title, event.when].compactMap { $0 }.formatted(.list(type: .and, width: .narrow))
         }
-        let left = LiveGuideText.left(minutes: LiveGuideText.minutesLeft(programme, at: now))
-        return [LiveGuideText.title(programme), left].formatted(.list(type: .and, width: .narrow))
+        // One that isn't on yet says when it starts, and its day when
+        // that's another.
+        let when = programme.start > now
+            ? [LiveGuideText.dayIfAnother(programme.start, than: now), LiveGuideText.time(programme.start)].compactMap { $0 }.joined(separator: " ")
+            : LiveGuideText.left(minutes: LiveGuideText.minutesLeft(programme, at: now))
+        return [LiveGuideText.title(programme), when].formatted(.list(type: .and, width: .narrow))
     }
 
     private func spokenActions(_ item: LivePlaylistGuideItem) -> [UIAccessibilityCustomAction] {
