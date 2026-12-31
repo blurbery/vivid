@@ -1241,6 +1241,14 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
 
     // MARK: The channel's menu
 
+    /// The title a row of Vivid's own says is next. Its menu opens that
+    /// title's sheet, as the bar only has the half hours and one that starts
+    /// and ends between two of them can't be reached from there.
+    private func upNext(on row: LiveTouchPhoneRow) -> LiveProgramme? {
+        guard row.item.kind == .own, let next = row.content.next, next.start > source.clock() else { return nil }
+        return next
+    }
+
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
         guard let input, !input.isEditing, let row = row(at: location), row.item.kind != .heading else { return nil }
         let item = row.item, section = input.section
@@ -1256,13 +1264,15 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
                 DispatchQueue.main.async { [weak self] in self?.onOwn(.programme(programme)) }
                 return nil
             }
-            guard section == .library else {
-                return UIContextMenuConfiguration(identifier: NSNumber(value: row.index), previewProvider: nil) { [weak self] _ in
-                    LiveTouchChannels.menu(for: item, in: section) { self?.editOrderAfterMenu = true }
-                }
-            }
+            let next = upNext(on: row)
             return UIContextMenuConfiguration(identifier: NSNumber(value: row.index), previewProvider: nil) { [weak self] _ in
-                LiveChannelMenu.uiMenu(for: channel, onEdit: { self?.onOwn(.edit(channel)) })
+                let menu = section == .library ? LiveChannelMenu.uiMenu(for: channel, onEdit: { self?.onOwn(.edit(channel)) })
+                    : LiveTouchChannels.menu(for: item, in: section) { self?.editOrderAfterMenu = true }
+                guard let self, let next else { return menu }
+                let open = UIAction(title: titleText(next, in: item), subtitle: timeText(next.start), image: UIImage(systemName: "clock")) { [weak self] _ in
+                    self?.onOwn(.programme(next))
+                }
+                return UIMenu(children: [UIMenu(options: .displayInline, children: [open])] + menu.children)
             }
         }
         return UIContextMenuConfiguration(identifier: NSNumber(value: row.index), previewProvider: nil) { [weak self] _ in
@@ -1327,6 +1337,13 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         if input.isEditing {
             return LiveTouchChannels.moveActions(for: row.item.id) { [weak self] in self?.relist(animated: false) }
         }
+        // The menu's first row: the title that's next, which opens its sheet.
+        let next = upNext(on: row).map { next in
+            UIAccessibilityCustomAction(name: LiveTouchText.next(timeText(next.start), titleText(next, in: row.item))) { [weak self] _ in
+                self?.onOwn(.programme(next))
+                return true
+            }
+        }
         if input.section == .library, let channel = LiveStore.shared.channel(row.item.id) {
             // The channel's menu, as VoiceOver actions.
             let actions = LiveChannelMenu.sections(for: channel).joined().map { action in
@@ -1336,9 +1353,9 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
                 }
             }
             // Add to Favourites, only once there's a playlist.
-            return LiveFavouriteMark.adding(to: actions, for: channel)
+            return (next.map { [$0] } ?? []) + LiveFavouriteMark.adding(to: actions, for: channel)
         }
-        return LiveTouchChannels.actions(for: row.item, in: input.section) { [weak self] in self?.onRequest(.editOrder) }
+        return (next.map { [$0] } ?? []) + LiveTouchChannels.actions(for: row.item, in: input.section) { [weak self] in self?.onRequest(.editOrder) }
     }
 
     // MARK: The line-up's landing

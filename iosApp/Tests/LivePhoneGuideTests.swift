@@ -368,6 +368,25 @@ final class LivePhoneGuideTests: XCTestCase {
         XCTAssertEqual(guide.view.chosen, guide.model.slots.first?.date)
     }
 
+    /// A title between two half hours can't be reached from the time bar, so
+    /// a row's own menu opens the one it says is next, for VoiceOver as well.
+    @MainActor
+    func testARowOpensTheTitleItSaysIsNext() throws {
+        let guide = Guide(at: now)
+        let row = try XCTUnwrap(guide.view.channelScroller.subviews.compactMap { $0 as? LiveTouchPhoneRow }.first { $0.item.id == "studio.a" })
+        let next = try XCTUnwrap(row.content.next)
+        XCTAssertGreaterThan(next.start, now)
+        var opened: [LiveProgramme] = []
+        guide.view.onOwn = { if case .programme(let programme) = $0 { opened.append(programme) } }
+        let action = try XCTUnwrap(guide.view.accessibilityActions(for: row).first)
+        XCTAssertTrue(action.name.contains(guide.view.titleText(next, in: row.item)), action.name)
+        XCTAssertEqual(action.actionHandler?(action), true)
+        XCTAssertEqual(opened.map(\.id), [next.id])
+        // It has begun since, so it's no longer one to open early.
+        guide.time = next.start
+        XCTAssertFalse(guide.view.accessibilityActions(for: row).contains { $0.name == action.name })
+    }
+
     /// A playlist's rows have no Add Channel.
     @MainActor
     func testOnlyVividsOwnChannelsOfferAddChannel() throws {

@@ -739,7 +739,8 @@ There is no timeline here: each row says what's on and what's next, and a bar of
   With a later time chosen, a tap on one of the viewer's own channels, in My Channels or in Favourites, plays the title on then from its beginning.
   If that title is the one that's on now, the tap joins it where its timetable is, or opens it full screen once it's playing.
 - **Holds:** at Now, pressing and holding lifts the row into the channel's menu, the native one posters and episodes have.
-  It offers Start Over, Back to Live once the viewer is behind, Edit Channel, Shuffle Again except for a series in order, Move Up, Move Down and Remove.
+  First is the title that's next, with its time, which opens that title's sheet: one that starts and ends between two half hours can't be reached from the time bar.
+  Then it offers Start Over, Back to Live once the viewer is behind, Edit Channel, Shuffle Again except for a series in order, Move Up, Move Down and Remove.
   With a later time chosen, holding one of the viewer's own channels opens the sheet of the title on then, with Watch Now.
   If that title is the one that's on now, the hold opens the channel's menu.
   Rows glide to their new places when a channel moves, and a hold never also plays.
@@ -796,6 +797,8 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
 - **The preview:** a playlist's channel plays in the same preview through live TV's own player.
   A tap on the picture shows its quality pills for about four seconds, at the bottom corner opposite Full Screen: resolution, frame rate, sound, and the HDR type when there is one.
   The tap never enlarges it; Full Screen, or a second tap on the channel's row, does.
+- **Full screen on the iPhone Duo:** the controls run under the side strip as the picture does, so they're centred on it, and only the rows beside the camera keep clear, as over a film (see [iPhone Duo](#iphone-duo)).
+  With the Duo upright the channel's name has a row of its own under the buttons.
   When Vivid leaves the screen a playlist's channel in the preview carries on in Picture in Picture, where the system opens its window.
   Where it doesn't, the channel stops, and starts again when Vivid is back.
   One of the viewer's own channels does so only from full screen.
