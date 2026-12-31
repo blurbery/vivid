@@ -802,7 +802,8 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
 - **Favourites:** pressing and holding a playlist's channel offers Add to Favourites, or Remove from Favourites once it is one, and so does the menu of one of the viewer's own channels once there's a playlist.
   Favourites lists them together in the same rows, and its menu adds Sort By and Edit Order.
   In Edit Order each row shows its tile, its name and a grip; a row is picked up by its grip, the others make room, and holding it near the top or bottom scrolls the list.
-  The time bar is hidden until Done, and VoiceOver has Move Up and Move Down in its place.
+  On the closed Duo with its strip on the trailing side, the grips stand clear of the tab bar, in line with Done, so every row can be picked up (approved by blurbery, 31 December 2026).
+  The time bar is hidden until Done, and VoiceOver has Move Up and Move Down in its place; a swipe sideways changes no time there.
   Edit Order ends by itself when another device chooses another sort, as only Custom Order can be moved.
 - **Folding and resizing:** the page's width picks the layout, the picture carries on through the change, and the guide opens at the same channel.
 
