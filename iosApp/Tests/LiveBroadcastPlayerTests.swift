@@ -44,8 +44,13 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         private(set) var players: [LiveBroadcastPlayer] = []
         var paths = [".ts", ".m3u8"]
         var shows: [LiveProgramme] = []
-        var isListed = true
         private let shelf = Shelf()
+        var isListed: Bool {
+            get { shelf.isListed }
+            set { shelf.isListed = newValue }
+        }
+        /// The channels as a refresh left them, by ID.
+        var refreshed: [String: LiveBroadcast] = [:]
         var hasPlaylists: Bool {
             get { shelf.hasPlaylists }
             set { shelf.hasPlaylists = newValue }
@@ -82,6 +87,7 @@ final class LiveBroadcastPlayerTests: XCTestCase {
                     },
                     allowance: { [unowned self] _ in self.allowance },
                     programme: { [unowned self] channel, date in self.shows.first { $0.channelID == channel.id && $0.isOn(at: date) } },
+                    current: { [unowned self] in self.refreshed[$0.id] },
                     hasPlaylists: { [unowned self] in self.hasPlaylists },
                     isListed: { [unowned self] _ in self.isListed }
                 ),
@@ -231,6 +237,15 @@ final class LiveBroadcastPlayerTests: XCTestCase {
     func testAVideoStartingAnywhereStopsIt() async throws {
         let room = try await Room(self)
         try await watch(1, in: room)
+        room.router.presentPlayer(contentId: "film")
+        XCTAssertTrue(room.router.path.isEmpty, "the video is over the page, not a page of its own")
+        try await settle("stopped") { room.playback.phase == .idle }
+        try await settle("its stream has closed") { room.server.nowOpen == 0 }
+    }
+
+    func testAnotherPageStopsIt() async throws {
+        let room = try await Room(self)
+        try await watch(1, in: room)
         room.router.path.append(Route.settings)
         try await settle("stopped") { room.playback.phase == .idle }
         try await settle("its stream has closed") { room.server.nowOpen == 0 }
@@ -241,7 +256,9 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         try await watch(1, in: room)
         XCTAssertFalse(room.playback.hasLostItsPlaylist)
         room.isListed = false
-        XCTAssertTrue(room.playback.hasLostItsPlaylist)
+        try await settle("it stops") { room.playback.phase == .idle }
+        try await settle("its stream has closed") { room.server.nowOpen == 0 }
+        XCTAssertNil(room.playback.failure)
     }
 
     // MARK: One connection
@@ -500,13 +517,109 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertFalse(window.isEngaged)
     }
 
-    /// With Background Playback off, Vivid pauses a channel as it leaves the
-    /// screen, and that one plays again. A pause in the window is the viewer's.
-    func testOnlyVividsOwnPauseEndsOnComingBack() async throws {
+    private func setBackgroundPlayback(_ isOn: Bool) {
         let settings = PlayerSettings.shared
         let usual = settings.backgroundPlaybackEnabled
         addTeardownBlock { @MainActor in settings.setBackgroundPlaybackEnabled(usual) }
-        settings.setBackgroundPlaybackEnabled(false)
+        settings.setBackgroundPlaybackEnabled(isOn)
+    }
+
+    /// AVKit opens a window by itself as Vivid leaves the screen, and full
+    /// screen stays full screen under it.
+    func testClosingAWindowOverFullScreenGoesByBackgroundPlayback() async throws {
+        setBackgroundPlayback(false)
+        let room = try await Room(self)
+        try await watch(1, in: room)
+        try await open(room)
+        room.playback.leftApp()
+        room.playback.windowClosed(inBackground: true)
+        XCTAssertEqual(room.playback.phase, .fullScreen)
+        try await settle("nothing plays out of sight") { room.player.isPaused }
+        XCTAssertFalse(room.player.controller.shouldPlayWhenReady)
+        room.playback.returnedToApp()
+        try await settle("live again") { room.hasPicture && room.player.isPlaying }
+
+        // One the viewer paused in the window stays paused.
+        room.playback.leftApp()
+        room.player.pause()
+        room.playback.windowClosed(inBackground: true)
+        try await settle("paused") { room.player.isPaused }
+        let opened = room.server.opened.count
+        room.playback.returnedToApp()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(room.player.isPaused)
+        XCTAssertEqual(room.server.opened.count, opened)
+    }
+
+    func testClosingAWindowLeavesTheSoundWithBackgroundPlaybackOn() async throws {
+        setBackgroundPlayback(true)
+        let room = try await Room(self)
+        try await watch(1, in: room)
+        try await open(room)
+        room.playback.leftApp()
+        room.playback.windowClosed(inBackground: true)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(room.player.isPlaying)
+        XCTAssertTrue(room.player.controller.shouldPlayWhenReady)
+    }
+
+    func testAChannelStillOpeningWaitsForTheViewerToComeBack() async throws {
+        setBackgroundPlayback(false)
+        for path in [".m3u8", ".ts"] {
+            let room = try await Room(self)
+            room.paths = [path]
+            room.server.isSlow = true
+            room.playback.press(channel(1))
+            room.playback.expand()
+            room.playback.leftApp()
+            try await Task.sleep(for: .seconds(2.5))
+            XCTAssertFalse(room.player.isPlaying, path)
+            XCTAssertFalse(room.player.controller.shouldPlayWhenReady, path)
+            room.playback.returnedToApp()
+            try await settle("\(path) plays") { room.hasPicture && room.player.isPlaying }
+            room.playback.stop()
+            try await settle("closed") { room.server.nowOpen == 0 }
+        }
+    }
+
+    func testBackBeforeItHasOpenedItJustPlays() async throws {
+        setBackgroundPlayback(false)
+        let room = try await Room(self)
+        room.paths = [".m3u8"]
+        room.server.isSlow = true
+        room.playback.press(channel(1))
+        room.playback.expand()
+        room.playback.leftApp()
+        room.playback.returnedToApp()
+        try await settle("it plays") { room.hasPicture && room.player.isPlaying }
+        XCTAssertEqual(room.server.opened, ["1.m3u8"], "asked for once")
+    }
+
+    /// The call is over by the time Vivid is back, and still only Play ends
+    /// the pause.
+    func testACallWhileItOpensIsntUndoneByComingBack() async throws {
+        setBackgroundPlayback(false)
+        let room = try await Room(self)
+        room.paths = [".m3u8"]
+        room.server.isSlow = true
+        room.playback.press(channel(1))
+        room.playback.expand()
+        VividPlaybackHold.shared.audioSessionChanged(.interruptionBegan)
+        room.playback.leftApp()
+        try await Task.sleep(for: .seconds(1.5))
+        VividPlaybackHold.shared.audioSessionChanged(.interruptionEnded)
+        XCTAssertFalse(VividPlaybackHold.shared.isHeld)
+        room.playback.returnedToApp()
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertFalse(room.player.isPlaying)
+        room.player.play()
+        try await settle("Play ends it") { room.hasPicture && room.player.isPlaying }
+    }
+
+    /// With Background Playback off, Vivid pauses a channel as it leaves the
+    /// screen, and that one plays again. A pause in the window is the viewer's.
+    func testOnlyVividsOwnPauseEndsOnComingBack() async throws {
+        setBackgroundPlayback(false)
         let room = try await Room(self)
         try await watch(1, in: room)
         try await open(room)
@@ -613,6 +726,15 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertNil(room.playback.failure)
     }
 
+    /// One address is gone and the other's server has a moment's trouble. The
+    /// one that's gone, asked again, would have counted for both.
+    func testAnAddressThatIsGoneCountsOnce() async throws {
+        let room = try await Room(self)
+        room.server.refusals = [404, 503]
+        try await watch(1, in: room)
+        XCTAssertEqual(room.server.opened, ["1.ts", "1.m3u8", "1.m3u8"])
+    }
+
     // MARK: What the engine says went wrong
 
     private func refuse(_ room: Room, with status: Int) {
@@ -668,6 +790,20 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         room.playback.stop()
         XCTAssertNil(MPNowPlayingInfoCenter.default().nowPlayingInfo)
         XCTAssertFalse(MPRemoteCommandCenter.shared().pauseCommand.isEnabled)
+    }
+
+    /// An event channel goes by its event, and a refresh brings the next one.
+    func testARefreshGivesAChannelItsNewNameWithoutOpeningItAgain() async throws {
+        let room = try await Room(self)
+        try await watch(1, in: room)
+        XCTAssertEqual(LiveBroadcastCaption(room.player).title, "Harbour News")
+        room.refreshed[channel(1).id] = channel(1, "Harbour v Lantern")
+        try await settle("its new name", within: 8) { room.playback.channel?.name == "Harbour v Lantern" }
+        XCTAssertEqual(LiveBroadcastCaption(room.player).title, "Harbour v Lantern")
+        XCTAssertEqual(room.playback.programme?.title.title, "Harbour v Lantern")
+        XCTAssertEqual(MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String, "Harbour v Lantern")
+        XCTAssertTrue(room.player.isPlaying)
+        XCTAssertEqual(room.server.opened, ["1.ts"])
     }
 
     /// The clip has sound and subtitles in English and in French.
@@ -736,7 +872,7 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         let room = try await Room(self)
         try await watch(1, in: room)
         try await settle("all three") { room.player.format.words.count == 3 }
-        XCTAssertEqual(room.player.format.words, ["180p", "24 FPS", "Mono"])
+        XCTAssertEqual(room.player.format.words, ["180p", String(localized: "\("24") fps").uppercased(), String(localized: "Mono")])
         try await watch(2, in: room)
         try await settle("the next channel's") { room.player.format.words.count == 3 }
     }
@@ -961,7 +1097,7 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         try await settle("back") { room.playback.state == .playing }
         room.server.refusals = [404, 404]
         room.playback.press(channel(2))
-        let message = "This channel isn’t available at the moment."
+        let message = String(localized: "This channel isn’t available at the moment.")
         try await settle("failed") { room.playback.state == .failed(message) }
         XCTAssertNil(room.playback.channel)
         room.playback.stop()
@@ -1079,9 +1215,13 @@ final class LiveBroadcastPlayerTests: XCTestCase {
     }
 }
 
-/// Whether there's a playlist, watched by the page as the store's are.
+/// Whether there's a playlist, and the channel's own is still one of them,
+/// watched by the page as the store's are.
 @MainActor @Observable
-private final class Shelf { var hasPlaylists = true }
+private final class Shelf {
+    var hasPlaylists = true
+    var isListed = true
+}
 
 /// A loopback server whose every path is one short clip, over and over with
 /// its clock moved on each time, about as fast as it plays. It counts how many

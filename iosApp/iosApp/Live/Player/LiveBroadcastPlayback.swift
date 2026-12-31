@@ -236,8 +236,8 @@ final class LiveBroadcastPlayback {
 
     // MARK: What's on
 
-    /// What's on moves with the clock, and the guide can arrive after the
-    /// channel has started.
+    /// What's on moves with the clock, the guide can arrive after the channel
+    /// has started, and a refresh can give the channel another name.
     private func watchClock() {
         guard clock == nil else { return }
         clock = Task { [weak self] in
@@ -251,7 +251,9 @@ final class LiveBroadcastPlayback {
 
     /// Writes only what changed, so a page isn't redrawn every few seconds.
     private func describe() {
-        guard let channel else { return }
+        guard let tuned = channel else { return }
+        let channel = feed.current(tuned) ?? tuned
+        if channel != tuned { player?.isNow(channel) }
         let now = Date.now
         let current = feed.programme(channel, now) ?? Self.unlisted(channel, at: now)
         if programme != current {
@@ -454,13 +456,18 @@ final class LiveBroadcastPlayback {
     }
 
     /// The window was closed, or never opened. Over the page the preview
-    /// carries on. With Vivid away there's no preview to carry on in, and a
-    /// channel the viewer hadn't paused is back when they are.
+    /// carries on. With Vivid away there's no preview to carry on in, and at
+    /// full screen the viewer's Background Playback decides, as if they had
+    /// left now. A channel they hadn't paused is back when they are.
     func windowClosed(inBackground: Bool) {
         windowReturnsToFullScreen = false
-        guard inBackground, phase == .preview || phase == .returning else { return }
+        guard inBackground else { return }
         leftApp()
-        if phase != .idle { stop() }
+        switch phase {
+        case .preview, .returning: stop()
+        case .expanding, .fullScreen: player?.pauseWhileAway()
+        case .idle: break
+        }
     }
     #endif
 
@@ -480,6 +487,11 @@ final class LiveBroadcastPlayback {
             #endif
             stop()
         }
+        #if os(iOS)
+        // The engine pauses what it has loaded. A channel that's still opening
+        // isn't loaded, and would start playing when nobody can see it.
+        if isFullScreen, !player.hasPicture, !PictureInPictureCoordinator.shared.ownsEngagedSession(player) { player.pauseWhileAway() }
+        #endif
         self.left = left
     }
 
