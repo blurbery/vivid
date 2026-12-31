@@ -487,12 +487,13 @@ Rows of native buttons can do neither: the focus engine picks the nearest frame,
   Up and Down land on whatever the next channel shows at the moment Right or Left last chose, so going down and back up returns to the same title; a title that is what's on now gives the channel's stop.
   Add Channel is the last row, and Up from it returns to the last channel.
 - Up from the first row hands off to the top menu, the only boundary hand-up, as on Calendar.
-  The box goes while the menu has focus, the words stay as they were, and Down lands on the first channel.
+  The box goes while the menu has focus, the words stay as they were, and Down lands on the channel the menu was reached from.
   Opening the tab lands on the channel that's playing, or the first.
 - Select plays the focused title in the preview, and a second Select on it opens full screen.
   Holding Select for 0.45 seconds opens the channel's menu instead, from the channel's stop or any of its later titles.
   The hold is a high-priority long press on the button, as on library cards, so it wins while the button is still down and its release never also opens.
 - Menu reopens full screen while something plays, and goes to the top menu when nothing does.
+  Straight after full screen it goes to the top menu too, until the viewer moves, presses or holds something, so pressing it a few times always leaves a long list (`TVLiveModel.goesUpAfterReturn`).
   Play/Pause pauses and resumes what's playing.
 - An arrow press steps as its button goes down and repeats while it is held.
   `TVLiveArrowPresses` watches the arrows' press and release from the window with a recogniser that never recognises, so it takes nothing from the focused button; it steps at once, then after 0.45 seconds steps every 0.13 seconds until the arrow comes up.
@@ -521,7 +522,7 @@ With the guide back at now it drifts the last stretch to the line, and its title
 Coming back from full screen, the page claims focus for the guide again.
 
 With VoiceOver running the drawn guide gives way to `TVLiveAccessibleList`: one ordinary button for each channel, which says what's on and how long is left and carries the menu's rows as named actions, followed by the channel's next three titles and Add Channel.
-Back does what it does in the drawn guide: whatever is playing in the preview opens full screen again, a playlist's channel included, and with nothing playing it goes to the top bar.
+Back does what it does in the drawn guide: whatever is playing in the preview opens full screen again, a playlist's channel included, and with nothing playing, or straight after full screen, it goes to the top bar.
 A guide with two axes doesn't fit one adjustable element, which is why this path is a separate list.
 
 These were checked in the tvOS 27.2 simulator on 28 December 2026 with real remote button presses, sent by a UI test to the app running on a stand-in library with no player behind the preview.
@@ -562,7 +563,7 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
 - A playlist's or Favourites' guide is a composite focus target of its own, `TVLivePlaylistGuide`, over `LivePlaylistGuideCanvas`.
   Its box is plain state in `TVLivePlaylists` and its rules are `LivePlaylistGuideNavigation`'s: the page's own rules, with headings passed over and a held Up or Down gathering speed through a long list.
   `TVLivePlaylistPressView` watches the arrows as the page's own guide does, counting the repeats.
-- Up from the first channel hands off to the top menu, and Down from it lands on the first channel.
+- Up from the first channel hands off to the top menu, and Down from it lands on the channel the menu was reached from.
   A section with nothing in it still answers Left and Up.
 - Select plays the channel in the preview and a second Select opens it full screen, through the live player (`LiveBroadcastPlayback`), or through the normal player for one of Vivid's own channels among the favourites.
   Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites, and in Favourites Edit Order and Sort By, which steps in place with the menu open.

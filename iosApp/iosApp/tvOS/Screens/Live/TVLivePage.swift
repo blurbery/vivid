@@ -126,7 +126,10 @@ struct TVLivePage: View {
         .onChange(of: playback.channelID) { model.playbackChanged() }
         .onChange(of: playback.isFullScreen) { _, isFullScreen in
             // Back from full screen: the guide has the remote again.
-            if !isFullScreen { claimFocus() }
+            if !isFullScreen {
+                model.returnedFromFullScreen()
+                claimFocus()
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.becameActive() }

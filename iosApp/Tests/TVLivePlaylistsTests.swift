@@ -407,6 +407,30 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(side.feed.canvas.focus, side.focus)
     }
 
+    /// Back, Back, Back gets out of a list of any length, and Down returns to
+    /// the channel that was left.
+    func testBackStraightAfterFullScreenGoesUpAndDownReturnsToTheChannel() async throws {
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.move(Direction.down)
+        let left = side.focus
+        XCTAssertNotNil(left)
+        page.returnedFromFullScreen()
+        side.back()
+        XCTAssertEqual(topBar, 1)
+        XCTAssertFalse(page.goesUpAfterReturn(), "Once for each return")
+        side.leftForTopBar()
+        XCTAssertNil(side.focus)
+        side.focusChanged(to: .playlists(.guide))
+        XCTAssertEqual(side.focus, left)
+        // Anything else done on the guide first, and Back is itself again.
+        page.returnedFromFullScreen()
+        side.move(Direction.up)
+        XCTAssertFalse(page.goesUpAfterReturn())
+    }
+
     func testAPressPlaysAPlaylistsChannel() async throws {
         try await addPlaylist()
         let page = page()

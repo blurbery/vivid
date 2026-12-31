@@ -168,6 +168,7 @@ final class TVLiveModel {
         guard zone == .guide else { return }
         let next: Focus = id == "add" ? .add : guide.later(id) != nil ? .programme(id) : .channel(id)
         guard next != focus else { return }
+        forgetReturnOnceSettled()
         focus = next
         refreshSubject()
     }
@@ -396,9 +397,9 @@ final class TVLiveModel {
         guard zone == .guide else { return }
         if focused {
             if focus == nil {
-                // Down from the top bar lands on the first channel; opening
-                // Live lands on the channel that's playing.
-                let landing = Navigation.settle(nil, in: guide, preferred: returnChannel ?? (hasLeftForTopBar ? nil : playback.channelID))
+                // Down from the top bar lands on the channel it was reached
+                // from; opening Live lands on the channel that's playing.
+                let landing = Navigation.settle(nil, in: guide, preferred: returnChannel ?? (hasLeftForTopBar ? leftChannel : playback.channelID))
                 returnChannel = nil
                 show(landing, animated: hasLeftForTopBar, jump: !hasLeftForTopBar)
             } else if canvas.focus != focus, let focus {
@@ -408,13 +409,21 @@ final class TVLiveModel {
     }
 
     @ObservationIgnored private var hasLeftForTopBar = false
+    /// The channel the box was on when the top bar took the remote.
+    @ObservationIgnored private var leftChannel: String?
 
     /// The top bar took the remote: the guide's box goes.
     func leftForTopBar() {
-        guard zone == .guide, focus != nil else { return }
+        forgetReturn()
+        guard zone == .guide, let focus else { return }
         hasLeftForTopBar = true
+        leftChannel = switch focus {
+        case .channel(let id): id
+        case .programme(let id): guide.later(id).map { guide.rows[$0.row].id }
+        case .add: nil
+        }
         dropReading()
-        focus = nil
+        self.focus = nil
         anchor = nil
         canvas.setFocus(nil)
     }
@@ -433,6 +442,7 @@ final class TVLiveModel {
 
     func move(_ direction: Navigation.Direction) {
         guard zone == .guide, !isLanding, var focus else { return }
+        forgetReturn()
         dropReading()
         // Never step from something the clock has since taken away.
         let present = Navigation.settle(focus, in: guide)
@@ -457,6 +467,7 @@ final class TVLiveModel {
     /// full screen.
     func select() {
         guard zone == .guide, !isLanding, let focus else { return }
+        forgetReturn()
         dropReading()
         switch focus {
         case .add:
@@ -473,10 +484,36 @@ final class TVLiveModel {
         canvas.tunedChannelID = playback.channelID
     }
 
-    /// Back reopens full screen while something plays. With nothing playing
-    /// it goes to the top bar.
+    /// When the viewer came back from full screen, until they do anything
+    /// else on the guide.
+    @ObservationIgnored private var cameBack: ContinuousClock.Instant?
+
+    /// Full screen closed onto the page.
+    func returnedFromFullScreen() { cameBack = .now }
+
+    /// The viewer moved, pressed or held something on either guide.
+    func forgetReturn() { cameBack = nil }
+
+    /// VoiceOver's list moved, which it also does by itself as the page
+    /// takes the remote back from full screen.
+    func forgetReturnOnceSettled() {
+        if let cameBack, cameBack.duration(to: .now) > .milliseconds(800) { forgetReturn() }
+    }
+
+    /// Back straight after full screen goes up to the top bar. Reopening
+    /// full screen again would leave no way out of a long list.
+    func goesUpAfterReturn() -> Bool {
+        guard cameBack != nil else { return false }
+        forgetReturn()
+        return true
+    }
+
+    /// Back reopens full screen while something plays, unless that's where
+    /// the viewer has just come from. Then, or with nothing playing, it goes
+    /// to the top bar.
     func back() {
         guard zone == .guide, !isLanding else { return }
+        if goesUpAfterReturn() { return onTopBar() }
         if playlistSide?.reopenFullScreen() == true { return }
         if playback.programme != nil {
             playback.expand()
@@ -553,6 +590,7 @@ final class TVLiveModel {
     /// Press and hold on a channel or one of its later titles.
     func hold() {
         guard zone == .guide, !isLanding, let focus, focus != .add else { return }
+        forgetReturn()
         dropReading()
         let id: String
         switch focus {

@@ -707,6 +707,7 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   One of Vivid's own channels among the favourites keeps its poster and its title's logo.
 - The first press plays a playlist's channel in the preview and the second opens it full screen, in the live player (see [Vivid core](cores/vivid.md)).
   Back returns to the preview, and from My Channels reopens full screen while a playlist's channel plays.
+  Back again before anything else goes to the top menu, however far down the list the box is, and Down from there returns to the same channel.
 - Holding Select on a playlist's channel offers Add to Favourites or Remove from Favourites, with the short note Add to Live shows.
   In Favourites the menu also has Edit Order and Sort By, which steps through Custom Order, A to Z and Recently Added behind the open menu without losing the viewer's own order.
   While there is a playlist, the menu of one of Vivid's own channels in My Channels has Add to Favourites after Shuffle Again.

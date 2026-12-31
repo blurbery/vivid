@@ -129,6 +129,8 @@ final class TVLivePlaylists {
     @ObservationIgnored private var isShowing = false
     /// The top bar has the remote, so the box is away.
     @ObservationIgnored private var hasLeftForTopBar = false
+    /// The channel the box was on when it did.
+    @ObservationIgnored private var leftChannel: String?
     /// The spoiler settings the guide's words were last drawn with.
     @ObservationIgnored private var drawnSpoilers = ""
     @ObservationIgnored private var isWatchingSpoilers = false
@@ -288,6 +290,7 @@ final class TVLivePlaylists {
     /// Left from the guide's first column.
     func openSidebar() {
         guard zone == .own || zone == .guide, !isEditingOrder, page.zone == .guide else { return }
+        page.forgetReturn()
         unmounting?.cancel()
         sidebar.opened()
         sidebarRow = .section(section)
@@ -770,10 +773,11 @@ final class TVLivePlaylists {
     func guideFocusChanged(_ focused: Bool) {
         guard focused, zone == .guide, hasFeed else { return }
         if hasLeftForTopBar || focus == nil {
-            // Down from the top bar lands on the first channel.
+            // Down from the top bar lands on the channel it was reached
+            // from.
             let fromBar = hasLeftForTopBar
             hasLeftForTopBar = false
-            land(preferring: fromBar ? nil : playingID, animated: fromBar)
+            land(preferring: fromBar ? leftChannel : playingID, animated: fromBar)
         } else if let focus, feed.canvas.focus != focus {
             show(focus, animated: false)
         }
@@ -787,10 +791,11 @@ final class TVLivePlaylists {
 
     /// The top bar took the remote: the guide's box goes.
     func leftForTopBar() {
-        guard zone == .guide, focus != nil, !isEditingOrder else { return }
+        guard zone == .guide, let focus, !isEditingOrder else { return }
         hasLeftForTopBar = true
+        leftChannel = focus.channelID
         rememberPlace()
-        focus = nil
+        self.focus = nil
         anchor = nil
         feed.canvas.setFocus(nil)
         refreshSubject()
@@ -801,6 +806,7 @@ final class TVLivePlaylists {
         guard zone == .guide, hasFeed, let row = list.index(of: id, near: focus?.row) else { return }
         let next = Focus.channel(id, row: row)
         guard next != focus else { return }
+        page.forgetReturnOnceSettled()
         hasLeftForTopBar = false
         focus = next
         refreshSubject()
@@ -875,6 +881,7 @@ final class TVLivePlaylists {
 
     func move(_ direction: Navigation.Direction, repeats: Int = 0) {
         guard zone == .guide, hasFeed else { return }
+        page.forgetReturn()
         if isEditingOrder {
             switch direction {
             case .up: editOrder(.up)
@@ -911,6 +918,7 @@ final class TVLivePlaylists {
     /// it full screen.
     func select() {
         guard zone == .guide, hasFeed, !isEditingOrder else { return }
+        page.forgetReturn()
         guard let focus, let item = list.item(at: focus.row) else {
             // A playlist that couldn't be read is tried again, as a channel
             // of Vivid's own is.
@@ -937,11 +945,13 @@ final class TVLivePlaylists {
         feed.canvas.tunedChannelID = playingID
     }
 
-    /// Back reopens full screen while something plays. With nothing playing
-    /// it goes to the top bar.
+    /// Back reopens full screen while something plays, unless that's where
+    /// the viewer has just come from. Then, or with nothing playing, it goes
+    /// to the top bar.
     func back() {
         guard zone == .guide else { return }
         if isEditingOrder { return editOrder(.back) }
+        if page.goesUpAfterReturn() { return onTopBar() }
         if reopenFullScreen() { return }
         if own.programme != nil {
             own.expand()
@@ -987,6 +997,7 @@ final class TVLivePlaylists {
     /// Press and hold on a channel or one of its later titles.
     func hold() {
         guard zone == .guide, hasFeed, !isEditingOrder, let focus, let item = list.item(at: focus.row), item.kind != .heading else { return }
+        page.forgetReturn()
         let top = feed.canvas.rowFrame(focus.row).minY + TVLiveModel.canvasFrame.minY
         menu = Menu(item: item, rowTop: top)
         zone = .menu
