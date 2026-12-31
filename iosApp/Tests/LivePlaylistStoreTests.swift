@@ -105,7 +105,7 @@ final class LivePlaylistStoreTests: XCTestCase {
     /// Listed twice under one number, the first is the one that's kept, and
     /// here that's a heading.
     func testAChannelTheListLeavesOutIsntCounted() async {
-        service.channels = [["stream_id": 1, "name": "## SPORT ##"], ["stream_id": 1, "name": "Harbour One"]]
+        service.channels = [["stream_id": 1, "name": "### SPORT ###"], ["stream_id": 1, "name": "Harbour One"]]
         await assertProblem(.noLiveChannels)
     }
 
