@@ -147,6 +147,15 @@ enum LiveSettingsCopy {
         String(localized: "Still waiting for the playlist to answer. Go back to stop.")
     }
 
+    /// Under the boxes on Add Playlist and Sign In Again.
+    static var m3uLink: String {
+        String(localized: "Have an M3U link? Paste it into Server and Vivid will fill in your login. The link needs a username and password in it.")
+    }
+
+    static var listWithoutLogin: String {
+        String(localized: "This link doesn’t have a login in it. Vivid needs an Xtream username and password.")
+    }
+
     static var notALink: String {
         String(localized: "The clipboard doesn’t hold a playlist link.")
     }
@@ -365,13 +374,27 @@ final class LiveAddPlaylistModel {
     /// or the whole field at once from Apple TV's keyboard. A link typed a
     /// letter at a time is left alone until it's submitted.
     func addressChanged(from old: String, to new: String) {
-        if abs(new.count - old.count) > 1 { takeLink(new) }
+        if failure == LiveSettingsCopy.listWithoutLogin { failure = nil }
+        if abs(new.count - old.count) > 1, !takeLink(new) { refuseListWithoutLogin(new) }
     }
 
-    func addressSubmitted() { takeLink(form.address) }
+    func addressSubmitted() {
+        if !takeLink(form.address) { refuseListWithoutLogin(form.address) }
+    }
+
+    /// Says why a list with no login in its link can't be added, unless the
+    /// login has been typed.
+    @discardableResult
+    private func refuseListWithoutLogin(_ text: String) -> Bool {
+        guard !canSignIn, XtreamLogin.isListWithoutLogin(text) else { return false }
+        failure = LiveSettingsCopy.listWithoutLogin
+        return true
+    }
 
     /// For Paste Link, which has nothing useful on the clipboard.
-    func refuseLink() { failure = LiveSettingsCopy.notALink }
+    func refuseLink(_ text: String) {
+        failure = XtreamLogin.isListWithoutLogin(text) ? LiveSettingsCopy.listWithoutLogin : LiveSettingsCopy.notALink
+    }
 
     // MARK: Signing in
 

@@ -13807,43 +13807,43 @@
         }
       }
     },
-    "Address or link" : {
+    "Address or M3U link" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adresse oder Link"
+            "value" : "Adresse oder M3U-Link"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dirección o enlace"
+            "value" : "Dirección o enlace M3U"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adresse ou lien"
+            "value" : "Adresse ou lien M3U"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アドレスまたはリンク"
+            "value" : "アドレスまたはM3Uリンク"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adres of link"
+            "value" : "Adres of M3U-link"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "地址或链接"
+            "value" : "地址或 M3U 链接"
           }
         }
       }
@@ -16872,6 +16872,47 @@
         }
       }
     },
+    "Have an M3U link? Paste it into Server and Vivid will fill in your login. The link needs a username and password in it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast einen M3U-Link? Setze ihn bei „Server“ ein, und Vivid übernimmt deine Anmeldedaten. Der Link muss einen Benutzernamen und ein Passwort enthalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Tienes un enlace M3U? Pégalo en Servidor y Vivid rellenará tus datos de acceso. El enlace debe incluir un nombre de usuario y una contraseña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez un lien M3U ? Collez-le dans Serveur et Vivid remplira vos identifiants. Le lien doit contenir un nom d’utilisateur et un mot de passe."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "M3Uリンクをお持ちですか？「サーバ」にペーストすると、Vividがログイン情報を入力します。リンクにはユーザ名とパスワードが含まれている必要があります。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heb je een M3U-link? Plak die bij Server, dan vult Vivid je inloggegevens in. De link moet een gebruikersnaam en wachtwoord bevatten."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 M3U 链接？将其粘贴到“服务器”中，Vivid 会自动填写您的登录信息。链接中需要包含用户名和密码。"
+          }
+        }
+      }
+    },
     "Hidden from the tab bar. Turning Live off keeps your channels." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -19572,6 +19613,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此频道已停止，重试后仍未恢复。"
+          }
+        }
+      }
+    },
+    "This link doesn’t have a login in it. Vivid needs an Xtream username and password." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Link enthält keine Anmeldedaten. Vivid braucht einen Xtream-Benutzernamen und ein Passwort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este enlace no incluye datos de acceso. Vivid necesita un nombre de usuario y una contraseña de Xtream."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce lien ne contient pas d’identifiants. Vivid a besoin d’un nom d’utilisateur et d’un mot de passe Xtream."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリンクにはログイン情報が含まれていません。VividにはXtreamのユーザ名とパスワードが必要です。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze link bevat geen inloggegevens. Vivid heeft een Xtream-gebruikersnaam en -wachtwoord nodig."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此链接不包含登录信息。Vivid 需要 Xtream 用户名和密码。"
           }
         }
       }

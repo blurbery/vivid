@@ -38,12 +38,21 @@ enum XtreamLogin {
         return LivePlaylistForm(address: address, username: username, password: password)
     }
 
+    /// A link to an M3U list with no username and password in it, which
+    /// can't be used to sign in.
+    static func isListWithoutLogin(_ text: String) -> Bool {
+        guard let link = Link(text), link.isList else { return false }
+        return (link.username ?? "").isEmpty || (link.password ?? "").isEmpty
+    }
+
     /// An address taken apart by hand. The links services give out often
     /// hold passwords nobody encoded, which `URLComponents` won't read.
     private struct Link {
         var scheme: String?
         var username: String?
         var password: String?
+        /// Whether it ends in the name of an M3U list.
+        let isList: Bool
         private let authority: String
         private let path: [String]
 
@@ -63,6 +72,8 @@ enum XtreamLogin {
             let slash = rest.firstIndex(of: "/") ?? rest.endIndex
             var authority = String(rest[..<slash])
             var path = rest[slash...].split(separator: "/").map(String.init)
+            let file = path.last?.lowercased() ?? ""
+            isList = file == "get.php" || file.hasSuffix(".m3u") || file.hasSuffix(".m3u8")
             if let at = authority.lastIndex(of: "@") {
                 let parts = authority[..<at].split(separator: ":", maxSplits: 1).map(String.init)
                 username = parts.first?.decoded

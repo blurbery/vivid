@@ -479,7 +479,7 @@ struct TVLiveAddPlaylistPage: View {
         TVLiveSettingsFormPage(title: model.purpose == .add ? Text("Add Playlist") : Text("Sign In Again")) {
             TVSettingsGroup {
                 TVSettingsInlineField(title: "Server") {
-                    TextField("Address or link", text: $model.form.address)
+                    TextField("Address or M3U link", text: $model.form.address)
                         .textFieldStyle(.plain)
                         .keyboardType(.URL)
                         .focused($serverFocused)
@@ -497,7 +497,7 @@ struct TVLiveAddPlaylistPage: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .disabled(checking)
-            TVSettingsFooter(LiveSettingsCopy.onlyLive)
+            TVSettingsFooter(TVSettingsScope.footer(LiveSettingsCopy.m3uLink, LiveSettingsCopy.onlyLive))
             TVSettingsGroup {
                 Button { model.signIn() } label: {
                     TVSettingsRowLabel(title: checking ? Text("Signing In…") : Text("Sign In"), detail: nil)

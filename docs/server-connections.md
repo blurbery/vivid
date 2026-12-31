@@ -1578,6 +1578,8 @@ The page is described in [Apple TV Browsing](apple-tv-browsing.md#playlists-on-l
 
 Films and series are never asked for, and neither is `get.php`, whose list holds them too.
 A pasted `get.php` link is only read for its address, username and password, and is never opened.
+That's how the M3U link a service gives out works on Add Playlist: Vivid fills in the three boxes from it and signs in to Xtream.
+Plain M3U lists, with no username and password in the link, aren't supported, and the page says so when one is pasted.
 A redirect is followed only to the same request, and never from https to http.
 Playing a channel is the exception: the player goes where the service sends it.
 These requests keep no cookies and use none of the media server's sign-in.

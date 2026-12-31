@@ -374,9 +374,9 @@ struct LiveAddPlaylistPage: View {
         @Bindable var model = model
         let checking = model.phase == .checking
         HomeSettingsContent(header: SettingsPageHeader(title: title, subtitle: Text(verbatim: ""), systemImage: LiveSettingsCopy.symbol)) {
-            HomeSettingsGroup(footer: LiveSettingsCopy.onlyLive) {
+            HomeSettingsGroup(footer: HomeSettingsCopy.footer(LiveSettingsCopy.m3uLink, LiveSettingsCopy.onlyLive)) {
                 LabeledContent("Server") {
-                    TextField("Server", text: $model.form.address, prompt: Text("Address or link"))
+                    TextField("Server", text: $model.form.address, prompt: Text("Address or M3U link"))
                         .keyboardType(.URL)
                         .submitLabel(.next)
                         .multilineTextAlignment(.trailing)
@@ -455,8 +455,8 @@ struct LiveAddPlaylistPage: View {
 
     /// Only ever read when Paste Link is pressed, and only for a link.
     private func pasteLink() {
-        if let text = UIPasteboard.general.string, model.takeLink(text) { return }
-        model.refuseLink()
+        let text = UIPasteboard.general.string ?? ""
+        if !model.takeLink(text) { model.refuseLink(text) }
     }
 }
 
