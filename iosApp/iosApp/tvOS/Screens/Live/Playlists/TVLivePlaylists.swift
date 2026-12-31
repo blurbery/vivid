@@ -115,7 +115,14 @@ final class TVLivePlaylists {
     @ObservationIgnored private var clock: Timer?
     @ObservationIgnored private var lastMinute = -1
     @ObservationIgnored private var hasFeed = false
-    @ObservationIgnored private var isWatchingStatus = false
+    /// The playlist whose status is watched for an empty section's words,
+    /// and which watch it is.
+    @ObservationIgnored private var watchedStatus: String?
+    @ObservationIgnored private var statusWatch = 0
+    /// The programme whose description is still awaited, and which watch
+    /// that is.
+    @ObservationIgnored private var awaitedDescription: String?
+    @ObservationIgnored private var descriptionWatch = 0
     /// The VoiceOver list's rows on screen, which are the ones that ask
     /// what's on.
     @ObservationIgnored private var listedRows: Set<String> = []
@@ -159,6 +166,15 @@ final class TVLivePlaylists {
 
     /// The section the guide lists.
     var section: LiveSection { sidebar.section }
+    /// VoiceOver's row in place of channels when a playlist couldn't be read.
+    static let retryRow = "retry"
+    /// Nothing is listed because the section's playlist couldn't be read: a
+    /// press reads it again (`select()`). Read in a view, it follows the
+    /// playlist's status.
+    var canRetry: Bool {
+        guard hasFeed, list.isEmpty, let playlist = section.playlistID, case .failed = store.status(of: playlist) else { return false }
+        return true
+    }
     private var list: LivePlaylistGuideList { feed.list }
     private var viewport: CGSize { TVLiveModel.canvasFrame.size }
     /// The channel that's on, whichever player has it.
@@ -205,7 +221,16 @@ final class TVLivePlaylists {
         isSidebarOpen = false
         isSidebarMounted = false
         if zone == .sidebar || zone == .menu { zone = section == .library ? .own : .guide }
-        if page.playlistSide === self, !Self.isOffered {
+        // The sidebar stood the page's own guide down as it opened over My
+        // Channels. Whatever took this away while it was open, a form's cover
+        // included, that guide has the remote again when the page is back.
+        if zone == .own { page.standUp(landing: false) }
+        // The last playlist has gone: what was chosen, Favourites too, isn't
+        // still chosen when another is added.
+        sidebar.pageAppeared()
+        // By this side's own store, which is the app's unless a test brought
+        // another.
+        if page.playlistSide === self, store.playlists.isEmpty {
             page.playlistSide = nil
             zone = .own
             page.standUp(landing: false)
@@ -251,7 +276,7 @@ final class TVLivePlaylists {
         case .guide:
             guard voiceOver else { return .guide }
             if let focus { return .list(focus.channelID) }
-            return list.playable(from: 0).map { .list(list[$0].id) } ?? .sidebarButton
+            return list.playable(from: 0).map { .list(list[$0].id) } ?? (canRetry ? .list(Self.retryRow) : .sidebarButton)
         }
     }
 
@@ -334,17 +359,32 @@ final class TVLivePlaylists {
 
     /// Add Playlist's form added one: it's shown, as if it had been chosen.
     func added(_ playlist: LivePlaylist) {
-        guard zone == .sidebar, let row = sidebar.rows.first(where: { $0.section == .playlist(id: playlist.id) }) else { return }
-        choose(row)
+        let wanted = LiveSection.playlist(id: playlist.id)
+        guard let row = sidebar.rows.first(where: { $0.section == wanted }) else { return }
+        if zone == .sidebar { return choose(row) }
+        // The form's cover took the page away, and the open sidebar with it:
+        // the new playlist is shown all the same.
+        guard zone == .own || zone == .guide, section != wanted else { return }
+        sidebar.choose(wanted)
+        guard section == wanted else { return }
+        if isEditingOrder { leaveEditOrder(animated: false) }
+        if zone == .own { page.standDown() }
+        zone = .guide
+        showSection(from: nil)
+        claimFocus()
     }
 
     /// The form has gone, with or without adding: what the zone owns has
     /// the remote again once the form is off the screen.
     func formClosed() {
-        guard zone != .own else { return }
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
-            guard let self, self.zone != .own, !self.hasItsFocus else { return }
+            guard let self else { return }
+            // My Channels is showing with the sidebar shut, which only
+            // happens here if the form's cover took the page away while the
+            // sidebar was open: the page's own guide takes the remote.
+            guard self.zone != .own else { return self.page.claimFocusForPlaylists() }
+            guard !self.hasItsFocus else { return }
             self.claimFocus()
         }
     }
@@ -618,9 +658,43 @@ final class TVLivePlaylists {
         } else if case .event = subject {
             next = subject
         }
+        if case .programme(let item, let programme) = next, item.kind == .broadcast {
+            next = .programme(item, described(programme))
+        } else {
+            awaitedDescription = nil
+        }
         if next != subject { subject = next }
         let onFirst = first && !isBoxAway
         if onFirst != isOnFirstStop { isOnFirstStop = onFirst }
+    }
+
+    /// A playlist's programme as its guide has it now. A whole guide brings
+    /// descriptions in a moment after the titles and draws nothing again for
+    /// them, so the drawn row's copy can be without one: while it is, the
+    /// guide is watched and the words above follow when it arrives.
+    private func described(_ programme: LiveProgramme) -> LiveProgramme {
+        if let overview = programme.title.overview, !overview.isEmpty {
+            awaitedDescription = nil
+            return programme
+        }
+        let store = store
+        let read = { store.guide.programmes(programme.channelID, from: programme.start, to: programme.end).first { $0.id == programme.id } }
+        // One watch for the programme the box is on, set again once it has
+        // gone off.
+        guard awaitedDescription != programme.id else { return read() ?? programme }
+        awaitedDescription = programme.id
+        descriptionWatch &+= 1
+        let watch = descriptionWatch
+        let fresh = withObservationTracking {
+            read()
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.descriptionWatch == watch else { return }
+                self.awaitedDescription = nil
+                if self.zone != .own, self.hasFeed { self.refreshSubject() }
+            }
+        }
+        return fresh ?? programme
     }
 
     /// What to say of a section with nothing in it: the page's own plain
@@ -644,14 +718,18 @@ final class TVLivePlaylists {
     /// An empty section's words follow its playlist: still being read, read,
     /// or couldn't be.
     private func watchStatus() {
-        guard !isWatchingStatus, let playlist = section.playlistID else { return }
-        isWatchingStatus = true
+        guard let playlist = section.playlistID, watchedStatus != playlist else { return }
+        // Another playlist's watch, if one is still set, is let pass when it
+        // goes off: this section's words follow this section's playlist.
+        watchedStatus = playlist
+        statusWatch &+= 1
+        let watch = statusWatch
         withObservationTracking {
             _ = store.status(of: playlist)
         } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self else { return }
-                self.isWatchingStatus = false
+                guard let self, self.statusWatch == watch else { return }
+                self.watchedStatus = nil
                 if self.zone != .own, self.focus == nil { self.refreshSubject() }
             }
         }

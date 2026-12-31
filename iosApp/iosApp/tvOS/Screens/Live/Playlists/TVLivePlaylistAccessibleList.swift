@@ -19,6 +19,18 @@ struct TVLivePlaylistAccessibleList: View {
         let first = list.playable(from: 0)
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 10) {
+                if side.canRetry {
+                    // The drawn guide reads a playlist that couldn't be read
+                    // again on a press. With no channel to press, this is it.
+                    Button { side.select() } label: {
+                        Text("Try Again").font(.system(size: 28, weight: .semibold))
+                    }
+                    .buttonStyle(RowStyle())
+                    .focused(focus, equals: .playlists(.list(TVLivePlaylists.retryRow)))
+                    .onMoveCommand { direction in
+                        if direction == .up { onTopBar() }
+                    }
+                }
                 ForEach(Array(list.indices), id: \.self) { index in
                     let item = list[index]
                     if item.kind == .heading {

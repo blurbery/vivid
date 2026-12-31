@@ -318,6 +318,9 @@ final class LiveGuideCanvas: UIView {
         CATransaction.commit()
         applyTuned(animated: false)
         refreshFocus()
+        // A title can gain its logo with nothing else about its row changing,
+        // and a logo that's ready already brings no arrival to draw it.
+        for row in rowViews { applyTile(row, animated: window != nil) }
         wantTiles()
         if animated { glideRows(from: oldTops) }
     }

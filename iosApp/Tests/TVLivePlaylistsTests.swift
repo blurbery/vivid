@@ -219,6 +219,83 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(side.section, .playlist(id: playlist.id))
     }
 
+    /// The page that pressed Refresh can go before it's done, as Apple TV's
+    /// does when another tab is chosen: the note it put up is still ended.
+    func testTheRefreshNoteIsEndedAfterItsPageHasGone() async throws {
+        try await addPlaylist()
+        var said: [String?] = []
+        var refresh: LiveQuickRefresh? = LiveQuickRefresh(store: playlists, say: { words, _ in said.append(words) })
+        refresh?.start()
+        XCTAssertEqual(said.count, 1, "It says it has begun")
+        refresh = nil
+        for _ in 0..<500 where playlists.refreshingEverything == .running { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<100 where said.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(said.count, 2, "How it ended is said, though nothing holds the one that began it")
+        XCTAssertNotEqual(said.last ?? nil, LiveQuickRefresh.workingWords)
+    }
+
+    // MARK: Add Playlist's form over the page
+
+    /// If the form's cover takes the page away while the sidebar is open over
+    /// My Channels, the page's own guide has the remote when it's back.
+    func testACoverOverTheOpenSidebarLeavesMyChannelsWithTheRemote() async throws {
+        try await standIn.add(["c1"])
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        side.openSidebar()
+        XCTAssertTrue(page.isStoodDown)
+        // The order a cover that removes the page gives: gone, closed, back.
+        side.disappeared()
+        XCTAssertEqual(side.zone, .own)
+        XCTAssertFalse(page.isStoodDown, "My Channels' guide isn't left disabled")
+        side.formClosed()
+        side.appeared()
+        XCTAssertEqual(side.zone, .own)
+        XCTAssertFalse(side.isSidebarOpen)
+        XCTAssertFalse(page.isStoodDown)
+        XCTAssertEqual(side.section, .library)
+        // And the sidebar opens again.
+        side.openSidebar()
+        XCTAssertEqual(side.zone, .sidebar)
+        XCTAssertTrue(page.isStoodDown)
+    }
+
+    /// The same cover, closed by adding a playlist: it's shown all the same.
+    func testAPlaylistAddedUnderACoverIsShown() async throws {
+        try await standIn.add(["c1"])
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        side.openSidebar()
+        side.disappeared()
+        side.added(playlist)
+        side.formClosed()
+        side.appeared()
+        XCTAssertEqual(side.section, .playlist(id: playlist.id))
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertEqual(side.feed.section, .playlist(id: playlist.id))
+        XCTAssertTrue(page.isStoodDown, "The playlist's guide has the remote, not the page's own")
+        XCTAssertEqual(name(side.focus, in: side), "Harbour One")
+    }
+
+    /// The last playlist goes while Favourites shows: it isn't still chosen
+    /// when another is added.
+    func testFavouritesIsntStillChosenAfterTheLastPlaylistGoes() async throws {
+        try await addPlaylist()
+        favourite(["Tide"])
+        let page = page()
+        let side = side(on: page)
+        try choose(.favourites, in: side)
+        XCTAssertEqual(playlists.section, .favourites)
+        // As another device takes it away: the sidebar and all it added go.
+        playlists.remove(playlist.id)
+        side.disappeared()
+        XCTAssertEqual(playlists.section, .library)
+        XCTAssertEqual(side.zone, .own)
+        XCTAssertFalse(page.isStoodDown)
+    }
+
     func testRightToLeftSwapsTheWayIn() async throws {
         try await standIn.add(["c1"])
         try await addPlaylist()

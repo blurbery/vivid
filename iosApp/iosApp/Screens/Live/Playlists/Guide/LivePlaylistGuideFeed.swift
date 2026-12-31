@@ -37,10 +37,14 @@ final class LivePlaylistGuideFeed {
     /// The rows being watched. A watch that goes off for any other is let
     /// pass.
     private var watched: Set<String> = []
-    /// The rows with a watch that hasn't gone off yet. A watch can't be taken
-    /// back, so a row that leaves the screen and comes back keeps the one it
-    /// has and isn't given another.
-    private var armed: Set<String> = []
+    /// The rows with a watch that hasn't gone off yet, and the revision each
+    /// had when it was set. A watch can't be taken back, so a row that leaves
+    /// the screen and comes back keeps the one it has and isn't given
+    /// another. A revision is never the same twice, and the guide drops rows
+    /// it hasn't used for a while and makes them again: a watch on one that
+    /// was dropped never goes off, so a row with another revision is watched
+    /// afresh.
+    private var armed: [String: Int] = [:]
     /// The section whose list is being watched, and which watch it is. Another
     /// section can be another playlist, so it has a watch of its own, and the
     /// one before is let pass if it goes off.
@@ -240,12 +244,24 @@ final class LivePlaylistGuideFeed {
     /// Reads a row again when its guide arrives or changes.
     private func watch(_ ids: [String]) {
         watched = Set(ids)
-        for id in ids where !armed.contains(id) { arm(id) }
+        for id in ids {
+            let current = revision(id)
+            if armed[id] != current { arm(id, at: current) }
+        }
+        // Rows passed long ago and dropped by the guide since, whose watches
+        // will never go off, aren't kept count of for ever.
+        if armed.count > Self.armedKept { armed = armed.filter { watched.contains($0.key) } }
+    }
+
+    private static let armedKept = 1_000
+
+    private func revision(_ id: String) -> Int {
+        id.hasPrefix(LiveBroadcast.prefix) ? store.guide.revision(id) : library.revision(id)
     }
 
     /// One watch on a row's guide. It goes off once.
-    private func arm(_ id: String) {
-        armed.insert(id)
+    private func arm(_ id: String, at revision: Int) {
+        armed[id] = revision
         withObservationTracking {
             if id.hasPrefix(LiveBroadcast.prefix) {
                 _ = (store.guide.revision(id), store.guide.knowledge(id))
@@ -256,7 +272,9 @@ final class LivePlaylistGuideFeed {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                self.armed.remove(id)
+                // A newer watch, set because the row had changed before this
+                // was heard, stays as it is. The row is read again either way.
+                if self.armed[id] == revision { self.armed[id] = nil }
                 self.rowChanged(id)
             }
         }
