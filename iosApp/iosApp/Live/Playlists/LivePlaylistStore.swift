@@ -127,6 +127,8 @@ struct LivePlaylistRefresh: Equatable, Sendable {
     enum GuideProblem: Equatable, Sendable {
         /// The playlist's own guide didn't answer.
         case playlist(LivePlaylistError)
+        /// The playlist's own guide came, and couldn't be kept here.
+        case notSaved
         /// The external guide couldn't be read. What it had is still used.
         case external(LiveExternalGuideProblem)
     }
@@ -923,11 +925,11 @@ final class LivePlaylistStore {
             switch own {
             case .done, .unchanged: break
             case .later: isDone = false
-            case .failed(.unreachable), .failed(.untrusted), .failed(.notSaved):
+            case .failed(let own) where [.unreachable, .untrusted, .notSaved].contains(own):
                 // Asking channel by channel may still do.
                 shelf.failedGuides.insert(.own)
                 isDone = false
-                if answered != true { problem = .playlist(.unreachable) }
+                if answered != true { problem = own == .notSaved ? .notSaved : .playlist(.unreachable) }
             case .unavailable(let reason):
                 shelf.failedGuides.insert(.own)
                 isDone = false

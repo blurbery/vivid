@@ -411,6 +411,9 @@ final class LivePlaylistReadingTests: XCTestCase {
             XtreamListing(start: 1000, end: 2000, title: "Rio", overview: "A parrot flies home to Brazil."),
             XtreamListing(start: 2000, end: 3000, title: "The Parrot Returns", overview: "Rio"),
         ])
+        // A packed title beside a plain description is still unpacked.
+        let mixed = #"{"epg_listings":[{"title":"\#(text("Signal"))","description":"A parrot flies home.","start_timestamp":1000,"stop_timestamp":2000},{"title":"\#(text("Rio 2"))","description":"It flies again.","start_timestamp":2000,"stop_timestamp":3000}]}"#
+        XCTAssertEqual(try XtreamReply.guide(Data(mixed.utf8)).map(\.title), ["Signal", "Rio 2"])
         // Packed, a short title is still unpacked, with or without a description.
         let packed = #"{"epg_listings":[{"title":"\#(text("Rio"))","description":"\#(text("A parrot flies home."))","start_timestamp":1000,"stop_timestamp":2000},{"title":"\#(text("ER"))","description":"","start_timestamp":2000,"stop_timestamp":3000}]}"#
         XCTAssertEqual(try XtreamReply.guide(Data(packed.utf8)).map(\.title), ["Rio", "ER"])

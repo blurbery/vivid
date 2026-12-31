@@ -176,6 +176,7 @@ enum LiveSettingsCopy {
             String(localized: "Couldn’t refresh the EPG: the account has expired. Renew it with your provider.")
         case .playlist(.unreachable), .playlist(.noLiveChannels):
             String(localized: "Couldn’t refresh the EPG: the playlist didn’t answer. Try again later.")
+        case .notSaved: failure(.notSaved)
         case .external(let problem):
             hasExternal ? String(localized: "Couldn’t refresh the external EPG, so the one from before is used.") + " " + failure(problem) : failure(problem)
         }

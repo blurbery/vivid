@@ -1607,6 +1607,7 @@ A name that says "No Event" shows No Event, and any other name is left alone.
 
 - **The whole EPG** is read after the channels, behind a page that's already showing.
   Vivid keeps only the playlist's own channels, from 6 hours ago to 72 hours ahead.
+  A guide the service says hasn't changed isn't sent again, unless it went on past those 72 hours and less than 25 hours of what's kept are left.
 - **Channel by channel.** The rows on screen are asked for one by one until the whole EPG covers them, up to four at once.
   That's all there is with a service that has no `xmltv.php`, which isn't an error.
 - **Auto Refresh** reads the channels and then the EPG every 6, 12 or 24 hours, 24 to begin with, counted from the last time each worked.

@@ -177,7 +177,11 @@ enum XtreamReply {
     static func isProse(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).contains(" ") }
 
     /// Guide text is meant to be base64, but some services send it plain.
-    static func unwrapped(_ text: String) -> String {
+    /// A single word can be read either way: next to other text in plain
+    /// words, "Rio" is a title and not base64 for "F*". Anything with a digit,
+    /// a mark or padding in it is still unpacked, whatever it's next to.
+    static func unwrapped(_ text: String, beside other: String = "") -> String {
+        if isProse(other), text.trimmingCharacters(in: .whitespacesAndNewlines).allSatisfy(\.isLetter) { return tidied(text) }
         let packed = text.filter { !$0.isNewline }
         let padded = packed + String(repeating: "=", count: (4 - packed.utf8.count % 4) % 4)
         guard let data = Data(base64Encoded: padded) else { return tidied(text) }
@@ -238,12 +242,9 @@ extension XtreamListing: XtreamEntry {
         guard let start = values.loose("start_timestamp").int, let end = values.loose("stop_timestamp").int, start > 0, end > start,
               end - start <= 48 * 3600 else { return nil }
         let packedTitle = values.loose("title").text ?? "", packedOverview = values.loose("description").text ?? ""
-        // A service packs both or neither. Beside a description in plain
-        // words, "Rio" is a title and not base64 for "F*".
-        let isPlain = XtreamReply.isProse(packedTitle) || XtreamReply.isProse(packedOverview)
-        let title = isPlain ? XtreamReply.tidied(packedTitle) : XtreamReply.unwrapped(packedTitle)
+        let title = XtreamReply.unwrapped(packedTitle, beside: packedOverview)
         guard !title.isEmpty else { return nil }
-        let overview = isPlain ? XtreamReply.tidied(packedOverview) : XtreamReply.unwrapped(packedOverview)
+        let overview = XtreamReply.unwrapped(packedOverview, beside: packedTitle)
         self.init(start: start, end: end, title: title, overview: overview.isEmpty ? nil : overview)
     }
 }
