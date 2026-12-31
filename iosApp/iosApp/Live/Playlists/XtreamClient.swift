@@ -80,16 +80,17 @@ struct XtreamClient: Sendable {
     /// have that is asked again for what it turned away, one at a time.
     func lists(_ login: LivePlaylistLogin, takesOne: Bool) async throws -> Lists {
         guard !takesOne else { return Lists(groups: try await groups(login), channels: try await channels(login), takesOne: true) }
-        async let first = Result.of { try await groups(login, tries: 1) }
-        async let second = Result.of { try await channels(login, tries: 1) }
-        let (groups, channels) = await (first, second)
+        async let first = Result.of { try await self.groups(login, tries: 1) }
+        async let second = Result.of { try await self.channels(login, tries: 1) }
+        // Named apart from the methods, which an older compiler takes them for.
+        let (categories, listing) = await (first, second)
         var wasRefused = false
-        for failure in [groups.problem, channels.problem].compactMap({ $0 }) {
+        for failure in [categories.problem, listing.problem].compactMap({ $0 }) {
             guard failure as? Failure == .refused else { throw failure }
             wasRefused = true
         }
         if wasRefused { try await wait(0.5) }
-        let known = try? groups.get(), listed = try? channels.get()
+        let known = try? categories.get(), listed = try? listing.get()
         return Lists(groups: known == nil ? try await self.groups(login) : known ?? [],
                      channels: listed == nil ? try await self.channels(login) : listed ?? [], takesOne: wasRefused)
     }
