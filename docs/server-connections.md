@@ -1332,6 +1332,7 @@ Earlier Vivid versions don't read the record.
   If the Keychain refuses it, it's tried again, and a password that can't be read just now is never taken for a removal.
 - **Removals.** A removal wins over anything older and is remembered for a year, with nothing left but its ID and when it went.
   A playlist that's playing stays until the viewer leaves its channel.
+  One that was signed in to another account elsewhere waits in the same way before it changes here.
 - **Deleted profiles.** Deleting a saved profile clears its playlists from the record, once no other saved profile shares them.
   What's left is when that was, under one-way hashes that stand for the profile.
 - **iCloud accounts.** Signing out of iCloud or switching to another account never takes a playlist off the device.

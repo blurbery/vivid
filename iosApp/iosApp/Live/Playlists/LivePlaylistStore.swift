@@ -457,10 +457,18 @@ final class LivePlaylistStore {
     /// Another password, or address, for a playlist that's already here. Its
     /// favourites stay.
     func signIn(_ playlistID: String, _ form: LivePlaylistForm) async throws {
-        guard entry(playlistID) != nil else { return }
+        guard let playlist = entry(playlistID)?.playlist else { return }
         let owner = scope
         let found = try await find(form)
-        let contents = await Self.contents(found, playlistID)
+        // A service can turn its categories away at any moment. The same
+        // account's from before stay, and the next refresh asks again.
+        var kept: [LivePlaylistGroup] = []
+        if found.groups.isEmpty, playlist.server == found.login.server, playlist.username == found.login.username, let owner {
+            var saved = shelf(playlistID)?.contents
+            if saved == nil { saved = await savedList(playlistID, owner) }
+            kept = saved?.groups ?? []
+        }
+        let contents = await Self.contents(found, playlistID, groups: kept.map { XtreamGroup(id: $0.id, name: $0.name) })
         followScope()
         guard owner == scope, entry(playlistID) != nil else { throw CancellationError() }
         try Task.checkCancellation()
@@ -595,8 +603,8 @@ final class LivePlaylistStore {
                             maxConnections: found.account.maxConnections)
     }
 
-    private nonisolated static func contents(_ found: Found, _ id: String) async -> LivePlaylistContents {
-        LivePlaylistContents(groups: found.groups, channels: found.channels, playlistID: id, login: found.login, readAt: found.at)
+    private nonisolated static func contents(_ found: Found, _ id: String, groups: [XtreamGroup] = []) async -> LivePlaylistContents {
+        LivePlaylistContents(groups: found.groups.isEmpty ? groups : found.groups, channels: found.channels, playlistID: id, login: found.login, readAt: found.at)
     }
 
     // MARK: Lists

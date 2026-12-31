@@ -383,6 +383,10 @@ final class LiveRefreshTests: XCTestCase {
         store.open(id)
         try await wait("the list") { store.status(of: id) == .ready }
         XCTAssertEqual(store.groups(in: id).count, 4)
+        // Signing in again to the same account loses none either.
+        try await store.signIn(id, .init(address: "http://tv.example", username: "harbour", password: "tide-4417"))
+        XCTAssertEqual(store.groups(in: id).count, 4)
+        XCTAssertFalse(store.broadcasts(in: .group(playlistID: id, groupID: "3")).isEmpty)
     }
 
     /// A list can give a number to another channel, which has none of the
