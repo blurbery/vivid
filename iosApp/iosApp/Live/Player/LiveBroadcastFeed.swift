@@ -5,6 +5,9 @@ struct LiveBroadcastFeed {
     /// The channel's addresses in the order to try them. Each one holds the
     /// account's password: never logged, shown or kept.
     var streams: @MainActor (LiveBroadcast) async -> [URL]
+    /// Whose channel it is: the account's server and username. The same number
+    /// on another account is another channel. Not to be logged or shown.
+    var account: @MainActor (LiveBroadcast) -> [String]? = { _ in nil }
     /// How many streams its account may have open, nil when it doesn't say.
     var allowance: @MainActor (LiveBroadcast) -> Int? = { _ in nil }
     /// What the channel has on at a moment, nil when that isn't known.
@@ -21,6 +24,7 @@ struct LiveBroadcastFeed {
     /// The viewer's playlists. Nothing touches them until one's channel plays.
     @MainActor static let store = LiveBroadcastFeed(
         streams: { await LivePlaylistStore.shared.streams(for: $0) },
+        account: { LivePlaylistStore.shared.playlist($0.playlistID).map { [$0.server.absoluteString, $0.username] } },
         allowance: { LivePlaylistStore.shared.maxConnections(of: $0.playlistID) },
         programme: { LivePlaylistStore.shared.guide.programme($0.id, at: $1) },
         current: { LivePlaylistStore.shared.broadcast($0.id) },

@@ -49,6 +49,13 @@ struct LiveBroadcastTVControls: View {
         .onChange(of: player.isPaused) { _, paused in
             if panel == nil { state.show(staying: paused) }
         }
+        .onChange(of: player.failure != nil) { _, failed in
+            guard failed else { return }
+            // What was open isn't there any more, for Back or after Retry.
+            _ = picker.close()
+            panel = nil
+            state.isHeld = false
+        }
         // It says what's on, and goes again by itself.
         .onAppear { show() }
     }
@@ -58,11 +65,13 @@ struct LiveBroadcastTVControls: View {
     /// Back closes one thing at a time: a list, the options, the bar, and then
     /// full screen. Paused, it leaves rather than hide the bar over a still.
     private func back() {
-        if picker.isPresented {
+        if player.failure != nil {
+            onBack()
+        } else if picker.isPresented {
             field = picker.close()
         } else if let open = panel {
             close(open)
-        } else if state.isShown, player.isPlaying, player.failure == nil {
+        } else if state.isShown, player.isPlaying {
             state.hide()
         } else {
             onBack()

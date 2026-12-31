@@ -100,6 +100,8 @@ final class LiveBroadcastPlayback {
     @ObservationIgnored private var moves = 0
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var left: Left?
+    /// Whose the channel that's on was when it was chosen.
+    @ObservationIgnored private var account: [String]?
     @ObservationIgnored private var isWatchingOwn = false
     #if os(tvOS)
     /// The TV's change of mode while the picture grows or shrinks.
@@ -110,6 +112,7 @@ final class LiveBroadcastPlayback {
 
     private struct Left {
         let channel: LiveBroadcast
+        let account: [String]?
         let isFullScreen: Bool
         let at: Date
         let played: TimeInterval
@@ -137,6 +140,7 @@ final class LiveBroadcastPlayback {
         left = nil
         failure = nil
         programme = nil
+        account = feed.account(channel)
         if phase == .idle { phase = .preview }
         #if os(tvOS)
         if channelID != channel.id { display = LiveBroadcastDisplayPlan() }
@@ -155,7 +159,7 @@ final class LiveBroadcastPlayback {
         #if os(iOS)
         PictureInPictureCoordinator.shared.endEngagedSession()
         #endif
-        let made = LiveBroadcastPlayer(streams: feed.streams, allowance: feed.allowance, patience: patience, better: better)
+        let made = LiveBroadcastPlayer(streams: { [weak self] in await self?.streams($0) ?? [] }, allowance: feed.allowance, patience: patience, better: better)
         made.listener.gaveUp = { [weak self] message in
             guard let self, self.phase != .fullScreen else { return }
             // Full screen has Retry and Back. The preview says why.
@@ -171,6 +175,14 @@ final class LiveBroadcastPlayback {
         player = made
         watch(own)
         return made
+    }
+
+    /// None once its playlist is on another account, where the same number is
+    /// another channel. Retry and a reconnect ask here as well.
+    private func streams(_ channel: LiveBroadcast) async -> [URL] {
+        guard feed.account(channel) == account else { return [] }
+        let found = await feed.streams(channel)
+        return feed.account(channel) == account ? found : []
     }
 
     /// Vivid's own channels start in many places. Whichever it was, this stops,
@@ -480,7 +492,7 @@ final class LiveBroadcastPlayback {
         guard let player, let channel, !player.isPaused, !player.isPausedOnPurpose, player.failure == nil else { return }
         // A picture on its way counts as where it's going.
         let isFullScreen = phase == .fullScreen || phase == .expanding
-        let left = Left(channel: channel, isFullScreen: isFullScreen, at: .now, played: player.played)
+        let left = Left(channel: channel, account: feed.account(channel), isFullScreen: isFullScreen, at: .now, played: player.played)
         if !isFullScreen {
             #if os(iOS)
             guard !PictureInPictureCoordinator.shared.ownsEngagedSession(player) else { return }
@@ -504,7 +516,8 @@ final class LiveBroadcastPlayback {
             return player.returned(after: Date.now.timeIntervalSince(left.at), listened: player.played - left.played)
         }
         // Who's watching is asked first, and may change whose Live this is.
-        guard phase == .idle, !asksWhoIsWatching(), own().phase == .idle else { return }
+        // The playlist can have been signed in to another account meanwhile.
+        guard phase == .idle, !asksWhoIsWatching(), own().phase == .idle, feed.account(left.channel) == left.account else { return }
         tune(to: left.channel, startOrigin: .automatic)
     }
 }

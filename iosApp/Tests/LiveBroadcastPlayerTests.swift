@@ -56,6 +56,8 @@ final class LiveBroadcastPlayerTests: XCTestCase {
             set { shelf.hasPlaylists = newValue }
         }
         var allowance: Int?
+        var account = ["harbour"]
+        var password = LiveBroadcastPlayerTests.password
         var player: LiveBroadcastPlayer { players[players.count - 1] }
 
         init(_ test: XCTestCase, clip: String = "v3_h264_aac", _ change: (inout LiveBroadcastPlayer.Patience) -> Void = { _ in }) async throws {
@@ -83,8 +85,9 @@ final class LiveBroadcastPlayerTests: XCTestCase {
             playback = LiveBroadcastPlayback(
                 feed: .init(
                     streams: { [unowned self] channel in
-                        self.paths.map { base.appendingPathComponent("live/harbour/\(LiveBroadcastPlayerTests.password)/\(channel.streamID)\($0)") }
+                        self.paths.map { base.appendingPathComponent("live/harbour/\(self.password)/\(channel.streamID)\($0)") }
                     },
+                    account: { [unowned self] _ in self.account },
                     allowance: { [unowned self] _ in self.allowance },
                     programme: { [unowned self] channel, date in self.shows.first { $0.channelID == channel.id && $0.isOn(at: date) } },
                     current: { [unowned self] in self.refreshed[$0.id] },
@@ -437,6 +440,41 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(room.server.opened.count, 2)
     }
 
+    /// One button does both, and there's no picture yet to go by.
+    func testTheButtonPausesAChannelThatsStillOpening() async throws {
+        let room = try await Room(self) { $0.reconnecting = [1.5, 1.5] }
+        room.paths = [".m3u8"]
+        room.server.isSlow = true
+        room.playback.press(channel(1))
+        room.playback.togglePause()
+        try await settle("it waits for Play") { !room.player.isWaiting }
+        XCTAssertFalse(room.player.controller.shouldPlayWhenReady)
+        XCTAssertEqual(room.server.nowOpen, 0)
+        room.playback.togglePause()
+        try await settle("it plays") { room.hasPicture && room.player.isPlaying }
+
+        room.server.dropAll()
+        try await settle("reconnecting", within: 15) { room.isReconnecting }
+        let opened = room.server.opened.count
+        room.playback.togglePause()
+        try await settle("it waits again") { !room.player.isWaiting }
+        XCTAssertEqual(room.server.opened.count, opened)
+        room.playback.togglePause()
+        try await settle("it plays again") { room.hasPicture && room.player.isPlaying }
+    }
+
+    func testTheButtonPlaysAChannelACallPausedWhileItOpened() async throws {
+        let room = try await Room(self)
+        room.paths = [".m3u8"]
+        room.server.isSlow = true
+        room.playback.press(channel(1))
+        VividPlaybackHold.shared.audioSessionChanged(.interruptionBegan)
+        VividPlaybackHold.shared.audioSessionChanged(.interruptionEnded)
+        room.playback.togglePause()
+        try await settle("it plays") { room.hasPicture && room.player.isPlaying }
+        XCTAssertEqual(room.server.opened, ["1.m3u8"])
+    }
+
     func testAPauseBetweenTriesIsKept() async throws {
         let room = try await Room(self) { $0.busy = [0.6, 0.6, 0.6] }
         room.server.refusals = [429]
@@ -497,6 +535,21 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(room.playback.channelID, channel(1).id)
         try await settle("a picture") { room.hasPicture }
         XCTAssertEqual(room.server.mostOpen, 1)
+    }
+
+    /// The same number on another account is another channel.
+    func testComingBackDoesntPlayAnotherAccountsChannel() async throws {
+        let room = try await Room(self)
+        try await watch(1, in: room)
+        room.playback.leftApp()
+        XCTAssertEqual(room.playback.phase, .idle)
+        room.account = ["lantern"]
+        room.playback.returnedToApp()
+        XCTAssertEqual(room.playback.phase, .idle)
+        XCTAssertNil(room.playback.channel)
+        XCTAssertNil(room.playback.failure)
+        try await settle("the old stream has closed") { room.server.nowOpen == 0 }
+        XCTAssertEqual(room.server.opened.count, 1)
     }
 
     #if os(iOS)
@@ -724,6 +777,64 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(room.server.opened, ["1.ts"])
         XCTAssertEqual(room.playback.phase, .idle)
         XCTAssertNil(room.playback.failure)
+    }
+
+    /// Plays, fills the screen, and gives up there, where it keeps the channel
+    /// for Retry.
+    private func failAtFullScreen(_ room: Room) async throws {
+        try await watch(1, in: room)
+        try await open(room)
+        room.server.refusals = Array(repeating: 404, count: 20)
+        room.server.dropAll()
+        try await settle("it gives up", within: 20) { room.player.failure != nil }
+        room.server.refusals = []
+    }
+
+    func testRetryDoesntOpenAnotherAccountsChannel() async throws {
+        let room = try await Room(self)
+        try await failAtFullScreen(room)
+        let opened = room.server.opened.count
+        room.account = ["lantern"]
+        room.player.retry()
+        let message = LiveBroadcastPlayer.message(for: .noAddress, hadPicture: false)
+        try await settle("it has nowhere to go") { room.player.failure == message }
+        XCTAssertEqual(room.server.opened.count, opened)
+    }
+
+    func testRetryOpensAChannelWithANewName() async throws {
+        let room = try await Room(self)
+        try await failAtFullScreen(room)
+        room.refreshed[channel(1).id] = channel(1, "Harbour v Lantern")
+        room.player.retry()
+        try await settle("it plays") { room.hasPicture && room.player.isPlaying }
+    }
+
+    /// It's changed on another device while the channel plays.
+    func testReconnectingUsesTheNewPassword() async throws {
+        let room = try await Room(self)
+        try await watch(1, in: room)
+        room.password = "tide-new"
+        room.server.dropAll()
+        try await settle("opened again", within: 15) { room.server.opened.count == 2 && room.hasPicture }
+        XCTAssertEqual(room.server.passwords, [Self.password, "tide-new"])
+        XCTAssertEqual(room.server.opened, ["1.ts", "1.ts"])
+        XCTAssertEqual(room.server.mostOpen, 1)
+    }
+
+    /// Four seconds of picture and then nothing, over and over. The wait
+    /// before it's noticed isn't steady play.
+    func testAStreamThatKeepsStallingRunsOutOfTries() async throws {
+        let room = try await Room(self) {
+            $0.steadyPlay = 6
+            $0.stall = 3
+            $0.reconnecting = [0.1]
+            $0.dryAllowed = 100
+        }
+        room.paths = [".ts"]
+        room.server.isHeld = true
+        try await watch(1, in: room)
+        try await settle("it gives up", within: 40) { room.playback.failure != nil }
+        XCTAssertEqual(room.server.opened, ["1.ts", "1.ts"])
     }
 
     /// One address is gone and the other's server has a moment's trouble. The
@@ -1232,11 +1343,13 @@ private final class StreamServer: @unchecked Sendable {
     private let clip: Data
     private var open: [ObjectIdentifier: NWConnection] = [:]
     private var state = (opened: [String](), agents: [String](), kept: 0, most: 0, ends: 0, refusals: [Int?](), isHeld: false,
-                         late: Set<Int>(), pieces: [Int](), began: Date?.none, isSlow: false)
+                         late: Set<Int>(), pieces: [Int](), began: Date?.none, isSlow: false, passwords: [String]())
 
     /// What was asked for, in order, such as `1.ts`.
     var opened: [String] { queue.sync { state.opened } }
     var agents: [String] { queue.sync { state.agents } }
+    /// The password each request in turn came with.
+    var passwords: [String] { queue.sync { state.passwords } }
     /// How often a playlist was read where it's kept.
     var kept: Int { queue.sync { state.kept } }
     var mostOpen: Int { queue.sync { state.most } }
@@ -1336,6 +1449,7 @@ private final class StreamServer: @unchecked Sendable {
         }
         guard !path.hasPrefix("/piece/") else { return piece(connection, Int(name.dropLast(3)) ?? 0) }
         state.opened.append(name)
+        state.passwords.append(path.components(separatedBy: "/").dropLast().last ?? "")
         let agent = request.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("user-agent:") }
         state.agents.append(agent.map { String($0.dropFirst("user-agent:".count)).trimmingCharacters(in: .whitespaces) } ?? "")
         if let status = state.refusals.isEmpty ? nil : state.refusals.removeFirst() {
