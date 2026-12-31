@@ -166,7 +166,9 @@ enum LiveSettingsCopy {
     }
 
     /// Why the EPG couldn't be read again. What it had before is kept.
-    static func guideRefreshFailure(_ problem: LivePlaylistRefresh.GuideProblem) -> String {
+    /// `hasExternal` is false for an external guide that has never been read
+    /// here, such as one from another device: there's none from before then.
+    static func guideRefreshFailure(_ problem: LivePlaylistRefresh.GuideProblem, hasExternal: Bool = true) -> String {
         switch problem {
         case .playlist(.notALogin), .playlist(.wrongLogin):
             String(localized: "Couldn’t refresh the EPG: the password no longer works. Sign in again.")
@@ -175,7 +177,7 @@ enum LiveSettingsCopy {
         case .playlist(.unreachable), .playlist(.noLiveChannels):
             String(localized: "Couldn’t refresh the EPG: the playlist didn’t answer. Try again later.")
         case .external(let problem):
-            String(localized: "Couldn’t refresh the external EPG, so the one from before is used.") + " " + failure(problem)
+            hasExternal ? String(localized: "Couldn’t refresh the external EPG, so the one from before is used.") + " " + failure(problem) : failure(problem)
         }
     }
 
@@ -621,15 +623,24 @@ enum LiveExternalGuideHosts {
 
 // MARK: - Whose playlists
 
+extension LiveExternalGuide {
+    /// Changes whenever where it's read from may have: each time it's read,
+    /// and when another device gives the playlist another one.
+    var source: [Double] { [readAt.timeIntervalSinceReferenceDate, Double(addressVersion)] }
+}
+
 extension View {
     /// Tells a page of one profile's playlists that another profile or
-    /// server has taken over, so it can close.
-    func liveSettingsOwner(changed: @escaping () -> Void) -> some View {
-        modifier(LiveSettingsOwner(changed: changed))
+    /// server has taken over, so it can close. A page about one playlist
+    /// names it, and is told when that playlist goes too, as it does when
+    /// another device removes it.
+    func liveSettingsOwner(of playlistID: String? = nil, changed: @escaping () -> Void) -> some View {
+        modifier(LiveSettingsOwner(playlistID: playlistID, changed: changed))
     }
 }
 
 private struct LiveSettingsOwner: ViewModifier {
+    let playlistID: String?
     let changed: () -> Void
     @State private var owner = LiveScope.current
 
@@ -638,8 +649,12 @@ private struct LiveSettingsOwner: ViewModifier {
         // is whether the server and profile are still the ones it opened on.
         let signs = [ServerRegistry.shared.activeServerId, TVSavedAccountStore.shared.activeAccount?.id,
                      CurrentProfileStore.shared.profile?.id]
+        let isGone = playlistID.map { LivePlaylistStore.shared.playlist($0) == nil } ?? false
         content.onChange(of: signs) {
             if LiveScope.current != owner { changed() }
+        }
+        .onChange(of: isGone) { _, isGone in
+            if isGone { changed() }
         }
     }
 }

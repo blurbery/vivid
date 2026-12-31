@@ -326,6 +326,17 @@ final class LiveExternalGuideTests: XCTestCase {
             try data.write(to: url)
             XCTAssertNil(LiveGuideFile(url), "\(words)")
         }
+        // One whose last words are sound, with a channel whose piece is said
+        // to be somewhere no file reaches: the channel has nothing on.
+        var odd = Data()
+        for word in [UInt64(Int.max), UInt64(Int.max), 7, 1 << 32, 0, 0] { withUnsafeBytes(of: word.littleEndian) { odd.append(contentsOf: $0) } }
+        for word in [0, 16, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x3276_7464_6976_6976] as [UInt64] { withUnsafeBytes(of: word.littleEndian) { odd.append(contentsOf: $0) } }
+        try odd.write(to: url)
+        let file = try XCTUnwrap(LiveGuideFile(url))
+        XCTAssertEqual(file.channelCount, 1)
+        XCTAssertEqual(file.listings(0), [])
+        XCTAssertEqual(file.brief(0, from: 0), [])
+
         // The same with nothing in it is one, so it's the counts that were refused.
         var empty = Data(count: 64)
         for word in [UInt64](repeating: 0, count: 13) + [0x3276_7464_6976_6976] { withUnsafeBytes(of: word.littleEndian) { empty.append(contentsOf: $0) } }
@@ -558,17 +569,25 @@ final class LiveExternalGuideTests: XCTestCase {
         try await wait("the kept guide") { self.titles(again, id, 4).first == "Paper Moon 0" }
         XCTAssertEqual(guides.asked.count, 1)
 
+        XCTAssertTrue(FileManager.default.fileExists(atPath: guideFile(id).path), "What's about to go is there")
         store.removeExternalGuide(from: id)
         try await wait("it to go") { self.titles(store, id, 4).first == "·" }
         XCTAssertNil(store.externalGuide(of: id))
         XCTAssertNil(passwords[id + ".guide"])
-        XCTAssertEqual(self.kept("guide-v1"), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: guideFile(id).path))
         store.guide.stop()
         again.guide.stop()
     }
 
-    private func kept(_ name: String) -> [String] {
-        ((try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? []).filter { $0.contains(name) }
+    /// Where the playlist's external guide is kept, as the store has it.
+    private func guideFile(_ id: String) -> URL { environment.disk.guideFile(id, scope, .external) }
+
+    /// Every file kept for the playlists, whatever it's called.
+    private func keptFiles() -> [URL] {
+        let lists = folder.appendingPathComponent("lists")
+        return ((try? FileManager.default.subpathsOfDirectory(atPath: lists.path)) ?? []).map { lists.appendingPathComponent($0) }.filter {
+            (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }
     }
 
     func testRefreshing() async throws {
@@ -645,6 +664,32 @@ final class LiveExternalGuideTests: XCTestCase {
 
     private func refreshed(_ store: LivePlaylistStore, _ id: String) async { await store.refreshGuide(id) }
 
+    /// What's kept of a guide stops three days after it was read. One that
+    /// went on past that is read whole again before then, though the service
+    /// only ever says it hasn't changed.
+    func testAnUnchangedGuideDoesNotRunOut() async throws {
+        let (store, id) = try await added()
+        guides.answer = Self.guide([("one", []), ("l.uk", ["LANTERN"])], ["one", "l.uk"].flatMap { id in
+            (-2..<168).map { Entry(channel: id, start: $0 * 60, end: $0 * 60 + 60, title: "Week \($0)") }
+        })
+        guides.etag = "week"
+        await refreshed(store, id)
+        XCTAssertEqual(store.externalGuide(of: id)?.summary.until, Self.now.addingTimeInterval(72 * 3600))
+        let sent = guides.sent
+        // With days of it in hand, the service's word is taken.
+        now = Self.now + 10 * 3600
+        await refreshed(store, id)
+        XCTAssertEqual(guides.sent, sent)
+        XCTAssertEqual(store.externalGuide(of: id)?.readAt, now)
+        // Less than a day of it left, and the rest of the week still to read.
+        now = Self.now + 50 * 3600
+        await refreshed(store, id)
+        XCTAssertEqual(guides.sent, sent + 1)
+        XCTAssertNil(store.externalGuide(of: id)?.problem)
+        XCTAssertEqual(store.externalGuide(of: id)?.summary.until, Self.now.addingTimeInterval(122 * 3600))
+        store.guide.stop()
+    }
+
     func testNothingIsReadWhileTheTabIsOff() async throws {
         let (store, id) = try await added()
         isOn = false
@@ -696,11 +741,12 @@ final class LiveExternalGuideTests: XCTestCase {
         // Taken away while it's being read, it doesn't come back.
         refresh = Task { await store.refreshGuide(id) }
         try await wait("the refresh") { self.guides.running == 1 }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: guideFile(id).path), "What's about to go is there")
         store.removeExternalGuide(from: id)
         try await wait("it to stop") { self.guides.running == 0 }
         await refresh.value
         XCTAssertNil(store.externalGuide(of: id))
-        XCTAssertEqual(kept("guide-v1"), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: guideFile(id).path))
     }
 
     /// The address is kept as a password is: in the Keychain and nowhere else.
@@ -712,16 +758,15 @@ final class LiveExternalGuideTests: XCTestCase {
         XCTAssertEqual(passwords, [id: "tide-4417", id + ".guide": Self.address])
         var texts = [String(decoding: try XCTUnwrap(saved[scope]), as: UTF8.self), "\(UserDefaults.standard.dictionaryRepresentation())",
                      "\(String(describing: store.externalGuide(of: id)))"]
-        for file in kept("-v1") {
-            let data = try Data(contentsOf: folder.appendingPathComponent("lists").appendingPathComponent(file.replacingOccurrences(of: "lists/", with: "")))
-            texts.append(String(decoding: data, as: UTF8.self))
-        }
+        let files = keptFiles()
+        XCTAssertTrue(files.contains { $0.lastPathComponent == guideFile(id).lastPathComponent }, "The external guide's own file is among them")
+        for file in files { texts.append(String(decoding: try Data(contentsOf: file), as: UTF8.self)) }
         XCTAssertGreaterThan(texts.count, 3)
         for text in texts { XCTAssertFalse(text.contains("tide-") || text.contains("epg.example"), String(text.prefix(200))) }
 
         LivePlaylistStore.removeAll(server: scope.server, profile: scope.profile, environment: environment)
         XCTAssertEqual(passwords, [:])
-        try await wait("the files to go") { self.kept("-v1").isEmpty }
+        try await wait("the files to go") { self.keptFiles().isEmpty }
     }
 }
 
@@ -742,10 +787,22 @@ final class StandInGuides: @unchecked Sendable {
     private var addresses: [URL] = []
     private var kinds: [Bool] = []
     private var now = 0, highest = 0, handed = 0
-    var answer = Data()
-    var etag: String?
+    private var usual = Data(), tag: String?, pending: Answer?
+    // Each is set by a test while whoever asked is looking at it from
+    // somewhere else, so all of them are read and written under the lock.
+    var answer: Data {
+        get { lock.withLock { usual } }
+        set { lock.withLock { usual = newValue } }
+    }
+    var etag: String? {
+        get { lock.withLock { tag } }
+        set { lock.withLock { tag = newValue } }
+    }
     /// The next answer, when it isn't the usual one.
-    var next: Answer?
+    var next: Answer? {
+        get { lock.withLock { pending } }
+        set { lock.withLock { pending = newValue } }
+    }
     private var held = false
     /// Keeps whoever asks waiting until it's let go, or they give up. Set by
     /// a test while whoever asked is looking at it from somewhere else.
@@ -785,9 +842,10 @@ final class StandInGuides: @unchecked Sendable {
     }
 
     private func hand() throws -> XMLTVDelivery {
-        let answer = lock.withLock { () -> Answer in
-            defer { next = nil }
-            return next ?? .data(self.answer)
+        // Not through the properties, which would wait for this very lock.
+        let (answer, etag) = lock.withLock { () -> (Answer, String?) in
+            defer { pending = nil }
+            return (pending ?? .data(usual), tag)
         }
         switch answer {
         case .later: return .later

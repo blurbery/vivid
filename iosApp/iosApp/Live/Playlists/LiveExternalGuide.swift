@@ -94,6 +94,8 @@ enum LiveGuideReader {
         /// The guide's channels, by their IDs as they're written.
         var known: [String: (id: UInt64, isWanted: Bool)] = [:]
         var skipped = Set<String>(), missed = false, isKnown = false
+        /// A wanted channel has programmes from after what's kept.
+        var hasMore = false
 
         func pass() throws -> (writer: LiveGuideFile.Writer, isWhole: Bool) {
             let writer = try LiveGuideFile.Writer(result)
@@ -117,6 +119,7 @@ enum LiveGuideReader {
                     return false
                 }
                 isKnown = true
+                if start >= to { hasMore = true }
                 // One with no end may have begun a while ago.
                 return start < to && (end ?? start + 6 * 3600) > from && (end ?? start) - start <= 48 * 3600
             }, programme: { raw, programme in
@@ -146,7 +149,7 @@ enum LiveGuideReader {
             if !isWhole, let old { try writer.keep(what: old) }
             // Its channels are in the guide, but nothing near today is.
             guard writer.programmes > 0 else { throw isKnown ? LiveExternalGuideProblem.outOfDate : .noMatches }
-            try writer.finish(isPartial: !isWhole, now: seconds, check: guide.check)
+            try writer.finish(isPartial: !isWhole, hasMore: hasMore, now: seconds, check: guide.check)
             guard let file = LiveGuideFile(result) else { throw LiveExternalGuideProblem.notSaved }
             // Damaged part-way, the rest of it is no use.
             if !isWhole { guide.leave() }

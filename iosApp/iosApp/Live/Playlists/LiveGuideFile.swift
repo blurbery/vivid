@@ -96,7 +96,10 @@ final class LiveGuideFile: @unchecked Sendable {
     var channelCount: Int { layout.channelCount }
     /// Programmes kept in all.
     var programmeCount: Int { layout.programmes }
-    var isPartial: Bool { layout.isPartial != 0 }
+    var isPartial: Bool { layout.isPartial & 1 != 0 }
+    /// The guide went on past what was kept of it, so reading it again later
+    /// gives more, whether or not it has changed.
+    var hasMore: Bool { layout.isPartial & 2 != 0 }
 
     /// Nil when there's none, or it isn't whole. A newer guide can take its
     /// place on disk while this one is still being read.
@@ -243,10 +246,14 @@ final class LiveGuideFile: @unchecked Sendable {
     }
 
     private func packed(_ slot: Int) -> [UnsafeRawBufferPointer] {
-        guard let channel = channel(slot) else { return [] }
+        // The list of pieces ends where the channels begin. A damaged file
+        // can say anything of a channel's pieces and of where each one is, so
+        // nothing is added to anything until it's known to fit.
+        let pieces = max(0, layout.channels - layout.pieces) / 16
+        guard let channel = channel(slot), channel.firstPiece <= pieces, channel.pieceCount <= pieces - channel.firstPiece else { return [] }
         return (channel.firstPiece..<(channel.firstPiece + channel.pieceCount)).compactMap { piece in
             let offset = Int(truncatingIfNeeded: long(layout.pieces + piece * 16)), size = Int(truncatingIfNeeded: long(layout.pieces + piece * 16 + 8))
-            guard offset >= 0, size > 0, offset + size <= layout.pieces else { return nil }
+            guard offset >= 0, size > 0, offset <= layout.pieces, size <= layout.pieces - offset else { return nil }
             return UnsafeRawBufferPointer(start: base + offset, count: size)
         }
     }
@@ -361,7 +368,7 @@ final class LiveGuideFile: @unchecked Sendable {
         }
 
         /// The titles laid out to be read in place, then where everything is.
-        func finish(isPartial: Bool, now: Int, check: () throws -> Void) throws {
+        func finish(isPartial: Bool, hasMore: Bool = false, now: Int, check: () throws -> Void) throws {
             try flush()
             var layout = Layout(), titles: [UInt8] = [], places: [UInt64: Int] = [:], brief: [(first: Int, count: Int)] = []
             var untils: [Int] = []
@@ -425,7 +432,7 @@ final class LiveGuideFile: @unchecked Sendable {
             layout.nameCount = names.count
             try put(names.map { ($0.key, slots[$0.id] ?? ids[$0.id] ?? Slot.empty) })
             layout.programmes = programmes
-            layout.isPartial = isPartial ? 1 : 0
+            layout.isPartial = (isPartial ? 1 : 0) | (hasMore ? 2 : 0)
             for path in Layout.paths { try write(layout[keyPath: path], 8) }
             try write(Layout.mark, 8)
             try send()

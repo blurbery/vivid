@@ -162,11 +162,11 @@ struct LivePlaylistPage: View {
         .settingsLiveStage(.playlist(id: playlistID))
         .onAppear { store.open(playlistID) }
         // Looked up once the guide is known, and again after External EPG
-        // has changed it.
-        .onChange(of: guide?.readAt, initial: true) {
+        // or another device has changed it.
+        .onChange(of: guide?.source, initial: true) {
             guideHost = guide == nil ? nil : LiveExternalGuideHosts.host(of: playlistID)
         }
-        .liveSettingsOwner { dismiss() }
+        .liveSettingsOwner(of: playlistID) { dismiss() }
     }
 
     private func refreshGuide() {
@@ -196,8 +196,11 @@ struct LivePlaylistPage: View {
         let refresh = store.refreshState(of: playlistID)
         let channels = refresh?.running == .channels ? nil : refresh?.channelsProblem
         let guide = guideIsRefreshing(refresh) ? nil : refresh?.guideProblem
+        // One from another device that hasn't been read here has nothing
+        // from before to fall back on.
+        let hasExternal = store.externalGuide(of: playlistID).map { $0.readAt != .distantPast } ?? false
         return HomeSettingsCopy.footer(LiveSettingsCopy.autoRefresh, channels.map(LiveSettingsCopy.refreshFailure),
-                                       guide.map(LiveSettingsCopy.guideRefreshFailure))
+                                       guide.map { LiveSettingsCopy.guideRefreshFailure($0, hasExternal: hasExternal) })
     }
 
     /// When the account ends and how many streams it plays, as of the last
@@ -334,7 +337,7 @@ struct LiveExternalGuidePage: View {
             if saved { dismiss() }
         }
         .onDisappear { model.leave() }
-        .liveSettingsOwner { dismiss() }
+        .liveSettingsOwner(of: playlistID) { dismiss() }
     }
 
     private var saveFooter: String? {

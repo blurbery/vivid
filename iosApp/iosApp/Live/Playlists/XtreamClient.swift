@@ -63,8 +63,10 @@ struct XtreamClient: Sendable {
         return try XtreamReply.account(data)
     }
 
-    func groups(_ login: LivePlaylistLogin, tries: Int = 3) async throws -> [XtreamGroup] {
-        try XtreamReply.list(XtreamGroup.self, await read(Self.request(.groups, login, timeout: 30), tries: tries))
+    /// `orNothing` false when there were categories before: `false` or `null`
+    /// in their place is then the service failing, not a playlist without any.
+    func groups(_ login: LivePlaylistLogin, tries: Int = 3, orNothing: Bool = true) async throws -> [XtreamGroup] {
+        try XtreamReply.list(XtreamGroup.self, await read(Self.request(.groups, login, timeout: 30), tries: tries), orNothing: orNothing)
     }
 
     /// Tens of thousands of channels take a while to arrive and a moment to
@@ -88,10 +90,10 @@ struct XtreamClient: Sendable {
     /// channels are taken without any.
     func lists(_ login: LivePlaylistLogin, takesOne: Bool, needsGroups: Bool = true) async throws -> Lists {
         func groupsAgain() async throws -> [XtreamGroup] {
-            do { return try await groups(login) } catch Failure.refused where !needsGroups { return [] }
+            do { return try await groups(login, orNothing: !needsGroups) } catch Failure.refused where !needsGroups { return [] }
         }
         guard !takesOne else { return Lists(groups: try await groupsAgain(), channels: try await channels(login), takesOne: true) }
-        async let first = Result.of { try await self.groups(login, tries: 1) }
+        async let first = Result.of { try await self.groups(login, tries: 1, orNothing: !needsGroups) }
         async let second = Result.of { try await self.channels(login, tries: 1) }
         // Named apart from the methods, which an older compiler takes them for.
         let (categories, listing) = await (first, second)

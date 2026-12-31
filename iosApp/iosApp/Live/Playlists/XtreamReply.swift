@@ -53,7 +53,7 @@ enum XtreamReply {
         var account = XtreamAccount()
         account.expires = info.expires.int.flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
         account.maxConnections = info.maxConnections.int.flatMap { $0 > 0 ? $0 : nil }
-        account.formats = info.formats.compactMap { $0.text?.lowercased() }
+        account.formats = info.formats.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }
         // The service's own word comes before the date, as this device's
         // clock may be wrong.
         if let status, !status.isEmpty {
@@ -64,13 +64,16 @@ enum XtreamReply {
         return account
     }
 
-    static func list<Entry: XtreamEntry>(_ type: Entry.Type, _ data: Data) throws -> [Entry] {
+    /// `false` and `null` are how some services say there's nothing, and how
+    /// others say they couldn't. With `orNothing` false they're a refusal,
+    /// for whoever has something to lose by taking them for an empty list.
+    static func list<Entry: XtreamEntry>(_ type: Entry.Type, _ data: Data, orNothing: Bool = true) throws -> [Entry] {
         let list = try decode(LooseList<Kept<Entry>>.self, data)
         // A list asked for with the wrong password is answered like a sign-in.
         guard !list.isAccount else { throw XtreamClient.Failure.wrongLogin }
         // Nor is an object with words for names a list: it's the service
         // saying why there isn't one, and what was here before is kept.
-        guard !list.isNamed else { throw XtreamClient.Failure.refused }
+        guard !list.isNamed, orNothing || list.isList else { throw XtreamClient.Failure.refused }
         return list.elements.compactMap(\.value)
     }
 
@@ -132,9 +135,14 @@ enum XtreamReply {
         init(from decoder: Decoder) throws {
             guard let values = try? decoder.container(keyedBy: Key.self) else { return }
             let hasGuide = values.contains("epg_listings")
-            isAccount = !hasGuide && values.contains("user_info")
-            isSomethingElse = !hasGuide && !values.allKeys.isEmpty
+            // Beside a guide, only one that says no in so many words.
+            let auth = (try? values.decode(AccountReply.Info.self, forKey: "user_info"))?.auth
+            let saysNo = auth.map { $0.isFalse || ["0", "false"].contains($0.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) } ?? false
+            isAccount = saysNo || (!hasGuide && values.contains("user_info"))
             let list = try? values.decode(LooseList<Kept<XtreamListing>>.self, forKey: "epg_listings")
+            // Words where the programmes should be are the service saying why
+            // there are none, as they are where a list should be.
+            isSomethingElse = hasGuide ? list?.isNamed == true : !values.allKeys.isEmpty
             listings = list?.elements.compactMap(\.value) ?? []
         }
     }
@@ -164,6 +172,9 @@ enum XtreamReply {
         let end = name.reversed().drop(while: \.isWhitespace).prefix { $0 == mark }
         return start.count >= 3 && end.count >= 3
     }
+
+    /// Words with spaces between them, which packed text never has.
+    static func isProse(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).contains(" ") }
 
     /// Guide text is meant to be base64, but some services send it plain.
     static func unwrapped(_ text: String) -> String {
@@ -200,7 +211,8 @@ extension XtreamGroup: XtreamEntry {
 
 extension XtreamChannel: XtreamEntry {
     init?(_ values: KeyedDecodingContainer<XtreamReply.Key>) {
-        guard let id = values.loose("stream_id").int, id > 0 else { return nil }
+        // Never rounded: 1.6 isn't channel 2, and would take its place.
+        guard let id = values.loose("stream_id").whole, id > 0 else { return nil }
         // The live list has only live channels in it. This is for a service
         // that slips something else in.
         if let kind = values.loose("stream_type").text?.lowercased(), ["movie", "series", "vod"].contains(kind) { return nil }
@@ -225,9 +237,13 @@ extension XtreamListing: XtreamEntry {
     init?(_ values: KeyedDecodingContainer<XtreamReply.Key>) {
         guard let start = values.loose("start_timestamp").int, let end = values.loose("stop_timestamp").int, start > 0, end > start,
               end - start <= 48 * 3600 else { return nil }
-        let title = XtreamReply.unwrapped(values.loose("title").text ?? "")
+        let packedTitle = values.loose("title").text ?? "", packedOverview = values.loose("description").text ?? ""
+        // A service packs both or neither. Beside a description in plain
+        // words, "Rio" is a title and not base64 for "F*".
+        let isPlain = XtreamReply.isProse(packedTitle) || XtreamReply.isProse(packedOverview)
+        let title = isPlain ? XtreamReply.tidied(packedTitle) : XtreamReply.unwrapped(packedTitle)
         guard !title.isEmpty else { return nil }
-        let overview = XtreamReply.unwrapped(values.loose("description").text ?? "")
+        let overview = isPlain ? XtreamReply.tidied(packedOverview) : XtreamReply.unwrapped(packedOverview)
         self.init(start: start, end: end, title: title, overview: overview.isEmpty ? nil : overview)
     }
 }
@@ -249,6 +265,8 @@ extension XtreamReply {
         var text: String?
         private(set) var isFalse = false
         private var number: Int?
+        /// It came as a number with a fraction, which `number` has rounded.
+        private var isRounded = false
 
         init() {}
 
@@ -261,6 +279,7 @@ extension XtreamReply {
                 text = String(number)
             } else if let number = try? value.decode(Double.self) {
                 self.number = Int(exactly: number.rounded())
+                isRounded = number != number.rounded()
                 text = String(number)
             } else if let isOn = try? value.decode(Bool.self) {
                 // `false` is how some say there's nothing.
@@ -273,6 +292,15 @@ extension XtreamReply {
             if let number { return number }
             guard let text = text?.trimmingCharacters(in: .whitespaces) else { return nil }
             return Int(text) ?? Double(text).flatMap { Int(exactly: $0.rounded()) }
+        }
+
+        /// The number when it's a whole one, as 3 and "3.0" are and 1.6
+        /// isn't. For what names something, where nearly isn't the same.
+        var whole: Int? {
+            if isRounded { return nil }
+            if let number { return number }
+            guard let text = text?.trimmingCharacters(in: .whitespaces) else { return nil }
+            return Int(text) ?? Double(text).flatMap { Int(exactly: $0) }
         }
     }
 
@@ -291,9 +319,13 @@ extension XtreamReply {
         /// An object whose names aren't all numbers, which a list with a hole
         /// in its numbering never is.
         var isNamed = false
+        /// A list or an object, with or without anything in it, and not
+        /// `false`, `null` or some other single thing.
+        var isList = false
 
         init(from decoder: Decoder) {
             if var list = try? decoder.unkeyedContainer() {
+                isList = true
                 elements.reserveCapacity(list.count ?? 0)
                 while !list.isAtEnd {
                     if (try? list.decodeNil()) == true { continue }
@@ -301,6 +333,7 @@ extension XtreamReply {
                     elements.append(element)
                 }
             } else if let object = try? decoder.container(keyedBy: Key.self) {
+                isList = true
                 isAccount = object.contains("user_info")
                 isNamed = object.allKeys.contains { $0.intValue == nil }
                 let keys = object.allKeys.sorted { ($0.intValue ?? .max, $0.stringValue) < ($1.intValue ?? .max, $1.stringValue) }
