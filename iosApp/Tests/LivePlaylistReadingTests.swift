@@ -294,6 +294,10 @@ final class LivePlaylistReadingTests: XCTestCase {
                 let lists = try await client.lists(Self.login, takesOne: takesOne)
                 XCTFail("It was taken for a playlist with \(lists.groups.count) categories")
             } catch { XCTAssertEqual(error as? XtreamClient.Failure, .refused) }
+            // One that never had any still has its channels.
+            let bare = try? await client.lists(Self.login, takesOne: takesOne, needsGroups: false)
+            XCTAssertEqual(bare?.groups.count, 0)
+            XCTAssertEqual(bare?.channels.map(\.name), ["One"])
         }
     }
 

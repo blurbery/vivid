@@ -552,7 +552,7 @@ final class LivePlaylistStore {
             do {
                 let account = try await client.account(login, isQuick: place < logins.count - 1)
                 guard account.isActive else { throw LivePlaylistError.expired }
-                let lists = try await client.lists(login, takesOne: false)
+                let lists = try await client.lists(login, takesOne: false, needsGroups: false)
                 guard lists.channels.contains(where: { !XtreamReply.isHeading($0.name) }) else { throw LivePlaylistError.noLiveChannels }
                 let found = Found(form: form, login: login, account: account, groups: lists.groups, channels: lists.channels, takesOne: lists.takesOne,
                                   at: environment.now())
@@ -764,7 +764,7 @@ final class LivePlaylistStore {
         func isWanted() -> Bool { isCurrent(shelf, playlistID) && !Task.isCancelled }
         do {
             guard let login = try login(playlist) else { throw LivePlaylistError.wrongLogin }
-            let lists = try await client.lists(login, takesOne: shelf.takesOne)
+            let lists = try await client.lists(login, takesOne: shelf.takesOne, needsGroups: before?.groups.isEmpty == false)
             guard isWanted() else { return false }
             shelf.takesOne = lists.takesOne
             let (contents, isSame) = await Self.contents(lists, playlistID, login, environment.now(), before)

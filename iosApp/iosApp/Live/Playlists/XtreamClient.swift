@@ -82,8 +82,15 @@ struct XtreamClient: Sendable {
 
     /// The categories and channels, asked for together. A service that won't
     /// have that is asked again for what it turned away, one at a time.
-    func lists(_ login: LivePlaylistLogin, takesOne: Bool) async throws -> Lists {
-        guard !takesOne else { return Lists(groups: try await groups(login), channels: try await channels(login), takesOne: true) }
+    ///
+    /// Some services answer for their categories with an error every time.
+    /// Unless there were categories before, which that would lose, the
+    /// channels are taken without any.
+    func lists(_ login: LivePlaylistLogin, takesOne: Bool, needsGroups: Bool = true) async throws -> Lists {
+        func groupsAgain() async throws -> [XtreamGroup] {
+            do { return try await groups(login) } catch Failure.refused where !needsGroups { return [] }
+        }
+        guard !takesOne else { return Lists(groups: try await groupsAgain(), channels: try await channels(login), takesOne: true) }
         async let first = Result.of { try await self.groups(login, tries: 1) }
         async let second = Result.of { try await self.channels(login, tries: 1) }
         // Named apart from the methods, which an older compiler takes them for.
@@ -95,7 +102,7 @@ struct XtreamClient: Sendable {
         }
         if wasRefused { try await wait(0.5) }
         let known = try? categories.get(), listed = try? listing.get()
-        return Lists(groups: known == nil ? try await self.groups(login) : known ?? [],
+        return Lists(groups: known == nil ? try await groupsAgain() : known ?? [],
                      channels: listed == nil ? try await self.channels(login) : listed ?? [], takesOne: wasRefused)
     }
 

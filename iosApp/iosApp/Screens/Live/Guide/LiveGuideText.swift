@@ -1,5 +1,13 @@
 import Foundation
 
+/// The words Live's guide and pages share, so a time or a title reads the
+/// same wherever it appears. Times follow the viewer's locale and clock.
+enum LiveGuideText {
+    /// "7:42 pm", or "19:42" on a 24-hour clock.
+    static func time(_ date: Date) -> String {
+        date.formatted(date: .omitted, time: .shortened)
+    }
+
     /// The hour and minutes by the device's 12 or 24 hour clock, with no AM or
     /// PM: "5:00" or "17:00". Taken from the locale's own pattern, because
     /// iOS 26 writes the hour as "05" once a format style leaves AM out.
@@ -17,14 +25,6 @@ import Foundation
         // With no gap where AM stood, at the end or between day and hour.
         formatter.dateFormat = pattern.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return formatter.string(from: date)
-    }
-
-/// The words Live's guide and pages share, so a time or a title reads the
-/// same wherever it appears. Times follow the viewer's locale and clock.
-enum LiveGuideText {
-    /// "7:42 pm", or "19:42" on a 24-hour clock.
-    static func time(_ date: Date) -> String {
-        date.formatted(date: .omitted, time: .shortened)
     }
 
     /// "Tuesday".
