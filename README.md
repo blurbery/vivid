@@ -63,8 +63,10 @@ If you like it, a star on GitHub helps other people find it.
 
 ### In the beta now
 
-These are finished in the source and TestFlight builds, and will reach the App Store with a later version.
-Anyone can try them now by [joining the TestFlight beta](https://testflight.apple.com/join/Ycb8t685), which is free:
+[Join the TestFlight beta](https://testflight.apple.com/join/Ycb8t685) to try these now.
+It's free and open to everyone.
+For Apple TV, open the link on an iPhone or iPad first, then install Vivid from TestFlight on the Apple TV with the same Apple Account.
+They're finished in the source and TestFlight builds, and will reach the App Store with a later version:
 
 - **Live**, an experimental tab that turns your collections, series, studios and people into channels that are always on, and can add the live TV channels from your own Xtream playlist.
 - **Centre Stage**, a new look for the Spotlight and detail pages on Apple TV.
