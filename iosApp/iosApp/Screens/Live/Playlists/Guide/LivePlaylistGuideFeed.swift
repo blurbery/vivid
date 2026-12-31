@@ -214,13 +214,29 @@ final class LivePlaylistGuideFeed {
         guard isRunning else { return }
         store.guide.show(ids, isMoving: isMoving)
         guard !isMoving else { return }
+        let arrived = Set(ids).subtracting(watched)
         watch(ids)
         watchEdition()
+        // Rows are made ready beside the screen before they're on it, and
+        // nothing watches them there. One that has just come on is read
+        // again, in case what it said has changed since, as it has for a
+        // channel that was still loading. The canvas is still laying itself
+        // out, so it's done next.
+        if !arrived.isEmpty {
+            Task { [weak self] in self?.reread(arrived) }
+        }
         guard isListWaiting else { return }
         // The canvas is still laying itself out.
         Task { [weak self] in
             if let self, self.isListWaiting { self.listChanged() }
         }
+    }
+
+    private func reread(_ ids: Set<String>) {
+        guard isRunning else { return }
+        let before = ids.map { canvas.row($0)?.data }
+        canvas.refresh(ids)
+        if before != ids.map({ canvas.row($0)?.data }) { onChange?() }
     }
 
     /// A whole guide has every row in it, those off the screen too.

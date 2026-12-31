@@ -690,6 +690,47 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(favouriteNames, ["Lantern", "Tide"], "Nothing went to the row it used to have")
     }
 
+    /// Another device's order comes in, and a channel is picked up before the
+    /// guide has caught up with it: Back never puts it on the row it had in
+    /// the old order, over the new one.
+    func testAPickUpFromAListThatsBehindKeepsTheNewOrder() async throws {
+        let side = try await editing(["Harbour One", "Lantern", "Tide"], startingOn: 2)
+        let tide = try XCTUnwrap(side.focus?.channelID)
+        XCTAssertEqual(side.focus?.row, 2)
+        // As sync applies it. The guide hears of it on a later turn, so the
+        // press is on the list it had.
+        playlists.moveFavourite(tide, to: 0)
+        XCTAssertEqual(name(side.focus, in: side), "Tide")
+        side.editOrder(.selectDown)
+        side.editOrder(.selectUp)
+        for _ in 0..<300 where side.focus?.row != 0 {
+            try await Task.sleep(for: .milliseconds(10))
+            side.timePassed()
+        }
+        XCTAssertEqual(side.focus?.row, 0, "The box follows its channel")
+        XCTAssertEqual(side.feed.canvas.editing, .init(lifted: nil), "It's put down where the new order has it")
+        side.back()
+        XCTAssertEqual(favouriteNames, ["Tide", "Harbour One", "Lantern"], "The new order is kept")
+    }
+
+    /// VoiceOver's list has no Edit Order: turned on while the order is being
+    /// edited, editing ends and the list's buttons work.
+    func testVoiceOverComingOnEndsEditOrder() async throws {
+        let side = try await editing(["Harbour One", "Lantern"])
+        let channel = try XCTUnwrap(side.focus?.channelID)
+        side.editOrder(.selectDown)
+        side.editOrder(.selectUp)
+        side.voiceOverChanged(true)
+        XCTAssertFalse(side.isEditingOrder)
+        XCTAssertNil(side.feed.canvas.editing)
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertEqual(side.defaultTarget(voiceOver: true), .list(channel), "The channel the box was on has the remote")
+        side.press(listed: channel)
+        XCTAssertEqual(pressed, ["Harbour One"], "A press plays again")
+        side.openSidebar()
+        XCTAssertEqual(side.zone, .sidebar, "And the sidebar opens")
+    }
+
     /// Hold, move and let go.
     func testAChannelMovedWhileTheButtonIsDownIsPutDownAsItComesUp() async throws {
         let side = try await editing(["Harbour One", "Lantern", "Tide"])

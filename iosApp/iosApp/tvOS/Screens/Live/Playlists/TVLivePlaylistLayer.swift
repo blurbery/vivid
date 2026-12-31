@@ -60,6 +60,7 @@ struct TVLivePlaylistLayer: View {
         }
         .onDisappear { side.disappeared() }
         .onChange(of: side.section) { side.sectionChanged() }
+        .onChange(of: voiceOver) { _, isOn in side.voiceOverChanged(isOn) }
         .onChange(of: focus.wrappedValue) { _, target in side.focusChanged(to: target) }
         .onChange(of: isTopMenuFocused) { _, inBar in
             if inBar { side.leftForTopBar() }
