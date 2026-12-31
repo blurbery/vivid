@@ -100,6 +100,7 @@ final class LiveBroadcastPlayback {
     @ObservationIgnored private var moves = 0
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var left: Left?
+    @ObservationIgnored private var isWatchingOwn = false
     #if os(tvOS)
     /// The TV's change of mode while the picture grows or shrinks.
     @ObservationIgnored private let displayChange = DisplayModeChange {}
@@ -149,7 +150,8 @@ final class LiveBroadcastPlayback {
     private func newPlayer() -> LiveBroadcastPlayer {
         // One picture and one sound at a time, whoever has them.
         let own = own()
-        if own.phase != .idle { own.stop() }
+        // Or why it stopped, which stands in the same place.
+        if own.phase != .idle || own.failure != nil { own.stop() }
         #if os(iOS)
         PictureInPictureCoordinator.shared.endEngagedSession()
         #endif
@@ -171,17 +173,23 @@ final class LiveBroadcastPlayback {
         return made
     }
 
-    /// Vivid's own channels start in many places. Whichever it was, this stops.
-    /// Watched only while a playlist's channel plays.
+    /// Vivid's own channels start in many places. Whichever it was, this stops,
+    /// or takes away why it had. Watched only while a playlist's channel plays
+    /// or has failed, and once however many have: a watch can't be called off,
+    /// so one for each player would keep them all.
     private func watch(_ own: LivePlayback) {
-        let watched = player
+        guard !isWatchingOwn else { return }
+        isWatchingOwn = true
         withObservationTracking {
             _ = own.phase
-        } onChange: { [weak self] in
+            _ = own.failure
+        } onChange: { [weak self, weak own] in
             // Called before the new value is stored, and only once.
-            Task { @MainActor [weak self] in
-                guard let self, self.player === watched, watched != nil else { return }
-                if own.phase != .idle { self.stop() } else { self.watch(own) }
+            Task { @MainActor [weak self, weak own] in
+                guard let self else { return }
+                self.isWatchingOwn = false
+                guard let own, self.player != nil || self.failure != nil else { return }
+                if own.phase != .idle || own.failure != nil { self.stop() } else { self.watch(own) }
             }
         }
     }
@@ -313,17 +321,17 @@ final class LiveBroadcastPlayback {
     private func matchDisplay() {
         guard let player, player.hasPicture else { return }
         let reading = player.reading
-        guard let mode = display.consider(reading, at: ProcessInfo.processInfo.systemUptime, isOpen: phase == .fullScreen) else { return }
-        hasMatchedDisplay = true
+        let time = ProcessInfo.processInfo.systemUptime
+        guard let mode = display.consider(reading, at: time, isOpen: phase == .fullScreen) else { return }
         displayChange.willAsk()
         let request = VividPlayerDisplayCriteria.Request(
             profile: reading.dolbyVisionProfile, level: reading.dolbyVisionLevel, compatibility: nil, rate: mode.rate,
             width: Int32(clamping: reading.width), height: Int32(clamping: reading.height), signalPeak: reading.peak ?? 0,
             transfer: reading.transfer, primaries: reading.primaries, matrix: reading.matrix)
-        if !VividPlayerDisplayCriteria.commit(VividPlayerDisplayCriteria.mappingProfile7(request), matchContentEnabled: true,
-                                              window: player.controller.engine.surface.window) {
-            displayChange.cancel()
-        }
+        let wasAsked = VividPlayerDisplayCriteria.commit(VividPlayerDisplayCriteria.mappingProfile7(request), matchContentEnabled: true,
+                                                         window: player.controller.engine.surface.window)
+        display.answered(mode, wasAsked: wasAsked, at: time)
+        if wasAsked { hasMatchedDisplay = true } else { displayChange.cancel() }
     }
     #endif
 
@@ -462,7 +470,7 @@ final class LiveBroadcastPlayback {
     /// to a page nobody can see, so its channel stops. At full screen it plays
     /// on if the viewer's settings say so. One that was paused stays as it is.
     func leftApp() {
-        guard let player, let channel, !player.isPaused, player.failure == nil else { return }
+        guard let player, let channel, !player.isPaused, !player.isPausedOnPurpose, player.failure == nil else { return }
         // A picture on its way counts as where it's going.
         let isFullScreen = phase == .fullScreen || phase == .expanding
         let left = Left(channel: channel, isFullScreen: isFullScreen, at: .now, played: player.played)

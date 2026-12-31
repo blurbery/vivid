@@ -8,6 +8,8 @@ final class LiveBroadcastControlsState {
     private(set) var isShown = false
     /// Something is open over the picture, so they stay.
     var isHeld = false { didSet { if isHeld != oldValue { show() } } }
+    /// A finger is down on one of them, so they stay under it.
+    @ObservationIgnored var isPressed = false { didSet { if isPressed { hiding?.cancel() } } }
     @ObservationIgnored private var hiding: Task<Void, Never>?
     static let time: Duration = .seconds(5)
 
@@ -15,7 +17,7 @@ final class LiveBroadcastControlsState {
     func show(staying: Bool = false) {
         hiding?.cancel()
         isShown = true
-        guard !isHeld, !staying else { return }
+        guard !isHeld, !isPressed, !staying else { return }
         hiding = Task { [weak self] in
             try? await Task.sleep(for: Self.time)
             guard !Task.isCancelled else { return }

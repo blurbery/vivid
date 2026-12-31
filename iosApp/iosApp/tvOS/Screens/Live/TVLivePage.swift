@@ -52,7 +52,9 @@ struct TVLivePage: View {
 
     var body: some View {
         // A playlist's channels play in a player of their own, in the same
-        // preview. Without a playlist this host is the page itself.
+        // preview. Without a playlist this host draws nothing, but it's always
+        // here: Vivid's own channels play inside it, and have to play on when
+        // the first playlist arrives or the last one goes.
         LiveBroadcastHost {
             LivePlayerHost {
                 page

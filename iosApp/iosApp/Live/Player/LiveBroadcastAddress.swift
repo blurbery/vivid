@@ -26,10 +26,10 @@ enum LiveBroadcastAddress {
         let deadline = Date().addingTimeInterval(limit)
         // A redirect to a redirect to the playlist.
         for _ in 0..<4 {
-            let text = await read(place, agent: agent, within: deadline.timeIntervalSinceNow)
-            switch answer(text, to: place) {
+            let whole = await read(place, agent: agent, within: deadline.timeIntervalSinceNow)
+            switch answer(String(decoding: whole.prefix(32_768), as: UTF8.self), to: place) {
             case .success(let next) where next != place: place = next
-            case .success: return .success(Kept(address: place, playlist: LiveBroadcastPlaylist(text)))
+            case .success: return .success(Kept(address: place, playlist: LiveBroadcastPlaylist(String(decoding: body(of: whole), as: UTF8.self))))
             case .failure(let refusal): return .failure(refusal)
             }
             if Task.isCancelled { break }
@@ -37,11 +37,11 @@ enum LiveBroadcastAddress {
         return .failure(Refusal(status: nil))
     }
 
-    private static func read(_ address: URL, agent: String?, within limit: TimeInterval) async -> String {
+    private static func read(_ address: URL, agent: String?, within limit: TimeInterval) async -> Data {
         guard limit > 0, let parts = URLComponents(url: address, resolvingAgainstBaseURL: true), let name = address.host,
-              let shown = parts.host else { return "" }
+              let shown = parts.host else { return Data() }
         let isSecure = parts.scheme?.lowercased() == "https"
-        guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: parts.port ?? (isSecure ? 443 : 80))) else { return "" }
+        guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: parts.port ?? (isSecure ? 443 : 80))) else { return Data() }
         let path = (parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath)
             + (parts.percentEncodedQuery.map { "?" + $0 } ?? "")
         let request = "GET \(path) HTTP/1.1\r\nHost: \(shown)\(parts.port.map { ":\($0)" } ?? "")\r\n"
@@ -56,7 +56,7 @@ enum LiveBroadcastAddress {
 
     /// What the first lines of an answer say: this address, or another.
     static func answer(_ text: String, to address: URL) -> Result<URL, Refusal> {
-        let lines = text.prefix(32_768).components(separatedBy: "\r\n")
+        let lines = text.components(separatedBy: "\r\n")
         let first = lines[0].split(separator: " ")
         guard first.count > 1, first[0].hasPrefix("HTTP/"), let status = Int(first[1]) else { return .failure(Refusal(status: nil)) }
         switch status {
@@ -69,6 +69,27 @@ enum LiveBroadcastAddress {
             return .success(kept)
         default: return .failure(Refusal(status: status))
         }
+    }
+
+    /// What an answer carries, without its first lines. One sent in chunks has
+    /// a length before each, and a chunk can end in the middle of a word.
+    static func body(of answer: Data) -> Data {
+        guard let gap = answer.range(of: Data("\r\n\r\n".utf8)) else { return Data() }
+        let head = String(decoding: answer[..<gap.lowerBound], as: UTF8.self).lowercased()
+        var rest = answer[gap.upperBound...]
+        let isChunked = head.components(separatedBy: "\r\n").contains { $0.hasPrefix("transfer-encoding:") && $0.contains("chunked") }
+        guard isChunked else { return Data(rest) }
+        var whole = Data()
+        while let end = rest.range(of: Data("\r\n".utf8)) {
+            // Anything after a semicolon is the server's own note.
+            let length = String(decoding: rest[..<end.lowerBound], as: UTF8.self).prefix { $0.isHexDigit }
+            guard let count = Int(length, radix: 16), count > 0 else { break }
+            rest = rest[end.upperBound...]
+            whole += rest.prefix(count)
+            // Its own line end comes after it.
+            rest = rest.dropFirst(min(count, rest.count)).dropFirst(2)
+        }
+        return whole
     }
 
     /// Whether the answer so far is all that's wanted of it. A playlist is
@@ -99,12 +120,12 @@ enum LiveBroadcastAddress {
         private let queue = DispatchQueue(label: "com.blurbery.vivid.live-address")
         private var text = Data()
         private var isTimed = false
-        private var waiting: CheckedContinuation<String, Never>?
+        private var waiting: CheckedContinuation<Data, Never>?
 
         init(_ connection: NWConnection) { self.connection = connection }
 
         /// Empty when nothing answered in time.
-        func read(after request: Data, within limit: TimeInterval) async -> String {
+        func read(after request: Data, within limit: TimeInterval) async -> Data {
             await withCheckedContinuation { continuation in
                 queue.async { [self] in
                     waiting = continuation
@@ -140,7 +161,7 @@ enum LiveBroadcastAddress {
             self.waiting = nil
             connection.stateUpdateHandler = nil
             connection.cancel()
-            waiting.resume(returning: String(decoding: text, as: UTF8.self))
+            waiting.resume(returning: text)
         }
     }
 }
