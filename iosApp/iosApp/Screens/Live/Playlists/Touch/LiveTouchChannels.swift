@@ -97,6 +97,13 @@ enum LiveTouchChannels {
         return found
     }
 
+    /// Whether a favourite that's picked up is still where the drag left it.
+    /// The order can change on another device meanwhile, and then the drag's
+    /// travel no longer says where the channel should go.
+    static func isHeld(_ id: String, at place: Int, in order: [String]) -> Bool {
+        order.indices.contains(place) && order[place] == id
+    }
+
     /// Edit Order's steps for VoiceOver and a keyboard, which can't drag.
     static func moveActions(for id: String, done: @escaping () -> Void) -> [UIAccessibilityCustomAction] {
         let store = LivePlaylistStore.shared

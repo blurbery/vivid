@@ -34,10 +34,16 @@ struct LiveTouchTimes: Equatable {
     }
 
     /// The next half hour on the clock, never the one that's just struck.
+    ///
+    /// Counted on from the moment itself. Putting the date together again
+    /// from its clock reading goes wrong in the hour a clock goes back
+    /// through twice: the reading is the first time round's as well, and the
+    /// half hour that follows that one is already past.
     static func halfHour(after date: Date, calendar: Calendar) -> Date? {
-        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-        guard let minute = parts.minute, let start = calendar.date(from: parts) else { return nil }
-        return start.addingTimeInterval(Double(30 - minute % 30) * 60)
+        let minute = calendar.component(.minute, from: date)
+        // Every zone's clock is a whole number of minutes from the next.
+        let start = (date.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60
+        return Date(timeIntervalSinceReferenceDate: start + Double(30 - minute % 30) * 60)
     }
 
     /// The chosen time as time passes: once it's gone by, or isn't offered

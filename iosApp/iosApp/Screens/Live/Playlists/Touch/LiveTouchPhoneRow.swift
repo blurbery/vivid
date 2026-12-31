@@ -256,7 +256,9 @@ final class LiveTouchPhoneRow: UIView {
     func show(_ content: LiveTouchNowNext, message: String, isWaiting: Bool, chosen: String?, event: LiveChannelEvent? = nil, isEventOver: Bool = false,
               animated: Bool) {
         chosenText = chosen
-        let isSame = content.on?.id == self.content.on?.id && content.next?.id == self.content.next?.id
+        // The whole programme, as a guide that's corrected keeps a title's
+        // place and time and changes its words.
+        let isSame = content.on == self.content.on && content.next == self.content.next
             && message == self.message && isWaiting == self.isWaiting && event == self.event && isEventOver == self.isEventOver
         self.content = content
         guard !isSame else { return }
@@ -316,14 +318,22 @@ final class LiveTouchPhoneRow: UIView {
         let isPromoted = !hasTitle && !isHeading
         // A channel named for an event goes by its own short name.
         name.text = event?.channel ?? item.name
+        // Before the words, as setting it after would undo a mark's own type.
+        title.font = fonts.title
+        title.textColor = LiveTouchPhoneMetrics.titleTone
         if isBare {
             title.text = nil
         } else if event != nil {
             title.text = liveEvent?.title
         } else {
             title.text = content.on.map { guide?.titleText($0, in: item) ?? $0.title.title }
+            // Tonight's Film keeps its mark while it's what's on.
+            if let words = title.text, content.on?.isTonightsFilm == true {
+                let marked = NSMutableAttributedString(string: words, attributes: [.font: fonts.title, .foregroundColor: LiveTouchPhoneMetrics.titleTone])
+                marked.append(NSAttributedString(string: "  \(LivePhoneText.tonightsFilm)", attributes: [.font: fonts.next, .foregroundColor: LiveTouchPhoneMetrics.nextTone]))
+                title.attributedText = marked
+            }
         }
-        title.font = fonts.title
         title.isHidden = !hasTitle
         later.attributedText = isBare ? nil : event.map(eventWords) ?? nextWords
         let hasNext = !isBare && (later.attributedText != nil || isWaiting)
@@ -531,6 +541,7 @@ final class LiveTouchPhoneRow: UIView {
             if let programme = content.on {
                 let title = guide?.titleText(programme, in: item) ?? programme.title.title
                 parts.append(chosenText.map { LiveTouchText.at($0, title) } ?? title)
+                if programme.isTonightsFilm { parts.append(LivePhoneText.tonightsFilm) }
             } else if !message.isEmpty {
                 parts.append(message)
             }

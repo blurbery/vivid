@@ -567,6 +567,10 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         var reads = 0
         var source = LiveTouchPhoneGuideView.Source()
         source.clock = { time }
+        // The half hours are counted in a zone of the test's own, so the
+        // slots are the same wherever it runs.
+        source.calendar = utc
+        source.scope = { "test" }
         source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
         source.read = { [self] item, _, _ in
             reads += 1
@@ -750,6 +754,277 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         LiveTouchPhoneGuideView.forgetGuides()
     }
 
+    // MARK: Review fixes
+
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    /// A list shorter than the room under it, pulled past its end: the first
+    /// row "on screen" is then past the last there is, which once made a
+    /// range that ran backwards and stopped the app.
+    func testScrollingPastTheEndOfAShortListIsSafe() async throws {
+        LiveTouchPhoneGuideView.forgetGuides()
+        let channels = broadcasts(2)
+        var source = LiveTouchPhoneGuideView.Source()
+        source.clock = { [now] in now }
+        source.scope = { "test" }
+        source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
+        source.read = { [self] item, _, _ in ([programme(item.id, -10, 50, "On Now")], "", 1) }
+        source.showing = { _, _ in }
+        source.revision = { _ in 1 }
+        source.isKnown = { _ in true }
+        source.isReading = { false }
+        let guide = LiveTouchPhoneGuideView(model: LiveTouchPhoneGuideModel(), source: source)
+        let host = UIViewController()
+        host.view.addSubview(guide)
+        // Hardly taller than the time bar, as in a small window.
+        guide.frame = CGRect(x: 0, y: 0, width: 402, height: 160)
+        _ = try await window(CGSize(width: 402, height: 874), root: host)
+        var input = phoneInput("1")
+        input.bottomRoom = 400
+        guide.apply(input)
+        guide.layoutIfNeeded()
+        let scroller = guide.channelScroller
+        XCTAssertEqual(scroller.contentSize.height, 2 * 78 + 400)
+        // Well into the room under the last row, and on past the end.
+        for y in [300, 400, 556, 2_000] as [CGFloat] {
+            scroller.contentOffset.y = y
+            guide.scrollViewDidScroll(scroller)
+            guide.scrollViewDidEndDecelerating(scroller)
+            XCTAssertTrue(guide.rows.keys.allSatisfy { (0..<2).contains($0) }, "\(y)")
+        }
+        // And back to the rows there are.
+        scroller.contentOffset.y = 0
+        guide.scrollViewDidScroll(scroller)
+        XCTAssertNotNil(guide.rows[0])
+    }
+
+    /// A guide that's corrected keeps a title's place and time and changes
+    /// its words, which the row has to draw again.
+    func testACorrectedTitleIsDrawnAgain() {
+        let page = LivePhoneGuideMetrics(width: 402, leading: 0, timeStart: 190, isShort: false, typeSize: .large, isRightToLeft: false)
+        let metrics = LiveTouchPhoneMetrics(page: page)
+        let fonts = LiveTouchPhoneFonts(metrics)
+        let row = LiveTouchPhoneRow(metrics: metrics, fonts: fonts)
+        row.frame = CGRect(x: 0, y: 0, width: 402, height: metrics.rowHeight)
+        row.configure(LivePlaylistGuideItem(id: "c", name: "Channel"), index: 0, metrics: metrics, fonts: fonts, isEditing: false)
+        let wrong = [programme("c", -10, 50, "Wrong Title"), programme("c", 50, 110, "Wrong Next")]
+        row.show(LiveTouchNowNext(wrong, at: now), message: "", isWaiting: false, chosen: nil, animated: false)
+        XCTAssertEqual(row.says.title, "Wrong Title")
+        // The same places in the timetable, with other words.
+        let right = [programme("c", -10, 50, "Right Title"), programme("c", 50, 110, "Right Next")]
+        XCTAssertEqual(right[0].id, wrong[0].id)
+        row.show(LiveTouchNowNext(right, at: now), message: "", isWaiting: false, chosen: nil, animated: false)
+        XCTAssertEqual(row.says.title, "Right Title")
+        XCTAssertEqual(row.says.next, "\(LivePhoneText.time(now.addingTimeInterval(50 * 60)))  Right Next")
+        // Tonight's Film keeps its mark once it's what's on, for VoiceOver too.
+        var film = programme("c", -10, 50, "Right Title")
+        film.isTonightsFilm = true
+        row.show(LiveTouchNowNext([film], at: now), message: "", isWaiting: false, chosen: nil, animated: false)
+        XCTAssertEqual(row.says.title, "Right Title  \(LivePhoneText.tonightsFilm)")
+        XCTAssertEqual(row.accessibilityValue, "Right Title, \(LivePhoneText.tonightsFilm)")
+        // And loses it with the next title.
+        row.show(LiveTouchNowNext(right, at: now), message: "", isWaiting: false, chosen: nil, animated: false)
+        XCTAssertEqual(row.says.title, "Right Title")
+    }
+
+    /// A row kept ready beside the screen isn't looked at as time passes, so
+    /// it's read again as it comes on: it must never show, or start, a title
+    /// that has ended.
+    func testARowComingOnScreenSaysWhatIsOnNow() async throws {
+        LiveTouchPhoneGuideView.forgetGuides()
+        let channels = broadcasts(60)
+        var time = now
+        var source = LiveTouchPhoneGuideView.Source()
+        source.clock = { time }
+        source.scope = { "test" }
+        source.calendar = utc
+        source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
+        source.read = { [self] item, _, _ in ([programme(item.id, -10, 50, "First"), programme(item.id, 50, 110, "Second")], "", 1) }
+        source.showing = { _, _ in }
+        source.revision = { _ in 1 }
+        source.isKnown = { _ in true }
+        source.isReading = { false }
+        let guide = LiveTouchPhoneGuideView(model: LiveTouchPhoneGuideModel(), source: source)
+        let host = UIViewController()
+        host.view.addSubview(guide)
+        guide.frame = CGRect(x: 0, y: 0, width: 402, height: 560)
+        _ = try await window(CGSize(width: 402, height: 874), root: host)
+        guide.apply(phoneInput("1"))
+        guide.layoutIfNeeded()
+        // Row 10 exists, a screen below what's showing.
+        let waiting = try XCTUnwrap(guide.rows[10])
+        XCTAssertEqual(waiting.says.title, "First")
+        // An hour goes by with nothing passing time on for it.
+        time = now.addingTimeInterval(60 * 60)
+        let scroller = guide.channelScroller
+        scroller.contentOffset.y = 78 * 8
+        guide.scrollViewDidScroll(scroller)
+        XCTAssertTrue(guide.rows[10] === waiting)
+        XCTAssertEqual(waiting.says.title, "Second")
+    }
+
+    /// What a tap on one of Vivid's own channels plays, in My Channels and
+    /// in Favourites alike.
+    func testATapOnOneOfVividsOwnChannelsPlaysWhatItsRowSays() {
+        let on = programme("c", -10, 50, "On Now")
+        let later = programme("c", 50, 110, "Later")
+        let over = programme("c", -90, -10, "Over")
+        let chosen = now.addingTimeInterval(60 * 60)
+        // At Now a tap joins the channel, even if the row still says a
+        // title that has ended: it's never started again from its beginning.
+        XCTAssertEqual(LiveTouchPhoneGuideView.ownTap(on: on, chosen: nil, now: now), .channel)
+        XCTAssertEqual(LiveTouchPhoneGuideView.ownTap(on: over, chosen: nil, now: now), .channel)
+        // With a later time chosen: the title on then plays from its
+        // beginning, unless it's the one that's on now.
+        XCTAssertEqual(LiveTouchPhoneGuideView.ownTap(on: later, chosen: chosen, now: now), .fromBeginning(later))
+        XCTAssertEqual(LiveTouchPhoneGuideView.ownTap(on: on, chosen: chosen, now: now), .channel)
+        XCTAssertEqual(LiveTouchPhoneGuideView.ownTap(on: over, chosen: chosen, now: now), .nothing)
+        XCTAssertEqual(LiveTouchPhoneGuideView.ownTap(on: nil, chosen: nil, now: now), .nothing)
+    }
+
+    /// A category has a time bar or not by itself: one with no guide doesn't
+    /// take the bar of another in the same playlist.
+    func testEachCategoryKnowsItsOwnGuide() async throws {
+        LiveTouchPhoneGuideView.forgetGuides()
+        let channels = broadcasts(6)
+        var hasGuide = true
+        var source = LiveTouchPhoneGuideView.Source()
+        source.clock = { [now] in now }
+        source.scope = { "test" }
+        source.calendar = utc
+        source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
+        source.read = { [self] item, _, _ in hasGuide ? ([programme(item.id, -10, 50, "On Now"), programme(item.id, 50, 170, "Later")], "", 1) : ([], "", 1) }
+        source.showing = { _, _ in }
+        source.revision = { _ in 1 }
+        source.isKnown = { _ in true }
+        source.isReading = { false }
+        let model = LiveTouchPhoneGuideModel()
+        let guide = LiveTouchPhoneGuideView(model: model, source: source)
+        let host = UIViewController()
+        host.view.addSubview(guide)
+        guide.frame = CGRect(x: 0, y: 0, width: 402, height: 560)
+        _ = try await window(CGSize(width: 402, height: 874), root: host)
+        var input = phoneInput("1")
+        input.section = .group(playlistID: "p", groupID: "sport")
+        guide.apply(input)
+        guide.layoutIfNeeded()
+        XCTAssertTrue(model.showsBar)
+        XCTAssertFalse(model.slots.isEmpty)
+        // Another category of the same playlist, with no guide.
+        hasGuide = false
+        input.section = .group(playlistID: "p", groupID: "events")
+        guide.apply(input)
+        guide.layoutIfNeeded()
+        XCTAssertFalse(model.showsBar)
+        XCTAssertTrue(model.slots.isEmpty)
+        // And back: the first one still has its own.
+        hasGuide = true
+        input.section = .group(playlistID: "p", groupID: "sport")
+        guide.apply(input)
+        guide.layoutIfNeeded()
+        XCTAssertTrue(model.showsBar)
+        LiveTouchPhoneGuideView.forgetGuides()
+    }
+
+    /// Going back to Vivid's own channels tells the playlists' guide its rows
+    /// have left the screen, so it stops asking the service about them.
+    func testGoingBackToMyChannelsStopsAskingAboutThePlaylistsRows() async throws {
+        LiveTouchPhoneGuideView.forgetGuides()
+        let channels = broadcasts(6)
+        var told: [([String], Bool)] = []
+        var source = LiveTouchPhoneGuideView.Source()
+        source.clock = { [now] in now }
+        source.scope = { "test" }
+        source.list = { section in
+            section == .library
+                ? LivePlaylistGuideList(items: [LivePlaylistGuideItem(id: "studio.a", name: "Own", kind: .own)])
+                : LivePlaylistGuideList(broadcasts: channels)
+        }
+        source.read = { [self] item, _, _ in ([programme(item.id, -10, 50, "On Now")], "", 1) }
+        source.showing = { told.append(($0, $1)) }
+        source.revision = { _ in 1 }
+        source.isKnown = { _ in true }
+        source.isReading = { false }
+        let guide = LiveTouchPhoneGuideView(model: LiveTouchPhoneGuideModel(), source: source)
+        let host = UIViewController()
+        host.view.addSubview(guide)
+        guide.frame = CGRect(x: 0, y: 0, width: 402, height: 560)
+        _ = try await window(CGSize(width: 402, height: 874), root: host)
+        var input = phoneInput("1")
+        guide.apply(input)
+        guide.layoutIfNeeded()
+        XCTAssertEqual(told.last?.0.first, channels[0].id)
+        // The same guide lists Vivid's own channels, as it does while a
+        // playlist's channel plays on in the preview.
+        input.section = .library
+        guide.apply(input)
+        guide.layoutIfNeeded()
+        XCTAssertEqual(told.last?.0, [])
+        XCTAssertEqual(told.last?.1, false)
+        // Nothing of Vivid's own is ever told to it.
+        let count = told.count
+        guide.scrollViewDidEndDecelerating(guide.channelScroller)
+        XCTAssertEqual(told.count, count)
+        LiveTouchPhoneGuideView.forgetGuides()
+    }
+
+    /// Sync can bring a favourite's name and logo after the channel itself,
+    /// with nothing else about the list changing.
+    func testAFavouritesNameOrLogoChangesItsListsKey() {
+        func key(_ name: String, _ logo: String?) -> String {
+            LiveTouchPhoneGuide.favouritesKey([
+                .broadcast(LiveBroadcast(playlistID: "p", streamID: 1, name: name, groupID: nil, logoURL: logo)),
+                .broadcast(LiveBroadcast(playlistID: "p", streamID: 2, name: "Other", groupID: nil, logoURL: nil))
+            ])
+        }
+        XCTAssertEqual(key("One", nil), key("One", nil))
+        XCTAssertNotEqual(key("One", nil), key("One HD", nil))
+        XCTAssertNotEqual(key("One", nil), key("One", "http://logos.example/one.png"))
+    }
+
+    /// A favourite that's picked up is moved only while it's still where
+    /// the drag left it. If the order came in from another device meanwhile,
+    /// the lift ends, and neither it nor its neighbour is moved.
+    func testAPickedUpFavouriteIsOnlyMovedFromWhereItWasLeft() {
+        let order = ["a", "b", "c"]
+        XCTAssertTrue(LiveTouchChannels.isHeld("b", at: 1, in: order))
+        // "a" was removed elsewhere: "c" is now where "b" was held.
+        XCTAssertFalse(LiveTouchChannels.isHeld("b", at: 1, in: ["b", "c"]))
+        // Reordered elsewhere.
+        XCTAssertFalse(LiveTouchChannels.isHeld("b", at: 1, in: ["b", "a", "c"]))
+        // Gone, or past the end.
+        XCTAssertFalse(LiveTouchChannels.isHeld("b", at: 1, in: ["a"]))
+        XCTAssertFalse(LiveTouchChannels.isHeld("b", at: 1, in: []))
+    }
+
+    /// In the hour a clock goes back through twice, the next half hour is
+    /// counted from the moment itself and is never one that's past.
+    func testTheHalfHoursAreAheadWhenTheClocksGoBack() throws {
+        // Sydney, 4 April 2027: 3:00 am daylight time becomes 2:00 am again.
+        let second = try Date("2027-04-03T16:10:00Z", strategy: .iso8601)
+        XCTAssertEqual(sydney.component(.hour, from: second), 2)
+        XCTAssertEqual(sydney.component(.hour, from: second.addingTimeInterval(-3600)), 2, "The same hour, the first time round")
+        for moment in [second.addingTimeInterval(-3600), second, second.addingTimeInterval(25 * 60), second.addingTimeInterval(3600)] {
+            let times = LiveTouchTimes(now: moment, reach: moment.addingTimeInterval(3 * 3600), calendar: sydney)
+            XCTAssertEqual(times.slots.count, 6, "\(moment)")
+            XCTAssertTrue(times.slots.allSatisfy { $0 > moment }, "\(moment)")
+            XCTAssertLessThanOrEqual(try XCTUnwrap(times.slots.first).timeIntervalSince(moment), 30 * 60, "\(moment)")
+            // Every one of them can be chosen, and a swipe from now reaches the first.
+            XCTAssertEqual(times.kept(times.slots.first), times.slots.first)
+            XCTAssertEqual(times.step(from: nil, forward: true), .to(times.slots.first))
+            for slot in times.slots { XCTAssertEqual(sydney.component(.minute, from: slot) % 30, 0) }
+        }
+        // A zone three quarters of an hour from the next still gets its own half hours.
+        var kathmandu = Calendar(identifier: .gregorian)
+        kathmandu.timeZone = TimeZone(identifier: "Asia/Kathmandu")!
+        let there = LiveTouchTimes(now: second, reach: second.addingTimeInterval(2 * 3600), calendar: kathmandu)
+        XCTAssertEqual(kathmandu.component(.minute, from: try XCTUnwrap(there.slots.first)) % 30, 0)
+    }
+
     func testTheRowIsTheApprovedTileAndLinesAndGrowsWithTheText() {
         let page = LivePhoneGuideMetrics(width: 402, leading: 0, timeStart: 190, isShort: false, typeSize: .large, isRightToLeft: false)
         let metrics = LiveTouchPhoneMetrics(page: page)
@@ -793,16 +1068,26 @@ final class LiveTouchPlaylistsTests: XCTestCase {
 
     // MARK: The quick refresh
 
-    func testTheQuickRefreshSaysNothingWithNoPlaylist() {
-        XCTAssertTrue(LivePlaylistStore.shared.playlists.isEmpty, "This test is for a viewer with no playlist")
+    func testTheQuickRefreshSaysNothingWithNoPlaylist() throws {
+        // A store of the test's own, with no playlist and a stand-in for the
+        // service, so nothing here can reach a playlist saved on the device.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LiveTouchPlaylistsTests-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let service = StandInXtream()
+        let store = LivePlaylistStore(environment: LivePlaylistEnvironment(
+            scope: { LiveScope(server: "server-a", profile: "one") }, client: service.client, disk: LivePlaylistDiskCache(folder: folder),
+            load: { _ in nil }, save: { _, _ in }, password: { _ in nil }, savePassword: { _, _ in true }, removePassword: { _ in }
+        ))
+        XCTAssertTrue(store.playlists.isEmpty)
         var said: [String?] = []
-        let refresh = LiveQuickRefresh(say: { words, _ in said.append(words) })
+        let refresh = LiveQuickRefresh(store: store, say: { words, _ in said.append(words) })
         refresh.start()
         XCTAssertFalse(refresh.isWorking)
         XCTAssertTrue(said.isEmpty)
-        // The words are the brief's own.
-        XCTAssertEqual(LiveQuickRefresh.workingWords, "Refreshing Playlist and EPG")
-        XCTAssertEqual(LiveQuickRefresh.doneWords, "Playlist and EPG Updated")
+        XCTAssertTrue(service.requests.isEmpty)
+        // The words are the brief's own, in whichever language the test runs.
+        XCTAssertEqual(LiveQuickRefresh.workingWords, String(localized: "Refreshing Playlist and EPG"))
+        XCTAssertEqual(LiveQuickRefresh.doneWords, String(localized: "Playlist and EPG Updated"))
         XCTAssertNotEqual(LiveQuickRefresh.failedWords(.channels(.wrongLogin)), LiveQuickRefresh.failedWords(.channels(.unreachable)))
     }
 

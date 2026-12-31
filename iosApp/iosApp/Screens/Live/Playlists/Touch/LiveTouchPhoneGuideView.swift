@@ -53,6 +53,11 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     /// being read.
     private var backdrops: [String: UIImage] = [:]
     private var readingBackdrops: Set<String> = []
+    /// The playlists' guide has been told of rows on screen, and not yet
+    /// that they've gone.
+    private var isShowingRows = false
+    /// The rows that were on screen when the list last moved.
+    private var caughtUp = 0..<0
 
     private(set) var now: Date
     /// The time the rows are about. Nil is now.
@@ -104,6 +109,10 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     /// Everything outside the view. Tests bring their own.
     struct Source {
         var clock: () -> Date = { .now }
+        /// The calendar the half hours are counted in.
+        var calendar: Calendar = .current
+        /// Whose guides these are: the server and the profile.
+        var scope: @MainActor () -> String = { LiveScope.current.map { "\($0.server)|\($0.profile)" } ?? "" }
         var list: @MainActor (LiveSection) -> LivePlaylistGuideList = LiveTouchPhoneGuideView.list
         /// A channel's titles between two times, what it says when it has
         /// none, and the revision they were read at.
@@ -129,7 +138,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         self.place = place ?? LiveTouchGuidePlace()
         self.source = source
         now = source.clock()
-        times = LiveTouchTimes(now: now, reach: nil)
+        times = LiveTouchTimes(now: now, reach: nil, calendar: source.calendar)
         super.init(frame: .zero)
         model.view = self
         list.contentInsetAdjustmentBehavior = .never
@@ -216,12 +225,16 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         if !list.isDragging, !list.isDecelerating { settled() }
     }
 
+    /// One answer for each section of each profile: a category has a guide
+    /// or not by itself, whatever its playlist's other categories have.
     private var guideKey: String? {
-        switch input?.section {
-        case .favourites: "favourites"
-        case .playlist(let id), .group(let id, _): id
-        case .library: "library"
-        case nil: nil
+        guard let section = input?.section else { return nil }
+        let scope = source.scope()
+        switch section {
+        case .favourites: return "\(scope)|favourites"
+        case .playlist(let id): return "\(scope)|playlist|\(id)"
+        case .group(let id, let group): return "\(scope)|group|\(id)|\(group)"
+        case .library: return "\(scope)|library"
         }
     }
 
@@ -279,6 +292,9 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         let kept = previous == nil ? place.rows(in: next.section) : nil
         if isAnotherSection, previous != nil { place.reset(to: next.section) }
         if isAnotherSection {
+            // Vivid's own channels ask nothing of a playlist's guide, so the
+            // rows the last section had on screen are told to it as gone.
+            if next.section == .library { stopShowing() }
             // Another category starts again at now, with what's known of
             // its own guide.
             chosen = nil
@@ -286,10 +302,13 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             stamp += 1
         }
         if isResized { fonts = LiveTouchPhoneFonts(next.metrics) }
+        let startsAgain = isResized || isAnotherSection || previous?.spoilers != next.spoilers
+        // Before the list is laid out: whether the time bar has its room
+        // depends on the section having anything in it.
+        if startsAgain { items = source.list(next.section) }
         if isResized || isAnotherSection { layoutList() }
         if isAnotherSection { list.contentOffset.y = restY }
-        if isResized || isAnotherSection || previous?.spoilers != next.spoilers {
-            items = source.list(next.section)
+        if startsAgain {
             startAgain(at: source.clock(), appears: isAnotherSection && previous != nil, at: kept)
         } else if previous?.listKey != next.listKey || previous?.bottomRoom != next.bottomRoom {
             // Read again while it's moving, the list is taken once it stops.
@@ -384,6 +403,13 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         let old = items, height = input.metrics.rowHeight
         let hadRoom = keepsBarRoom
         items = source.list(input.section)
+        // The order came in from another device while a favourite was held:
+        // the row would be given another channel, and the next step of the
+        // drag would move that one. The lift ends, and the order stays as it
+        // came in.
+        if let held = lifted, !LiveTouchChannels.isHeld(held.row.item.id, at: held.row.index, in: (0..<items.count).map { items[$0].id }) {
+            dropLifted()
+        }
         if keepsBarRoom != hadRoom { layoutList() }
         sizeList(glides: true)
         if input.section == .library, height > 0 {
@@ -444,14 +470,22 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         let height = max(list.bounds.height, metrics.rowHeight)
         let first = Int(((list.contentOffset.y - height) / metrics.rowHeight).rounded(.down))
         let last = Int(((list.contentOffset.y + 2 * height) / metrics.rowHeight).rounded(.up))
-        return max(0, first)..<min(items.count, max(0, last))
+        return rows(from: first, to: last)
+    }
+
+    /// The rows from `first` up to `last` that there are. Past the last row,
+    /// in the room under it or beside Add Channel, that's none: the start is
+    /// held inside the list too, so the range is never back to front.
+    private func rows(from first: Int, to last: Int) -> Range<Int> {
+        let lower = min(max(0, first), items.count)
+        return lower..<min(items.count, max(lower, last))
     }
 
     private var onScreen: Range<Int> {
         guard let metrics = input?.metrics, metrics.rowHeight > 0, !items.isEmpty else { return 0..<0 }
         let first = Int((list.contentOffset.y / metrics.rowHeight).rounded(.down))
         let last = Int(((list.contentOffset.y + list.bounds.height) / metrics.rowHeight).rounded(.up))
-        return max(0, first)..<min(items.count, max(0, last))
+        return rows(from: first, to: last)
     }
 
     /// Makes the rows near the screen exist, and gives the others back to be
@@ -589,12 +623,26 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         }
         logoReach.stop()
         let shown = onScreen.compactMap { items.item(at: $0) }.filter { $0.kind != .heading }
-        if !isLibrary { source.showing(shown.filter { $0.kind == .broadcast }.map(\.id), false) }
+        if !isLibrary { tellShowing(shown.filter { $0.kind == .broadcast }.map(\.id), isMoving: false) }
         watch(shown)
         let near = wanted.compactMap { rows[$0]?.logoAddress }
         logos.want(shown.compactMap(\.logoURL) + near, room: LiveTouchPhoneMetrics.logoRoom, scale: traitCollection.displayScale)
         _ = input
         waitToSettle()
+    }
+
+    /// Tells the playlists' guide which of its rows are on screen, which it
+    /// keeps asking the service about.
+    private func tellShowing(_ ids: [String], isMoving: Bool) {
+        isShowingRows = true
+        source.showing(ids, isMoving)
+    }
+
+    /// No row of a playlist's is on screen any more.
+    private func stopShowing() {
+        guard isShowingRows else { return }
+        isShowingRows = false
+        source.showing([], false)
     }
 
     /// Notes how far down the guide is, for the next layout and the next
@@ -605,7 +653,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     }
 
     private func moving() {
-        if !isLibrary { source.showing(onScreen.compactMap { items.item(at: $0) }.filter { $0.kind == .broadcast }.map(\.id), true) }
+        if !isLibrary { tellShowing(onScreen.compactMap { items.item(at: $0) }.filter { $0.kind == .broadcast }.map(\.id), isMoving: true) }
         // Logos are read a screen or two ahead, so they're there first.
         guard let rowHeight = input?.metrics.rowHeight,
               let ahead = logoReach.rows(onScreen: onScreen, y: list.contentOffset.y, rowHeight: rowHeight, count: items.count,
@@ -729,7 +777,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     /// The half hours on offer, again: time has passed, or more of the
     /// guide has been seen.
     private func refreshTimes() {
-        let next = LiveTouchTimes(now: now, reach: reach)
+        let next = LiveTouchTimes(now: now, reach: reach, calendar: source.calendar)
         let isSame = next.slots == times.slots
         times = next
         if !isSame { publish() }
@@ -737,10 +785,11 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
 
     /// Tells the page's time bar what there is to choose and what's chosen.
     private func publish() {
-        let slots = times.slots.map { LiveTouchPhoneGuideModel.Slot(date: $0, title: times.title(of: $0)) }
+        let slots = times.slots.map { LiveTouchPhoneGuideModel.Slot(date: $0, title: times.title(of: $0, calendar: source.calendar)) }
         if model.slots != slots { model.slots = slots }
         if model.chosen != chosen { model.chosen = chosen }
-        let shows = hasGuide == true && input?.isEditing != true && !items.isEmpty
+        // A bar with nothing but Now in it chooses nothing.
+        let shows = hasGuide == true && !slots.isEmpty && input?.isEditing != true && !items.isEmpty
         if model.showsBar != shows { model.showsBar = shows }
     }
 
@@ -769,9 +818,29 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     /// Rows that were off screen when the time changed catch up as they
     /// come on.
     private func catchUp() {
-        for index in onScreen {
-            if let row = rows[index], row.stamp != stamp { read(row, animated: false) }
+        let shown = onScreen
+        defer { caughtUp = shown }
+        for index in shown {
+            guard let row = rows[index] else { continue }
+            // A row that has just come on is checked in full: nothing looked
+            // at it while it waited beside the screen. The others are looked
+            // at as time passes.
+            guard row.stamp != stamp || (!caughtUp.contains(index) && needsReading(row)) else { continue }
+            now = source.clock()
+            read(row, animated: false)
         }
+    }
+
+    /// Whether what a row says may no longer be true: another time was
+    /// chosen since, its title has ended or the clock was set back to before
+    /// it, or its guide has changed. An event ends whatever time is chosen.
+    /// A row kept ready beside the screen isn't looked at as time passes, so
+    /// this is asked as it comes on, and before a tap is taken at its word.
+    private func needsReading(_ row: LiveTouchPhoneRow) -> Bool {
+        guard row.item.kind != .heading else { return false }
+        let time = source.clock()
+        let isOver = (chosen == nil || row.content.on == nil) && (row.content.until <= time || time < row.readAt)
+        return isOver || row.stamp != stamp || source.revision(row.item) != row.revision
     }
 
     @objc private func timeFormatChanged() {
@@ -792,7 +861,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             settling?.invalidate()
             settling = nil
             logos.stop()
-            if !isLibrary { source.showing([], false) }
+            stopShowing()
         } else {
             settled()
         }
@@ -839,11 +908,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         if times.kept(chosen) != chosen { choose(nil) }
         guard !list.isDragging, !list.isDecelerating else { return }
         for index in onScreen {
-            guard let row = rows[index], row.item.kind != .heading else { continue }
-            // Its title has ended, or the clock was set back to before it.
-            // An event ends whatever time is chosen.
-            let isOver = (chosen == nil || row.content.on == nil) && (row.content.until <= now || now < row.readAt)
-            if isOver || row.stamp != stamp || source.revision(row.item) != row.revision { read(row, animated: true) }
+            if let row = rows[index], needsReading(row) { read(row, animated: true) }
         }
     }
 
@@ -959,12 +1024,20 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     /// nothing to show tries again.
     func press(_ row: LiveTouchPhoneRow) {
         guard let input, !input.isEditing else { return }
-        guard input.section == .library, row.item.kind == .own, let channel = LiveStore.shared.channel(row.item.id) else {
+        // One of Vivid's own does the same in Favourites as in My Channels.
+        guard row.item.kind == .own, let channel = LiveStore.shared.channel(row.item.id) else {
             return LiveTouchChannels.press(row.item)
         }
-        if let programme = row.content.on {
-            if programme.isOn(at: source.clock()) { LivePlayback.shared.press(channel: channel.id) } else { LivePlayback.shared.play(programme) }
-            return
+        // The row may have been waiting beside the screen while its title
+        // ended.
+        if needsReading(row) {
+            now = source.clock()
+            read(row, animated: false)
+        }
+        switch Self.ownTap(on: row.content.on, chosen: chosen, now: source.clock()) {
+        case .channel: return LivePlayback.shared.press(channel: channel.id)
+        case .fromBeginning(let programme): return LivePlayback.shared.play(programme)
+        case .nothing: break
         }
         guard chosen == nil else { return }
         switch LiveStore.shared.status(channel.id) {
@@ -973,6 +1046,24 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         case .allWatched: onOwn(.edit(channel))
         case .loading, .ready: break
         }
+    }
+
+    /// What a tap on one of Vivid's own channels plays.
+    enum OwnTap: Equatable {
+        /// The channel where its timetable is, or full screen if it's playing.
+        case channel
+        /// A title that isn't on yet, from its beginning.
+        case fromBeginning(LiveProgramme)
+        case nothing
+    }
+
+    /// At Now a tap only ever joins the channel, whatever the row still
+    /// says. With a later time chosen, a title that's on now joins it too,
+    /// and one that's still to come plays from its beginning.
+    static func ownTap(on programme: LiveProgramme?, chosen: Date?, now: Date) -> OwnTap {
+        guard let programme else { return .nothing }
+        if chosen == nil || programme.isOn(at: now) { return .channel }
+        return programme.start > now ? .fromBeginning(programme) : .nothing
     }
 
     // MARK: Edit Order
@@ -1021,6 +1112,8 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     /// Puts the picked-up row under the finger, a place at a time.
     private func followLift() {
         guard var held = lifted, let height = input?.metrics.rowHeight, height > 0 else { return }
+        // Its place may have changed on another device since the last step.
+        guard LiveTouchChannels.isHeld(held.row.item.id, at: held.row.index, in: LivePlaylistStore.shared.favourites.map(\.id)) else { return dropLifted() }
         let y = list.convert(CGPoint(x: 0, y: liftTouch), from: self).y
         var travel = y - held.startY - CGFloat(held.steps) * height
         while abs(travel) > height / 2 {
@@ -1092,12 +1185,22 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
         guard let input, !input.isEditing, let row = row(at: location), row.item.kind != .heading else { return nil }
         let item = row.item, section = input.section
-        if section == .library, let channel = LiveStore.shared.channel(item.id) {
+        if item.kind == .own, let channel = LiveStore.shared.channel(item.id) {
             // With a later time chosen, holding a row is about the title
-            // that's on then, which has a sheet of its own.
-            if let programme = row.content.on, !programme.isOn(at: source.clock()) {
+            // that's on then, which has a sheet of its own. In Favourites
+            // as in My Channels.
+            if needsReading(row) {
+                now = source.clock()
+                read(row, animated: false)
+            }
+            if case .fromBeginning(let programme) = Self.ownTap(on: row.content.on, chosen: chosen, now: source.clock()) {
                 DispatchQueue.main.async { [weak self] in self?.onOwn(.programme(programme)) }
                 return nil
+            }
+            guard section == .library else {
+                return UIContextMenuConfiguration(identifier: NSNumber(value: row.index), previewProvider: nil) { [weak self] _ in
+                    LiveTouchChannels.menu(for: item, in: section) { self?.editOrderAfterMenu = true }
+                }
             }
             return UIContextMenuConfiguration(identifier: NSNumber(value: row.index), previewProvider: nil) { [weak self] _ in
                 LiveChannelMenu.uiMenu(for: channel, onEdit: { self?.onOwn(.edit(channel)) })
@@ -1315,10 +1418,23 @@ struct LiveTouchPhoneGuide: View {
             return library.channels.map { "\($0.id).\($0.seed).\(library.status($0.id)).\(library.revision($0.id))" }.joined(separator: "|")
                 + "|\(airing?.id ?? "")"
         case .favourites:
-            return store.favourites.map(\.id).joined(separator: "|")
+            return favouritesKey(store.favourites)
         case .playlist(let id), .group(let id, _):
             return "\(id)|\(store.listVersion(of: id))"
         }
+    }
+}
+
+extension LiveTouchPhoneGuide {
+    /// Everything a favourite's row draws from the list: which channels, in
+    /// what order, and each one's name and logo, which sync can bring later
+    /// than the channel itself.
+    static func favouritesKey(_ favourites: [LiveFavourite]) -> String {
+        favourites.map { favourite in
+            var logo = ""
+            if case .broadcast(let broadcast) = favourite { logo = broadcast.logoURL ?? "" }
+            return "\(favourite.id)\u{1F}\(favourite.name)\u{1F}\(logo)"
+        }.joined(separator: "|")
     }
 }
 
