@@ -54,9 +54,9 @@ struct TVLiveAccessibleList: View {
             .padding(.vertical, 20)
         }
         .scrollIndicators(.hidden)
-        .onExitCommand {
-            if playback.programme != nil { playback.expand() } else { onTopBar() }
-        }
+        // The drawn guide's own rule: a playlist's channel in the preview
+        // opens full screen again, then one of Vivid's own, then the top bar.
+        .onExitCommand { model.back() }
     }
 
     private func later(_ row: LiveGuideRow, now: Date) -> [LiveProgramme] {

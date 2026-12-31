@@ -230,6 +230,22 @@ final class LiveLogoArtTests: XCTestCase {
         LiveChannelLogos.forgetAll()
     }
 
+    /// A long playlist with no logos to be had doesn't leave a line behind for
+    /// every channel passed.
+    func testWhatCouldntBeReadIsKeptSmall() {
+        var failures = LiveArtworkFailures()
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        for n in 0..<5_000 { failures.note("k\(n)", now: start.addingTimeInterval(Double(n) * 0.01), lasting: 120) }
+        XCTAssertLessThanOrEqual(failures.count, LiveArtworkFailures.limit)
+        let last = start.addingTimeInterval(49.99)
+        XCTAssertTrue(failures.has("k4999", now: last, lasting: 120), "The newest are the ones kept")
+        XCTAssertFalse(failures.has("k0", now: last, lasting: 120))
+        // One that has run out is asked for again, and forgotten.
+        let before = failures.count
+        XCTAssertFalse(failures.has("k4999", now: last.addingTimeInterval(121), lasting: 120))
+        XCTAssertEqual(failures.count, before - 1)
+    }
+
     /// Who the artwork is for, standing in for the signed-in server, account
     /// and profile.
     @MainActor

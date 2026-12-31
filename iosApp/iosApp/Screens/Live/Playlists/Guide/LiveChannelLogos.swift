@@ -30,7 +30,7 @@ final class LiveChannelLogos {
         cache.totalCostLimit = 32 * 1024 * 1024
         return cache
     }()
-    private static var failures: [String: Date] = [:]
+    private static var failures = LiveArtworkFailures()
 
     private let read: @Sendable (URL) async throws -> Data
     /// Whose artwork this is now. A test can stand in its own.
@@ -70,12 +70,7 @@ final class LiveChannelLogos {
         return Self.hasFailed(key) ? .none : .waiting
     }
 
-    private static func hasFailed(_ key: String) -> Bool {
-        guard let at = failures[key] else { return false }
-        if Date().timeIntervalSince(at) < retryAfter { return true }
-        failures[key] = nil
-        return false
-    }
+    private static func hasFailed(_ key: String) -> Bool { failures.has(key, lasting: retryAfter) }
 
     /// Reads these, the first ones first, in place of any asked for before
     /// and not here yet. While the guide moves, `LiveLogoReach` says which.
@@ -129,7 +124,7 @@ final class LiveChannelLogos {
         let owner = scope()
         let key = key(address, room, scale)
         guard let url = URL(string: address) else {
-            Self.failures[key] = Date()
+            Self.failures.note(key, lasting: Self.retryAfter)
             return nil
         }
         let pixels = CGSize(width: room.width * scale, height: room.height * scale)
@@ -139,7 +134,7 @@ final class LiveChannelLogos {
         // nobody's now, and says nothing about what this one may see.
         guard scope() == owner else { return nil }
         guard let art else {
-            Self.failures[key] = Date()
+            Self.failures.note(key, lasting: Self.retryAfter)
             return nil
         }
         let image = UIImage(cgImage: art, scale: scale, orientation: .up)
@@ -156,11 +151,40 @@ final class LiveChannelLogos {
     /// For tests: nothing ready and nothing failed.
     static func forgetAll() {
         ready.removeAllObjects()
-        failures = [:]
+        failures = LiveArtworkFailures()
     }
 
     /// For tests.
     var load: (waiting: Int, reading: Int) { (queue.count, running.count) }
+}
+
+/// What couldn't be read a moment ago, so it isn't asked for again at once.
+/// It's kept small: a long playlist with no logos to be had would otherwise
+/// leave a line here for every channel scrolled past, for as long as the app
+/// runs. One that's dropped early is only asked for again sooner.
+struct LiveArtworkFailures {
+    static let limit = 512
+    private var at: [String: Date] = [:]
+
+    var count: Int { at.count }
+
+    /// True while `key` failed less than `lasting` ago.
+    mutating func has(_ key: String, now: Date = Date(), lasting: TimeInterval) -> Bool {
+        guard let failed = at[key] else { return false }
+        if now.timeIntervalSince(failed) < lasting { return true }
+        at[key] = nil
+        return false
+    }
+
+    mutating func note(_ key: String, now: Date = Date(), lasting: TimeInterval) {
+        at[key] = now
+        guard at.count > Self.limit else { return }
+        // Those that have run out go first, then the older half.
+        at = at.filter { now.timeIntervalSince($0.value) < lasting }
+        guard at.count > Self.limit else { return }
+        let middle = at.values.sorted()[at.count / 2]
+        at = at.filter { $0.value > middle || $0.key == key }
+    }
 }
 
 /// Which rows' logos to read while a guide moves: the ones on screen, and a

@@ -33,7 +33,7 @@ final class LiveGuideTiles {
         cache.totalCostLimit = 16 * 1024 * 1024
         return cache
     }()
-    private static var failures: [String: Date] = [:]
+    private static var failures = LiveArtworkFailures()
 
     private let logos: LiveChannelLogos
     private let backdrop: Backdrop
@@ -60,12 +60,7 @@ final class LiveGuideTiles {
         "\(scope())|\(Int(size.width * scale))x\(Int(size.height * scale))|\(link)"
     }
 
-    private static func hasFailed(_ key: String) -> Bool {
-        guard let at = failures[key] else { return false }
-        if Date().timeIntervalSince(at) < retryAfter { return true }
-        failures[key] = nil
-        return false
-    }
+    private static func hasFailed(_ key: String) -> Bool { failures.has(key, lasting: retryAfter) }
 
     /// What to draw for a title now. Never reads anything.
     func look(_ title: LiveTitle?, metrics: LivePlaylistGuideMetrics, scale: CGFloat) -> Look {
@@ -105,7 +100,7 @@ final class LiveGuideTiles {
                 if let image {
                     Self.ready.setObject(image, forKey: key as NSString, cost: Int(tile.width * tile.height * scale * scale * 4))
                 } else {
-                    Self.failures[key] = Date()
+                    Self.failures.note(key, lasting: Self.retryAfter)
                 }
                 onArrival?()
             }
@@ -122,7 +117,7 @@ final class LiveGuideTiles {
     /// For tests: nothing ready and nothing failed.
     static func forgetAll() {
         ready.removeAllObjects()
-        failures = [:]
+        failures = LiveArtworkFailures()
         LiveChannelLogos.forgetAll()
     }
 }

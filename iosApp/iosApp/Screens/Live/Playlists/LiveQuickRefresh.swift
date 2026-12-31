@@ -67,16 +67,18 @@ final class LiveQuickRefresh {
         watch()
     }
 
-    /// Says how it went, once.
+    /// Says how it went, once. The watch keeps this until then: the note it
+    /// put up stays until the next one, so it has to be here to say that one
+    /// even if the page that pressed the button has gone, as Apple TV's does
+    /// when another tab is chosen.
     private func watch() {
         guard !isWatching else { return }
         isWatching = true
         let store = store
         withObservationTracking {
             _ = store.refreshingEverything
-        } onChange: { [weak self] in
+        } onChange: { [self] in
             Task { @MainActor in
-                guard let self else { return }
                 self.isWatching = false
                 switch store.refreshingEverything {
                 case .running: self.watch()
