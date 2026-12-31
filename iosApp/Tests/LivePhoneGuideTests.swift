@@ -320,6 +320,15 @@ final class LivePhoneGuideTests: XCTestCase {
         let guide = Guide(at: now)
         XCTAssertTrue(guide.view.showsAddChannel)
         let scroller = guide.view.channelScroller
+        // VoiceOver presses Add Channel itself: the row takes no touches of
+        // its own, and a finger's tap is the list's.
+        let add = try XCTUnwrap(scroller.subviews.compactMap { $0 as? LiveTouchPhoneAddRow }.first)
+        var added = 0
+        guide.view.onOwn = { request in
+            if case .add = request { added += 1 }
+        }
+        XCTAssertTrue(add.accessibilityActivate())
+        XCTAssertEqual(added, 1)
         // Two rows and Add Channel, with room for the tab bar under them.
         XCTAssertEqual(scroller.contentSize.height, 3 * 78 + 104)
         let first = try XCTUnwrap(guide.view.rows[0]), second = try XCTUnwrap(guide.view.rows[1])
@@ -343,11 +352,13 @@ final class LivePhoneGuideTests: XCTestCase {
 
     /// A playlist's rows have no Add Channel.
     @MainActor
-    func testOnlyVividsOwnChannelsOfferAddChannel() {
+    func testOnlyVividsOwnChannelsOfferAddChannel() throws {
         let guide = Guide(at: now)
         guide.input.section = .playlist(id: "p")
         guide.view.apply(guide.input)
         XCTAssertFalse(guide.view.showsAddChannel)
+        let add = try XCTUnwrap(guide.view.channelScroller.subviews.compactMap { $0 as? LiveTouchPhoneAddRow }.first)
+        XCTAssertFalse(add.accessibilityActivate(), "It isn't there to press")
     }
 }
 #endif

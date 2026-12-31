@@ -2,8 +2,10 @@
 import SwiftUI
 
 /// The sheet Live has open, and where its cards land. It belongs to the page
-/// above both layouts, so folding iPhone Duo or resizing a window swaps the
-/// guide under an open sheet and leaves a half-finished set-up as it is.
+/// above both layouts and above the playlists' sections, so folding iPhone
+/// Duo, resizing a window, or the first playlist arriving from another device
+/// swaps the guide under an open sheet and leaves a half-finished set-up as
+/// it is.
 @MainActor
 @Observable
 final class LiveDesk {
@@ -40,8 +42,11 @@ struct LivePage: View {
                             LivePhonePage(desk: desk)
                         }
                     }
-                    .liveSheets($desk.sheet, flight: desk.flight) { desk.reveal($0) }
                 }
+                // One presenter over everything the playlists swap under
+                // it: a sheet presented from inside would be made again,
+                // empty, as the first playlist arrived or the last one went.
+                .liveSheets($desk.sheet, flight: desk.flight) { desk.reveal($0) }
             }
         }
         // Saved timetables show straight away, and the rest loads.

@@ -573,6 +573,10 @@ final class LiveTouchPhoneAddRow: UIView {
     private let plus = UIImageView()
     private let label = UILabel()
     private let count = UILabel()
+    /// VoiceOver's own press. The row takes no touches: a finger's tap is
+    /// the list's, which can be under something else where VoiceOver would
+    /// aim one.
+    var activate: () -> Bool = { false }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -614,5 +618,7 @@ final class LiveTouchPhoneAddRow: UIView {
         accessibilityLabel = label.text
         accessibilityValue = count.text
     }
+
+    override func accessibilityActivate() -> Bool { activate() }
 }
 #endif

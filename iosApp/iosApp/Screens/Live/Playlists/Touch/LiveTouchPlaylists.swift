@@ -224,7 +224,6 @@ private struct LiveTouchSections<Library: View>: View {
                         LiveTouchPhonePage(desk: desk, section: section, isEditingOrder: $isEditingOrder, place: place)
                     }
                 }
-                .liveSheets(Bindable(desk).sheet, flight: desk.flight) { desk.reveal($0) }
             }
         }
         // Add Playlist, from the end of the sidebar. The new one opens.
@@ -258,6 +257,11 @@ private struct LiveTouchSections<Library: View>: View {
         }
         .onChange(of: isPlayingBroadcast) { _, playing in
             if playing, section == .library { isMixed = true }
+        }
+        // Edit Order only moves the viewer's own order. Another device can
+        // choose another sort meanwhile, and then no drag would do anything.
+        .onChange(of: store.favouriteSort) { _, sort in
+            if sort != .custom { isEditingOrder = false }
         }
         // At full screen the sidebar isn't there to be opened by anything.
         .onChange(of: broadcasts.fillsScreen || own.fillsScreen, initial: true) { _, covered in stage.isCovered = covered }
