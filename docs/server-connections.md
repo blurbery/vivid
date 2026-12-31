@@ -1626,7 +1626,7 @@ Logos load from whatever addresses the playlist gives.
 Neither the login nor an External EPG address goes in a log, an error, a diagnostics report or Now Playing.
 
 Removing a playlist removes its password, External EPG address, channel list, guides and favourites.
-Deleting a saved profile does the same for all of its playlists.
+Deleting a saved profile does the same for all of its playlists, unless another saved profile still uses the same server and viewing profile.
 A Keychain item that can't be deleted is tried again later.
 Logos already in the artwork cache stay until that's cleared.
 Turning Live off stops every request to the service and keeps the playlists.
