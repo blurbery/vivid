@@ -124,7 +124,7 @@ struct SyncedPlaylists: Equatable, Sendable {
         return result
     }
 
-    private static func merged(_ lhs: Playlist, _ rhs: Playlist) -> Playlist {
+    static func merged(_ lhs: Playlist, _ rhs: Playlist) -> Playlist {
         Playlist(login: later(lhs.login, rhs.login), name: later(lhs.name, rhs.name), sort: later(lhs.sort, rhs.sort),
                  interval: later(lhs.interval, rhs.interval), guide: later(lhs.guide, rhs.guide),
                  removedAt: [lhs.removedAt, rhs.removedAt].compactMap { $0 }.max())
@@ -225,7 +225,9 @@ struct SyncedPlaylists: Equatable, Sendable {
             playlists[id] = playlist == Playlist() ? nil : playlist
         }
         favourites = favourites.filter { id, favourite in
-            let removed = LiveBroadcast.parts(of: id).flatMap { playlists[$0.playlistID]?.removedAt } ?? 0
+            let playlist = LiveBroadcast.parts(of: id).flatMap { playlists[$0.playlistID] }, removed = playlist?.removedAt ?? 0
+            // One marked by a device that hadn't heard goes with its playlist.
+            if removed > 0, playlist?.isHere == false { return false }
             return favourite.at > max(reset, removed) && (favourite.value != nil || favourite.at > oldest)
         }
         if let at = favouriteSort?.at, at <= reset { favouriteSort = nil }

@@ -293,6 +293,8 @@ final class LivePlaylistStore {
     @ObservationIgnored private var scope: LiveScope?
     @ObservationIgnored private var shelves: [String: Shelf] = [:]
     @ObservationIgnored private var found: Found?
+    /// Whose playlists the last login was looked at for, and which that was.
+    @ObservationIgnored private var checked: (form: Int, scope: LiveScope?)?
     @ObservationIgnored private var guideStore: LivePlaylistGuide?
     @ObservationIgnored private var libraryStore: LiveGuideLibrary?
     @ObservationIgnored private var everythingTask: Task<Void, Never>?
@@ -413,27 +415,44 @@ final class LivePlaylistStore {
     /// Signs in and counts the live channels, saving nothing. Throws a
     /// `LivePlaylistError`, or `CancellationError`.
     func check(_ form: LivePlaylistForm) async throws -> LivePlaylistSummary {
-        await Self.summary(try await find(form))
+        followScope()
+        checked = (form.hashValue, scope)
+        return await Self.summary(try await find(form))
     }
 
     /// The add screen closed without adding.
-    func forgetCheck() { found = nil }
+    func forgetCheck() {
+        found = nil
+        checked = nil
+    }
 
     /// Adds the account, or takes over the one already here with the same
-    /// address and user name. Also throws `NotSaved`.
+    /// address and user name. Also throws `NotSaved`. One that was checked for
+    /// another profile isn't added to this one.
     @discardableResult
     func add(_ form: LivePlaylistForm, name: String = "") async throws -> LivePlaylist {
         followScope()
-        let owner = scope
+        guard let owner = scope, checked.map({ $0.form != form.hashValue || $0.scope == owner }) ?? true else { throw CancellationError() }
         let found = try await find(form)
-        let known = document.entries.first { $0.playlist.server == found.login.server && $0.playlist.username == found.login.username }
-        let id = known?.playlist.id ?? UUID().uuidString.lowercased()
-        let contents = await Self.contents(found, id)
-        followScope()
-        guard let owner, owner == scope else { throw CancellationError() }
-        try Task.checkCancellation()
+        func match() -> LivePlaylist? {
+            document.entries.first { $0.playlist.server == found.login.server && $0.playlist.username == found.login.username }?.playlist
+        }
+        var known = match(), id = "", contents: LivePlaylistContents
+        while true {
+            id = known?.id ?? UUID().uuidString.lowercased()
+            contents = await listed(found, id, known, owner)
+            followScope()
+            guard owner == scope else { throw CancellationError() }
+            try Task.checkCancellation()
+            // Another device can have signed that one in to another account
+            // meanwhile, and this password isn't for that.
+            let still = match()
+            if still?.id == known?.id { break }
+            known = still
+        }
         guard environment.savePassword(found.login.password, id) else { throw NotSaved() }
         self.found = nil
+        checked = nil
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         // Looked at again, as another add may have finished meanwhile.
         if !document.entries.contains(where: { $0.playlist.id == id }) {
@@ -462,15 +481,7 @@ final class LivePlaylistStore {
         guard let playlist = entry(playlistID)?.playlist else { return }
         let owner = scope
         let found = try await find(form)
-        // A service can turn its categories away at any moment. The same
-        // account's from before stay, and the next refresh asks again.
-        var kept: [LivePlaylistGroup] = []
-        if found.groups.isEmpty, playlist.server == found.login.server, playlist.username == found.login.username, let owner {
-            var saved = shelf(playlistID)?.contents
-            if saved == nil { saved = await savedList(playlistID, owner) }
-            kept = saved?.groups ?? []
-        }
-        let contents = await Self.contents(found, playlistID, groups: kept.map { XtreamGroup(id: $0.id, name: $0.name) })
+        let contents = await listed(found, playlistID, playlist, owner)
         followScope()
         guard owner == scope, entry(playlistID) != nil else { throw CancellationError() }
         try Task.checkCancellation()
@@ -491,6 +502,19 @@ final class LivePlaylistStore {
         // The guide the viewer added is matched to the new channels at once.
         if isAnother { await matchGuides(playlistID, contents) }
         startGuide(playlistID, byHand: true, waits: false)
+    }
+
+    /// What a login found, as a playlist's list. A service can turn its
+    /// categories away at any moment. The same account's from before stay,
+    /// and the next refresh asks again.
+    private func listed(_ found: Found, _ playlistID: String, _ playlist: LivePlaylist?, _ owner: LiveScope?) async -> LivePlaylistContents {
+        var kept: [LivePlaylistGroup] = []
+        if found.groups.isEmpty, let playlist, playlist.server == found.login.server, playlist.username == found.login.username, let owner {
+            var saved = shelf(playlistID)?.contents
+            if saved == nil { saved = await savedList(playlistID, owner) }
+            kept = saved?.groups ?? []
+        }
+        return await Self.contents(found, playlistID, groups: kept.map { XtreamGroup(id: $0.id, name: $0.name) })
     }
 
     func rename(_ playlistID: String, to name: String) {
@@ -920,6 +944,7 @@ final class LivePlaylistStore {
     private func settle(_ playlistID: String, _ shelf: Shelf, _ outcomes: [LiveGuideKind: LiveGuideLibrary.Outcome], _ answered: Bool?) {
         let now = environment.now()
         var problem: LivePlaylistRefresh.GuideProblem?, isDone = true
+        let before = entry(playlistID)?.whole
         shelf.failedGuides = []
         if let own = outcomes[.own] {
             switch own {
@@ -934,11 +959,13 @@ final class LivePlaylistStore {
                 shelf.failedGuides.insert(.own)
                 isDone = false
                 problem = .playlist(reason)
-            case .failed where entry(playlistID)?.whole != nil && answered != true:
-                // There was one before, so this is a refresh that didn't work.
+            case .failed where before != nil && (answered != true || before?.summary.until ?? .distantPast > now):
+                // There was one before, so this is a refresh that didn't work,
+                // whatever a row or two on screen could say. Once that one is
+                // over, a service that has given it up is like any without.
                 shelf.failedGuides.insert(.own)
                 isDone = false
-                problem = .playlist(.unreachable)
+                if answered != true { problem = .playlist(.unreachable) }
             case .failed, .none:
                 // It has no whole guide, so channel by channel is all there is.
                 if answered == false {
@@ -982,7 +1009,10 @@ final class LivePlaylistStore {
         }
         guard frontWatch == nil else { return }
         frontWatch = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshDue() }
+            MainActor.assumeIsolated {
+                // Live may have been left since.
+                if let self, self.pages > 0 { self.refreshDue() }
+            }
         }
     }
 

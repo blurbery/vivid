@@ -66,6 +66,8 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         var accounts: [TVSavedAccount]
         var isBusy = false, isLiveOn = true
         var playing: String?
+        /// Runs as the store looks up whose playlists it has.
+        var asked: (() -> Void)?
         var library: [LiveChannel] = []
         private(set) var store: LivePlaylistStore!
         private(set) var sync: LivePlaylistCloudSync!
@@ -103,7 +105,10 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         var environment: LivePlaylistEnvironment {
             let services = services
             return LivePlaylistEnvironment(
-                scope: { [weak self] in self?.scope }, isOn: { [weak self] in self?.isLiveOn ?? false }, now: { [weak self] in self?.now ?? Date() },
+                scope: { [weak self] in
+                    self?.asked?()
+                    return self?.scope
+                }, isOn: { [weak self] in self?.isLiveOn ?? false }, now: { [weak self] in self?.now ?? Date() },
                 client: XtreamClient(send: { request in
                     guard let service = services[request.url?.host() ?? ""] else { throw URLError(.cannotFindHost) }
                     return try await service.client.send(request)
@@ -589,7 +594,86 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         for device in [phone, tv] { XCTAssertEqual(device.store.playlists.map { $0.server.host() }, ["third.example"], device.name) }
     }
 
+    /// The same for an external guide nobody else has heard of.
+    func testJoiningWaitsForANewerGuideThatCantBeRead() async throws {
+        let (phone, tv, _) = try devices(), address = "http://epg.example/guide?key=tide-9"
+        try await phone.add("tv.example")
+        let other = try await phone.add("other.example")
+        await inStep(phone, tv)
+        tv.now += 60
+        try await tv.store.signIn(try XCTUnwrap(tv.id("other.example")), .init(address: "http://tv.example", username: "harbour", password: "tide-4417"))
+        await tv.synchronize()
+        phone.now += 120
+        phone.guides.answer = Self.guide
+        try await phone.store.addExternalGuide(address, to: other)
+        phone.locksKeychain = true
+        await phone.synchronize()
+        XCTAssertEqual(phone.password(LivePlaylistEnvironment.guideSecret(other)), address)
+        phone.locksKeychain = false
+        await inStep(phone, tv, times: 3)
+        for device in [phone, tv] {
+            XCTAssertEqual(device.store.playlists.count, 1, device.name)
+            let id = try XCTUnwrap(device.id())
+            XCTAssertEqual(device.password(LivePlaylistEnvironment.guideSecret(id)), address, device.name)
+        }
+    }
+
     // MARK: Added again, or for another account
+
+    /// Another device moves the playlist to another account just as its old
+    /// login is added here again. That password is never kept for the new one.
+    func testAddingALoginThatIsMovedMeanwhile() async throws {
+        let (phone, tv, cloud) = try devices(), id = try await phone.add()
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id()), scope = try XCTUnwrap(tv.scope)
+        services["other.example"]?.password = "tide-other"
+        phone.now += 60
+        try await phone.store.signIn(id, .init(address: "http://other.example", username: "harbour", password: "tide-other"))
+        await phone.synchronize()
+        let moved = try XCTUnwrap(try cloud.record.playlists(LivePlaylistsRecord.name(server: scope.server, profile: scope.profile)))
+
+        let form = LivePlaylistForm(address: "http://tv.example", username: "harbour", password: "tide-4417")
+        _ = try await tv.store.check(form)
+        var asked = 0
+        tv.asked = { [unowned tv] in
+            asked += 1
+            // First as it begins, and next with the list made and nothing saved.
+            guard asked == 2 else { return }
+            tv.asked = nil
+            _ = tv.store.exchange(moved, in: scope, keepsEverything: false)
+        }
+        let added = try await tv.store.add(form, name: "Again")
+        XCTAssertEqual(asked, 2)
+        XCTAssertNotEqual(added.id, there)
+        XCTAssertEqual(tv.password(there), "tide-other")
+        XCTAssertEqual(tv.password(added.id), "tide-4417")
+        XCTAssertEqual(tv.store.playlist(there)?.server.host(), "other.example")
+        XCTAssertEqual(added.server.host(), "tv.example")
+    }
+
+    /// Marked by a device that hadn't heard the playlist was removed, a
+    /// favourite goes with it, and isn't back when the playlist is.
+    func testAFavouriteMarkedAfterTheRemovalGoesToo() async throws {
+        let (phone, tv, cloud) = try devices(), id = try await phone.add()
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id())
+        tv.store.open(there)
+        try await until { tv.store.status(of: there) == .ready }
+        phone.now += 60
+        phone.store.remove(id)
+        await phone.synchronize()
+        tv.now += 120
+        tv.favourite(1)
+        XCTAssertEqual(tv.favourites, ["Harbour One"])
+        await inStep(tv, phone)
+        XCTAssertEqual(tv.favourites, [])
+        XCTAssertFalse(String(decoding: try XCTUnwrap(cloud.payload), as: UTF8.self).contains("Harbour One"))
+        phone.now += 180
+        try await phone.add()
+        phone.favourite(5)
+        await inStep(phone, tv)
+        for device in [phone, tv] { XCTAssertEqual(device.favourites, ["Tide"], device.name) }
+    }
 
     /// A device that was away has what was chosen before the playlist was
     /// removed, which isn't how it came back.
@@ -851,6 +935,26 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         phone.accounts = tv.accounts
         await phone.synchronize()
         XCTAssertEqual(phone.names, ["Since"])
+    }
+
+    /// A device that doesn't use Live asks iCloud for nothing. A profile
+    /// removed on it is still gone when it does, even one that's back.
+    func testAProfileRemovedWhereLiveIsOffStaysRemoved() async throws {
+        let (phone, tv, cloud) = try devices(), identity = identity(phone), accounts = tv.accounts
+        try await phone.add()
+        await phone.synchronize()
+        let reads = cloud.reads, removedAt = phone.now + 60
+        tv.isLiveOn = false
+        tv.accounts = []
+        await tv.synchronize(own: [identity: removedAt])
+        XCTAssertEqual(cloud.reads, reads)
+        tv.relaunch()
+        tv.now += 120
+        tv.accounts = accounts
+        tv.isLiveOn = true
+        await tv.synchronize()
+        XCTAssertEqual(tv.names, [])
+        XCTAssertFalse(String(decoding: try XCTUnwrap(cloud.payload), as: UTF8.self).contains("tide-"))
     }
 
     func testAnotherICloudAccountTakesNothingOffTheDevice() async throws {
