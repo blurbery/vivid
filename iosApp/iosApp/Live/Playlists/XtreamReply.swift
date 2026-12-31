@@ -67,14 +67,17 @@ enum XtreamReply {
     /// `false` and `null` are how some services say there's nothing, and how
     /// others say they couldn't. With `orNothing` false they're a refusal,
     /// for whoever has something to lose by taking them for an empty list.
+    /// So is a list with something in it and not one entry that can be used,
+    /// such as an error sent as its only entry.
     static func list<Entry: XtreamEntry>(_ type: Entry.Type, _ data: Data, orNothing: Bool = true) throws -> [Entry] {
         let list = try decode(LooseList<Kept<Entry>>.self, data)
         // A list asked for with the wrong password is answered like a sign-in.
         guard !list.isAccount else { throw XtreamClient.Failure.wrongLogin }
         // Nor is an object with words for names a list: it's the service
         // saying why there isn't one, and what was here before is kept.
-        guard !list.isNamed, orNothing || list.isList else { throw XtreamClient.Failure.refused }
-        return list.elements.compactMap(\.value)
+        let entries = list.elements.compactMap(\.value)
+        guard !list.isNamed, orNothing || (list.isList && (list.elements.isEmpty || !entries.isEmpty)) else { throw XtreamClient.Failure.refused }
+        return entries
     }
 
     static func guide(_ data: Data) throws -> [XtreamListing] {
@@ -141,8 +144,12 @@ enum XtreamReply {
             isAccount = saysNo || (!hasGuide && values.contains("user_info"))
             let list = try? values.decode(LooseList<Kept<XtreamListing>>.self, forKey: "epg_listings")
             // Words where the programmes should be are the service saying why
-            // there are none, as they are where a list should be.
-            isSomethingElse = hasGuide ? list?.isNamed == true : !values.allKeys.isEmpty
+            // there are none, as they are where a list should be. `false`,
+            // `null` and "" say there are none, and anything else that isn't
+            // a list ("busy") says nothing about the guide at all.
+            let word = values.loose("epg_listings")
+            let isWord = list?.isList != true && !word.isFalse && word.text?.allSatisfy(\.isWhitespace) == false
+            isSomethingElse = hasGuide ? list?.isNamed == true || isWord : !values.allKeys.isEmpty
             listings = list?.elements.compactMap(\.value) ?? []
         }
     }

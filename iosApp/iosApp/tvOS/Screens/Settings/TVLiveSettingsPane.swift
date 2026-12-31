@@ -464,6 +464,9 @@ private struct TVLiveExternalGuidePage: View {
 struct TVLiveAddPlaylistPage: View {
     private let onDone: (LivePlaylist?) -> Void
     @State private var model: LiveAddPlaylistModel
+    /// A link typed a letter at a time is only read once Server is left, so
+    /// its password doesn't stay on show in the address.
+    @FocusState private var serverFocused: Bool
 
     init(purpose: LiveAddPlaylistModel.Purpose = .add, onDone: @escaping (LivePlaylist?) -> Void) {
         self.onDone = onDone
@@ -479,6 +482,8 @@ struct TVLiveAddPlaylistPage: View {
                     TextField("Address or link", text: $model.form.address)
                         .textFieldStyle(.plain)
                         .keyboardType(.URL)
+                        .focused($serverFocused)
+                        .onSubmit { model.addressSubmitted() }
                 }
                 TVSettingsInlineField(title: "Username") {
                     TextField("Required", text: $model.form.username)
@@ -507,6 +512,10 @@ struct TVLiveAddPlaylistPage: View {
         }
         .navigationDestination(isPresented: showsFound) { TVLiveFoundPlaylistPage(model: model, onDone: onDone) }
         .onChange(of: model.form.address) { old, new in model.addressChanged(from: old, to: new) }
+        // The keyboard closed without Done, and the row was then left.
+        .onChange(of: serverFocused) { _, isFocused in
+            if !isFocused { model.addressSubmitted() }
+        }
         // Sign In Again ends here. A new playlist ends on what was found,
         // which is the page on show by then.
         .onChange(of: model.phase) { _, phase in

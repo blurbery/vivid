@@ -664,6 +664,78 @@ final class LiveExternalGuideTests: XCTestCase {
 
     private func refreshed(_ store: LivePlaylistStore, _ id: String) async { await store.refreshGuide(id) }
 
+    /// The service says its guide is the same one, and all of that is over:
+    /// it's no more of a refresh than reading it again would have been.
+    func testAnUnchangedGuideThatIsOverIsNotARefresh() async throws {
+        let (store, id) = try await added()
+        guides.etag = "a"
+        now = Self.now + 3600
+        await refreshed(store, id)
+        XCTAssertNil(store.externalGuide(of: id)?.problem)
+        XCTAssertEqual(store.externalGuide(of: id)?.readAt, now)
+        let read = now, sent = guides.sent
+        // It ran to 20 hours on.
+        now = Self.now + 30 * 3600
+        await refreshed(store, id)
+        XCTAssertEqual(guides.sent, sent, "The service's word was taken, so it wasn't sent again")
+        XCTAssertEqual(store.externalGuide(of: id)?.problem, .outOfDate)
+        XCTAssertEqual(store.externalGuide(of: id)?.readAt, read)
+        store.guide.stop()
+    }
+
+    /// Matching a guide to a list takes a moment, and the playlist can have
+    /// another list by then, with other channels under the same numbers. What
+    /// was matched to the older one is never shown in the newer one's place.
+    func testAnOlderListNeverTakesANewerOnesGuide() async throws {
+        let older = contents([(1, "One", "one"), (2, "Two", "two")]), newer = contents([(1, "Elsewhere", nil), (2, "One", "one")])
+        let entries = [Entry(channel: "one", start: 0, end: 60, title: "On One"), Entry(channel: "two", start: 0, end: 60, title: "On Two")]
+        // The guide as it's kept, with both channels' programmes in it.
+        let kept = folder.appendingPathComponent("kept"), sent = folder.appendingPathComponent("sent"), matcher = LiveGuideMatcher(older)
+        try Self.guide([], entries).write(to: sent)
+        let file = try LiveGuideReader.read(XMLTVIncoming(sent), into: kept, matcher: matcher, now: now, languages: ["en"])
+        let summary = try LiveGuideReader.summary(of: file, file.map(matcher), channelCount: matcher.channelCount, now: now)
+        let record = LiveExternalGuideRecord(summary: summary, readAt: now)
+        func library(opening guide: (@MainActor @Sendable () async -> XMLTVDelivery)? = nil,
+                     showing list: @escaping @MainActor () -> LivePlaylistContents) -> LiveGuideLibrary {
+            LiveGuideLibrary(source: .init(
+                contents: { _ in list() }, list: { _ in list().id }, record: { _, kind in kind == .external ? record : nil }, setRecord: { _, _, _ in },
+                open: { _, _ in guide.map { guide in { _, _ in await guide() } } }, openAddress: { _ in { .later } }, saveAddress: { _, _ in true },
+                removeAddress: { _ in }, file: { _, _ in kept }, changed: {}, isOn: { true }, now: { [now] in now }))
+        }
+        func titles(_ library: LiveGuideLibrary, _ list: LivePlaylistContents) -> [String] {
+            list.channels.map { library.brief($0, .external, from: now).first?.title ?? "·" }
+        }
+
+        // Matched to the list in use, then to the next one.
+        var shown = older
+        let first = library { shown }
+        await first.open("p", older)
+        XCTAssertEqual(titles(first, older), ["On One", "On Two"])
+        shown = newer
+        await first.listChanged("p", newer)
+        XCTAssertEqual(titles(first, newer), ["·", "On One"])
+        // The older list's matching ends last. It's too late to be used.
+        await first.listChanged("p", older)
+        XCTAssertEqual(titles(first, newer), ["·", "On One"])
+
+        // Opened for a list that was replaced while it was being opened, it
+        // comes up matched to the one there is now.
+        let second = library { newer }
+        await second.open("p", older)
+        XCTAssertEqual(titles(second, newer), ["·", "On One"])
+
+        // Read for a list that was replaced before the guide had arrived.
+        shown = older
+        try Self.guide([], entries).write(to: sent)
+        let third = library(opening: {
+            shown = newer
+            return .guide(XMLTVIncoming(sent))
+        }) { shown }
+        let outcome = await third.refresh("p", .external, byHand: true)
+        XCTAssertEqual(outcome, .done)
+        XCTAssertEqual(titles(third, newer), ["·", "On One"])
+    }
+
     /// What's kept of a guide stops three days after it was read. One that
     /// went on past that is read whole again before then, though the service
     /// only ever says it hasn't changed.

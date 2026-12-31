@@ -281,17 +281,32 @@ final class LiveGuideLibrary {
 
     /// Opens what's kept, which is there at once.
     func open(_ playlistID: String, _ contents: LivePlaylistContents) async {
-        var changed = false
+        var changed = false, isBehind = false
         for kind in LiveGuideKind.allCases {
             let shelf = shelf(playlistID, kind)
             guard !shelf.isOpened, let url = source.file(playlistID, kind), source.record(playlistID, kind) != nil else { continue }
             shelf.isOpened = true
             guard let (file, map) = await Self.opened(url, contents), shelves[Key(playlistID: playlistID, kind: kind)] === shelf, shelf.file == nil else { continue }
+            // The playlist has another list since, with other channels under
+            // the same numbers. Whoever brought that one found nothing here
+            // to match it to, so it's opened again for the list there is now.
+            guard isInUse(contents, playlistID) else {
+                shelf.isOpened = false
+                isBehind = true
+                continue
+            }
             show(file, map, shelf)
             shelf.matched = contents.id
             changed = true
         }
         if changed { source.changed() }
+        if isBehind, let latest = await source.contents(playlistID), latest.id != contents.id { await open(playlistID, latest) }
+    }
+
+    /// Whether a list is still the one the playlist is showing. Matching
+    /// takes a moment, and an older list's can finish after a newer one's.
+    private func isInUse(_ contents: LivePlaylistContents, _ playlistID: String) -> Bool {
+        source.list(playlistID).map { $0 == contents.id } ?? true
     }
 
     /// The playlist has another list: its channels are matched to the guides
@@ -304,7 +319,7 @@ final class LiveGuideLibrary {
             // It may have been matched to this very list as it was opened.
             guard shelf.matched != contents.id else { continue }
             let map = await Self.map(file, contents)
-            guard shelves[Key(playlistID: playlistID, kind: kind)] === shelf, shelf.file === file else { continue }
+            guard shelves[Key(playlistID: playlistID, kind: kind)] === shelf, shelf.file === file, isInUse(contents, playlistID) else { continue }
             show(file, map, shelf)
             shelf.matched = contents.id
             changed = true
@@ -362,7 +377,13 @@ final class LiveGuideLibrary {
                 if case .success(.read(let reading)) = result { try? FileManager.default.removeItem(at: reading.url) }
                 return .none
             }
-            return finish(result, playlistID, kind, shelf)
+            let outcome = finish(result, playlistID, kind, shelf)
+            // It can take minutes, and was matched to the list there was when
+            // it began.
+            if outcome == .done, let list = source.list(playlistID), list != shelf.matched, let latest = await source.contents(playlistID) {
+                await listChanged(playlistID, latest)
+            }
+            return outcome
         }
     }
 
@@ -372,6 +393,9 @@ final class LiveGuideLibrary {
             case .later:
                 return .later
             case .unchanged:
+                // The same guide as before, and all of it is over: that's no
+                // more of a refresh than reading it again would have been.
+                if let until = source.record(playlistID, kind)?.summary.until, until <= source.now() { throw LiveExternalGuideProblem.outOfDate }
                 shelf.problem = nil
                 if var record = source.record(playlistID, kind) {
                     record.readAt = source.now()
