@@ -735,15 +735,18 @@ There is no timeline here: each row says what's on and what's next, and a bar of
   A drag that starts mostly up or down always scrolls the list.
   Only the rows on screen are looked up, in the timetable already in memory.
 - **Taps:** at Now a tap plays the channel in the preview, part-way in where its timetable is, and a second tap opens it full screen.
-  With a later time chosen, a tap on one of the viewer's own channels plays that title from its beginning.
+  With a later time chosen, a tap on one of the viewer's own channels, in My Channels or in Favourites, plays the title on then from its beginning.
+  If that title is the one that's on now, the tap joins it where its timetable is, or opens it full screen once it's playing.
 - **Holds:** at Now, pressing and holding lifts the row into the channel's menu, the native one posters and episodes have.
   It offers Start Over, Back to Live once the viewer is behind, Edit Channel, Shuffle Again except for a series in order, Move Up, Move Down and Remove.
-  With a later time chosen, holding a row opens that title's sheet, with Watch Now.
+  With a later time chosen, holding one of the viewer's own channels opens the sheet of the title on then, with Watch Now.
+  If that title is the one that's on now, the hold opens the channel's menu.
   Rows glide to their new places when a channel moves, and a hold never also plays.
 - **Time passing:** Now follows the clock for as long as the page is open.
   The page wakes as each minute begins, and a row is looked up again only when its title has ended or its timetable has changed.
   The channel that's playing shows the title that's really on when that differs from the timetable.
-- **Nothing to show:** a channel that's still loading, couldn't load or has nothing to play says so under its name, and a tap tries again.
+- **Nothing to show:** a channel that's still loading, couldn't load or has nothing to play says so under its name.
+  At Now a tap on one that couldn't load, is unavailable or has nothing to play tries again, and a tap on one that's still loading does nothing.
   A tap on All Watched opens Edit Channel, where Unwatched Only is.
   With no channels, the page says Nothing on yet over Add Channel.
 - **Text size:** the three lines grow with the text and the row grows with them, so nothing overlaps; the tile keeps its size.
@@ -799,8 +802,9 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   The time bar is hidden until Done, and VoiceOver has Move Up and Move Down in its place.
 - **Folding and resizing:** the page's width picks the layout, the picture carries on through the change, and the guide opens at the same channel.
 
-Playlists on touch were checked in the iOS simulator only, on the iPhone Duo closed and open, with a stand-in playlist server and never a real service.
-They haven't been checked on a physical device, on an iPad's screen, with VoiceOver in use or against a real playlist.
+Playlists on touch were checked in the iOS simulator, on the iPhone Duo closed and open, with a stand-in playlist server.
+blurbery has used them on a physical iPhone Duo, folded and unfolded, with a playlist from a real service.
+They haven't been checked on a physical iPhone or iPad, with VoiceOver in use, or right to left or at larger text on a device.
 
 ### Add to Live
 
