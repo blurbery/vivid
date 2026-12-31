@@ -480,8 +480,11 @@ final class LivePlaylistGuide {
         var timeline = row.timeline
         if row.versions[.own, default: 0] != own {
             let listings = own == 0 ? [] : source.brief(channel, .own, from)
-            timeline.setWhole(listings, keepsRecent: false)
             row.covered = Self.stretches(of: listings)
+            // One that doesn't say what's on now leaves what the service said
+            // of that where it is.
+            let moment = Int(now.timeIntervalSince1970)
+            timeline.setWhole(listings, keepsRecent: !row.covered.contains { $0.contains(moment) })
         }
         if row.versions[.external, default: 0] != external { timeline.setExternal(external == 0 ? [] : source.brief(channel, .external, from)) }
         row.versions = [.own: own, .external: external]

@@ -176,7 +176,9 @@ final class LivePlaylistCloudSync {
             }
         }
         accountsAreCurrent = true
-        guard isUsed else { return }
+        // Nothing is read for someone who doesn't use this, but a profile
+        // removed here is remembered for when it is.
+        guard isUsed else { return keepUnusedRemovals(own: own) }
         let identities = Set(accounts().map { VividCloudAccountIdentity.key(for: $0) })
         // Those of a sync that hasn't been used yet are still owed.
         let unused = self.removals.filter { usedRemovals[$0.key] != $0.value }

@@ -169,6 +169,32 @@ final class LivePlaylistStoreTests: XCTestCase {
         XCTAssertEqual(passwords.count, 1)
     }
 
+    /// Add to Live can be pressed as the profile changes. What was checked for
+    /// one is never added to the other.
+    func testALoginCheckedForAnotherProfileIsntAdded() async throws {
+        let store = makeStore(), mine = scope
+        _ = try await store.check(Self.form)
+        scope = LiveScope(server: "server-a", profile: "two")
+        do {
+            _ = try await store.add(Self.form)
+            XCTFail("It should have thrown")
+        } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertTrue(store.playlists.isEmpty && passwords.isEmpty && saved.isEmpty)
+        scope = mine
+        _ = try await store.add(Self.form)
+        XCTAssertEqual(store.playlists.count, 1)
+    }
+
+    /// Added again while the service turns its categories away, a playlist
+    /// keeps the ones it had.
+    func testAddingAgainKeepsTheCategories() async throws {
+        let store = makeStore(), playlist = try await store.add(Self.form)
+        service.refusesGroups = true
+        let again = try await store.add(Self.form)
+        XCTAssertEqual(again.id, playlist.id)
+        XCTAssertEqual(store.groups(in: playlist.id).count, 4)
+    }
+
     // MARK: Lists
 
     func testASavedListOpensWithoutTheService() async throws {
@@ -444,6 +470,25 @@ final class LivePlaylistStoreTests: XCTestCase {
         isOpening = false
         guide.guidesChanged()
         XCTAssertEqual(guide.knowledge(channel.id), .read)
+        guide.stop()
+    }
+
+    /// A whole guide that comes late and begins later has nothing to say of
+    /// what the service said is on now.
+    func testALateGuideLeavesWhatIsOnNow() async throws {
+        var version = 0
+        let channel = LiveBroadcast(playlistID: "p", streamID: 1, name: "Channel 1"), later = listing(300, 60, "Later")
+        let guide = LivePlaylistGuide(source: .init(
+            channel: { $0 == channel.id ? channel : nil }, hasGuide: { _ in true }, read: { [self] _ in [listing(-10, 70, "On now")] },
+            isOn: { true }, now: { [weak self] in self?.now ?? Date() }, version: { $1 == .own ? version : 0 },
+            brief: { _, kind, _ in kind == .own ? [later] : [] }, listings: { _, kind in kind == .own ? [later] : [] }
+        ), settle: .milliseconds(10))
+        guide.show([channel.id])
+        try await wait("the answer") { guide.programme(channel.id, at: self.now)?.title.title == "On now" }
+        version = 1
+        guide.guidesChanged()
+        XCTAssertEqual(guide.programme(channel.id, at: now)?.title.title, "On now")
+        XCTAssertEqual(guide.programme(channel.id, at: now + 301 * 60)?.title.title, "Later")
         guide.stop()
     }
 

@@ -355,6 +355,24 @@ final class LiveRefreshTests: XCTestCase {
         XCTAssertNil(store.refreshState(of: id)?.guideProblem)
     }
 
+    /// Nor has it when a row on screen got an answer of its own, which says
+    /// nothing for all the others.
+    func testARowsAnswerDoesntStandInForTheWholeGuide() async throws {
+        bigPlaylist(20)
+        let store = makeStore(), id = try await add(store), readAt = now
+        now += 60
+        store.guide.show(["broadcast.\(id).5"])
+        whole.next = .problem(.refused)
+        await store.refreshGuide(id)
+        XCTAssertEqual(title(store, id, 5), "Tides Tonight")
+        XCTAssertEqual(store.refreshState(of: id)?.guideReadAt, readAt)
+        XCTAssertNil(store.refreshState(of: id)?.guideProblem, "There's nothing to do about it")
+        now += LivePlaylistStore.guideRetryAfter
+        store.open(id)
+        try await wait("another go") { store.refreshState(of: id)?.guideReadAt == self.now }
+        store.guide.stop()
+    }
+
     /// Trouble with an external guide goes with it.
     func testAGuideThatWasTakenAwayHasNoProblem() async throws {
         let store = makeStore(), id = try await add(store)

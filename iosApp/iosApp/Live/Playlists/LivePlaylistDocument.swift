@@ -241,7 +241,10 @@ struct LivePlaylistDocument: Codable, Equatable {
             }
             playlist.removedAt = shared?.removed[id]
             // Nothing to give until its password can be read.
-            if playlist.login != nil || theirs?.isHere == true { synced.playlists[id] = playlist }
+            if playlist.login != nil || theirs?.isHere == true {
+                // Two waiting to be joined can already be called the same.
+                synced.playlists[id] = synced.playlists[id].map { SyncedPlaylists.merged($0, playlist) } ?? playlist
+            }
         }
         for (id, at) in shared?.removed ?? [:] where synced.playlists[id] == nil && !entries.contains(where: { $0.sharedID == id }) {
             synced.playlists[id] = .init(removedAt: at)
@@ -326,6 +329,8 @@ struct LivePlaylistDocument: Codable, Equatable {
         var gone: [String: Int64] = [:]
         /// What each was called before.
         var called: [String: String] = [:]
+        /// Added again, which nobody could be told of yet.
+        var waiting = Set<String>()
         func isUnread(_ playlistID: String) -> Bool {
             do { _ = try password(playlistID) } catch { return true }
             return false
@@ -336,10 +341,13 @@ struct LivePlaylistDocument: Codable, Equatable {
             guard let was = entry.sharedID else { continue }
             let id = synced.home(of: was)
             if let kept = local[id] {
-                // Signed in to since, with a password that can't be read just
-                // now and that nobody else has. It's joined once it can be.
-                if mine.playlists[was]?.login == nil, entry.editedAt(.login) ?? SyncedPlaylists.undated > synced.playlists[id]?.login?.at ?? 0,
-                   isUnread(entry.playlist.id) {
+                // Signed in to since, or given another guide, with a secret
+                // that can't be read just now and that nobody else has. It's
+                // joined once it can be.
+                let own = mine.playlists[was], theirs = synced.playlists[id]
+                if (own?.login == nil && entry.editedAt(.login) ?? SyncedPlaylists.undated > theirs?.login?.at ?? 0 && isUnread(entry.playlist.id))
+                    || (entry.guide != nil && own?.guide == nil && entry.editedAt(.guide) ?? SyncedPlaylists.undated > theirs?.guide?.at ?? 0
+                        && isUnread(LivePlaylistEnvironment.guideSecret(entry.playlist.id))) {
                     arrival.isOwed = true
                     continue
                 }
@@ -372,6 +380,7 @@ struct LivePlaylistDocument: Codable, Equatable {
                         // Added again since it was removed, with a password
                         // that couldn't be read just now to say so.
                         arrival.isOwed = true
+                        waiting.insert(id)
                     } else if isPlaying(playlistID) {
                         arrival.isOwed = true
                     } else {
@@ -399,7 +408,14 @@ struct LivePlaylistDocument: Codable, Equatable {
                 update(entries.count - 1, playlist, nil, gone: 0, isPlaying: false, &arrival, password, savePassword)
             }
         }
-        takeFavourites(synced, local)
+        // The favourites of one that's waiting went from the record with its
+        // removal, and stay here until it's back in it.
+        var kept = synced
+        for (name, favourite) in mine.favourites {
+            let name = synced.home(ofFavourite: name)
+            if favourite.value != nil, let id = LiveBroadcast.parts(of: name)?.playlistID, waiting.contains(id) { kept.favourites[name] = favourite }
+        }
+        takeFavourites(kept, local)
         var shared = Shared()
         shared.removed = synced.playlists.compactMapValues(\.removedAt)
         shared.removedFavourites = synced.favourites.filter { $0.value.value == nil }.mapValues(\.at)
