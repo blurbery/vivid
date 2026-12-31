@@ -1147,8 +1147,8 @@ Playlists haven't been checked against live servers or in the app yet.
 <table width="100%">
   <thead><tr><th align="left">Where it's kept</th><th align="left" width="10000">What</th></tr></thead>
   <tbody>
-    <tr><td>Synced through your private iCloud</td><td>Saved accounts, their server addresses and sign-ins, Vivid PINs, profile order, Home layout, tab bar and poster settings, Emby and Jellyfin watchlists, Live's channels, the audio, subtitles and speed remembered for each series, Hide Episode Spoilers and its options, and the Seerr, MDBList and OpenSubtitles connections Vivid manages</td></tr>
-    <tr><td>Kept on each device</td><td>Other playback settings, subtitle and download settings, downloads, recent searches, Simkl and Trakt sign-ins, remembered OpenSubtitles choices, Face ID unlock, Direct Connections, and the Detail Pages and Episodes &amp; Extras layouts</td></tr>
+    <tr><td>Synced through your private iCloud</td><td>Saved accounts, their server addresses and sign-ins, Vivid PINs, profile order, Home layout, tab bar and poster settings, Emby and Jellyfin watchlists, Live's channels, <a href="#playlists-that-sync">Live TV playlists</a> and favourites, the audio, subtitles and speed remembered for each series, Hide Episode Spoilers and its options, and the Seerr, MDBList and OpenSubtitles connections Vivid manages</td></tr>
+    <tr><td>Kept on each device</td><td>Other playback settings, subtitle and download settings, downloads, playlists' channel lists, guides and logos, recent searches, Simkl and Trakt sign-ins, remembered OpenSubtitles choices, Face ID unlock, Direct Connections, and the Detail Pages and Episodes &amp; Extras layouts</td></tr>
     <tr><td>Kept on your media server</td><td>Watched state, resume points and favourites, and on Silo the watchlist too</td></tr>
   </tbody>
 </table>
@@ -1259,7 +1259,7 @@ Saving a new sign-in or PIN under the same name cancels the pending deletion, ev
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
 Plugin reads and edits pause while the active server/profile does not match the selected saved account.
 Unowned legacy global TMDb credentials and TV layout choices are not copied into a newly selected account.
-[Series choices and the spoiler options](#playback-choices-that-sync) sync in a record of their own; other playback and subtitle preferences, downloaded media and metadata/artwork caches remain device-local.
+[Series choices and the spoiler options](#playback-choices-that-sync) sync in a record of their own, and so do [Live TV playlists](#playlists-that-sync); other playback and subtitle preferences, downloaded media and metadata/artwork caches remain device-local.
 Watched and resume state continues to sync through the selected media server’s own API.
 [Home refresh](#home-refresh) reads that server state independently of private iCloud account sync.
 
@@ -1308,6 +1308,40 @@ What's left of a deleted profile's choices is when it was deleted, under a one-w
 
 `SyncedChoicesTests` cover the merging, the size limit and going back to an earlier version, and `ChoicesCloudSyncTests` cover two devices syncing through one record kept in memory, saving at the same time, iCloud failing, another iCloud account, a record from a later version and a deleted profile.
 Syncing between two real devices hasn't been tested.
+
+### Playlists that sync
+
+[Live TV playlists](#live-tv-playlists) and Live's favourites follow a server and profile to the viewer's other devices through private iCloud.
+They're in an encrypted record of their own, `live-playlists-v1`, with the record type the saved accounts use.
+[LivePlaylistCloudSync](../iosApp/iosApp/Live/Playlists/LivePlaylistCloudSync.swift) never reads or writes the saved accounts' records, the playback choices' or Live's own channels, and none of them wait for it or fail with it.
+Earlier Vivid versions don't read the record.
+
+| Syncs | Stays on each device |
+|---|---|
+| Each playlist's name, address, username and password | Channel lists |
+| Its category sort, Auto Refresh and External EPG address | The EPG and any External EPG |
+| Favourites of both kinds, with their channels' names, custom order, chosen sort and when each was added | Logos, and when each playlist was refreshed |
+
+- **When.** After each sync of the saved accounts, unless it has read the record within 15 seconds and there's nothing new, two seconds after a change, and when Live is turned on.
+  Someone with no playlist has it read at most every five minutes, and never with Live off unless this device has synced playlists before.
+  There's no push, so another device takes a change when Vivid next syncs there.
+- **Merging.** Each part of a playlist and each favourite carries the time it was changed, and the later change wins.
+  Playlists added on two devices are both kept.
+  Two with the same address and username become one, with both sets of favourites.
+- **Passwords.** One that arrives goes into the device's own Keychain.
+  If the Keychain refuses it, it's tried again, and a password that can't be read just now is never taken for a removal.
+- **Removals.** A removal wins over anything older and is remembered for a year, with nothing left but its ID and when it went.
+  A playlist that's playing stays until the viewer leaves its channel.
+- **Deleted profiles.** Deleting a saved profile clears its playlists from the record, once no other saved profile shares them.
+  What's left is when that was, under one-way hashes that stand for the profile.
+- **iCloud accounts.** Signing out of iCloud or switching to another account never takes a playlist off the device.
+  Another account gets what this device has, and gives it that account's playlists.
+- **Limits.** A record over 700 KB isn't sent, so changes stay on the device that made them.
+  A record this version can't read is never written over, and an entry a later version wrote is kept as it came.
+
+A simulator never uses iCloud for this.
+`LivePlaylistCloudSyncTests` cover two devices syncing through one record kept in memory, the merging in both orders, removals, a refusing Keychain, another iCloud account, a damaged record and a deleted profile.
+blurbery has used it between an iPhone Duo and an Apple TV, where it works.
 
 ### Choose for me
 
@@ -1430,7 +1464,7 @@ Tracker sync reads the list without it, in the server's order.
 ### Live channels
 
 Live turns a collection or playlist, a whole series, a studio or network, or a person into a channel that runs by the clock.
-The tab is off by default; turn it on in Settings > General > Customise Tab Bar.
+The tab is off by default; turn it on in Settings > Live.
 Nothing below happens until its page is opened or Add to Live is used, except that while the tab is on, Vivid already saves the watched marks made anywhere in it.
 Turning the tab off again stops all of it at once, reads under way included: Live asks the server for nothing, whatever is watched or synced meanwhile, and catches up when its page is next opened.
 
@@ -1517,6 +1551,88 @@ Unwatched Only leaves out what the server says is watched, and follows marks mad
 A mark counts only for the server and profile it was made under.
 
 This has been checked with automated tests against stand-in servers only, not against a live Silo, Emby or Jellyfin server.
+
+### Live TV playlists
+
+A viewer can add Xtream playlists in Settings > Live, and their live channels join the Live tab beside Vivid's own.
+It's optional, Vivid supplies no playlists or channels, and it works the same whichever kind of server the profile is on.
+Playlists belong to one server and profile, and nothing about them goes to the media server.
+Vivid connects from the device straight to the service, with no server of its own in between.
+The page is described in [Apple TV Browsing](apple-tv-browsing.md#playlists-on-live), and playing a channel in [Live TV's own player](cores/vivid.md#live-tvs-own-player).
+
+#### What it asks for
+
+[XtreamClient](../iosApp/iosApp/Live/Playlists/XtreamClient.swift) holds every request there is, and refuses to send any other.
+
+| What | Request |
+|---|---|
+| Whether the login works, when the account ends and how many streams it allows | `player_api.php` with no action |
+| Categories | `player_api.php` with `get_live_categories` |
+| Channels | `player_api.php` with `get_live_streams` |
+| One channel's guide | `player_api.php` with `get_short_epg` |
+| The whole EPG | `xmltv.php` |
+| A channel to play | `/live/<username>/<password>/<channel>.ts` or `.m3u8` |
+
+Films and series are never asked for, and neither is `get.php`, whose list holds them too.
+A pasted `get.php` link is only read for its address, username and password, and is never opened.
+A redirect is followed only to the same request, and never from https to http.
+Playing a channel is the exception: the player goes where the service sends it.
+These requests keep no cookies and use none of the media server's sign-in.
+
+- **http and https.** An address typed without either is tried with https first and then http, and the one that answers is kept.
+  Xtream puts the username and password in every address, so over http they aren't encrypted.
+- **Streams.** The account says how many streams it allows at once, which Settings > Live shows, and the player keeps to it (see [Vivid core](cores/vivid.md#live-tvs-own-player)).
+- **Busy services.** The categories and channels are asked for together.
+  A service that turns the second request away gets one at a time.
+
+#### Channels and events
+
+Categories and channels keep the playlist's own names and order.
+Sort shows the categories A to Z instead, for each playlist, without changing its order.
+An empty list from a service that had channels before counts as a failed refresh, and the channels from before stay.
+
+Some playlists keep channels for single events and put the event in the channel's name.
+[LiveChannelEvent](../iosApp/iosApp/Live/Playlists/LiveChannelEvent.swift) reads a name only when it's plainly written that way: a channel with its number, a colon or a bar, then the event, with or without a time.
+The time is shown as the playlist wrote it, because its time zone can't always be known.
+An event counts as over four hours after its start, or later when its time zone isn't clear.
+A name that says "No Event" shows No Event, and any other name is left alone.
+
+#### The EPG
+
+- **The whole EPG** is read after the channels, behind a page that's already showing.
+  Vivid keeps only the playlist's own channels, from 6 hours ago to 72 hours ahead.
+- **Channel by channel.** The rows on screen are asked for one by one until the whole EPG covers them, up to four at once.
+  That's all there is with a service that has no `xmltv.php`, which isn't an error.
+- **Auto Refresh** reads the channels and then the EPG every 6, 12 or 24 hours, 24 to begin with, counted from the last time each worked.
+  It only happens while Vivid is open: when Live's page opens, once a minute while it's up, and when Vivid comes back to the front.
+  Failed channels are tried again after 10 minutes and a failed EPG after an hour.
+- **Low Data Mode.** Vivid doesn't fetch a whole EPG or an External EPG by itself there, and Refresh EPG still does.
+- **Refreshing by hand.** Refresh Playlist and Refresh EPG are in the playlist's settings, and the round button in Live's sidebar refreshes every playlist.
+- **External EPG** is an XMLTV address the viewer adds to one playlist, plain, `.gz` or `.xz`.
+  It fills in channels and times the playlist's own EPG leaves out, matched by the channel's guide ID and then its name.
+  An address for a playlist rather than a guide is refused, Vivid never adds one by itself, and the one from before is kept when a refresh fails.
+
+#### Where it's kept
+
+| What | Where |
+|---|---|
+| The password, and the External EPG address, which can hold a login | Keychain |
+| Name, server address, username, settings, favourites and when each was refreshed | The device's defaults, as `vivid.livePlaylists.v1.<server>.<profile>` |
+| Channel lists and guides | Caches, which the system can clear, apart for each server and profile |
+| Channel logos | The artwork cache every poster uses |
+
+Logos load from whatever addresses the playlist gives.
+Neither the login nor an External EPG address goes in a log, an error, a diagnostics report or Now Playing.
+
+Removing a playlist removes its password, External EPG address, channel list, guides and favourites.
+Deleting a saved profile does the same for all of its playlists.
+A Keychain item that can't be deleted is tried again later.
+Logos already in the artwork cache stay until that's cleared.
+Turning Live off stops every request to the service and keeps the playlists.
+
+Playlists and favourites also [sync through private iCloud](#playlists-that-sync).
+
+`LivePlaylistReadingTests`, `LivePlaylistStoreTests`, `LiveExternalGuideTests` and `LiveRefreshTests` cover this against stand-in services.
 
 ### Private playback handoff
 

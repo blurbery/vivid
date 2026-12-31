@@ -1,0 +1,588 @@
+#if os(tvOS)
+import SwiftUI
+import XCTest
+@testable import VividTV
+
+/// The playlists' side of the Apple TV page over a stand-in playlist and a
+/// sample library: the sidebar, a playlist's guide, the menus and Edit Order,
+/// and that the page's own guide is as it was whenever they don't have the
+/// remote.
+@MainActor
+final class TVLivePlaylistsTests: XCTestCase {
+    private var standIn: LivePageStandIn!
+    private var service: StandInXtream!
+    private var saved: Data?
+    private var passwords: [String: String] = [:]
+    private var folder: URL!
+    private var playlists: LivePlaylistStore!
+    private var playlist: LivePlaylist!
+    private var pressed: [String] = []
+    private var topBar = 0
+
+    private typealias Direction = LivePlaylistGuideNavigation.Direction
+
+    override func setUp() async throws {
+        standIn = LivePageStandIn()
+        service = StandInXtream()
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("TVLivePlaylistsTests-" + UUID().uuidString)
+        saved = nil
+        passwords = [:]
+        pressed = []
+        topBar = 0
+        playlists = LivePlaylistStore(environment: LivePlaylistEnvironment(
+            scope: { LiveScope(server: "server", profile: "one") }, client: service.client, disk: LivePlaylistDiskCache(folder: folder),
+            load: { [weak self] _ in self?.saved }, save: { [weak self] data, _ in self?.saved = data },
+            password: { [weak self] in self?.passwords[$0] },
+            savePassword: { [weak self] password, id in
+                self?.passwords[id] = password
+                return self != nil
+            },
+            removePassword: { [weak self] in self?.passwords[$0] = nil },
+            library: { [weak self] in self?.standIn.store.channels ?? [] }
+        ))
+    }
+
+    override func tearDown() async throws {
+        standIn.cleanUp()
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func addPlaylist() async throws {
+        playlist = try await playlists.add(LivePlaylistForm(address: "http://tv.example:8080", username: "harbour", password: "tide-4417"))
+    }
+
+    /// The page as it is once it has appeared, with the guide in focus.
+    private func page(rightToLeft: Bool = false) -> TVLiveModel {
+        let model = TVLiveModel(isRightToLeft: rightToLeft, store: standIn.store, catalogue: standIn.catalogue)
+        model.canvas.frame = CGRect(origin: .zero, size: TVLiveModel.canvasFrame.size)
+        model.onTopBar = { [unowned self] in self.topBar += 1 }
+        addTeardownBlock { @MainActor in model.disappeared() }
+        model.appeared()
+        model.canvas.layoutIfNeeded()
+        model.guideFocusChanged(true)
+        return model
+    }
+
+    private func side(on page: TVLiveModel) -> TVLivePlaylists {
+        let side = TVLivePlaylists(page: page, store: playlists, library: standIn.store)
+        side.feed.canvas.frame = CGRect(origin: .zero, size: TVLiveModel.canvasFrame.size)
+        side.onTopBar = { [unowned self] in self.topBar += 1 }
+        side.pressBroadcast = { [unowned self] in self.pressed.append($0.name) }
+        addTeardownBlock { @MainActor in side.disappeared() }
+        side.appeared()
+        return side
+    }
+
+    private func row(_ section: LiveSection, in side: TVLivePlaylists) throws -> LiveSidebarModel.Row {
+        try XCTUnwrap(side.sidebar.rows.first { $0.section == section })
+    }
+
+    /// Opens the sidebar and chooses a section in it.
+    private func choose(_ section: LiveSection, in side: TVLivePlaylists) throws {
+        side.openSidebar()
+        XCTAssertEqual(side.zone, .sidebar)
+        side.choose(try row(section, in: side))
+        side.feed.canvas.layoutIfNeeded()
+    }
+
+    private func name(_ focus: TVLivePlaylists.Focus?, in side: TVLivePlaylists) -> String? {
+        focus.flatMap { side.feed.list.item(at: $0.row) }.map(\.name)
+    }
+
+    private var favouriteNames: [String] { playlists.favourites.map(\.name) }
+
+    private func favourite(_ names: [String]) {
+        let channels = playlists.broadcasts(in: .playlist(id: playlist.id))
+        for name in names {
+            if let channel = channels.first(where: { $0.name == name }) { playlists.setFavourite(channel.id, true) }
+        }
+    }
+
+    // MARK: Without a playlist
+
+    func testWithoutAPlaylistThePageHasNoSidebarAndLeftDoesNothing() async throws {
+        try await standIn.add(["c1", "c2"])
+        let page = page()
+        XCTAssertFalse(LiveSidebarModel(store: playlists).isAvailable)
+        XCTAssertNil(page.playlistSide)
+        let box = page.focus
+        XCTAssertNotNil(box)
+        page.move(TVLiveGuideNavigation.Direction.left)
+        XCTAssertEqual(page.focus, box)
+        XCTAssertEqual(page.canvas.focus, box)
+        XCTAssertFalse(page.isStoodDown)
+        XCTAssertEqual(page.zone, .guide)
+        // Standing up a page that never stood down changes nothing.
+        page.standUp(landing: true)
+        XCTAssertEqual(page.focus, box)
+        // Back with nothing playing still goes to the top bar.
+        page.back()
+        XCTAssertEqual(topBar, 1)
+    }
+
+    // MARK: The sidebar
+
+    func testLeftFromAChannelOpensTheSidebarAndClosingLeavesTheGuideAsItWas() async throws {
+        try await standIn.add(["c1", "c2"])
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        XCTAssertEqual(side.zone, .own)
+        XCTAssertFalse(page.isStoodDown)
+        page.move(TVLiveGuideNavigation.Direction.down)
+        let box = page.focus
+        let offset = page.canvas.offset
+        page.move(TVLiveGuideNavigation.Direction.left)
+        XCTAssertEqual(side.zone, .sidebar)
+        XCTAssertTrue(side.isSidebarOpen && side.isSidebarMounted)
+        XCTAssertTrue(page.isStoodDown)
+        XCTAssertNil(page.canvas.focus, "The box is gone under the panel")
+        XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(.section(.library)), "It opens on the current section")
+        XCTAssertEqual(page.focus, box, "The page remembers where its box was")
+
+        side.closeSidebar()
+        XCTAssertEqual(side.zone, .own)
+        XCTAssertFalse(side.isSidebarOpen)
+        XCTAssertFalse(page.isStoodDown)
+        XCTAssertEqual(page.focus, box)
+        XCTAssertEqual(page.canvas.focus, box)
+        XCTAssertEqual(page.canvas.offset, offset)
+        XCTAssertNil(side.defaultTarget(voiceOver: false))
+    }
+
+    func testLeftFromALaterTitleStepsBackAndOpensNothing() async throws {
+        try await standIn.add(["c1"])
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        page.move(TVLiveGuideNavigation.Direction.right)
+        guard case .programme? = page.focus else { return XCTFail("Right should land on a later title") }
+        page.move(TVLiveGuideNavigation.Direction.left)
+        XCTAssertEqual(side.zone, .own)
+        guard case .channel? = page.focus else { return XCTFail("Left should come back to the channel") }
+        page.move(TVLiveGuideNavigation.Direction.left)
+        XCTAssertEqual(side.zone, .sidebar)
+    }
+
+    func testChoosingMyChannelsAgainChangesNothing() async throws {
+        try await standIn.add(["c1", "c2"])
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        page.move(TVLiveGuideNavigation.Direction.down)
+        let box = page.focus
+        try choose(.library, in: side)
+        XCTAssertEqual(side.zone, .own)
+        XCTAssertEqual(page.focus, box)
+        XCTAssertFalse(page.isStoodDown)
+    }
+
+    func testAPlaylistAddedFromTheSidebarIsShown() async throws {
+        try await standIn.add(["c1"])
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        var asked = 0
+        side.onAddPlaylist = { asked += 1 }
+        side.openSidebar()
+        side.choose(try XCTUnwrap(side.sidebar.rows.last))
+        XCTAssertEqual(asked, 1, "Add Playlist is the last row, and opens the form")
+        XCTAssertEqual(side.zone, .sidebar, "The panel stays open under the form")
+        // The form added one.
+        side.added(playlist)
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertEqual(side.section, .playlist(id: playlist.id))
+        XCTAssertFalse(side.isSidebarOpen)
+        XCTAssertEqual(name(side.focus, in: side), "Harbour One")
+    }
+
+    func testTheSidebarsRefreshReadsEveryPlaylistAgainAndMovesNothing() async throws {
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.move(Direction.down)
+        let box = side.focus
+        side.openSidebar()
+        service.clear()
+        side.refreshEverything()
+        XCTAssertTrue(side.isRefreshing)
+        // A second press while it runs does nothing.
+        side.refreshEverything()
+        for _ in 0..<500 where side.isRefreshing { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(side.isRefreshing)
+        let asked = service.requests.compactMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "action" }?.value }
+        XCTAssertEqual(asked.filter { $0 == "get_live_streams" }.count, 1, "The channels are read once")
+        XCTAssertFalse(asked.contains { $0.contains("vod") || $0.contains("series") }, "Never the films or series")
+        XCTAssertEqual(side.zone, .sidebar, "The panel stays open")
+        XCTAssertEqual(side.focus, box, "Nothing on screen moves")
+        XCTAssertEqual(side.section, .playlist(id: playlist.id))
+    }
+
+    func testRightToLeftSwapsTheWayIn() async throws {
+        try await standIn.add(["c1"])
+        try await addPlaylist()
+        let page = page(rightToLeft: true)
+        let side = side(on: page)
+        page.move(MoveCommandDirection.left)
+        XCTAssertEqual(side.zone, .own, "Left goes along the evening on a page that reads right to left")
+        page.move(MoveCommandDirection.left)
+        page.move(MoveCommandDirection.left)
+        page.move(MoveCommandDirection.right)
+        page.move(MoveCommandDirection.right)
+        page.move(MoveCommandDirection.right)
+        page.move(MoveCommandDirection.right)
+        XCTAssertEqual(side.zone, .sidebar)
+    }
+
+    // MARK: A playlist's guide
+
+    func testChoosingAPlaylistShowsItsChannelsAndMyChannelsComesBack() async throws {
+        try await standIn.add(["c1", "c2"])
+        service.channels[2]["name"] = "##### SPORT #####"
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        page.move(TVLiveGuideNavigation.Direction.down)
+        try choose(.playlist(id: playlist.id), in: side)
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertEqual(side.section, .playlist(id: playlist.id))
+        XCTAssertFalse(side.isSidebarOpen)
+        XCTAssertTrue(page.isStoodDown, "The page's own guide stays stood down under a playlist")
+        XCTAssertEqual(side.feed.list.count, 6)
+        XCTAssertEqual(name(side.focus, in: side), "Harbour One")
+        XCTAssertEqual(side.feed.canvas.focus, side.focus)
+        XCTAssertEqual(side.defaultTarget(voiceOver: false), .guide)
+        XCTAssertTrue(side.isOnFirstStop)
+        guard case .channel(let item, _) = side.subject else { return XCTFail("The words are about the channel") }
+        XCTAssertEqual(item.name, "Harbour One")
+
+        // Down passes over a heading, which is never a stop.
+        side.move(Direction.down)
+        XCTAssertEqual(name(side.focus, in: side), "Harbour Two")
+        side.move(Direction.down)
+        XCTAssertEqual(name(side.focus, in: side), "Lantern")
+
+        try choose(.library, in: side)
+        XCTAssertEqual(side.zone, .own)
+        XCTAssertFalse(page.isStoodDown)
+        XCTAssertEqual(side.subject, .none)
+        // The box lands on the first channel, as nothing is playing.
+        XCTAssertEqual(page.focus, .channel(try XCTUnwrap(standIn.store.channels.first).id))
+        XCTAssertEqual(page.canvas.focus, page.focus)
+    }
+
+    func testACategoryListsOnlyItsOwnChannels() async throws {
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        try choose(.group(playlistID: playlist.id, groupID: "4"), in: side)
+        XCTAssertEqual(side.feed.list.indices.map { side.feed.list[$0].name }, ["Tide", "Gull"])
+        XCTAssertEqual(name(side.focus, in: side), "Tide")
+        // The sidebar opens on the section that's showing.
+        side.move(Direction.left)
+        XCTAssertEqual(side.zone, .sidebar)
+        XCTAssertNil(side.feed.canvas.focus)
+        XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(.section(.group(playlistID: playlist.id, groupID: "4"))))
+        side.closeSidebar()
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertEqual(name(side.focus, in: side), "Tide")
+        XCTAssertEqual(side.feed.canvas.focus, side.focus)
+    }
+
+    func testUpFromTheFirstChannelGoesToTheTopBarAndDownComesBack() async throws {
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.move(Direction.down)
+        side.move(Direction.up)
+        XCTAssertEqual(topBar, 0)
+        side.move(Direction.up)
+        XCTAssertEqual(topBar, 1)
+        side.leftForTopBar()
+        XCTAssertNil(side.feed.canvas.focus)
+        XCTAssertFalse(side.isOnFirstStop)
+        guard case .channel = side.subject else { return XCTFail("The words stay as they were") }
+        side.focusChanged(to: .playlists(.guide))
+        XCTAssertEqual(name(side.focus, in: side), "Harbour One")
+        XCTAssertEqual(side.feed.canvas.focus, side.focus)
+    }
+
+    func testAPressPlaysAPlaylistsChannel() async throws {
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.move(Direction.down)
+        side.select()
+        XCTAssertEqual(pressed, ["Harbour Two"])
+        // Nothing is pressed under the sidebar or a menu.
+        side.hold()
+        side.select()
+        side.closeMenu()
+        side.openSidebar()
+        side.select()
+        XCTAssertEqual(pressed, ["Harbour Two"])
+    }
+
+    func testAnEmptyFavouritesSaysSoAndStillOpensTheSidebar() async throws {
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        try choose(.favourites, in: side)
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertNil(side.focus)
+        guard case .message = side.subject else { return XCTFail("It should say there are none") }
+        side.hold()
+        XCTAssertNil(side.menu)
+        side.move(Direction.up)
+        XCTAssertEqual(topBar, 1)
+        side.move(Direction.left)
+        XCTAssertEqual(side.zone, .sidebar)
+    }
+
+    func testASectionKeptFromEarlierShowsAgainWhenThePageComesBack() async throws {
+        try await addPlaylist()
+        let first = page()
+        let earlier = side(on: first)
+        try choose(.playlist(id: playlist.id), in: earlier)
+        earlier.disappeared()
+        // Another visit to the tab makes the page again.
+        let page = page()
+        let side = side(on: page)
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertTrue(page.isStoodDown)
+        XCTAssertEqual(name(side.focus, in: side), "Harbour One")
+    }
+
+    // MARK: Press and hold
+
+    func testHoldingAPlaylistsChannelAddsItToFavourites() async throws {
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.move(Direction.down)
+        let box = side.focus
+        side.hold()
+        XCTAssertEqual(side.zone, .menu)
+        let menu = try XCTUnwrap(side.menu)
+        XCTAssertEqual(menu.item.name, "Harbour Two")
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: menu.item, in: side.section, store: playlists), [[.addToFavourites]])
+        XCTAssertEqual(side.defaultTarget(voiceOver: false), .menu(.addToFavourites))
+        // The guide hears nothing under the menu.
+        side.move(Direction.down)
+        XCTAssertEqual(side.focus, box)
+
+        side.perform(.addToFavourites, on: menu.item)
+        XCTAssertEqual(favouriteNames, ["Harbour Two"])
+        XCTAssertNil(side.menu)
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertEqual(side.focus, box)
+
+        side.hold()
+        let again = try XCTUnwrap(side.menu)
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: again.item, in: side.section, store: playlists), [[.removeFromFavourites]])
+        side.closeMenu()
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertEqual(side.focus, box)
+        XCTAssertEqual(favouriteNames, ["Harbour Two"])
+    }
+
+    func testRemovingAFavouritePutsTheBoxOnTheRowThatTookItsPlace() async throws {
+        try await addPlaylist()
+        favourite(["Harbour One", "Lantern", "Tide"])
+        let page = page()
+        let side = side(on: page)
+        try choose(.favourites, in: side)
+        side.move(Direction.down)
+        XCTAssertEqual(name(side.focus, in: side), "Lantern")
+        side.hold()
+        let menu = try XCTUnwrap(side.menu)
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: menu.item, in: side.section, store: playlists),
+                       [[.removeFromFavourites], [.editOrder, .sortBy]])
+        side.perform(.removeFromFavourites, on: menu.item)
+        XCTAssertEqual(favouriteNames, ["Harbour One", "Tide"])
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertEqual(name(side.focus, in: side), "Tide")
+        XCTAssertEqual(side.focus?.row, 1)
+
+        // The last one: the box goes to the one before it.
+        side.hold()
+        side.perform(.removeFromFavourites, on: try XCTUnwrap(side.menu).item)
+        XCTAssertEqual(name(side.focus, in: side), "Harbour One")
+        side.hold()
+        side.perform(.removeFromFavourites, on: try XCTUnwrap(side.menu).item)
+        XCTAssertEqual(favouriteNames, [])
+        XCTAssertNil(side.focus)
+        guard case .message = side.subject else { return XCTFail("Favourites is empty") }
+    }
+
+    func testOneOfVividsOwnChannelsIsMarkedFromItsMenuInMyChannels() async throws {
+        let own = try await standIn.add(["c1", "c2"])
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        page.hold()
+        XCTAssertEqual(page.zone, .menu)
+        let channel = try XCTUnwrap(page.menu?.channel)
+        XCTAssertEqual(channel.id, own[0].id)
+        page.markFavourite(channel)
+        XCTAssertTrue(playlists.isFavourite(own[0].id))
+        XCTAssertEqual(page.zone, .guide)
+        XCTAssertEqual(page.focus, .channel(own[0].id))
+        XCTAssertEqual(side.zone, .own)
+        page.hold()
+        page.markFavourite(channel)
+        XCTAssertFalse(playlists.isFavourite(own[0].id))
+        XCTAssertEqual(standIn.store.channels.map(\.id), own.map(\.id), "The channel list itself is never touched")
+    }
+
+    func testOneOfVividsOwnChannelsSitsAmongTheFavourites() async throws {
+        let own = try await standIn.add(["c1"])
+        try await addPlaylist()
+        favourite(["Tide"])
+        playlists.setFavourite(own[0].id, true)
+        let page = page()
+        let side = side(on: page)
+        try choose(.favourites, in: side)
+        XCTAssertEqual(side.feed.list.indices.map { side.feed.list[$0].kind }, [.broadcast, .own])
+        side.move(Direction.down)
+        guard case .programme(let item, let programme) = side.subject else { return XCTFail("Its own title is on") }
+        XCTAssertEqual(item.kind, .own)
+        XCTAssertEqual(programme.channelID, own[0].id)
+        side.select()
+        XCTAssertEqual(pressed, [], "It plays on Vivid's own player, not the live one")
+    }
+
+    func testSortByStepsInPlaceAndKeepsTheViewersOwnOrder() async throws {
+        try await addPlaylist()
+        favourite(["Tide", "Harbour One", "Lantern"])
+        let page = page()
+        let side = side(on: page)
+        try choose(.favourites, in: side)
+        side.move(Direction.down)
+        side.move(Direction.down)
+        XCTAssertEqual(name(side.focus, in: side), "Lantern")
+        side.hold()
+        let item = try XCTUnwrap(side.menu).item
+        side.perform(.sortBy, on: item)
+        XCTAssertEqual(playlists.favouriteSort, .name)
+        XCTAssertEqual(favouriteNames, ["Harbour One", "Lantern", "Tide"])
+        XCTAssertEqual(side.zone, .menu, "The menu stays open")
+        XCTAssertEqual(name(side.focus, in: side), "Lantern", "The box stays on the menu's channel")
+        XCTAssertEqual(side.focus?.row, 1)
+        side.perform(.sortBy, on: item)
+        XCTAssertEqual(playlists.favouriteSort, .added)
+        side.perform(.sortBy, on: item)
+        XCTAssertEqual(playlists.favouriteSort, .custom)
+        XCTAssertEqual(favouriteNames, ["Tide", "Harbour One", "Lantern"])
+        side.closeMenu()
+        XCTAssertEqual(name(side.focus, in: side), "Lantern")
+        XCTAssertEqual(side.focus?.row, 2)
+    }
+
+    // MARK: Edit Order
+
+    private func editing(_ names: [String], startingOn start: Int = 0) async throws -> TVLivePlaylists {
+        try await addPlaylist()
+        favourite(names)
+        let page = page()
+        let side = side(on: page)
+        try choose(.favourites, in: side)
+        for _ in 0..<start { side.move(Direction.down) }
+        side.hold()
+        side.perform(.editOrder, on: try XCTUnwrap(side.menu).item)
+        XCTAssertTrue(side.isEditingOrder)
+        XCTAssertEqual(side.subject, .editOrder)
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertEqual(side.feed.canvas.editing, .init(lifted: nil))
+        return side
+    }
+
+    /// Pick up, move, press again to put down.
+    func testAPressPicksAChannelUpAndAnotherPutsItDown() async throws {
+        let side = try await editing(["Harbour One", "Lantern", "Tide"])
+        let lifted = try XCTUnwrap(side.focus?.channelID)
+        side.editOrder(.selectDown)
+        XCTAssertEqual(side.feed.canvas.editing?.lifted, lifted)
+        // Let go without moving: it stays up.
+        side.editOrder(.selectUp)
+        XCTAssertEqual(side.feed.canvas.editing?.lifted, lifted)
+        side.move(Direction.down)
+        XCTAssertEqual(favouriteNames, ["Lantern", "Harbour One", "Tide"])
+        XCTAssertEqual(side.focus?.row, 1)
+        XCTAssertEqual(side.focus?.channelID, lifted)
+        side.move(Direction.down)
+        side.move(Direction.down)
+        XCTAssertEqual(favouriteNames, ["Lantern", "Tide", "Harbour One"], "It stops at the end")
+        side.editOrder(.selectDown)
+        side.editOrder(.selectUp)
+        XCTAssertEqual(side.feed.canvas.editing, .init(lifted: nil))
+        XCTAssertTrue(side.isEditingOrder)
+        // With nothing picked up, Up and Down move the box.
+        side.move(Direction.up)
+        XCTAssertEqual(name(side.focus, in: side), "Tide")
+        XCTAssertEqual(favouriteNames, ["Lantern", "Tide", "Harbour One"])
+        // A press plays nothing and a hold opens nothing here.
+        side.select()
+        side.hold()
+        XCTAssertEqual(pressed, [])
+        XCTAssertNil(side.menu)
+    }
+
+    /// Hold, move and let go.
+    func testAChannelMovedWhileTheButtonIsDownIsPutDownAsItComesUp() async throws {
+        let side = try await editing(["Harbour One", "Lantern", "Tide"])
+        side.editOrder(.selectDown)
+        side.move(Direction.down)
+        side.move(Direction.down)
+        XCTAssertNotNil(side.feed.canvas.editing?.lifted)
+        side.editOrder(.selectUp)
+        XCTAssertEqual(side.feed.canvas.editing, .init(lifted: nil))
+        XCTAssertEqual(favouriteNames, ["Lantern", "Tide", "Harbour One"])
+        XCTAssertEqual(side.focus?.row, 2)
+    }
+
+    func testBackTakesAPickedUpChannelHomeAndThenLeaves() async throws {
+        let side = try await editing(["Harbour One", "Lantern", "Tide"], startingOn: 2)
+        side.editOrder(.selectDown)
+        side.editOrder(.selectUp)
+        side.move(Direction.up)
+        side.move(Direction.up)
+        XCTAssertEqual(favouriteNames, ["Tide", "Harbour One", "Lantern"])
+        side.back()
+        XCTAssertEqual(favouriteNames, ["Harbour One", "Lantern", "Tide"])
+        XCTAssertEqual(side.feed.canvas.editing, .init(lifted: nil))
+        XCTAssertTrue(side.isEditingOrder)
+        XCTAssertEqual(side.focus?.row, 2)
+        side.back()
+        XCTAssertFalse(side.isEditingOrder)
+        XCTAssertNil(side.feed.canvas.editing)
+        XCTAssertNotEqual(side.subject, .editOrder)
+        XCTAssertEqual(topBar, 0, "Back left Edit Order, not the guide")
+    }
+
+    func testEditOrderReturnsToTheViewersOwnOrderFirst() async throws {
+        try await addPlaylist()
+        favourite(["Tide", "Harbour One"])
+        playlists.setFavouriteSort(.name)
+        let page = page()
+        let side = side(on: page)
+        try choose(.favourites, in: side)
+        XCTAssertEqual(name(side.focus, in: side), "Harbour One")
+        side.hold()
+        side.perform(.editOrder, on: try XCTUnwrap(side.menu).item)
+        XCTAssertEqual(playlists.favouriteSort, .custom)
+        XCTAssertEqual(name(side.focus, in: side), "Harbour One", "The box stays on the channel it was opened from")
+        XCTAssertEqual(side.focus?.row, 1)
+        // Neither the sidebar nor the top bar opens out of Edit Order.
+        side.move(Direction.left)
+        XCTAssertEqual(side.zone, .guide)
+        side.move(Direction.up)
+        side.move(Direction.up)
+        XCTAssertEqual(topBar, 0)
+    }
+}
+#endif

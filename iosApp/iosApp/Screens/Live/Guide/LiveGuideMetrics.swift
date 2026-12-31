@@ -8,12 +8,15 @@ struct LiveGuideMetrics: Equatable, Sendable {
     var headerHeight: CGFloat
     /// One channel's row (`--row`).
     var rowHeight: CGFloat
-    /// The channel names' column (`--nm`).
+    /// Where a channel's name and what's on begin, less `inset`: the tile
+    /// stands before it (`--nm`).
     var nameWidth: CGFloat
-    /// Everything left of the now line: names, what's on and time left
-    /// (`--left`).
+    /// Everything left of the now line: the tile, then the channel's name
+    /// over what's on (`--left`). The same as a playlist's, so the now line,
+    /// the clock and the hours stand still between the two.
     var pinnedWidth: CGFloat
-    /// The time-left ring (`--ringd`).
+    /// The time-left ring the rows had before they took tiles (`--ringd`).
+    /// Settings' small picture of the page still draws one.
     var ringDiameter: CGFloat
     /// The room a focus box needs outside its words (`--in`).
     var inset: CGFloat
@@ -76,10 +79,28 @@ struct LiveGuideMetrics: Equatable, Sendable {
     var blockFocusBottom: CGFloat
     /// The guide fades to black over this much at its bottom edge.
     var bottomFade: CGFloat
-    /// Where the focus box around what's on now begins. It leaves the
-    /// channel's name outside, as the heading of its row: the box is what a
-    /// press plays, as it is on a later title.
-    var channelFocusStart: CGFloat { nameWidth }
+    /// Which screen these are for, which decides the tile's size.
+    var family = Family.pad
+
+    enum Family: Sendable {
+        case television, pad, duo
+    }
+
+    /// What stands left of the now line: a tile, then the channel's name
+    /// over what's on, with the sizes a playlist's rows have. Larger text
+    /// makes the rows taller, and the tile and what's on it grow with them.
+    var rows: LivePlaylistGuideMetrics {
+        var rows: LivePlaylistGuideMetrics
+        switch family {
+        case .television: rows = .television
+        case .pad: rows = .pad(width: 0)
+        case .duo: rows = .duo(width: 0)
+        }
+        let growth = rowHeight / rows.guide.rowHeight
+        if growth > 1 { rows = rows.grown(by: growth) }
+        rows.guide = self
+        return rows
+    }
 
     /// How far ahead the guide goes: `LiveStore.hoursAhead`, repeated here
     /// so sizes can be worked out off the main actor.
@@ -88,29 +109,29 @@ struct LiveGuideMetrics: Equatable, Sendable {
     /// Apple TV, 1920 by 1080. Everything in a row shares one centre line, so
     /// every focus box sits at the same height and is as tall as the next.
     static let television = LiveGuideMetrics(
-        headerHeight: 58, rowHeight: 84, nameWidth: 256, pinnedWidth: 814, ringDiameter: 27,
+        headerHeight: 58, rowHeight: 84, nameWidth: 164, pinnedWidth: 618, ringDiameter: 27,
         inset: 30, endInset: 14, lineFromBottom: 42, titleDrop: 13, focusHeight: 86,
         waitThickness: 4, lineThickness: 2, spineWidth: 2,
-        nameSize: 27, titleSize: 28, titleLine: 36, smallSize: 23, smallLine: 27, markSize: 23, clockSize: 34,
+        nameSize: 23, titleSize: 28, titleLine: 36, smallSize: 23, smallLine: 27, markSize: 23, clockSize: 34,
         focusInsetY: -1, focusRadius: 30, rimWidth: 4,
         crossDistance: 120, fadeWidth: 56, waitHeight: 380,
         pointsPerMinute: 5.5, gap: 12, tinyWidth: 110, fitsShortTitles: true,
         rowsTopInset: 9, rowsBottomInset: 28,
-        blockFocusTop: -1, blockFocusBottom: -1, bottomFade: 28
+        blockFocusTop: -1, blockFocusBottom: -1, bottomFade: 28, family: .television
     )
 
     /// iPad, for a page this wide.
     static func pad(width: CGFloat) -> LiveGuideMetrics {
         LiveGuideMetrics(
-            headerHeight: 40, rowHeight: 68, nameWidth: 168, pinnedWidth: max(480, (width * 0.36 + 44).rounded()), ringDiameter: 18,
+            headerHeight: 40, rowHeight: 68, nameWidth: 110, pinnedWidth: 428, ringDiameter: 18,
             inset: 24, endInset: 12, lineFromBottom: 28, titleDrop: 0, focusHeight: 52,
             waitThickness: 3, lineThickness: 1.5, spineWidth: 1.5,
-            nameSize: 17, titleSize: 18, titleLine: 24, smallSize: 14, smallLine: 18, markSize: 14, clockSize: 20,
+            nameSize: 14, titleSize: 18, titleLine: 24, smallSize: 14, smallLine: 18, markSize: 14, clockSize: 20,
             focusInsetY: 3, focusRadius: 22, rimWidth: 2,
             crossDistance: 80, fadeWidth: 40, waitHeight: 360,
             pointsPerMinute: width < 1000 ? 3.5 : 4.6, gap: 9, tinyWidth: 52, fitsShortTitles: false,
             rowsTopInset: 0, rowsBottomInset: 110,
-            blockFocusTop: 3, blockFocusBottom: 3, bottomFade: 0
+            blockFocusTop: 3, blockFocusBottom: 3, bottomFade: 0, family: .pad
         )
     }
 
@@ -118,8 +139,9 @@ struct LiveGuideMetrics: Equatable, Sendable {
     static func duo(width: CGFloat) -> LiveGuideMetrics {
         var metrics = pad(width: width)
         metrics.rowHeight = 60
-        metrics.nameWidth = 128
-        metrics.pinnedWidth = (width * 0.41 + 60).rounded()
+        metrics.family = .duo
+        metrics.nameWidth = 86
+        metrics.pinnedWidth = 356
         metrics.smallSize = 13
         metrics.smallLine = 17
         metrics.ringDiameter = 16
@@ -127,7 +149,7 @@ struct LiveGuideMetrics: Equatable, Sendable {
         metrics.lineFromBottom = 25
         metrics.titleLine = 22
         metrics.titleSize = 15
-        metrics.nameSize = 14
+        metrics.nameSize = 13
         return metrics
     }
 
@@ -155,15 +177,16 @@ struct LiveGuideMetrics: Equatable, Sendable {
                height: headerHeight + rowsTopInset + CGFloat(rows) * rowHeight + rowsBottomInset)
     }
 
-    /// The focus box around what's on now, in its row.
-    var channelFocusFrame: CGRect {
-        CGRect(x: channelFocusStart, y: lineY - focusHeight / 2, width: pinnedWidth - endInset - channelFocusStart, height: focusHeight)
-    }
+    /// The shape round a channel's tile, its name and what's on, in its row:
+    /// Apple TV's focus box, and the lighter shape behind the channel that's
+    /// playing on every screen.
+    var channelFocusFrame: CGRect { rows.playingFrame }
 
-    /// The focus box around Add Channel, in its row.
-    var addFocusFrame: CGRect {
-        CGRect(x: 0, y: focusInsetY, width: pinnedWidth - endInset, height: rowHeight - focusInsetY * 2)
-    }
+    /// The same round Add Channel, which is a row like the others.
+    var addFocusFrame: CGRect { rows.playingFrame }
+
+    /// That shape's corner.
+    var channelFocusRadius: CGFloat { rows.playingRadius }
 
     /// The focus box around a later title that starts at `x` and is `width`
     /// long, in its row.

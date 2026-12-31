@@ -31,6 +31,8 @@ struct LiveWideHeadline: View {
     let layout: LiveWideLayout
     /// The page's clock, which moves as the words need to change.
     let now: Date
+    /// Room the preview has given up beside the iPhone Duo's side strip.
+    var extra: CGFloat = 0
 
     private struct Resolved: Equatable {
         let subject: LiveWideSubject
@@ -66,7 +68,7 @@ struct LiveWideHeadline: View {
                 words(for: resolved)
             }
         }
-        .frame(width: layout.infoFrame.width, height: layout.infoFrame.height, alignment: .leading)
+        .frame(width: layout.infoFrame.width + extra, height: layout.infoFrame.height, alignment: .leading)
         .task(id: key) { await resolve(wanted) }
     }
 

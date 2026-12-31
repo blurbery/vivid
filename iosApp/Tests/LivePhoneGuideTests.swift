@@ -3,8 +3,9 @@ import SwiftUI
 import XCTest
 @testable import Vivid
 
-/// The iPhone guide's sums: which title is on as its clock turns, where
-/// VoiceOver steps to, and that every window size leaves room for the guide.
+/// The iPhone guide's sums: which title is on as time passes and as a time is
+/// chosen, that Vivid's own channels keep their rows, and that every window
+/// size leaves room for the guide.
 final class LivePhoneGuideTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -46,43 +47,60 @@ final class LivePhoneGuideTests: XCTestCase {
 
     @MainActor
     func testEveryWindowLeavesRoomForThePreviewAndTheGuide() {
-        let strip = PhoneDuo.SideStrip(edge: .trailing, width: 84, isInnerScreen: false)
-        let windows: [(CGSize, EdgeInsets, PhoneDuo.SideStrip?)] = [
-            (CGSize(width: 402, height: 874), EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0), nil),
-            (CGSize(width: 375, height: 667), EdgeInsets(top: 20, leading: 0, bottom: 0, trailing: 0), nil),
-            (CGSize(width: 375, height: 812), EdgeInsets(top: 50, leading: 0, bottom: 34, trailing: 0), nil),
-            (CGSize(width: 466, height: 678), EdgeInsets(top: 0, leading: 0, bottom: 20, trailing: 84), strip),
-            (CGSize(width: 669, height: 951), EdgeInsets(top: 82, leading: 0, bottom: 20, trailing: 0), nil),
-            (CGSize(width: 320, height: 1032), EdgeInsets(top: 32, leading: 0, bottom: 20, trailing: 0), nil),
-            (CGSize(width: 694, height: 760), EdgeInsets(top: 32, leading: 0, bottom: 20, trailing: 0), nil)
+        let windows: [(CGSize, EdgeInsets)] = [
+            (CGSize(width: 402, height: 874), EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)),
+            (CGSize(width: 375, height: 667), EdgeInsets(top: 20, leading: 0, bottom: 0, trailing: 0)),
+            (CGSize(width: 375, height: 812), EdgeInsets(top: 50, leading: 0, bottom: 34, trailing: 0)),
+            // The closed iPhone Duo, with its strip at the side.
+            (CGSize(width: 466, height: 678), EdgeInsets(top: 0, leading: 0, bottom: 20, trailing: 84)),
+            (CGSize(width: 669, height: 951), EdgeInsets(top: 82, leading: 0, bottom: 20, trailing: 0)),
+            (CGSize(width: 320, height: 1032), EdgeInsets(top: 32, leading: 0, bottom: 20, trailing: 0)),
+            (CGSize(width: 694, height: 760), EdgeInsets(top: 32, leading: 0, bottom: 20, trailing: 0))
         ]
-        for (size, insets, strip) in windows {
+        for (size, insets) in windows {
             for typeSize in [DynamicTypeSize.large, .xxxLarge, .accessibility5] {
-                let layout = LivePhoneLayout(size: size, insets: insets, strip: strip, typeSize: typeSize, layoutDirection: .leftToRight)
+                let layout = LiveTouchPhoneLayout.page(size: size, insets: insets, typeSize: typeSize, layoutDirection: .leftToRight, isEditingOrder: false)
                 let name = "\(size) \(typeSize)"
-                XCTAssertGreaterThanOrEqual(layout.preview.width, 120, name)
-                XCTAssertLessThanOrEqual(layout.preview.maxX, size.width - insets.trailing, name)
-                XCTAssertGreaterThanOrEqual(layout.preview.minY, insets.top, name)
-                XCTAssertGreaterThanOrEqual(layout.guideTop, layout.preview.maxY, name)
-                let room = size.height - layout.guideTop - layout.metrics.headerHeight
-                XCTAssertGreaterThanOrEqual(room, 3 * layout.metrics.rowHeight, name)
-                XCTAssertGreaterThanOrEqual(layout.metrics.lineWidthAvailable, 120, name)
+                // The preview runs from edge to edge under the status bar,
+                // on the closed Duo under its strip too.
+                XCTAssertEqual(layout.preview.minX, 0, name)
+                XCTAssertEqual(layout.preview.width, size.width, name)
+                XCTAssertEqual(layout.preview.minY, insets.top, name)
+                XCTAssertEqual(layout.preview.height, (size.width * 9 / 16).rounded(), name)
+                // With nothing under it, the guide stands just below.
+                let guideTop = layout.guideTop - layout.idleRise
+                XCTAssertEqual(guideTop, layout.preview.maxY + 12, name)
+                let rows = LiveTouchPhoneMetrics(page: layout.metrics)
+                let room = size.height - guideTop - rows.headerHeight
+                XCTAssertGreaterThanOrEqual(room, (typeSize == .large ? 3 : 1.5) * rows.rowHeight, name)
             }
         }
     }
 
     @MainActor
     func testDefaultSizesAreTheDesigns() {
-        let layout = LivePhoneLayout(
+        let layout = LiveTouchPhoneLayout.page(
             size: CGSize(width: 402, height: 874), insets: EdgeInsets(top: 54, leading: 0, bottom: 34, trailing: 0),
-            strip: nil, typeSize: .large, layoutDirection: .leftToRight
+            typeSize: .large, layoutDirection: .leftToRight, isEditingOrder: false
         )
-        XCTAssertFalse(layout.isShort)
-        XCTAssertEqual(layout.metrics.rowHeight, 62)
-        XCTAssertEqual(layout.metrics.headerHeight, 50)
-        XCTAssertEqual(layout.metrics.timeStart, 190)
+        XCTAssertEqual(layout.preview, CGRect(x: 0, y: 54, width: 402, height: 226))
         XCTAssertEqual(layout.info.height, 128)
         XCTAssertEqual(layout.idleRise, 116)
+        let rows = LiveTouchPhoneMetrics(page: layout.metrics)
+        XCTAssertEqual(rows.rowHeight, 78)
+        XCTAssertEqual(rows.headerHeight, 58)
+        // A playlist's page and Vivid's own channels have one layout, so
+        // going between them moves neither the preview nor the time bar.
+        XCTAssertTrue(LiveTouchPhoneLayout.showsWords(in: .library, isEditingOrder: false, hasChannels: false))
+        XCTAssertFalse(LiveTouchPhoneLayout.showsWords(in: .library, isEditingOrder: false, hasChannels: true))
+        XCTAssertFalse(LiveTouchPhoneLayout.showsWords(in: .playlist(id: "p"), isEditingOrder: false, hasChannels: false))
+        XCTAssertTrue(LiveTouchPhoneLayout.showsWords(in: .favourites, isEditingOrder: true, hasChannels: true))
+        // Full Screen stands on the Duo's line of clock and tabs, and at
+        // the usual inset everywhere else.
+        let strip = PhoneDuo.SideStrip(edge: .trailing, width: 84, isInnerScreen: false)
+        let slot = CGRect(x: 0, y: 0, width: 466, height: 262)
+        XCTAssertEqual(LiveTouchPreviewCorner.trailingInset(12, slot: slot, pageWidth: 466, isWide: false, strip: strip, direction: .leftToRight), 26)
+        XCTAssertEqual(LiveTouchPreviewCorner.trailingInset(12, slot: slot, pageWidth: 466, isWide: false, strip: nil, direction: .leftToRight), 12)
     }
 
     // MARK: Time passing
@@ -109,31 +127,39 @@ final class LivePhoneGuideTests: XCTestCase {
         return list
     }
 
+    /// Vivid's own channels in the guide every section shares on iPhone, with
+    /// a clock and timetables of the test's own.
     @MainActor
     private final class Guide {
         var time: Date
         var asked = 0
         /// A channel's titles as they really run, in place of the endless ones.
         var playing: [String: [LiveProgramme]] = [:]
-        private(set) var view: LivePhoneGuideView!
-        let model = LivePhoneGuideModel()
-        var input: LivePhoneGuideInput!
+        private(set) var view: LiveTouchPhoneGuideView!
+        let model = LiveTouchPhoneGuideModel()
+        var input: LiveTouchPhoneGuideInput!
+        var channels = ["studio.a", "studio.b"]
 
         init(at time: Date, isRightToLeft: Bool = false) {
             self.time = time
-            view = LivePhoneGuideView(model: model, clock: { [unowned self] in self.time }, programmes: { [unowned self] in
-                self.asked += 1
-                return self.playing[$0] ?? LivePhoneGuideTests.endless($0, $1, $2)
-            })
-            let rows = ["a", "b"].map { brand in
-                LivePhoneGuideRowState(
-                    channel: LiveChannel(source: .studio(brandID: brand), sourceName: brand, seed: 1, anchor: time), status: .ready, revision: 0
-                )
+            LiveTouchPhoneGuideView.forgetGuides()
+            var source = LiveTouchPhoneGuideView.Source()
+            source.clock = { [unowned self] in self.time }
+            source.list = { [unowned self] _ in
+                LivePlaylistGuideList(items: self.channels.map { LivePlaylistGuideItem(id: $0, name: $0, kind: .own) })
             }
-            let metrics = LivePhoneGuideMetrics(
-                width: 402, leading: 0, timeStart: 190, isShort: false, typeSize: .large, isRightToLeft: isRightToLeft
-            )
-            input = LivePhoneGuideInput(rows: rows, playing: nil, metrics: metrics, bottomRoom: 104, restingTop: 0, isActive: true)
+            source.read = { [unowned self] item, from, to in
+                self.asked += 1
+                return (self.playing[item.id] ?? LivePhoneGuideTests.endless(item.id, from, to), "", 0)
+            }
+            source.showing = { _, _ in }
+            source.revision = { _ in 0 }
+            source.isKnown = { _ in true }
+            source.isReading = { false }
+            view = LiveTouchPhoneGuideView(model: model, source: source)
+            let page = LivePhoneGuideMetrics(width: 402, leading: 0, timeStart: 190, isShort: false, typeSize: .large, isRightToLeft: isRightToLeft)
+            input = LiveTouchPhoneGuideInput(section: .library, listKey: "1", playing: nil, metrics: LiveTouchPhoneMetrics(page: page),
+                                             bottomRoom: 104, isActive: true)
             view.apply(input)
             resize(width: 402)
         }
@@ -143,11 +169,16 @@ final class LivePhoneGuideTests: XCTestCase {
             view.layoutIfNeeded()
         }
 
-        var titles: [String] { view.rows.keys.sorted().map { view.rows[$0]?.currentProgramme?.title.title ?? "" } }
-        var clockScroller: UIScrollView { view.subviews[0] as! UIScrollView }
+        /// The list was read again: a channel moved, or what plays changed.
+        func relist() {
+            input.listKey += "+"
+            view.apply(input)
+        }
+
+        var titles: [String] { view.rows.keys.sorted().map { view.rows[$0]?.content.on?.title.title ?? "" } }
         func pass(_ seconds: TimeInterval) {
             time.addTimeInterval(seconds)
-            view.tick()
+            view.passTime()
         }
     }
 
@@ -159,19 +190,16 @@ final class LivePhoneGuideTests: XCTestCase {
     func testAnOpenPageMovesOnThroughDaysWithoutStartingRowsAgain() {
         let guide = Guide(at: now)
         let rows = guide.view.rows
+        XCTAssertEqual(guide.titles, Self.expected(at: now))
         let first = guide.asked
         for minute in 1...(3 * 24 * 60) {
             guide.pass(60)
             if minute % 7 == 0 { XCTAssertEqual(guide.titles, Self.expected(at: guide.time), "minute \(minute)") }
-            for row in guide.view.rows.values {
-                guard let last = row.timeline.programmes.last else { return XCTFail("A row ran out") }
-                XCTAssertGreaterThan(last.end.timeIntervalSince(guide.time), LivePhoneGuideMetrics.furthestTurn)
-                XCTAssertLessThan(row.track.subviews.count, 20)
-            }
         }
-        for (id, row) in guide.view.rows { XCTAssertTrue(row === rows[id]) }
-        // Two channels over three days: a request for each every hour or two.
-        XCTAssertLessThan(guide.asked - first, 2 * 72)
+        for (index, row) in guide.view.rows { XCTAssertTrue(row === rows[index]) }
+        // A row is looked up again only as its title ends: about twice an
+        // hour for each of the two channels, and never every minute.
+        XCTAssertLessThan(guide.asked - first, 2 * 72 * 3)
     }
 
     /// The channel that's playing runs at times of its own, and its row
@@ -179,78 +207,66 @@ final class LivePhoneGuideTests: XCTestCase {
     @MainActor
     func testAPlayingChannelsRowFollowsWhatIsReallyOn() throws {
         let guide = Guide(at: now)
-        let row = try XCTUnwrap(guide.view.rows["studio.a"])
-        let listed = row.timeline.programmes
+        let row = try XCTUnwrap(guide.view.rows[0])
+        let listed = Self.endless("studio.a", now, now.addingTimeInterval(6 * 3600))
         func play(_ airing: LiveProgramme, then later: [LiveProgramme]) {
             guide.playing["studio.a"] = [airing] + later
-            guide.input.rows[0].airing = airing
-            guide.view.apply(guide.input)
+            guide.relist()
         }
         let first = listed[0].airing(from: listed[0].start, to: listed[0].end.addingTimeInterval(-240))
         play(first, then: Array(listed.dropFirst()))
-        XCTAssertEqual(row.currentProgramme, first)
-        let line = row.track.subviews
+        XCTAssertEqual(row.content.on, first)
+        XCTAssertTrue(guide.view.rows[0] === row)
         // It ended before its listed end, and the next follows at once.
         guide.time = first.end.addingTimeInterval(-1)
-        guide.view.tick()
+        guide.view.passTime()
         let second = listed[1].airing(from: guide.time, to: guide.time.addingTimeInterval(listed[1].seconds))
         play(second, then: Array(listed.dropFirst(2)))
-        XCTAssertEqual(row.currentProgramme, second)
-        XCTAssertEqual(row.timeline.programmes.first, second)
-        XCTAssertTrue(row.track.subviews.contains { view in line.contains { $0 === view } }, "what stood on the line stays")
+        XCTAssertEqual(row.content.on, second)
+        XCTAssertEqual(row.content.next?.id, listed[2].id)
         guide.pass(120)
-        XCTAssertEqual(row.currentProgramme?.id, second.id)
+        XCTAssertEqual(row.content.on?.id, second.id)
         // Another channel plays: the row is the timetable's again.
         guide.playing = [:]
-        guide.input.rows[0].airing = nil
-        guide.view.apply(guide.input)
+        guide.relist()
         XCTAssertEqual(guide.titles, Self.expected(at: guide.time))
     }
 
     @MainActor
-    func testTheLineOnlyEverMovesByTheTimeThatPassed() {
+    func testAChosenTimeStaysUntilItHasPassed() throws {
         let guide = Guide(at: now)
-        guard let row = guide.view.rows["studio.a"] else { return XCTFail("No row") }
-        var last = row.track.transform.tx
-        for _ in 0..<2000 {
-            guide.pass(8)
-            let moved = last - row.track.transform.tx
-            XCTAssertEqual(moved, 8 / 60 * LivePhoneGuideMetrics.pointsPerMinute, accuracy: 0.01)
-            last = row.track.transform.tx
-        }
-    }
-
-    @MainActor
-    func testATurnedClockStaysUntilItsTimeHasPassed() {
-        let guide = Guide(at: now)
-        guide.clockScroller.contentOffset.x = 3 * 60 * LivePhoneGuideMetrics.pointsPerMinute
-        let chosen = guide.view.moment
-        XCTAssertEqual(chosen.timeIntervalSince(now), 3 * 3600, accuracy: 1)
-        XCTAssertTrue(guide.model.isTurned)
+        let chosen = try XCTUnwrap(guide.model.slots.dropFirst(5).first?.date)
+        guide.model.choose(chosen)
+        XCTAssertEqual(guide.view.chosen, chosen)
+        XCTAssertEqual(guide.titles, Self.expected(at: chosen))
         let shown = guide.titles
-        for _ in 0..<170 {
+        let minutes = Int(chosen.timeIntervalSince(now) / 60)
+        for _ in 0..<(minutes - 1) {
             guide.pass(60)
-            XCTAssertEqual(guide.view.moment, chosen)
+            XCTAssertEqual(guide.view.chosen, chosen)
             XCTAssertEqual(guide.titles, shown)
         }
-        XCTAssertEqual(guide.clockScroller.contentOffset.x, 10 * LivePhoneGuideMetrics.pointsPerMinute, accuracy: 0.5)
-        for _ in 0..<11 { guide.pass(60) }
-        XCTAssertEqual(guide.view.moment, guide.time)
-        XCTAssertFalse(guide.model.isTurned)
+        // Its time comes: the guide is back at now, which is that time.
+        guide.pass(120)
+        XCTAssertNil(guide.view.chosen)
+        XCTAssertNil(guide.model.chosen)
         XCTAssertEqual(guide.titles, Self.expected(at: guide.time))
     }
 
-    /// The scroll view fits its offset to a new size by itself, which once
-    /// opened the page hours ahead.
+    /// Another size lays the rows out again and never changes the time.
     @MainActor
-    func testLayingOutNeverTurnsTheClock() {
+    func testLayingOutNeverChangesTheTime() throws {
         for isRightToLeft in [false, true] {
             let guide = Guide(at: now, isRightToLeft: isRightToLeft)
             for width in [402.0, 690, 320, 402] {
                 guide.resize(width: width)
-                XCTAssertEqual(guide.view.moment, now, "\(width) \(isRightToLeft)")
-                XCTAssertFalse(guide.model.isTurned)
+                XCTAssertNil(guide.view.chosen, "\(width) \(isRightToLeft)")
+                XCTAssertEqual(guide.titles, Self.expected(at: now))
             }
+            let chosen = try XCTUnwrap(guide.model.slots.first?.date)
+            guide.model.choose(chosen)
+            guide.resize(width: 466)
+            XCTAssertEqual(guide.view.chosen, chosen)
         }
     }
 
@@ -258,9 +274,11 @@ final class LivePhoneGuideTests: XCTestCase {
     func testComingBackAfterHoursOrDaysShowsWhatsOnThen() {
         for away in [2.0, 9, 24, 200] {
             let guide = Guide(at: now)
+            guide.model.choose(guide.model.slots.first?.date)
             guide.pass(away * 3600)
-            XCTAssertEqual(guide.view.moment, guide.time, "\(away) hours")
+            XCTAssertNil(guide.view.chosen, "\(away) hours")
             XCTAssertEqual(guide.titles, Self.expected(at: guide.time), "\(away) hours")
+            XCTAssertFalse(guide.model.slots.contains { $0.date <= guide.time }, "\(away) hours")
             guide.pass(60)
             XCTAssertEqual(guide.titles, Self.expected(at: guide.time), "\(away) hours")
         }
@@ -278,17 +296,53 @@ final class LivePhoneGuideTests: XCTestCase {
         guide.time.addTimeInterval(3 * 3600)
         guide.input.isCovered = false
         guide.view.apply(guide.input)
-        XCTAssertEqual(guide.view.moment, guide.time)
+        XCTAssertEqual(guide.view.now, guide.time)
         XCTAssertEqual(guide.titles, Self.expected(at: guide.time))
     }
 
     @MainActor
-    func testTheClockWakesForTheNextChange() {
-        let guide = Guide(at: Date(timeIntervalSince1970: 1_800_000_057))
-        XCTAssertLessThan(guide.view.wait(from: guide.time), 3.1)
-        guide.pass(4)
-        XCTAssertLessThanOrEqual(guide.view.wait(from: guide.time), 24.1)
-        XCTAssertGreaterThan(guide.view.wait(from: guide.time), 1)
+    func testTheClockWakesAsTheNextMinuteBegins() {
+        let view = Guide(at: now).view!
+        XCTAssertEqual(view.wait(from: Date(timeIntervalSince1970: 1_800_000_057)), 3.02, accuracy: 0.01)
+        XCTAssertEqual(view.wait(from: Date(timeIntervalSince1970: 1_800_000_001)), 59.02, accuracy: 0.01)
+        XCTAssertGreaterThan(view.wait(from: Date(timeIntervalSince1970: 1_800_000_059.99)), 0.09)
+    }
+
+    // MARK: Vivid's own channels
+
+    @MainActor
+    func testVividsOwnChannelsEndWithAddChannelAndGlideWhenTheyMove() throws {
+        let guide = Guide(at: now)
+        XCTAssertTrue(guide.view.showsAddChannel)
+        let scroller = guide.view.channelScroller
+        // Two rows and Add Channel, with room for the tab bar under them.
+        XCTAssertEqual(scroller.contentSize.height, 3 * 78 + 104)
+        let first = try XCTUnwrap(guide.view.rows[0]), second = try XCTUnwrap(guide.view.rows[1])
+        // Move Down: the same two rows change places, and say what they said.
+        guide.channels = ["studio.b", "studio.a"]
+        guide.relist()
+        XCTAssertTrue(guide.view.rows[0] === second)
+        XCTAssertTrue(guide.view.rows[1] === first)
+        XCTAssertEqual(first.frame.minY, 78)
+        XCTAssertEqual(guide.titles, Self.expected(at: now).reversed())
+        // A channel removed leaves one row, and Add Channel moves up.
+        guide.channels = ["studio.a"]
+        guide.relist()
+        XCTAssertEqual(guide.view.rows.count, 1)
+        XCTAssertEqual(scroller.contentSize.height, 2 * 78 + 104)
+        // The times run as far as the timetable has been seen to.
+        XCTAssertTrue(guide.model.showsBar)
+        XCTAssertFalse(guide.model.slots.isEmpty)
+        XCTAssertLessThanOrEqual(guide.model.slots.count, 48)
+    }
+
+    /// A playlist's rows have no Add Channel.
+    @MainActor
+    func testOnlyVividsOwnChannelsOfferAddChannel() {
+        let guide = Guide(at: now)
+        guide.input.section = .playlist(id: "p")
+        guide.view.apply(guide.input)
+        XCTAssertFalse(guide.view.showsAddChannel)
     }
 }
 #endif

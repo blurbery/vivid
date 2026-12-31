@@ -1,0 +1,26 @@
+import Foundation
+
+/// What Live's player asks about a playlist's channels.
+struct LiveBroadcastFeed {
+    /// The channel's addresses in the order to try them. Each one holds the
+    /// account's password: never logged, shown or kept.
+    var streams: @MainActor (LiveBroadcast) async -> [URL]
+    /// How many streams its account may have open, nil when it doesn't say.
+    var allowance: @MainActor (LiveBroadcast) -> Int? = { _ in nil }
+    /// What the channel has on at a moment, nil when that isn't known.
+    var programme: @MainActor (LiveBroadcast, Date) -> LiveProgramme?
+    /// Whether there's a playlist at all. Without one the page has no live TV
+    /// on it, not even out of sight.
+    var hasPlaylists: @MainActor () -> Bool = { true }
+    /// Its playlist is still the viewer's.
+    var isListed: @MainActor (LiveBroadcast) -> Bool = { _ in true }
+
+    /// The viewer's playlists. Nothing touches them until one's channel plays.
+    @MainActor static let store = LiveBroadcastFeed(
+        streams: { await LivePlaylistStore.shared.streams(for: $0) },
+        allowance: { LivePlaylistStore.shared.maxConnections(of: $0.playlistID) },
+        programme: { LivePlaylistStore.shared.guide.programme($0.id, at: $1) },
+        hasPlaylists: { !LivePlaylistStore.shared.playlists.isEmpty },
+        isListed: { LivePlaylistStore.shared.playlist($0.playlistID) != nil }
+    )
+}

@@ -1,0 +1,127 @@
+#if os(tvOS)
+import SwiftUI
+
+/// A playlist's or Favourites' guide for VoiceOver: a plain list of ordinary
+/// buttons in the guide's place, as `TVLiveAccessibleList` is for Vivid's own
+/// channels. Each channel is one button that says what's on and how long is
+/// left, with its menu as named actions.
+///
+/// Only the rows on screen exist, and only they ask what's on.
+struct TVLivePlaylistAccessibleList: View {
+    let side: TVLivePlaylists
+    var focus: FocusState<TVLivePage.Target?>.Binding
+    let onTopBar: () -> Void
+
+    var body: some View {
+        // Read so the list follows the channels as they change.
+        let _ = side.changes
+        let list = side.feed.list
+        let first = list.playable(from: 0)
+        ScrollView(.vertical) {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(list.indices), id: \.self) { index in
+                    let item = list[index]
+                    if item.kind == .heading {
+                        Text(verbatim: item.name)
+                            .font(.system(size: 24, weight: .semibold))
+                            .foregroundStyle(Color.vividTextBody)
+                            .padding(.horizontal, 30)
+                            .accessibilityAddTraits(.isHeader)
+                    } else {
+                        Row(side: side, item: item, focus: focus)
+                            .onMoveCommand { direction in
+                                if index == first, direction == .up { onTopBar() }
+                            }
+                    }
+                }
+            }
+            .padding(.horizontal, 30)
+            .padding(.vertical, 20)
+        }
+        .scrollIndicators(.hidden)
+        .onExitCommand { side.back() }
+    }
+
+    private struct Row: View {
+        let side: TVLivePlaylists
+        let item: LivePlaylistGuideItem
+        var focus: FocusState<TVLivePage.Target?>.Binding
+
+        @State private var store = LivePlaylistStore.shared
+        @State private var library = LiveStore.shared
+
+        var body: some View {
+            let _ = (side.minute, side.handovers)
+            let now = Date()
+            let programme = current(at: now)
+            // With no guide, the event in the channel's name stands in for
+            // one: its short name, the event, and its time as written.
+            let event = programme == nil && item.kind == .broadcast ? store.guide.event(item.id) : nil
+            let name = event?.channel ?? item.name
+            let words = programme.map { TVLiveWords.title($0) } ?? event.map { $0.title ?? LiveChannelEvent.none } ?? ""
+            let left = programme.map { LiveGuideText.left(minutes: LiveGuideText.minutesLeft($0, at: now)) } ?? event?.when
+            Button { side.press(listed: item.id) } label: {
+                HStack(spacing: 24) {
+                    Text(verbatim: name).font(.system(size: 28, weight: .semibold)).opacity(0.7)
+                    Text(verbatim: words).font(.system(size: 28, weight: .semibold))
+                    Spacer(minLength: 12)
+                    if let left { Text(verbatim: left).font(.system(size: 24, weight: .medium).monospacedDigit()).opacity(0.7) }
+                }
+            }
+            .buttonStyle(RowStyle())
+            .focused(focus, equals: .playlists(.list(item.id)))
+            .accessibilityLabel(Text(verbatim: [name, words, left ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")))
+            .accessibilityActions {
+                ForEach(TVLivePlaylistMenu.actions(for: item, in: side.section, store: store).flatMap { $0 }) { action in
+                    if action != .editOrder {
+                        Button(action.title) { side.perform(listed: action, on: item) }
+                    }
+                }
+                // The order by a step each way, in place of picking a row up.
+                if side.section == .favourites, store.favouriteSort == .custom {
+                    Button(String(localized: "Move Up")) { side.moveListed(item.id, by: -1) }
+                    Button(String(localized: "Move Down")) { side.moveListed(item.id, by: 1) }
+                }
+            }
+            .onAppear { side.listRow(item.id, isShown: true) }
+            .onDisappear { side.listRow(item.id, isShown: false) }
+        }
+
+        /// What's on now. Reading it here means only this row is drawn again
+        /// when its guide arrives.
+        private func current(at now: Date) -> LiveProgramme? {
+            if item.kind == .own {
+                guard library.status(item.id) == .ready else { return nil }
+                return library.programmes(item.id, from: now, to: now.addingTimeInterval(1)).first { $0.isOn(at: now) }
+            }
+            _ = store.guide.revision(item.id)
+            let found = store.guide.programme(item.id, at: now)
+            return found?.isFiller == true ? nil : found
+        }
+    }
+
+    private struct RowStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            Label(label: configuration.label)
+        }
+
+        private struct Label<Content: View>: View {
+            let label: Content
+            @Environment(\.isFocused) private var isFocused
+
+            var body: some View {
+                label
+                    .foregroundStyle(Color.vividTextPrimary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 30)
+                    .frame(height: 64)
+                    .frame(maxWidth: 1200, alignment: .leading)
+                    .background {
+                        Capsule().fill(Color(red: 24 / 255, green: 24 / 255, blue: 26 / 255)).opacity(isFocused ? 1 : 0)
+                        Capsule().strokeBorder(Color.white, lineWidth: 4).opacity(isFocused ? 1 : 0)
+                    }
+            }
+        }
+    }
+}
+#endif

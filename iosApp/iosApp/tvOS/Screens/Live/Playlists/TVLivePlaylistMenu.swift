@@ -1,0 +1,194 @@
+#if os(tvOS)
+import SwiftUI
+
+/// What pressing and holding a channel shows in a playlist or in
+/// Favourites: the channel menu's own dark panel, with Add to Favourites or
+/// Remove from Favourites, and in Favourites the two ways to order it.
+/// Ordinary buttons, with the guide disabled while it's open.
+struct TVLivePlaylistMenu: View {
+    enum Action: Hashable, Identifiable {
+        case addToFavourites, removeFromFavourites, editOrder, sortBy
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .addToFavourites: LiveFavouriteMark.addTitle
+            case .removeFromFavourites: LiveFavouriteMark.removeTitle
+            case .editOrder: String(localized: "Edit Order", comment: "Live: lets the viewer put their favourite channels in their own order")
+            case .sortBy: String(localized: "Sort By")
+            }
+        }
+
+        /// An SF Symbol. Sort By shows the order it's in instead.
+        var symbol: String? {
+            switch self {
+            case .addToFavourites: "heart"
+            case .removeFromFavourites: "heart.slash"
+            case .editOrder: "arrow.up.arrow.down"
+            case .sortBy: nil
+            }
+        }
+    }
+
+    /// A channel's rows, a section at a time.
+    @MainActor
+    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, store: LivePlaylistStore) -> [[Action]] {
+        let mark: Action = store.isFavourite(item.id) ? .removeFromFavourites : .addToFavourites
+        return section == .favourites ? [[mark], [.editOrder, .sortBy]] : [[mark]]
+    }
+
+    /// The row one of Vivid's own channels has in its menu in My Channels,
+    /// while there's a playlist.
+    @MainActor
+    static func mark(for channelID: String) -> Action {
+        LivePlaylistStore.shared.isFavourite(channelID) ? .removeFromFavourites : .addToFavourites
+    }
+
+    /// Marks a channel of either kind or takes the mark off, and says so in
+    /// the short note Add to Live shows.
+    @MainActor
+    static func setFavourite(_ item: LivePlaylistGuideItem, _ isFavourite: Bool, store: LivePlaylistStore) {
+        setFavourite(id: item.id, name: item.name, isFavourite, store: store)
+    }
+
+    /// `LiveFavouriteMark` does it, as on every device. A test's own store
+    /// is marked without the note.
+    @MainActor
+    static func setFavourite(id: String, name: String, _ isFavourite: Bool, store: LivePlaylistStore) {
+        if store === LivePlaylistStore.shared {
+            LiveFavouriteMark.set(id, name: name, isFavourite)
+        } else {
+            store.setFavourite(id, isFavourite)
+        }
+    }
+
+    let side: TVLivePlaylists
+    let menu: TVLivePlaylists.Menu
+    var focus: FocusState<TVLivePage.Target?>.Binding
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
+    @State private var hasArrived = false
+    @State private var store = LivePlaylistStore.shared
+
+    static let width: CGFloat = 440
+    /// Where it stands: a little inside the box's words.
+    static let leading: CGFloat = TVLiveModel.canvasFrame.minX + LivePlaylistGuideMetrics.television.wordsX + 4
+
+    private var groups: [[Action]] { Self.actions(for: menu.item, in: side.section, store: store) }
+
+    var height: CGFloat {
+        let groups = groups
+        return TVLiveChannelMenu.height(rows: groups.reduce(0) { $0 + $1.count }, groups: groups.count)
+    }
+
+    var body: some View {
+        let groups = groups
+        VStack(spacing: 0) {
+            ForEach(groups.indices, id: \.self) { index in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.12))
+                        .frame(height: 1)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 8)
+                }
+                ForEach(groups[index]) { action in
+                    Button { side.perform(action, on: menu.item) } label: {
+                        HStack {
+                            Text(verbatim: action.title)
+                            Spacer(minLength: 12)
+                            if let symbol = action.symbol {
+                                Symbol(name: symbol)
+                            } else {
+                                Value(text: store.favouriteSort.title)
+                            }
+                        }
+                    }
+                    .buttonStyle(RowStyle())
+                    .focused(focus, equals: .playlists(.menu(action)))
+                    .accessibilityValue(Text(verbatim: action == .sortBy ? store.favouriteSort.title : ""))
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: Self.width)
+        .background {
+            // Frosted, so the guide's words don't show through the tint.
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .shadow(color: .black.opacity(0.6), radius: 40, y: 30)
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .fill(Color(red: 24 / 255, green: 24 / 255, blue: 26 / 255).opacity(0.94))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+        }
+        .focusSection()
+        // Left closes it too, as Back does.
+        .onMoveCommand { move in
+            if move == (direction == .rightToLeft ? .right : .left) { side.closeMenu() }
+        }
+        .onExitCommand { side.closeMenu() }
+        .opacity(hasArrived ? 1 : 0)
+        .offset(x: hasArrived ? 0 : (direction == .rightToLeft ? 14 : -14))
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: 0.24)) { hasArrived = true }
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+
+    /// A row's symbol is a shade quieter than its words until focused.
+    private struct Symbol: View {
+        let name: String
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            Image(systemName: name)
+                .font(.system(size: 26, weight: .medium))
+                .opacity(isFocused ? 1 : 0.72)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The order Favourites is in, at the end of Sort By.
+    private struct Value: View {
+        let text: String
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            Text(verbatim: text)
+                .font(.system(size: 24, weight: .medium))
+                .foregroundStyle(isFocused ? Color.black.opacity(0.6) : Color.white.opacity(0.6))
+                .accessibilityHidden(true)
+        }
+    }
+
+    private struct RowStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            Label(label: configuration.label)
+        }
+
+        private struct Label<Content: View>: View {
+            let label: Content
+            @Environment(\.isFocused) private var isFocused
+
+            var body: some View {
+                label
+                    .font(.system(size: 28, weight: .medium))
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(isFocused ? Color.black : Color.vividTextPrimary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 24)
+                    .frame(height: 68)
+                    .frame(maxWidth: .infinity)
+                    .background {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(Color(white: 236 / 255).opacity(isFocused ? 1 : 0))
+                    }
+            }
+        }
+    }
+}
+#endif

@@ -69,6 +69,61 @@ Seconds played are counted, so skipping along the timeline or watching the same 
 Nor do seconds in Picture in Picture, beside Next Up or with Vivid in the background.
 Each watched mark a server accepts, on Live or anywhere else in Vivid, is told through `watchedMarkDidChange` with the title, its server and its profile.
 
+### Live TV's own player
+
+A playlist's real channels don't use the player above.
+They have their own in `iosApp/iosApp/Live/Player/`, on the same engine, so work on live TV can't reach films, episodes or Vivid's own channels.
+`LiveBroadcastPlayer` owns a `VividPlaybackController` and never a `PlayerViewModel`, `LiveBroadcastPlayback` decides what plays and where, and `LiveBroadcastHost` goes round the Live page to show it.
+Without a playlist the host is the page itself, with nothing added to it.
+
+What the two share is the engine and what drives it, and views and helpers that take plain values.
+The engine knows a broadcast by `LoadOptions.isLiveBroadcast`, which only `VividLoadSpec(broadcast:)` sets, and `LiveBroadcastEngine` holds the options it adds.
+A test reads the engine's options back after a normal load and compares them with the values from before live TV.
+
+Only one of Live's two players has the picture and sound.
+Starting a playlist's channel stops Vivid's own, starting Vivid's own stops the playlist's, and so does a video starting anywhere.
+
+- **One connection.** Where an account allows one stream, or doesn't say, the old one has finished closing, and its server has had a quarter of a second to notice, before the next is asked for.
+  Where it allows more there's no wait.
+  Of several quick presses only the last opens anything.
+- **Two kinds of address.** A service offers a channel as one endless stream (`.ts`), as HLS (`.m3u8`), or both, and Lucid plays both itself.
+  HLS goes first where the account allows three streams or more, because it holds far more in hand.
+  Where it allows fewer, or doesn't say, the endless stream goes first: a service goes on counting an HLS viewer for about ten seconds, so every change of channel would wait for the one before.
+  A playlist that turns an HLS channel away once starts the rest as endless streams until Vivid closes.
+- **HLS.** Lucid reads a playlist's address twice, which a strict service counts as two streams, so `LiveBroadcastAddress` follows the service's redirect first and hands Lucid the address it leads to.
+  It reads the length of the pieces there too, and the channel starts at least 12 seconds behind the newest one, three pieces at the fewest, so that much is in hand from the first moments.
+  FFmpeg skips a piece that is late or fails, which leaves a hole in the channel, so it's told to ask again for about eight seconds.
+  The next piece is asked for while one downloads, over connections that stay open.
+- **Running dry.** An endless stream arrives only as fast as it plays, so all it has in hand is what the server sends at once.
+  After a stop Lucid gathers 2 seconds before it carries on, then 4, then 7.
+  The third stop in two minutes moves the channel to its other address, once.
+  If that plays for a minute without stopping, the playlist's other channels start with it until Vivid closes.
+- **Drops.** An end or a stall is a lost stream, never the end of a title.
+  It's opened again after 0.5, 1, 2, 4, 8 and 15 seconds, for 90 seconds at most, and 20 seconds of play earns every try back.
+  A server that's busy is asked again for the same address, and one that refuses it outright for the other.
+  Then the preview empties with the reason, or full screen shows Retry and Back.
+- **Always live.** Nothing seeks.
+  Play after a pause of two seconds or more, and coming back to Vivid after falling behind, open the stream again.
+- **Match Content on Apple TV.** The engine's own matching stays off, and `LiveBroadcastDisplayPlan` decides.
+  The TV is never asked for the preview, once when the picture has filled the screen, and back to 60 Hz before it shrinks.
+  The rate is the one measured from the decoded pictures, doubled for interlaced channels; the rate a stream claims only chooses between two close ones, such as 59.94 and 60.
+  A rate no TV has a mode for changes nothing, and an HDR channel without a rate is matched for its range.
+  Each change can black the screen out, so another format has to last five minutes before the TV is asked again, and an advert break doesn't count.
+- **What it says it is.** `LiveBroadcastPills` shows the picture, frame rate, sound and any HDR range in small glass pills, from what's being decoded rather than the channel's name.
+  They're at the bottom left at full screen and come and go with the controls.
+- **While it opens.** `LiveBroadcastPlayback.state` is `opening` and nothing covers the preview's slot until there's a picture, so the page can show the channel's logo there.
+- **Memory.** Lucid holds at most 96 MiB ahead of the picture and nothing behind it.
+- **The address is a password.** A stream's address holds the account's login.
+  Vivid's own log lines, errors, statistics and Now Playing never carry it, and it isn't asked for with `URLSession`, whose system log lines do.
+
+The controls leave out the timeline, times, skips, speed, quality, chapters, songs and Auto-play Next, and show the channel over what's on now.
+An AirPlay receiver isn't offered the video, as reading it itself would be a second connection; sound and screen mirroring go through the system and are left alone.
+Nothing about a broadcast is reported, saved or remembered.
+
+These rules are covered by automated tests on the engine with a loopback server, and 1080p, 1080i, 720p50 and HEVC were played from a stand-in Xtream server on the iPhone and Apple TV simulators.
+blurbery has also played channels from a real service on an iPhone Duo and an Apple TV.
+Picture in Picture from the preview, and a stream that drops, haven't been checked on a physical device.
+
 ## Inputs from a server core
 
 Each server core must provide the available media sources and their required authentication, stable item and track identities, episode ordering, resume information and the metadata needed by shared features.

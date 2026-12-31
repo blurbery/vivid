@@ -533,6 +533,46 @@ Menu left the set-up for the picker and the picker for the guide.
 The same pages were also driven through `TVLiveModel` with the focus engine's focused item read after each change: titles ending under an open page, the focused later title starting, coming back hours later, and moving, shuffling and removing channels all left the guide focused.
 Swipes on the clickpad, a physical Siri Remote and Apple TV, VoiceOver itself, and closing full screen (the player isn't part of this page) have not been tried.
 
+### Live's sidebar and playlists
+
+With a playlist added in Settings > Live, the Live tab gains a sidebar and a second guide (see [Apple TV Browsing](apple-tv-browsing.md#live)).
+With no playlist none of this exists: there is no grabber, Left from a channel does nothing, and the page's views, focus and remote are the ones described above.
+
+- The page keeps its one focus state.
+  `TVLivePage.Target` has one more case, `playlists`, for everything `TVLivePlaylists` owns: the sidebar's Sort and rows, a playlist's guide, and its menu's rows.
+- Left from a row's first stop (a channel and what's on, or Add Channel) opens the sidebar.
+  Left from a later title still steps back along the row.
+  `TVLiveModel` only reports the press; while the sidebar is open or another section shows, the page's own guide is stood down (`standDown`), which disables it and takes its box away, and it returns to the same stop when it stands up again.
+- The sidebar is a native focus zone of ordinary buttons, like the channel's menu: Sort, then My Channels, Favourites, each playlist and its categories, and Add Playlist.
+  It opens on the current section, which is scrolled to the middle of a long list first.
+  Its rows are made as it opens, so the row is offered focus again for a moment until it has it.
+  The rows are revealed through a mask while the glass grows, because a fully clear view can't take focus.
+- Up from My Channels reaches Sort and stops there.
+  Sort's row is a focus section whose default focus is Sort, so Up from any row lands on it and not on the refresh button at the row's other end.
+  Right from Sort reaches the refresh button, and Right from the button closes the panel, as Right does from the rows: each row and the button carry that one move command, and Sort carries none.
+  `TVLiveFocusWall`, a thin focusable view above Sort and another under the list, turns the move down in `shouldUpdateFocus(in:)`, so focus never leaves the panel for the top bar or the scroll view's own filler stop.
+- Select on Sort changes the order in place and keeps focus.
+  Select on a section shows it and closes the panel.
+  Back closes the panel, and so does Right; both leave the guide as it was.
+  Select on Add Playlist opens the form Settings > Live opens, as a full-screen cover over the page.
+  A playlist added there is shown as if it had been chosen; closing the form without adding returns focus to Add Playlist.
+- The open panel keeps 40 points from the screen's own edges.
+  The grabber it grows out of belongs to the guide's rows and is placed with the page.
+- A playlist's or Favourites' guide is a composite focus target of its own, `TVLivePlaylistGuide`, over `LivePlaylistGuideCanvas`.
+  Its box is plain state in `TVLivePlaylists` and its rules are `LivePlaylistGuideNavigation`'s: the page's own rules, with headings passed over and a held Up or Down gathering speed through a long list.
+  `TVLivePlaylistPressView` watches the arrows as the page's own guide does, counting the repeats.
+- Up from the first channel hands off to the top menu, and Down from it lands on the first channel.
+  A section with nothing in it still answers Left and Up.
+- Select plays the channel in the preview and a second Select opens it full screen, through the live player (`LiveBroadcastPlayback`), or through the normal player for one of Vivid's own channels among the favourites.
+  Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites, and in Favourites Edit Order and Sort By, which steps in place with the menu open.
+- In Edit Order the guide stays one focus target.
+  While it's open the press watcher also follows Select going down and coming up, with a recogniser that never recognises, so one rule (`LiveEditOrderRemote`) covers both ways of moving a channel: hold, move and let go, or press, move and press again.
+  Back takes a picked-up channel home, and leaves Edit Order when nothing is picked up.
+  Outside Edit Order Select is not watched, so the button's own press and hold are all there is.
+- With VoiceOver running the drawn guide gives way to `TVLivePlaylistAccessibleList`, one button for each channel with the menu's rows as named actions, and Move Up and Move Down in Favourites in place of picking a row up.
+  The way into the sidebar is a button where the grabber is, in a focus section as tall as the guide so Left from any row reaches it.
+
+
 ## References
 
 - Human Interface Guidelines, Focus and selection (system focus effects, do not move focus without user interaction, every tvOS element must be reachable):

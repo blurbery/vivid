@@ -84,7 +84,22 @@ extension VividMPVPlayer {
         }
     }
 
+    /// Returns once every stopped player, this one's or another's, has let go
+    /// of its connection, or after `limit`. A playlist's account may allow
+    /// only one at a time.
+    static func retiredStreamsClosed(within limit: TimeInterval) async {
+        let (closed, continuation) = AsyncStream.makeStream(of: Void.self)
+        audioTeardown.notify(queue: .main) { continuation.finish() }
+        let timer = Task {
+            try? await Task.sleep(for: .seconds(limit))
+            continuation.finish()
+        }
+        for await _ in closed {}
+        timer.cancel()
+    }
+
     private func resetLoadState() {
+        broadcastRefusal = nil
         state = .idle
         playbackPhase = .idle
         videoRoute = .none

@@ -247,10 +247,10 @@ This is the iPhone Duo's tab bar, on the same rimless glass; beside the Duo's si
 Icons do not expand into text labels or scroll sideways.
 Search and the signed-in profile sit outside the main destinations, separated by dividers.
 The main destinations are Home and Library, then Live, Calendar and Downloads when they are on.
-Live is off by default and is turned on in Settings > General > Customise Tab Bar; it shares one setting per profile with the Apple TV's Live tab.
+Live is off by default and is turned on in Settings > Live; it shares one setting per profile with the Apple TV's Live tab.
 Its symbol is Apple's broadcast one, a dot with waves on both sides (`dot.radiowaves.left.and.right`), in both tab bars, the iPhone Duo's strip, the settings previews and menus.
 Library replaces the earlier Movies, Series and For You tabs and is always shown.
-Settings > General > Customise Tab Bar arranges only Home and Library, which both always show and can't be hidden; Downloads, Calendar and Live keep their own show and hide controls.
+Settings > General > Customise Tab Bar arranges only Home and Library, which both always show and can't be hidden; Downloads and Calendar keep their own show and hide controls, and Live has its switch in Settings > Live.
 The saved menu keeps its Movies, Series and For You entries for other clients; moving Library before Home puts Home after all of them, and they keep their own order.
 The stage in Customise Tab Bar shows the expanded bar on a miniature of Home.
 It reflects the visible tabs, their order and the position of Search and Profile.
@@ -547,7 +547,7 @@ None of it has been checked on a physical iPhone or iPad, and iCloud sync of the
 
 ### Live on iPad and the open iPhone Duo
 
-Live is an optional tab, off until it is switched on in Settings > General > Customise Tab Bar, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
+Live is an optional tab, off until it is switched on in Settings > Live, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
 A page at least 700 points wide, which is an iPad window of that width or the Duo's inner screen in landscape, gets the layout described here; anything narrower gets the iPhone one.
 The page's own width decides, so folding the Duo, Split View and resizing a Stage Manager window all follow one rule, and the preview keeps playing through the change.
 
@@ -564,23 +564,26 @@ The page's own width decides, so folding the Duo, Split View and resizing a Stag
   Once the viewer has started a title over or opened a later one, Start Over and AirPlay give way to Back to Live.
   A tap on the preview opens what's playing full screen, which is Vivid's normal player.
 - **The guide:** the now line divides it.
-  On its leading side each channel's name, what's on and the time left with its ring stay put; on the other the rest of the evening is drawn to scale, each later title on its channel's line at its start time, with the hours along the top.
-  The one box on the page marks the channel that's playing.
+  On its leading side each channel's tile, its name and what's on stay put, the same row a playlist's channel has; on the other the rest of the evening is drawn to scale, each later title on its channel's line at its start time, with the hours along the top.
+  The tile shows the logo of the title that's on, or its backdrop when it has no logo, or Live's plain symbol.
+  The channel that's playing has a lighter shape behind its row and still bars after its name.
+  Add Channel is the last row, with a plus on a fainter tile and how many channels there are of the ten at its end.
+  The now line, the clock and the hours stand where a playlist's do, and beside the iPhone Duo's side strip the preview stands close to the strip for My Channels as for a playlist, so nothing moves between the two.
   The drawing is the one Apple TV uses, under a single scroll view that locks to the direction the finger starts in, with the system's own momentum and bounce.
   A tap on the clock returns to now.
 - **Presses:** a tap on a channel plays it in the preview, part-way in where its timetable is, and a second tap opens it full screen.
   A tap on a later title opens its sheet with Watch Now.
-  A press and hold anywhere on a channel's row, or a secondary click, opens the channel's menu: the native menu posters and episodes have, lifted from the channel's name and what's on.
+  A press and hold anywhere on a channel's row, or a secondary click, opens the channel's menu: the native menu posters and episodes have, lifted from the channel's tile, its name and what's on.
   It offers Start Over, Back to Live once the viewer is behind, Edit Channel, Shuffle Again except for a series in order, Move Up, Move Down and Remove.
   When the menu closes the row is set down where the channel now is, and a removed channel's row just fades.
   A hold never also counts as a tap, the menu never opens while the guide is moving, and a touch that stops the guide presses nothing.
   A channel that couldn't load tries again when tapped.
-- **The clock:** the now line, the rings, the time left and the hours follow the real clock while the page is open.
+- **The clock:** the now line and the hours follow the real clock while the page is open, and the words at the top say how long is left.
   When a title ends its row moves on by itself, and later titles keep arriving at the far end.
   The guide's place is kept as a distance ahead of now, so time passing never moves it, interrupts its momentum or takes it from under a finger.
   Coming back from the background reads every channel again for the present moment.
 - **Larger text:** the words at the top grow with the text size and give up the overview, then the channel's name, before anything is cut off.
-  The guide's rows and words grow by half as much, because the names, what's on and the time left share one column of fixed width and growing them all the way leaves no room for the title; its widths and scale stay, so it still lines up with the preview.
+  The guide's rows, tiles and words grow by half as much, because the names and what's on share one column of fixed width and growing them all the way leaves no room for the title; its widths and scale stay, so it still lines up with the preview.
 - **VoiceOver:** each channel is one element that reads its name, what's on and the time left, and is marked selected while it plays.
   Swiping up or down moves through its titles, and the guide with them: every channel then reads its title and start at that moment, a double tap opens a later title's sheet, and the guide stays at that moment until it has passed.
   Its actions are the channel menu's: Start Over, Back to Live, Edit Channel, Shuffle Again, Move Up, Move Down and Remove.
@@ -700,41 +703,104 @@ The wobble honours Reduce Motion.
 
 ### Live on iPhone
 
-The iPhone page of Live is its own design, not a smaller iPad page (approved by blurbery, 28 December 2026).
+The iPhone page of Live is its own design, not a smaller iPad page (approved by blurbery, 31 December 2026).
 It's used in any window under 700 points wide: every iPhone, the iPhone Duo's cover screen and its inner screen in portrait, and a narrow Split View on iPad.
-`LivePhoneLayout` places everything, and the guide is one UIKit view, `LivePhoneGuideView`.
+My Channels, a playlist and Favourites share one page, one row, one time bar and one set of gestures, so going between them moves neither the preview nor the time bar.
+There is no timeline here: each row says what's on and what's next, and a bar of times chooses when.
 
-- **Preview:** 16:9 across the full width under the status bar, black between two hairlines until a channel is chosen.
-  Once something plays, the channel's name, the title, its episode or year and genres, and its times stand under it, with Start Over and AirPlay as 44-point glass circles, and Full Screen stands in the preview's bottom corner.
-  Once the viewer has paused, rewound, skipped or started over, the two circles become one Back to Live pill and the times become the time left.
-  Before anything plays the guide sits 116 points higher, in the words' place, and moves down as the first channel starts.
-- **Short windows:** under 760 points tall, or where the preview would take more than 42% of the height, the preview stands over the start of time with the words and buttons to its left, and the words show what's on the first channel before anything plays.
-  On the Duo's cover the preview ends 4 points from the status strip and the guide's lines run on under the strip to the screen's edge.
-- **Guide:** each 62-point row (60 in a short window) has the channel's name over what's on, the time left over its ring, and from 190 points in (206 in a short window that isn't beside the Duo's strip), a line for as long as the title has left at 2.5 points a minute.
-  Later titles stand on that line at their real start.
-  There's no artwork and there are no channel numbers.
-  The channel in the preview has the white capsule and a white line.
-- **Turning the clock:** dragging sideways turns the time for every channel at once, up to 25 hours ahead and never back past now.
-  A title that begins steps from the line into the column, and one that ends makes way.
-  While the clock is turned, each row shows its title's start in place of the time left, the clock says how far ahead it is, and a Now pill level with the tab bar goes back.
-  Letting go within eight minutes of now goes back to now by itself.
-  The clock is a real horizontal scroll view, so the drag, its momentum and telling it apart from a scroll, a tap or a hold are the system's.
-- **Touches:** a tap plays the channel in the preview, a second opens it full screen, and a tap on a later title opens its sheet.
-  Pressing and holding lifts the row into the system's own menu, as posters and episodes do, and never plays as well.
-  Rows keep their places while a menu is open, so the lifted one always goes back to where it was before a move or a removal shows.
-- **Time passing:** the guide runs for as long as the page is open.
-  It wakes for the next minute, the next title's end or the next pixel of movement, about every eight seconds, and draws nothing in between.
-  A row takes more titles at its far end every few hours, without being laid out again.
-  A turned clock stays at the time that was chosen until that time has passed.
-- **Nothing to show:** a channel that couldn't load says Couldn't Load with Try Again, and a tap on it, Unavailable or Nothing to Play tries again.
+- **Preview:** 16:9 from edge to edge under the status bar, black between two hairlines until a channel is chosen.
+  On the iPhone Duo's cover it runs under the side strip, whose clock and signal stay readable over the picture.
+  While one of the viewer's own channels plays, Full Screen stands in one bottom corner and Start Over and AirPlay in the other.
+  Once the viewer has paused, rewound, skipped, started over or opened a later title, Start Over and AirPlay give way to Back to Live.
+  On the Duo's cover Full Screen stands on the line of the clock and the tabs.
+  A tap on the preview opens what's playing full screen.
+  Nothing stands under the preview, because the row says what its channel is playing.
+  The two exceptions are a page with no channels yet, which says "Nothing on yet" and what Live is for, and Edit Order.
+- **Time bar:** one 42-point glass capsule, 16 points in from each side, with Now and then each half hour for as far as the timetable goes, a day at most.
+  The chosen time is a near-white capsule with black text, which slides to the next one as it's chosen, and the bar slides sideways to keep it in view.
+  Times follow the device's 12 or 24 hour clock with no AM or PM, and the first one after midnight carries its short weekday.
+  A half hour that has passed drops off the bar, and if it was the chosen one the guide goes back to Now.
+  Leaving the page or changing section goes back to Now too.
+  Before iOS 26 the bar is a flat fill with a hairline edge.
+- **Rows:** each row is 78 points high, with a logo on an 88 by 62 grey tile and three lines beside it: the channel's name, what's on in bold, and what's next with its start time.
+  For one of the viewer's own channels the tile shows the logo of the title that's on, which is the series' own for an episode, or the title's backdrop when it has no logo, or Live's plain symbol.
+  A title marked Tonight's Film says so on its line, and Hide Episode Spoilers covers episode names as it does elsewhere.
+  The channel that's playing has a lighter rounded shape behind its whole row, a darker tile and four still bars after its name.
+  Every row's text is cut at the same place, whether its channel is playing or not.
+  Add Channel is the last row of My Channels, with a plus on a fainter tile and how many of the ten places are taken at its end.
+- **Choosing a time:** a tap on a time, or a swipe sideways on the rows, changes what every row says where it stands, with a short crossfade.
+  No row moves and the list keeps its place.
+  A swipe goes one time on or back, the words give a little under the finger, and a selection haptic marks the step.
+  At the last time the words only resist.
+  A drag that starts mostly up or down always scrolls the list.
+  Only the rows on screen are looked up, in the timetable already in memory.
+- **Taps:** at Now a tap plays the channel in the preview, part-way in where its timetable is, and a second tap opens it full screen.
+  With a later time chosen, a tap on one of the viewer's own channels plays that title from its beginning.
+- **Holds:** at Now, pressing and holding lifts the row into the channel's menu, the native one posters and episodes have.
+  It offers Start Over, Back to Live once the viewer is behind, Edit Channel, Shuffle Again except for a series in order, Move Up, Move Down and Remove.
+  With a later time chosen, holding a row opens that title's sheet, with Watch Now.
+  Rows glide to their new places when a channel moves, and a hold never also plays.
+- **Time passing:** Now follows the clock for as long as the page is open.
+  The page wakes as each minute begins, and a row is looked up again only when its title has ended or its timetable has changed.
+  The channel that's playing shows the title that's really on when that differs from the timetable.
+- **Nothing to show:** a channel that's still loading, couldn't load or has nothing to play says so under its name, and a tap tries again.
   A tap on All Watched opens Edit Channel, where Unwatched Only is.
   With no channels, the page says Nothing on yet over Add Channel.
-- **Text size:** the rows, the clock and the words grow with the text up to xxxLarge, and the column for what's on now widens with them to at most 54% of the window.
-  Where the name and time left don't both fit, the time drops its "left", because its ring says the same.
-- **VoiceOver:** each channel is one element with its title and time left.
-  Swiping up or down moves through its titles, and its actions are the ones in its menu.
-  The clock moves by half an hour, and a three-finger swipe sideways by an hour.
-- **Reduce Motion:** the lines and titles change place without sliding or drawing out.
+- **Text size:** the three lines grow with the text and the row grows with them, so nothing overlaps; the tile keeps its size.
+- **Right to left:** the page mirrors, and so do the swipes.
+- **VoiceOver:** each channel is one element that reads its name, what's on, and what's next with its time, and is marked selected while it plays.
+  With a later time chosen it says that time first.
+  Its actions are the ones in its menu.
+  Each time in the bar is a button, with the chosen one selected, and a three-finger swipe sideways goes one time on or back.
+- **Reduce Motion:** words and tiles change without fading, and the chosen time's capsule doesn't slide.
+
+blurbery has used the page on a physical iPhone Duo, folded and unfolded, with a playlist from a real service.
+It hasn't been checked on a physical iPhone, on a small iPhone, with VoiceOver or Reduce Motion in use, right to left, or at larger text on a device.
+
+### Playlists on iPhone, iPad and iPhone Duo
+
+A viewer who adds an Xtream playlist in Settings > Live gets its live TV channels in Live beside their own (approved by blurbery, 31 December 2026).
+[Playlists on Live](apple-tv-browsing.md#playlists-on-live) describes what a playlist is, how its channels and guide are read, and the page on Apple TV; this section covers what differs on touch.
+With no playlist none of this exists: there's no handle, no sidebar and no Favourites, and Live is the viewer's own channels alone.
+
+- **The handle and the sidebar:** a slim white capsule, 6 by 72 points, stands at the page's leading edge beside the guide's rows, and takes a touch 32 points wide.
+  A tap or a drag on it, or a drag from the edge beside the guide, opens a glass panel that grows out of the handle and follows the finger.
+  On iPhone and the closed iPhone Duo, a swipe back from Now on the rows opens it too.
+  A tap beside the panel, a drag back, Escape on a keyboard or VoiceOver's scrub closes it.
+  With Reduce Motion the panel fades in at its full size.
+  The sidebar isn't there while a picture fills the screen.
+- **Sections:** the sidebar lists My Channels, Favourites, each playlist and its categories, and Add Playlist at its end.
+  Choosing one closes the sidebar and lists that section, starting at Now.
+  A section with nothing in it says why in the guide's place.
+- **Sort and refresh:** Sort, at the top of the sidebar, lists a playlist's categories in Playlist Order or A to Z.
+  The round button at the other end of its row refreshes every playlist and its EPG, the one on show first.
+  Its symbol turns while it works, and a pill at the bottom of the screen says "Refreshing Playlist and EPG", then "Playlist and EPG Updated" or a short reason when it couldn't.
+  The sidebar stays open, and whoever is browsing keeps the channel that was at the top of the screen.
+- **A playlist's guide under 700 points wide:** the page, rows, time bar and swipes are the ones [Live on iPhone](#live-on-iphone) describes, with the channel's own logo on the tile.
+  A channel whose guide has a gap at the chosen time shows its name and what's next, and one with no guide shows its name alone.
+  A section with no guide at all has no time bar.
+  A tap plays the channel as it is now, whatever time is chosen.
+  A playlist can hold tens of thousands of channels, so only the rows near the screen exist, and logos are read just ahead of the list as it moves.
+- **A playlist's guide at 700 points and wider:** iPad and the open iPhone Duo keep the timeline, drawn as Apple TV draws it, with each logo on a tile and the playing channel's row on a lighter shape with still bars.
+  Beside the Duo's side strip the preview stands close to the strip.
+- **Event names:** many playlists keep channels for single events, with the match in the channel's name and no guide.
+  Such a row goes by the channel's short name, with the event as what's on and its time under it exactly as the playlist wrote it.
+  No time is converted.
+  An event that's over leaves the main line to the channel's name, with the time and the event dim under it, and a channel with none says No Event.
+  The row says the same at every time, and counts as having no guide for the time bar.
+- **The preview:** a playlist's channel plays in the same preview through live TV's own player.
+  A tap on the picture shows its quality pills for about four seconds, at the bottom corner opposite Full Screen: resolution, frame rate, sound, and the HDR type when there is one.
+  The tap never enlarges it; Full Screen, or a second tap on the channel's row, does.
+  When Vivid leaves the screen a playlist's channel in the preview carries on in Picture in Picture.
+  One of the viewer's own channels does so only from full screen.
+- **Favourites:** pressing and holding a playlist's channel offers Add to Favourites, or Remove from Favourites once it is one, and so does the menu of one of the viewer's own channels once there's a playlist.
+  Favourites lists them together in the same rows, and its menu adds Sort By and Edit Order.
+  In Edit Order each row shows its tile, its name and a grip; a row is picked up by its grip, the others make room, and holding it near the top or bottom scrolls the list.
+  The time bar is hidden until Done, and VoiceOver has Move Up and Move Down in its place.
+- **Folding and resizing:** the page's width picks the layout, the picture carries on through the change, and the guide opens at the same channel.
+
+Playlists on touch were checked in the iOS simulator only, on the iPhone Duo closed and open, with a stand-in playlist server and never a real service.
+They haven't been checked on a physical device, on an iPad's screen, with VoiceOver in use or against a real playlist.
 
 ### Add to Live
 
@@ -819,7 +885,7 @@ The logo assembly animation and profile layout are unchanged.
 
 The Settings overview has four groups of pages.
 
-- General and Home
+- General, Home and Live
 - Playback, Subtitles and Downloads
 - Servers, Requests and Plugins
 - Diagnostics and About
@@ -831,6 +897,9 @@ On iPhone the stage shows a miniature of the current profile’s Home over the c
 It moves up at half the list’s speed and fades as the list scrolls.
 The overview stops tracking the scroll distance once the miniature has faded out at 210 points.
 General and Home keep the miniature above their controls, while Playback and Subtitles use a film frame to preview changes.
+Live has a picture of its own: a small Live page listing the viewer's channels, and on a playlist's page the sidebar open over that playlist's guide.
+Settings > Live has the Live switch and, once it's on, a Playlists group: each playlist with how many channels it has, or Needs sign-in, and Add Playlist.
+A playlist's page shows when its account ends and Streams at Once, then Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Name, Sign In Again and Remove Playlist.
 The miniature and the film frame use the Home rows Vivid already holds; when a sign-in, profile switch or watched change has dropped them, opening either one joins Home's own request for them.
 On iPad, the stage extends under a floating glass sidebar and the detail column opens on General.
 Below 700 points wide, the window uses the iPhone overview.

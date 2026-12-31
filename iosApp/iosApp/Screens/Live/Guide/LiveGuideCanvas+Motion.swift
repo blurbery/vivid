@@ -189,6 +189,8 @@ extension LiveGuideCanvas {
             let title = row.cell.titleLabel.layer
             LiveGuideMotion.run(title, "opacity", values: [0, title.opacity], duration: 0.52)
             slide(title, by: 60, duration: 0.52)
+        case .change:
+            LiveGuideMotion.run(content.layer, "opacity", values: [0.25, 1], duration: 0.26, timing: CAMediaTimingFunction(name: .easeOut))
         }
     }
 

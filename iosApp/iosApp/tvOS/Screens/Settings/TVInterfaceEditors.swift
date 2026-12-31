@@ -284,6 +284,8 @@ extension TVSettingsView {
         @State private var preferences = UICustomizationPreferences.shared
         @AppStorage private var swapsUtilities: Bool
         @AppStorage private var showsCalendar: Bool
+        /// Only read here, for the preview and where Calendar sits. Its
+        /// switch is in Settings > Live.
         @AppStorage private var showsLive: Bool
         @Environment(\.dismiss) private var dismiss
 
@@ -309,7 +311,6 @@ extension TVSettingsView {
                 TVSettingsPageHeader(title: "Customise Tab Bar")
                 searchAndProfile
                 visibleSection
-                liveSection
                 calendarSection
                 TVSettingsFooter(TVSettingsScope.footer(
                     String(localized: "Changes save automatically. Home and Library stay visible; press Back to return."),
@@ -389,22 +390,6 @@ extension TVSettingsView {
                 }
                 .focusSection()
                 .disabled(!canEdit)
-            }
-        }
-
-        private var liveSection: some View {
-            let detail: LocalizedStringResource = !showsLive ? "Hidden from the tab bar. Turning Live off keeps your channels."
-                : "Your collections, series, studios and people as channels that are always on."
-            return Group {
-                TVSettingsSectionHeader("LIVE")
-                HStack(alignment: .top, spacing: 14) {
-                    EditorLabel(title: Text(verbatim: AppTab.live.title), subtitle: Text(detail), hidden: !showsLive)
-                    EditorSymbolButton(systemName: showsLive ? "eye" : "eye.slash",
-                                       label: showsLive ? Text("Hide Live") : Text("Show Live")) {
-                        showsLive.toggle()
-                    }
-                }
-                .focusSection()
             }
         }
 

@@ -1,0 +1,490 @@
+import Foundation
+import Observation
+import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+
+/// Live TV on the Live page: which of a playlist's channels is on, whether
+/// it's in the preview or at full screen, and why it stopped.
+///
+/// `LivePlayback` is the same thing for Vivid's own channels, on the normal
+/// player. Neither knows how the other works. Only one of them ever has the
+/// picture and sound: starting a playlist's channel stops Vivid's own, and
+/// this stops as soon as Vivid's own starts.
+///
+/// The preview and full screen are two sizes of one picture, so going between
+/// them opens nothing. `LiveBroadcastHost` shows it.
+@MainActor
+@Observable
+final class LiveBroadcastPlayback {
+    static let shared = LiveBroadcastPlayback()
+
+    enum Phase: Equatable {
+        case idle
+        case preview
+        /// Growing to full screen.
+        case expanding
+        case fullScreen
+        /// Shrinking back to the preview.
+        case returning
+    }
+
+    /// The channel in one word, for the page.
+    ///
+    /// Until a channel has a picture the preview is the page's to draw, such
+    /// as with the channel's logo: nothing covers its slot while `hasPicture`
+    /// is false.
+    enum State: Equatable {
+        case off
+        /// Pressed, and no picture yet.
+        case opening
+        case playing
+        case paused
+        /// It dropped out, and is being opened again by itself.
+        case reconnecting
+        /// Why it stopped. In the preview nothing is on any more; full screen
+        /// offers Retry.
+        case failed(String)
+    }
+
+    private(set) var phase = Phase.idle
+    /// Nil while idle.
+    private(set) var player: LiveBroadcastPlayer?
+    /// What the channel has on, or its name for an hour when nothing is known.
+    private(set) var programme: LiveProgramme?
+    /// Whole minutes left of it, rounded up.
+    private(set) var minutesLeft = 0
+    /// Why the preview went empty by itself. Cleared as the next one starts.
+    private(set) var failure: String?
+    /// Where the picture is, or is on its way to. Changes with the animation
+    /// that moves it.
+    private(set) var fillsScreen = false
+    #if os(iOS)
+    /// The side of an iPhone the picture turns to on its own way to full
+    /// screen, while the screen and the page stay upright.
+    private(set) var turnsTo: UIInterfaceOrientationMask?
+    /// The screen as the picture was last laid out in it.
+    @ObservationIgnored var screen = CGSize.zero
+    /// The window was opened from full screen with its own button, so that's
+    /// where the viewer goes back to from it.
+    @ObservationIgnored private var windowReturnsToFullScreen = false
+    #endif
+
+    /// The channel that's on, in the preview or at full screen.
+    var channel: LiveBroadcast? { player?.channel }
+    var channelID: String? { channel?.id }
+    var state: State {
+        guard let player else { return failure.map(State.failed) ?? .off }
+        return switch player.stage {
+        case .opening: .opening
+        case .playing: player.isPaused ? .paused : .playing
+        case .reconnecting: .reconnecting
+        case .failed(let message): .failed(message)
+        }
+    }
+    /// False until its first picture, and while it's being opened again.
+    var hasPicture: Bool { player?.hasPicture == true }
+    /// Whether the page has live TV on it at all.
+    var isOffered: Bool { feed.hasPlaylists() }
+    var isFullScreen: Bool { phase == .expanding || phase == .fullScreen || phase == .returning }
+
+    @ObservationIgnored private let feed: LiveBroadcastFeed
+    @ObservationIgnored private let patience: LiveBroadcastPlayer.Patience
+    @ObservationIgnored private let better = LiveBroadcastBetter()
+    /// Vivid's own channels. Not touched until one of a playlist's plays.
+    @ObservationIgnored private let own: @MainActor () -> LivePlayback
+    @ObservationIgnored private let setUp: @MainActor (LiveBroadcastPlayer) -> Void
+    @ObservationIgnored var asksWhoIsWatching: @MainActor () -> Bool = { TVSavedAccountStore.shared.showsSelector }
+    /// Goes up with every move, so one that's overtaken never finishes.
+    @ObservationIgnored private var moves = 0
+    @ObservationIgnored private var clock: Task<Void, Never>?
+    @ObservationIgnored private var left: Left?
+    #if os(tvOS)
+    /// The TV's change of mode while the picture grows or shrinks.
+    @ObservationIgnored private let displayChange = DisplayModeChange {}
+    @ObservationIgnored private var hasMatchedDisplay = false
+    @ObservationIgnored private var display = LiveBroadcastDisplayPlan()
+    #endif
+
+    private struct Left {
+        let channel: LiveBroadcast
+        let isFullScreen: Bool
+        let at: Date
+        let played: TimeInterval
+    }
+
+    /// Tests give it a playlist, a clock and Live of their own.
+    init(feed: LiveBroadcastFeed? = nil, patience: LiveBroadcastPlayer.Patience = .init(),
+         own: (@MainActor () -> LivePlayback)? = nil, setUp: @escaping @MainActor (LiveBroadcastPlayer) -> Void = { _ in }) {
+        self.feed = feed ?? .store
+        self.patience = patience
+        self.own = own ?? { LivePlayback.shared }
+        self.setUp = setUp
+    }
+
+    // MARK: Choosing what plays
+
+    /// A press on a channel, or on what's on it. The first plays it in the
+    /// preview, the second opens it full screen.
+    func press(_ channel: LiveBroadcast) {
+        if channelID == channel.id { return expand() }
+        tune(to: channel, startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()))
+    }
+
+    private func tune(to channel: LiveBroadcast, startOrigin: PlaybackStartOrigin) {
+        left = nil
+        failure = nil
+        programme = nil
+        if phase == .idle { phase = .preview }
+        #if os(tvOS)
+        if channelID != channel.id { display = LiveBroadcastDisplayPlan() }
+        #endif
+        let player = player ?? newPlayer()
+        player.tune(to: channel, startOrigin: startOrigin)
+        describe()
+        watchClock()
+    }
+
+    private func newPlayer() -> LiveBroadcastPlayer {
+        // One picture and one sound at a time, whoever has them.
+        let own = own()
+        if own.phase != .idle { own.stop() }
+        #if os(iOS)
+        PictureInPictureCoordinator.shared.endEngagedSession()
+        #endif
+        let made = LiveBroadcastPlayer(streams: feed.streams, allowance: feed.allowance, patience: patience, better: better)
+        made.listener.gaveUp = { [weak self] message in
+            guard let self, self.phase != .fullScreen else { return }
+            // Full screen has Retry and Back. The preview says why.
+            self.stop(saying: message)
+        }
+        // The engine never changes the TV's mode by itself here. `matchDisplay`
+        // does it, once the picture fills the screen.
+        made.controller.engine.setDisplayMatching(.deferred)
+        #if os(tvOS)
+        made.listener.read = { [weak self] _ in self?.matchDisplay() }
+        #endif
+        setUp(made)
+        player = made
+        watch(own)
+        return made
+    }
+
+    /// Vivid's own channels start in many places. Whichever it was, this stops.
+    /// Watched only while a playlist's channel plays.
+    private func watch(_ own: LivePlayback) {
+        let watched = player
+        withObservationTracking {
+            _ = own.phase
+        } onChange: { [weak self] in
+            // Called before the new value is stored, and only once.
+            Task { @MainActor [weak self] in
+                guard let self, self.player === watched, watched != nil else { return }
+                if own.phase != .idle { self.stop() } else { self.watch(own) }
+            }
+        }
+    }
+
+    func togglePause() { player?.togglePause() }
+
+    /// Stops playback and empties the preview.
+    func stop() { stop(saying: nil) }
+
+    private func stop(saying message: String?) {
+        moves += 1
+        clock?.cancel()
+        clock = nil
+        left = nil
+        failure = message
+        phase = .idle
+        fillsScreen = false
+        programme = nil
+        minutesLeft = 0
+        #if os(iOS)
+        turnsTo = nil
+        windowReturnsToFullScreen = false
+        #endif
+        guard let player else { return }
+        self.player = nil
+        #if os(tvOS)
+        // A channel that had already lost its stream can't put the TV back.
+        if hasMatchedDisplay, !player.controller.engine.hasCore, let window = player.controller.engine.surface.window {
+            player.controller.engine.releaseDisplayMode(in: window)
+        }
+        hasMatchedDisplay = false
+        display = LiveBroadcastDisplayPlan()
+        #else
+        PictureInPictureCoordinator.shared.endSession(owner: player)
+        #endif
+        player.close()
+    }
+
+    /// The preview's channel belongs to a playlist that has gone.
+    var hasLostItsPlaylist: Bool {
+        guard phase == .preview, let channel else { return false }
+        return !feed.isListed(channel)
+    }
+
+    // MARK: What's on
+
+    /// What's on moves with the clock, and the guide can arrive after the
+    /// channel has started.
+    private func watchClock() {
+        guard clock == nil else { return }
+        clock = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled, let self else { return }
+                self.describe()
+            }
+        }
+    }
+
+    /// Writes only what changed, so a page isn't redrawn every few seconds.
+    private func describe() {
+        guard let channel else { return }
+        let now = Date.now
+        let current = feed.programme(channel, now) ?? Self.unlisted(channel, at: now)
+        if programme != current {
+            programme = current
+            player?.programme = current
+        }
+        let minutes = max(0, Int((current.end.timeIntervalSince(now) / 60).rounded(.up)))
+        if minutes != minutesLeft { minutesLeft = minutes }
+    }
+
+    private static func unlisted(_ channel: LiveBroadcast, at date: Date) -> LiveProgramme {
+        let hour = (date.timeIntervalSince1970 / 3_600).rounded(.down) * 3_600
+        return LiveProgramme(
+            channelID: channel.id, start: Date(timeIntervalSince1970: hour), end: Date(timeIntervalSince1970: hour + 3_600),
+            title: LiveTitle(id: channel.id, kind: .movie, title: channel.name, logoURL: channel.logoURL), episode: nil, isFiller: true
+        )
+    }
+
+    // MARK: Full screen
+
+    /// Opens what's playing full screen.
+    func expand() {
+        guard player != nil, phase == .preview || phase == .returning else { return }
+        phase = .expanding
+        #if os(iOS)
+        turnsTo = PlayerOrientationCoordinator.shared.openingSide
+        #endif
+        move(toFillScreen: true) { [weak self] in self?.pictureFilledTheScreen() }
+    }
+
+    /// The picture has stopped growing. On iPhone the screen turns under it
+    /// before the controls open.
+    private func pictureFilledTheScreen() {
+        #if os(iOS)
+        let orientation = PlayerOrientationCoordinator.shared
+        guard let side = turnsTo else {
+            orientation.activatePlayer()
+            return open()
+        }
+        moves += 1
+        let move = moves
+        UIView.performWithoutAnimation { orientation.activatePlayer(turningTo: side) }
+        Task { [weak self] in
+            let turned = await self?.waitForTheScreen { $0.width > $0.height }
+            guard let self, self.moves == move, self.phase == .expanding else { return }
+            // A screen that wouldn't turn gets its picture upright.
+            withAnimation(turned == true ? nil : Self.motion()) { self.turnsTo = nil }
+            self.open()
+        }
+        #else
+        open()
+        #endif
+    }
+
+    private func open() {
+        guard player != nil else { return }
+        phase = .fullScreen
+        #if os(tvOS)
+        matchDisplay()
+        #endif
+    }
+
+    #if os(tvOS)
+    /// Matches the TV to the channel, once it's known what that is and the
+    /// picture has stopped growing. The viewer's Match Content settings are
+    /// the TV's own to apply.
+    private func matchDisplay() {
+        guard let player, player.hasPicture else { return }
+        let reading = player.reading
+        guard let mode = display.consider(reading, at: ProcessInfo.processInfo.systemUptime, isOpen: phase == .fullScreen) else { return }
+        hasMatchedDisplay = true
+        displayChange.willAsk()
+        let request = VividPlayerDisplayCriteria.Request(
+            profile: reading.dolbyVisionProfile, level: reading.dolbyVisionLevel, compatibility: nil, rate: mode.rate,
+            width: Int32(clamping: reading.width), height: Int32(clamping: reading.height), signalPeak: reading.peak ?? 0,
+            transfer: reading.transfer, primaries: reading.primaries, matrix: reading.matrix)
+        if !VividPlayerDisplayCriteria.commit(VividPlayerDisplayCriteria.mappingProfile7(request), matchContentEnabled: true,
+                                              window: player.controller.engine.surface.window) {
+            displayChange.cancel()
+        }
+    }
+    #endif
+
+    /// Closes full screen. The channel plays on in the preview, unless it had
+    /// already given up.
+    func returnToPreview() {
+        guard phase == .fullScreen || phase == .expanding, let player else { return }
+        let failure = player.failure
+        phase = .returning
+        moves += 1
+        let move = moves
+        #if os(iOS)
+        let orientation = PlayerOrientationCoordinator.shared
+        if let side = orientation.sideToStandUpFrom { turnsTo = side }
+        orientation.deactivatePlayer()
+        #endif
+        if let failure { return stop(saying: failure) }
+        Task { [weak self] in
+            #if os(tvOS)
+            let isSeen = await self?.restDisplay(of: player) ?? true
+            #else
+            await self?.waitForThePage()
+            let isSeen = true
+            #endif
+            guard let self, self.moves == move, self.phase == .returning else { return }
+            self.move(toFillScreen: false, animated: isSeen) { [weak self] in
+                self?.phase = .preview
+                #if os(iOS)
+                self?.turnsTo = nil
+                #endif
+            }
+        }
+    }
+
+    #if os(tvOS)
+    /// Returns the TV to 60 Hz with the channel's range kept, before the
+    /// picture shrinks. False while the TV is black, when moving it would only
+    /// be missed.
+    private func restDisplay(of player: LiveBroadcastPlayer) async -> Bool {
+        display.rested()
+        displayChange.willAsk()
+        guard player.controller.engine.returnRefreshRate(to: 60) else {
+            displayChange.cancel()
+            return await displayChange.ends(within: .milliseconds(300))
+        }
+        guard await displayChange.begins(within: .milliseconds(400)) else { return true }
+        return await displayChange.ends(within: .milliseconds(300))
+    }
+    #endif
+
+    /// The same curve and times as Vivid's own channels.
+    private static func motion() -> Animation? {
+        #if os(tvOS)
+        let seconds = 0.56
+        #else
+        let seconds = 0.46
+        #endif
+        return UIAccessibility.isReduceMotionEnabled ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: seconds)
+    }
+
+    /// Moves the picture and calls `finished` once it stands still. A move
+    /// that another one overtakes never finishes.
+    private func move(toFillScreen fills: Bool, animated: Bool = true, finished: @escaping @MainActor () -> Void) {
+        moves += 1
+        let move = moves
+        let done: @MainActor () -> Void = { [weak self] in
+            guard let self, self.moves == move else { return }
+            self.moves += 1
+            finished()
+        }
+        guard animated, fills != fillsScreen, let motion = Self.motion() else {
+            fillsScreen = fills
+            return done()
+        }
+        withAnimation(motion) {
+            fillsScreen = fills
+        } completion: {
+            done()
+        }
+        // SwiftUI may drop a completion when the page goes at the same moment.
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            done()
+        }
+    }
+
+    #if os(iOS)
+    /// The page has to stand still before the picture shrinks into it. A
+    /// screen on its side stands up first, with the picture still over it.
+    private func waitForThePage() async {
+        if turnsTo != nil { _ = await waitForTheScreen { $0.height > $0.width } }
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+
+    private func waitForTheScreen(_ isReady: (CGSize) -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(700))
+        while !isReady(screen) {
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .milliseconds(8))
+        }
+        return true
+    }
+    #endif
+
+    #if os(iOS)
+    // MARK: Picture in Picture
+
+    /// The window's button at full screen: the page comes back under it.
+    func leaveForWindow() {
+        windowReturnsToFullScreen = true
+        returnToPreview()
+    }
+
+    /// Back from the window to where the channel was. One that left by itself,
+    /// as the app did, is still there. False when nothing is on any more.
+    func returnFromWindow() -> Bool {
+        if windowReturnsToFullScreen { expand() }
+        windowReturnsToFullScreen = false
+        return player != nil
+    }
+
+    /// The window was closed, or never opened. Over the page the preview
+    /// carries on. With Vivid away there's no preview to carry on in, and a
+    /// channel the viewer hadn't paused is back when they are.
+    func windowClosed(inBackground: Bool) {
+        windowReturnsToFullScreen = false
+        guard inBackground, phase == .preview || phase == .returning else { return }
+        leftApp()
+        if phase != .idle { stop() }
+    }
+    #endif
+
+    // MARK: Leaving the app
+
+    /// Vivid went to the background, or Apple TV to sleep. The preview belongs
+    /// to a page nobody can see, so its channel stops. At full screen it plays
+    /// on if the viewer's settings say so. One that was paused stays as it is.
+    func leftApp() {
+        guard let player, let channel, !player.isPaused, player.failure == nil else { return }
+        // A picture on its way counts as where it's going.
+        let isFullScreen = phase == .fullScreen || phase == .expanding
+        let left = Left(channel: channel, isFullScreen: isFullScreen, at: .now, played: player.played)
+        if !isFullScreen {
+            #if os(iOS)
+            guard !PictureInPictureCoordinator.shared.ownsEngagedSession(player) else { return }
+            #endif
+            stop()
+        }
+        self.left = left
+    }
+
+    /// Always back at live, as there's nowhere else on a real channel.
+    func returnedToApp() {
+        guard let left else { return }
+        self.left = nil
+        if left.isFullScreen {
+            guard phase == .fullScreen || phase == .expanding, let player, player.channel?.id == left.channel.id else { return }
+            return player.returned(after: Date.now.timeIntervalSince(left.at), listened: player.played - left.played)
+        }
+        // Who's watching is asked first, and may change whose Live this is.
+        guard phase == .idle, !asksWhoIsWatching(), own().phase == .idle else { return }
+        tune(to: left.channel, startOrigin: .automatic)
+    }
+}

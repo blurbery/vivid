@@ -47,27 +47,6 @@ struct LivePhoneTimeline: Equatable {
     }
 }
 
-/// A channel as the guide draws it. The guide lays a row out again only when
-/// this changes.
-struct LivePhoneGuideRowState: Equatable, Identifiable {
-    let channel: LiveChannel
-    let status: LiveStore.Status
-    let revision: Int
-    /// What's playing on it, at the times it's really on.
-    var airing: LiveProgramme?
-
-    var id: String { channel.id }
-
-    @MainActor
-    static func all(in store: LiveStore) -> [LivePhoneGuideRowState] {
-        store.channels.map { channel in
-            let airing = LivePlayback.shared.airing
-            return LivePhoneGuideRowState(channel: channel, status: store.status(channel.id), revision: store.revision(channel.id),
-                                          airing: airing?.channelID == channel.id ? airing : nil)
-        }
-    }
-}
-
 /// The words Live's iPhone page writes. Times and lengths use the app's own
 /// formats, so they follow the viewer's language and clock.
 enum LivePhoneText {

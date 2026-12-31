@@ -534,6 +534,11 @@ struct LoadOptions: Equatable, Sendable {
     /// The source is a file exactly as the server stores it, read over the
     /// network, so a stall can be called sooner (`VividMPVNetwork`).
     var readsStoredFile = false
+    /// A real channel from a playlist: an endless stream, which opens with
+    /// `LiveBroadcastEngine`'s options as well. False for everything else.
+    var isLiveBroadcast = false
+    /// That channel's HLS playlist, nil when it's one endless stream.
+    var broadcastPlaylist: LiveBroadcastPlaylist?
 }
 
 /// Volume Boost, Enhanced Dialogue and Night Mode, as the player applies them.

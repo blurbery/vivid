@@ -28,15 +28,20 @@ struct LivePage: View {
     }
 
     var body: some View {
-        LivePlayerHost {
-            GeometryReader { proxy in
-                if proxy.size.width >= Self.wideWidth {
-                    LiveWidePage(desk: desk)
-                } else {
-                    LivePhonePage(desk: desk)
+        // The two wrappers are the pages themselves until there's a playlist.
+        LiveTouchBroadcasts {
+            LivePlayerHost {
+                LiveTouchPlaylists(desk: desk) {
+                    GeometryReader { proxy in
+                        if proxy.size.width >= Self.wideWidth {
+                            LiveWidePage(desk: desk)
+                        } else {
+                            LivePhonePage(desk: desk)
+                        }
+                    }
+                    .liveSheets($desk.sheet, flight: desk.flight) { desk.reveal($0) }
                 }
             }
-            .liveSheets($desk.sheet, flight: desk.flight) { desk.reveal($0) }
         }
         // Saved timetables show straight away, and the rest loads.
         .onAppear { LiveStore.shared.pageAppeared() }

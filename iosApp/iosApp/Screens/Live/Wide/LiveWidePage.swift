@@ -10,6 +10,8 @@ struct LiveWidePage: View {
     /// Moves on as the words about what's on need to change.
     @State private var now = Date.now
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.duoSideStrip) private var duoSideStrip
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         let store = LiveStore.shared
@@ -20,6 +22,9 @@ struct LiveWidePage: View {
             let layout = LiveWideLayout(size: proxy.size, safeArea: proxy.safeAreaInsets)
             // The guide runs on under the Duo's side strip.
             let bleed = proxy.safeAreaInsets.trailing
+            // Beside that strip the preview stands close to it, exactly where
+            // a playlist's does, and the words take the room it gives up.
+            let nudge = LiveWideLayout.previewNudge(strip: duoSideStrip, direction: layoutDirection)
             ZStack(alignment: .topLeading) {
                 Color.black
                 LiveWidePoster(title: subject?.programme.title, size: layout.posterFrame.size)
@@ -36,11 +41,11 @@ struct LiveWidePage: View {
                        height: max(0, layout.size.height - layout.guideTop))
                 .padding(.leading, LiveWideLayout.guideLeading)
                 .padding(.top, layout.guideTop)
-                LiveWideHeadline(subject: subject, hasChannels: !store.channels.isEmpty, layout: layout, now: now)
+                LiveWideHeadline(subject: subject, hasChannels: !store.channels.isEmpty, layout: layout, now: now, extra: nudge)
                     .padding(.leading, layout.infoFrame.minX)
                     .padding(.top, layout.infoFrame.minY)
                 LiveWidePreview(size: layout.previewSize)
-                    .padding(.leading, layout.previewOrigin.x)
+                    .padding(.leading, layout.previewOrigin.x + nudge)
                     .padding(.top, layout.previewOrigin.y)
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)

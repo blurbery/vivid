@@ -63,6 +63,16 @@ struct LiveWideLayout: Equatable {
     /// playing has room for its rim.
     static let guideLeading: CGFloat = 8
 
+    /// How far towards the iPhone Duo's side strip the preview moves from
+    /// where the page puts it: to 2 points past the strip's own edge, which
+    /// is about 14 from its icons, as the strip's icons have a margin of
+    /// their own. Only when the strip is on the preview's side.
+    static func previewNudge(strip: PhoneDuo.SideStrip?, direction: LayoutDirection) -> CGFloat {
+        guard let strip else { return 0 }
+        let previewSide: HorizontalEdge = direction == .rightToLeft ? .leading : .trailing
+        return strip.edge == previewSide ? margin + 2 : 0
+    }
+
     /// The logo's area and widest width.
     var logoArea: CGFloat { isCompact ? 9000 : 17000 }
     var logoMaxWidth: CGFloat { isCompact ? 230 : 380 }

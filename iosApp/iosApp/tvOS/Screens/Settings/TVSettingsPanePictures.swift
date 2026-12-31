@@ -19,6 +19,9 @@ enum TVSettingsPanePictureKind: Equatable {
     case account
     /// The Vivid mark, which assembles as it comes on show.
     case mark
+    /// The same television showing Live: the profile's own channels, or the
+    /// sidebar open over a playlist.
+    case live(SettingsLiveScene)
 
     /// What tells one picture from another. A film frame keeps its
     /// identity while its readout changes, so a switch doesn't replay the pull.
@@ -32,6 +35,8 @@ enum TVSettingsPanePictureKind: Equatable {
         case .mark: "mark"
         case .symbol: "symbol." + (symbol ?? "")
         case .film(let content): "film." + String(String(describing: content).prefix { $0 != "(" })
+        case .live(.channels): "live.channels"
+        case .live(.playlist): "live.playlist"
         }
     }
 
@@ -41,9 +46,13 @@ enum TVSettingsPanePictureKind: Equatable {
         case .home, .detailPage, .detailExtras: .television
         case .film(let content): content.usesStill ? .film : .scene
         case .posters: .posters
-        case .symbol, .account, .mark: nil
+        // Live is always on black.
+        case .symbol, .account, .mark, .live: nil
         }
     }
+
+    /// What a playlist's row on Settings > Live is called, before its ID.
+    static let playlistKey = "live.playlist."
 
     /// The picture for a row, from the page it is on and its title.
     @MainActor
@@ -52,6 +61,11 @@ enum TVSettingsPanePictureKind: Equatable {
         switch key {
         case TVSettingsProfileSection.accountPaneKey:
             return .account
+        // Settings > Live's rows for playlists show one in the picture.
+        case "Add Playlist" where page == "live":
+            return .live(.playlist(id: nil))
+        case let key where key.hasPrefix(TVSettingsPanePictureKind.playlistKey):
+            return .live(.playlist(id: String(key.dropFirst(TVSettingsPanePictureKind.playlistKey.count))))
         case let key where key.hasPrefix("Detail Pages"):
             return .detailPage(.current)
         case let key where key.hasPrefix("Episodes & Extras"):
@@ -82,6 +96,8 @@ enum TVSettingsPanePictureKind: Equatable {
         switch page {
         case "about":
             return .mark
+        case "live":
+            return .live(.channels)
         case "account":
             return .account
         case "general", "home", "metadata":
@@ -143,6 +159,8 @@ struct TVSettingsPanePicture: View {
             window { TVSettingsDetailPagePicture(model: model, style: style, extras: extras) }
         case .film(let content):
             window { film(content) }
+        case .live(let scene):
+            window { SettingsLiveMiniature(model: model, shape: .television, scene: scene) }
         }
     }
 

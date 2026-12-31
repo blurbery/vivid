@@ -171,13 +171,16 @@ final class TVLiveGuideNavigationTests: XCTestCase {
         // A's second title starts 50 minutes away, 275 points along: in
         // view, so nothing moves.
         XCTAssertEqual(offset(.programme(later("a", 1).id), from: .zero), .zero)
-        // Its third starts 770 points along, inside the last 430 of the
-        // 1,070 on screen: it comes to rest 84 past the now line.
-        XCTAssertEqual(offset(.programme(later("a", 2).id), from: .zero).x, 770 - 84)
+        // Its third starts 770 points along, clear of the last 430 of the
+        // 1,242 on screen now the rows have tiles: nothing moves either.
+        XCTAssertEqual(offset(.programme(later("a", 2).id), from: .zero), .zero)
+        // Its fourth starts 1,430 along, past them: it comes to rest 84 past
+        // the now line.
+        XCTAssertEqual(offset(.programme(later("a", 3).id), from: .zero).x, 1430 - 84)
         // Coming back, a title that starts under the line is brought out.
-        XCTAssertEqual(offset(.programme(later("a", 1).id), from: CGPoint(x: 686, y: 0)).x, 275 - 84)
+        XCTAssertEqual(offset(.programme(later("a", 1).id), from: CGPoint(x: 1346, y: 0)).x, 275 - 84)
         // A channel is back at now.
-        XCTAssertEqual(offset(.channel("a"), from: CGPoint(x: 686, y: 0)), .zero)
+        XCTAssertEqual(offset(.channel("a"), from: CGPoint(x: 1346, y: 0)), .zero)
     }
 
     /// Started a few seconds early, a title leads its row before its listed

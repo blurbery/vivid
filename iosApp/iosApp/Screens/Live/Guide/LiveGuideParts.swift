@@ -80,177 +80,59 @@ final class LiveGuideLabel: UILabel {
     }
 }
 
-/// What's on now on one channel: its name, the title and the time left,
-/// pinned left of the now line.
-final class LiveGuideCell: UIView {
-    let nameLabel: LiveGuideLabel
-    let titleLabel: LiveGuideLabel
-    let leftLabel: LiveGuideLabel
-    private let playGlyph = UIImageView()
-    private let ring = UIView()
-    private let track = CAShapeLayer()
-    private let progress = CAShapeLayer()
-
-    private(set) var isTuned = false
-    private(set) var isLit = false
-    private(set) var hasProgramme = false
-    private var shownPercent = -1
-    private var shownMinutes = -1
-
-    init(mirrored: Bool) {
-        nameLabel = LiveGuideLabel(mirrored: mirrored)
-        titleLabel = LiveGuideLabel(mirrored: mirrored)
-        leftLabel = LiveGuideLabel(mirrored: mirrored)
-        super.init(frame: .zero)
-        isUserInteractionEnabled = false
-        playGlyph.tintColor = .white
-        playGlyph.contentMode = .scaleAspectFit
-        playGlyph.isHidden = true
-        if mirrored { playGlyph.transform = CGAffineTransform(scaleX: -1, y: 1) }
-        track.fillColor = nil
-        track.strokeColor = LiveGuideTone.white(LiveGuideTone.track).cgColor
-        progress.fillColor = nil
-        progress.strokeColor = LiveGuideTone.white(LiveGuideTone.strong).cgColor
-        progress.strokeEnd = 0
-        ring.layer.addSublayer(track)
-        ring.layer.addSublayer(progress)
-        for view in [nameLabel, playGlyph, titleLabel, leftLabel, ring] { addSubview(view) }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    /// The title's own box, for a card that lands on it.
-    var titleFrame: CGRect { titleLabel.frame }
-
-    func configure(name: String, title: String?, message: String?, metrics: LiveGuideMetrics, fonts: LiveGuideFonts) {
-        nameLabel.font = fonts.name
-        titleLabel.font = fonts.title
-        leftLabel.font = fonts.small
-        if nameLabel.text != name { nameLabel.text = name }
-        let words = title ?? message ?? ""
-        if titleLabel.text != words { titleLabel.text = words }
-        hasProgramme = title != nil
-        ring.isHidden = !hasProgramme
-        leftLabel.isHidden = !hasProgramme
-        if !hasProgramme {
-            shownMinutes = -1
-            shownPercent = -1
-        }
-        let diameter = metrics.ringDiameter
-        let path = UIBezierPath(arcCenter: CGPoint(x: diameter / 2, y: diameter / 2), radius: diameter * 9.5 / 24,
-                                startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true).cgPath
-        for shape in [track, progress] {
-            shape.path = path
-            shape.lineWidth = diameter * 3.2 / 24
-        }
-        playGlyph.image = UIImage(systemName: "play.fill",
-                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: metrics.nameSize * 0.56, weight: .semibold))
-        applyTones(animated: false)
-        layout(metrics)
-    }
-
-    /// The time left and how far through the title is. Draws the words
-    /// again only when the minute changes.
-    func update(minutesLeft: Int, progress fraction: Double, metrics: LiveGuideMetrics) {
-        guard hasProgramme else { return }
-        let percent = max(3, Int((fraction * 100).rounded()))
-        if percent != shownPercent {
-            shownPercent = percent
-            progress.strokeEnd = CGFloat(percent) / 100
-        }
-        if minutesLeft != shownMinutes {
-            shownMinutes = minutesLeft
-            leftLabel.text = LiveGuideText.left(minutes: minutesLeft)
-            layout(metrics)
-        }
-    }
-
-    func setTuned(_ tuned: Bool, metrics: LiveGuideMetrics, animated: Bool) {
-        guard tuned != isTuned else { return }
-        isTuned = tuned
-        playGlyph.isHidden = !tuned
-        layout(metrics)
-        applyTones(animated: animated)
-    }
-
-    func setFocused(_ focused: Bool, animated: Bool) {
-        guard focused != isLit else { return }
-        isLit = focused
-        applyTones(animated: animated)
-    }
-
-    private func applyTones(animated: Bool) {
-        let name = isLit ? LiveGuideTone.focused : isTuned ? LiveGuideTone.primary : LiveGuideTone.secondary
-        let left = isLit || isTuned ? LiveGuideTone.primary : LiveGuideTone.secondary
-        let title = hasProgramme ? LiveGuideTone.primary : LiveGuideTone.secondary
-        LiveGuideMotion.fade(nameLabel.layer, to: name, animated: animated)
-        LiveGuideMotion.fade(playGlyph.layer, to: name, animated: animated)
-        LiveGuideMotion.fade(leftLabel.layer, to: left, animated: animated)
-        LiveGuideMotion.fade(titleLabel.layer, to: title, animated: false)
-    }
-
-    private func layout(_ metrics: LiveGuideMetrics) {
-        let centre = metrics.lineY
-        let line = metrics.titleLine
-        let top = centre - line / 2
-        let glyphSide = metrics.nameSize * 0.62
-        let glyphGap = metrics.nameSize * 0.42
-        var nameRoom = metrics.channelFocusStart - metrics.inset - metrics.endInset
-        if isTuned { nameRoom -= glyphSide + glyphGap }
-        let nameWidth = min(nameLabel.naturalWidth, max(0, nameRoom))
-        nameLabel.place(x: metrics.inset, y: top, width: nameWidth, height: line)
-        playGlyph.bounds = CGRect(x: 0, y: 0, width: glyphSide, height: glyphSide)
-        playGlyph.center = CGPoint(x: metrics.inset + nameWidth + glyphGap + glyphSide / 2, y: centre)
-
-        let right = metrics.pinnedWidth - metrics.inset - metrics.endInset
-        let titleX = metrics.inset + metrics.nameWidth
-        var titleRoom = right - titleX
-        if hasProgramme {
-            let diameter = metrics.ringDiameter
-            ring.frame = CGRect(x: right - diameter, y: centre - diameter / 2, width: diameter, height: diameter)
-            let leftWidth = leftLabel.naturalWidth
-            let leftX = right - diameter - metrics.smallSize * 0.5 - leftWidth
-            leftLabel.place(x: leftX, y: top, width: leftWidth, height: line)
-            titleRoom = leftX - metrics.smallSize - titleX
-        }
-        titleLabel.place(x: titleX, y: top, width: min(titleLabel.naturalWidth, max(0, titleRoom)), height: line)
-    }
-}
-
-/// The last row: Add Channel.
+/// The last row: Add Channel, as a row like the others. A plus stands on a
+/// fainter tile, and how many channels there are of the most allowed is at
+/// its end.
 final class LiveGuideAddCell: UIView {
+    /// Fainter than a channel's tile, which has something on it.
+    static let tileTone = UIColor(white: 1, alpha: 0.045)
+
+    private let tile = UIView()
     private let glyph = UIImageView()
     private let label: LiveGuideLabel
+    private let count: LiveGuideLabel
     private var isLit = false
 
     init(mirrored: Bool) {
         label = LiveGuideLabel(mirrored: mirrored)
+        count = LiveGuideLabel(mirrored: mirrored)
         super.init(frame: .zero)
         isUserInteractionEnabled = false
+        tile.backgroundColor = Self.tileTone
+        tile.layer.cornerCurve = .continuous
         glyph.tintColor = .white
         glyph.contentMode = .center
-        addSubview(glyph)
-        addSubview(label)
+        for view in [tile, glyph, label, count] { addSubview(view) }
         glyph.alpha = LiveGuideTone.secondary
         label.alpha = LiveGuideTone.secondary
+        count.alpha = LiveGuideTone.tertiary
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(metrics: LiveGuideMetrics, fonts: LiveGuideFonts) {
-        label.font = fonts.name
+    /// `counted` is "5 of 10", or nil while there are no channels yet.
+    func configure(metrics: LivePlaylistGuideMetrics, fonts: LiveGuideFonts, counted: String?) {
+        let guide = metrics.guide
+        label.font = fonts.title
         label.text = String(localized: "Add Channel", comment: "Adds a channel to Live")
+        count.font = fonts.small
+        count.text = counted
+        count.isHidden = counted == nil
+        let box = metrics.channelBox
+        let frame = metrics.tileFrame ?? metrics.logoFrame
+        tile.frame = frame
+        tile.layer.cornerRadius = LivePlaylistGuideCell.Tile.radius(height: frame.height)
+        tile.isHidden = metrics.tile == nil
         glyph.image = UIImage(systemName: "plus",
-                              withConfiguration: UIImage.SymbolConfiguration(pointSize: metrics.nameSize * 0.74, weight: .semibold))
-        let side = metrics.nameSize * 0.92
-        let centre = metrics.rowHeight / 2
-        glyph.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        glyph.center = CGPoint(x: metrics.inset + side / 2, y: centre)
-        let x = metrics.inset + side + metrics.nameSize * 0.42
-        let room = metrics.pinnedWidth - metrics.inset - metrics.endInset - x
-        label.place(x: x, y: centre - metrics.titleLine / 2, width: min(label.naturalWidth, room), height: metrics.titleLine)
+                              withConfiguration: UIImage.SymbolConfiguration(pointSize: box.height * 0.27, weight: .medium))
+        glyph.bounds = CGRect(origin: .zero, size: frame.size)
+        glyph.center = CGPoint(x: frame.midX, y: frame.midY)
+        let end = box.maxX - guide.inset * 0.75
+        let countWidth = counted == nil ? 0 : count.naturalWidth
+        count.place(x: end - countWidth, y: box.midY - guide.smallLine / 2, width: countWidth, height: guide.smallLine)
+        let room = end - countWidth - (counted == nil ? 0 : guide.smallSize) - metrics.wordsX
+        label.place(x: metrics.wordsX, y: box.midY - guide.titleLine / 2, width: min(label.naturalWidth, max(0, room)), height: guide.titleLine)
     }
 
     func setFocused(_ focused: Bool, animated: Bool) {
@@ -259,6 +141,7 @@ final class LiveGuideAddCell: UIView {
         let tone = focused ? LiveGuideTone.focused : LiveGuideTone.secondary
         LiveGuideMotion.fade(glyph.layer, to: tone, animated: animated)
         LiveGuideMotion.fade(label.layer, to: tone, animated: animated)
+        LiveGuideMotion.fade(count.layer, to: focused ? LiveGuideTone.secondary : LiveGuideTone.tertiary, animated: animated)
     }
 }
 

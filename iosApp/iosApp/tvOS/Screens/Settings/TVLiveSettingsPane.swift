@@ -1,0 +1,600 @@
+#if os(tvOS)
+import SwiftUI
+
+extension TVSettingsView {
+    /// Settings > Live on Apple TV: the switch for Vivid's own Live, then the
+    /// playlists that add live TV channels to it.
+    ///
+    /// The switch is the setting Customise Tab Bar used to hold, so anyone
+    /// with Live on keeps it. Nothing of the playlists is read until Live is
+    /// on and this page is open.
+    struct LivePane: View {
+        let focus: FocusState<Focus?>.Binding
+        @AppStorage private var showsLive: Bool
+
+        init(focus: FocusState<Focus?>.Binding) {
+            self.focus = focus
+            _showsLive = AppStorage(wrappedValue: false, MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab"))
+        }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
+                TVSettingsGroup {
+                    TVSettingsToggleRow(
+                        title: LocalizedStringResource("tab.live", defaultValue: "Live",
+                                                       comment: "Title of the Live tab: the viewer's own channels, like live TV. Not the verb"),
+                        isOn: showsLive,
+                        detail: "Live plays your collections, series, studios and people as channels that are always on. Turning it off keeps your channels."
+                    ) {
+                        showsLive.toggle()
+                    }
+                    .focused(focus, equals: .top)
+                }
+                TVSettingsFooter(TVSettingsScope.synced)
+                if showsLive { TVLivePlaylistsGroup(focus: focus) }
+            }
+        }
+    }
+}
+
+/// The playlists on this Apple TV, and the way to add one.
+private struct TVLivePlaylistsGroup: View {
+    /// The page goes back to the row that was opened.
+    let focus: FocusState<TVSettingsView.Focus?>.Binding
+    @State private var store = LivePlaylistStore.shared
+    @State private var opened: String?
+    @State private var addsPlaylist = false
+
+    var body: some View {
+        let playlists = store.playlists
+        VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
+            TVSettingsSectionHeader("PLAYLISTS")
+            TVSettingsGroup {
+                ForEach(playlists) { playlist in
+                    let summary = store.summary(of: playlist.id)
+                    Button { opened = playlist.id } label: {
+                        TVSettingsValueLabel(title: Text(verbatim: playlist.name), value: value(for: playlist, summary), link: true)
+                            .tvLiveSettingsInfo(info(for: playlist))
+                    }
+                    .buttonStyle(TVSettingsPaneRowStyle())
+                    .focused(focus, equals: .playlist(playlist.id))
+                }
+                Button { addsPlaylist = true } label: {
+                    TVSettingsValueLabel(title: Text("Add Playlist"), link: true)
+                        .tvSettingsControl("Add Playlist", detail: "Optional. Adds the live TV channels from an Xtream playlist alongside your own. Its films and series aren’t added.")
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .focused(focus, equals: .addPlaylist)
+            }
+            TVSettingsFooter(TVSettingsScope.synced)
+        }
+        .navigationDestination(item: $opened) { TVLivePlaylistPage(playlistID: $0) }
+        // As its page starts to close, before its row has focus again. The
+        // pane would show Vivid's own channels in between.
+        .onChange(of: opened) { closed, opened in
+            guard opened == nil, let playlist = playlists.first(where: { $0.id == closed }) else { return }
+            TVSettingsPaneModel.shared.show(info(for: playlist))
+        }
+        .navigationDestination(isPresented: $addsPlaylist) {
+            TVLiveAddPlaylistPage { _ in addsPlaylist = false }
+        }
+        // The saved lists, for their counts. One that's a day old is read
+        // again, as Live's own sidebar would.
+        .task(id: playlists.map(\.id)) {
+            for playlist in playlists { store.open(playlist.id) }
+        }
+    }
+
+    private func info(for playlist: LivePlaylist) -> TVSettingsRowInfo {
+        TVSettingsRowInfo(key: TVSettingsPanePictureKind.playlistKey + playlist.id, title: Text(verbatim: playlist.name),
+                          detail: store.summary(of: playlist.id).map { Text(verbatim: LiveSettingsCopy.contents($0)) })
+    }
+
+    private func value(for playlist: LivePlaylist, _ summary: LivePlaylistSummary?) -> Text? {
+        if let summary { return Text(verbatim: LiveSettingsCopy.channels(summary.channelCount)) }
+        if case .failed(.wrongLogin) = store.status(of: playlist.id) { return Text("Needs sign-in") }
+        return nil
+    }
+}
+
+extension View {
+    /// What the pane says for a row whose words aren't fixed, such as one
+    /// named after a playlist.
+    fileprivate func tvLiveSettingsInfo(_ row: TVSettingsRowInfo) -> some View {
+        transformPreference(TVSettingsRowInfoKey.self) { info in info = row }
+            .accessibilityHint(row.detail ?? Text(verbatim: ""))
+    }
+}
+
+// MARK: - Page layouts
+
+/// A page pushed from Settings > Live that keeps the pane beside its list,
+/// laid out as Settings' own pages are.
+private struct TVLiveSettingsPanePage<Content: View>: View {
+    let title: Text
+    /// The pane's picture for every row on the page.
+    let picture: TVSettingsPanePictureKind
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ZStack {
+            SettingsBackdrop()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
+                    TVSettingsPageHeader(title: title)
+                    VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) { content }
+                        .padding(.top, TVSettingsLayout.scaled(18))
+                }
+                .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
+                .padding(.bottom, TVSettingsLayout.scaled(64))
+            }
+            .contentMargins(.horizontal, TVSettingsLayout.scaled(24), for: .scrollContent)
+            .scrollClipDisabled()
+            .frame(maxWidth: TVSettingsLayout.pageWidth, maxHeight: .infinity, alignment: .topLeading)
+            .safeAreaPadding(.top, 48)
+            .safeAreaPadding(.bottom, 44)
+            .toolbar(.hidden, for: .navigationBar)
+            .focusSection()
+            // The list: 1,015 points wide, its trailing edge 88 points in.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .padding(.trailing, 88 - TVSettingsLayout.scaled(24))
+            .ignoresSafeArea(edges: .horizontal)
+            .environment(\.tvSettingsHasPane, true)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .tvSettingsPaneHost(override: .init(picture: picture))
+        .tint(.white)
+        .environment(\.colorScheme, .dark)
+        .onAppear {
+            let pane = TVSettingsPaneModel.shared
+            pane.page = TVSettingsCategory.live.rawValue
+            pane.pageSymbol = LiveSettingsCopy.symbol
+            pane.pageAsset = nil
+        }
+    }
+}
+
+/// A page with a form on it, which stands by itself in the middle of the
+/// screen as Rename Server does.
+private struct TVLiveSettingsFormPage<Content: View>: View {
+    let title: Text
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
+                TVSettingsPageHeader(title: title)
+                content
+            }
+            .frame(maxWidth: 1200, alignment: .leading)
+            .padding(.horizontal, TVSettingsLayout.scaled(24))
+            .padding(.vertical, TVSettingsLayout.scaled(48))
+            .frame(maxWidth: .infinity)
+        }
+        .environment(\.tvSettingsHasPane, false)
+        .tvSettingsPageSurface()
+    }
+}
+
+// MARK: - One playlist
+
+/// A playlist's own settings: refresh, its external guide, its name, signing
+/// in again and removing it.
+struct TVLivePlaylistPage: View {
+    let playlistID: String
+    @State private var store = LivePlaylistStore.shared
+    /// Refresh EPG was pressed and hasn't finished: it reads the channels
+    /// first, and its own row says so from the press.
+    @State private var guideAsked = false
+    @State private var showsGuide = false
+    @State private var renames = false
+    @State private var signsIn = false
+    @State private var asksToRemove = false
+    @State private var guideHost: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let name = store.playlist(playlistID)?.name ?? ""
+        let guide = store.externalGuide(of: playlistID)
+        let refresh = store.refreshState(of: playlistID)
+        let isBusy = refresh?.running != nil || guideAsked
+        TVLiveSettingsPanePage(title: Text(verbatim: name), picture: .live(.playlist(id: playlistID))) {
+            accountGroup
+            TVSettingsGroup {
+                // Each row says how its own refresh is going.
+                Button { Task { await store.refresh(playlistID) } } label: {
+                    TVSettingsValueLabel(title: Text("Refresh Playlist"), value: refreshValue(refresh))
+                        .tvSettingsControl("Refresh Playlist", detail: "Reads this playlist’s channels again.")
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .disabled(isBusy)
+                Button(action: refreshGuide) {
+                    TVSettingsValueLabel(title: Text("Refresh EPG"), value: guideRefreshValue(refresh))
+                        .tvSettingsControl("Refresh EPG", detail: "Refreshes the playlist, then its EPG, so new and renamed channels come with it.")
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .disabled(isBusy)
+                TVSettingsView.ChoiceRow(
+                    title: "Auto Refresh", detail: "How often this playlist and its EPG refresh by themselves.",
+                    value: LiveSettingsCopy.title(store.refreshInterval(of: playlistID)),
+                    options: LiveRefreshInterval.allCases.map { TVSettingsView.MenuOption(id: String($0.rawValue), label: LiveSettingsCopy.title($0)) },
+                    selection: String(store.refreshInterval(of: playlistID).rawValue)
+                ) { id in
+                    if let hours = Int(id), let interval = LiveRefreshInterval(rawValue: hours) {
+                        store.setRefreshInterval(interval, of: playlistID)
+                    }
+                }
+                Button { showsGuide = true } label: {
+                    TVSettingsValueLabel(title: Text("External EPG"), value: guideValue(guide), link: true)
+                        .tvSettingsControl("External EPG", detail: "An XMLTV address you add to this playlist. It fills in channels and times the playlist’s own guide leaves out.")
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+            }
+            TVSettingsFooter(refreshFooter)
+            TVSettingsGroup {
+                Button { renames = true } label: {
+                    TVSettingsValueLabel(title: Text("Name"), value: Text(verbatim: name), link: true)
+                        .tvSettingsControl("Name", detail: "What this playlist is called in Live.")
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                Button { signsIn = true } label: {
+                    TVSettingsValueLabel(title: Text("Sign In Again"), link: true)
+                        .tvSettingsControl("Sign In Again", detail: "Use another password or address for this playlist. Its favourites stay.")
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+            }
+            .padding(.top, 20)
+            TVSettingsGroup {
+                Button { asksToRemove = true } label: {
+                    TVSettingsRowLabel(title: "Remove Playlist")
+                        .tvSettingsControl("Remove Playlist", detail: "Takes this playlist, its channels and its favourites off this Apple TV.")
+                }
+                .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
+            }
+            .padding(.top, 20)
+        }
+        .navigationDestination(isPresented: $showsGuide) { TVLiveExternalGuidePage(playlistID: playlistID) }
+        .navigationDestination(isPresented: $renames) { TVLiveRenamePlaylistPage(playlistID: playlistID) }
+        .navigationDestination(isPresented: $signsIn) {
+            TVLiveAddPlaylistPage(purpose: .signIn(playlistID: playlistID)) { _ in signsIn = false }
+        }
+        .tvSystemAlert(verbatim: String(localized: "Remove Playlist?"), isPresented: $asksToRemove,
+                       message: String(localized: "\(name), its channels and its favourites will be removed from this Apple TV."),
+                       buttons: [
+                           .destructive("Remove Playlist") {
+                               LiveExternalGuideHosts.forget(playlistID)
+                               store.remove(playlistID)
+                               dismiss()
+                           },
+                           .cancel("Cancel"),
+                       ])
+        .onExitCommand { dismiss() }
+        .onAppear { store.open(playlistID) }
+        // Looked up once the guide is known, and again after External EPG
+        // has changed it.
+        .onChange(of: guide?.readAt, initial: true) {
+            guideHost = guide == nil ? nil : LiveExternalGuideHosts.host(of: playlistID)
+        }
+        .liveSettingsOwner { dismiss() }
+    }
+
+    private func refreshGuide() {
+        guideAsked = true
+        Task {
+            await store.refreshGuide(playlistID)
+            guideAsked = false
+        }
+    }
+
+    private func refreshValue(_ refresh: LivePlaylistRefresh?) -> Text? {
+        if refresh?.running == .channels { return Text(verbatim: LiveSettingsCopy.refreshingNow) }
+        if refresh?.channelsProblem != nil { return problemValue }
+        return refresh?.channelsReadAt.map { Text(verbatim: LiveSettingsCopy.when($0)) }
+    }
+
+    private func guideIsRefreshing(_ refresh: LivePlaylistRefresh?) -> Bool { guideAsked || refresh?.running == .guide }
+
+    private func guideRefreshValue(_ refresh: LivePlaylistRefresh?) -> Text? {
+        if guideIsRefreshing(refresh) { return Text(verbatim: LiveSettingsCopy.refreshingNow) }
+        if refresh?.guideProblem != nil { return problemValue }
+        return refresh?.guideReadAt.map { Text(verbatim: LiveSettingsCopy.when($0)) }
+    }
+
+    /// A refresh that didn't work, marked as a problem. Why is said under
+    /// the rows.
+    private var problemValue: Text {
+        var mark = AttributedString("● ")
+        mark.foregroundColor = .red
+        return Text(mark + AttributedString(LiveSettingsCopy.refreshFailed))
+    }
+
+    /// What automatic refreshes do, then why either row's last one failed.
+    private var refreshFooter: String {
+        let refresh = store.refreshState(of: playlistID)
+        let channels = refresh?.running == .channels ? nil : refresh?.channelsProblem
+        let guide = guideIsRefreshing(refresh) ? nil : refresh?.guideProblem
+        return TVSettingsScope.footer(LiveSettingsCopy.autoRefresh, channels.map(LiveSettingsCopy.refreshFailure),
+                                      guide.map(LiveSettingsCopy.guideRefreshFailure))
+    }
+
+    /// When the account ends and how many streams it plays, as of the last
+    /// refresh. Before the list has been read there's only an account that
+    /// has ended to tell of. The rows only inform, so they never take focus.
+    @ViewBuilder
+    private var accountGroup: some View {
+        let summary = store.summary(of: playlistID), problem = store.problem(with: playlistID)
+        if summary != nil || problem == .expired {
+            let end = LiveAccountEnd(expires: summary?.expires, problem: problem)
+            TVSettingsGroup {
+                TVSettingsInfoRow(title: "Account Ends", value: LiveSettingsCopy.accountEnds(end), dot: end.isExpired ? .red : nil)
+                if let streams = summary?.maxConnections, streams > 0 {
+                    TVSettingsInfoRow(title: "Streams at Once", value: streams.formatted())
+                }
+            }
+            .padding(.bottom, 12)
+        }
+    }
+
+    /// The guide's host and nothing more of its address.
+    private func guideValue(_ guide: LiveExternalGuide?) -> Text {
+        guard guide != nil else { return Text("None") }
+        if let guideHost { return Text(verbatim: guideHost) }
+        return Text("On")
+    }
+}
+
+/// Names a playlist.
+private struct TVLiveRenamePlaylistPage: View {
+    let playlistID: String
+    @State private var store = LivePlaylistStore.shared
+    @State private var name = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let current = store.playlist(playlistID)?.name ?? ""
+        TVLiveSettingsFormPage(title: Text("Name")) {
+            TVSettingsGroup {
+                TVSettingsInlineField(title: "Name") {
+                    TextField(current, text: $name)
+                        .textFieldStyle(.plain)
+                }
+            }
+            TVSettingsGroup {
+                Button {
+                    store.rename(playlistID, to: name)
+                    dismiss()
+                } label: {
+                    TVSettingsRowLabel(title: "Save")
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+            }
+            .padding(.top, 20)
+        }
+        .onAppear { if name.isEmpty { name = current } }
+        .liveSettingsOwner { dismiss() }
+    }
+}
+
+// MARK: - External EPG
+
+/// External EPG for one playlist: an XMLTV address the viewer adds, which is
+/// never read for any other playlist and never shown again once saved.
+private struct TVLiveExternalGuidePage: View {
+    let playlistID: String
+    @State private var store = LivePlaylistStore.shared
+    @State private var model: LiveExternalGuideModel
+    @State private var asksToRemove = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(playlistID: String) {
+        self.playlistID = playlistID
+        _model = State(initialValue: LiveExternalGuideModel(playlistID: playlistID))
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        let name = store.playlist(playlistID)?.name ?? ""
+        let guide = store.externalGuide(of: playlistID)
+        TVLiveSettingsFormPage(title: Text("External EPG")) {
+            TVSettingsGroup {
+                TVSettingsInlineField(title: "Address") {
+                    TextField("https://" as String, text: $model.address)
+                        .textFieldStyle(.plain)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+            }
+            .disabled(model.isReading)
+            TVSettingsFooter(TVSettingsScope.footer(LiveSettingsCopy.externalGuide(for: name), guide.map(LiveSettingsCopy.status)))
+            TVSettingsGroup {
+                Button { model.save() } label: {
+                    TVSettingsRowLabel(title: model.isReading ? Text("Reading Guide…") : Text("Save"), detail: nil)
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .tvSettingsEnabled(model.canSave)
+            }
+            .padding(.top, 20)
+            if let saveFooter { TVSettingsFooter(saveFooter) }
+            if guide != nil {
+                TVSettingsGroup {
+                    Button { asksToRemove = true } label: {
+                        TVSettingsRowLabel(title: "Remove External EPG")
+                    }
+                    .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
+                }
+                .padding(.top, 20)
+            }
+        }
+        .tvSystemAlert(verbatim: String(localized: "Remove External EPG?"), isPresented: $asksToRemove,
+                       message: String(localized: "\(name) goes back to its own guide."),
+                       buttons: [
+                           .destructive("Remove External EPG") {
+                               model.remove()
+                               dismiss()
+                           },
+                           .cancel("Cancel"),
+                       ])
+        .onChange(of: model.isSaved) { _, saved in
+            if saved { dismiss() }
+        }
+        .onDisappear { model.leave() }
+        .liveSettingsOwner { dismiss() }
+    }
+
+    private var saveFooter: String? {
+        if let failure = model.failure { return failure }
+        return model.isReading ? String(localized: "Reading the guide. A large one can take a few minutes.") : nil
+    }
+}
+
+// MARK: - Add Playlist
+
+/// Add Playlist, and Sign In Again for a playlist that's already here: the
+/// server, username and password, or a link in Server that fills all three.
+///
+/// It says that only live channels are added before anyone signs in, and
+/// again beside what was found. `onDone` closes it: with the new playlist, or
+/// nil when another profile took over.
+struct TVLiveAddPlaylistPage: View {
+    private let onDone: (LivePlaylist?) -> Void
+    @State private var model: LiveAddPlaylistModel
+
+    init(purpose: LiveAddPlaylistModel.Purpose = .add, onDone: @escaping (LivePlaylist?) -> Void) {
+        self.onDone = onDone
+        _model = State(initialValue: LiveAddPlaylistModel(purpose: purpose))
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        let checking = model.phase == .checking
+        TVLiveSettingsFormPage(title: model.purpose == .add ? Text("Add Playlist") : Text("Sign In Again")) {
+            TVSettingsGroup {
+                TVSettingsInlineField(title: "Server") {
+                    TextField("Address or link", text: $model.form.address)
+                        .textFieldStyle(.plain)
+                        .keyboardType(.URL)
+                }
+                TVSettingsInlineField(title: "Username") {
+                    TextField("Required", text: $model.form.username)
+                        .textFieldStyle(.plain)
+                }
+                TVSettingsInlineField(title: "Password") {
+                    SecureField("Required", text: $model.form.password)
+                        .textFieldStyle(.plain)
+                }
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .disabled(checking)
+            TVSettingsFooter(LiveSettingsCopy.onlyLive)
+            TVSettingsGroup {
+                Button { model.signIn() } label: {
+                    TVSettingsRowLabel(title: checking ? Text("Signing In…") : Text("Sign In"), detail: nil)
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .tvSettingsEnabled(model.canSignIn)
+            }
+            .padding(.top, 20)
+            if let note = model.failure ?? (model.isSlow ? LiveSettingsCopy.slowLogin : nil) {
+                TVSettingsFooter(note)
+            }
+        }
+        .navigationDestination(isPresented: showsFound) { TVLiveFoundPlaylistPage(model: model, onDone: onDone) }
+        .onChange(of: model.form.address) { old, new in model.addressChanged(from: old, to: new) }
+        // Sign In Again ends here. A new playlist ends on what was found,
+        // which is the page on show by then.
+        .onChange(of: model.phase) { _, phase in
+            if phase == .done, model.purpose != .add { onDone(nil) }
+        }
+        .onDisappear { model.formDisappeared() }
+        .liveSettingsOwner {
+            model.scopeChanged()
+            onDone(nil)
+        }
+    }
+
+    /// What was found stays up while it's added. Once it has been, it goes
+    /// in the same step as this page: a page under one that's still up
+    /// can't close.
+    private var showsFound: Binding<Bool> {
+        Binding(get: { model.purpose == .add && (model.summary != nil || model.phase == .adding) },
+                set: { if !$0 { model.foundDisappeared() } })
+    }
+}
+
+/// What a login turned out to hold, before it's added.
+private struct TVLiveFoundPlaylistPage: View {
+    let model: LiveAddPlaylistModel
+    let onDone: (LivePlaylist?) -> Void
+    /// Kept on show while the page goes after adding.
+    @State private var shown: LivePlaylistSummary?
+    @FocusState private var addFocused: Bool
+
+    var body: some View {
+        @Bindable var model = model
+        let summary = model.summary ?? shown
+        let adding = model.phase == .adding
+        TVLiveSettingsFormPage(title: Text("Add Playlist")) {
+            TVSettingsGroup {
+                TVSettingsInlineField(title: "Name") {
+                    TextField(model.suggestedName, text: $model.name)
+                        .textFieldStyle(.plain)
+                }
+            }
+            .disabled(adding)
+            if let summary {
+                TVSettingsGroup {
+                    TVSettingsInfoRow(title: "Live Channels", value: summary.channelCount.formatted())
+                    TVSettingsInfoRow(title: "Categories", value: summary.groupCount.formatted())
+                    TVSettingsInfoRow(title: "Account Ends", value: LiveSettingsCopy.accountEnds(LiveAccountEnd(expires: summary.expires)))
+                    if let streams = summary.maxConnections, streams > 0 {
+                        TVSettingsInfoRow(title: "Streams at Once", value: streams.formatted())
+                    }
+                }
+                .padding(.top, 20)
+                TVSettingsFooter(LiveSettingsCopy.onlyLive)
+            }
+            TVSettingsGroup {
+                Button { model.add() } label: {
+                    TVSettingsRowLabel(title: adding ? Text("Adding…") : Text("Add to Live"), detail: nil)
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .focused($addFocused)
+                .disabled(model.summary == nil)
+            }
+            .padding(.top, 20)
+            if let failure = model.failure { TVSettingsFooter(failure) }
+        }
+        .defaultFocus($addFocused, true)
+        .onChange(of: model.summary, initial: true) { _, summary in
+            if let summary { shown = summary }
+        }
+        .onChange(of: model.phase) { _, phase in
+            if phase == .done { onDone(model.added) }
+        }
+        .liveSettingsOwner {
+            model.scopeChanged()
+            onDone(nil)
+        }
+    }
+}
+
+// MARK: - From Live's sidebar
+
+extension View {
+    /// Opens Add Playlist over this page: the one way in for Live's sidebar,
+    /// with the same form Settings > Live opens. `onAdded` gets the playlist
+    /// once it's been added; closing without adding calls nothing.
+    func liveAddPlaylist(isPresented: Binding<Bool>, onAdded: @escaping (LivePlaylist) -> Void = { _ in }) -> some View {
+        fullScreenCover(isPresented: isPresented) {
+            NavigationStack {
+                TVLiveAddPlaylistPage { playlist in
+                    isPresented.wrappedValue = false
+                    if let playlist { onAdded(playlist) }
+                }
+            }
+        }
+    }
+}
+#endif

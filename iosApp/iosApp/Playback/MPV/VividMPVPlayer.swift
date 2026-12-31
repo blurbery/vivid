@@ -172,6 +172,9 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     /// Bumped by every stop, so work started for an earlier load finds itself stale.
     var generation: UInt64 = 0
     var seekGeneration: UInt64 = 0
+    /// The HTTP status a playlist's server refused this load with, read from
+    /// Lucid's log. Only for `LoadOptions.isLiveBroadcast`.
+    var broadcastRefusal: Int?
     var source: LoadedSource?
     /// The source Vivid reads on Lucid's behalf for this load, if any.
     var managedSource: VividManagedStreamSource?
@@ -426,6 +429,8 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     var plannedAudio: (streamIndex: Int32?, ordinal: Int?) = (nil, nil)
     var airPlayPCM = false
     var cacheBudget = VividDemuxerCacheBudget.floor
+    /// Empty for everything but a playlist's channel.
+    var broadcastOptions: [LiveBroadcastEngine.Option] = []
 
     override var selectsAudioWhilePreloading: Bool {
         plannedAudio.streamIndex != nil || plannedAudio.ordinal != nil
@@ -520,6 +525,9 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
             checkError(mpv_set_option_string(mpv, option.name, option.value), option: option.name)
         }
         if registersManagedStreams { managedStreamsRegistered = VividManagedStreamProtocol.register(on: mpv) }
+        for option in broadcastOptions {
+            checkError(mpv_set_option_string(mpv, option.name, option.value), option: option.name)
+        }
     }
 }
 

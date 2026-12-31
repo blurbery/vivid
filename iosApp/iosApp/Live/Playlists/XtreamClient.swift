@@ -1,0 +1,233 @@
+import Foundation
+
+/// Asks an Xtream service for its live channels and their guide, and for
+/// nothing else. Films and series can't be asked for: `Action` is every
+/// action there is, `xmltv.php` holds the guide of the live channels and
+/// nothing more, and a request or redirect to anything else is never sent.
+///
+/// It has a session of its own, with no cookies and nothing on disk, and
+/// never uses a media server's client or sign-in. Every address holds the
+/// password, so neither an address nor a system error leaves this file.
+struct XtreamClient: Sendable {
+    enum Action: String, CaseIterable, Sendable {
+        case groups = "get_live_categories"
+        case channels = "get_live_streams"
+        case guide = "get_short_epg"
+    }
+
+    enum Failure: Error, Equatable, Sendable {
+        case wrongLogin
+        /// Turned away for now: too many requests, or the service is busy.
+        case refused
+        case unreachable
+        /// Something answered, but not an Xtream service.
+        case notXtream
+    }
+
+    /// Sends one request and gives back the body and HTTP status.
+    typealias Send = @Sendable (URLRequest) async throws -> (Data, Int)
+
+    var send: Send
+    var wait: @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    /// Fetches a whole guide. Nil where there's no way to, as in most tests.
+    var download: XMLTVDownloader?
+
+    static let live = XtreamClient(send: { request in
+        let (data, response) = try await session.data(for: request)
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }, download: .live)
+
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // Services turn away anything that looks like a crowd. This leaves
+        // room for the rows on screen, a playlist's lists and a logo or two.
+        configuration.httpMaximumConnectionsPerHost = 6
+        configuration.timeoutIntervalForResource = 180
+        return URLSession(configuration: configuration, delegate: XtreamRedirects(), delegateQueue: nil)
+    }()
+
+    // MARK: Asking
+
+    /// `isQuick` when there's another address to try.
+    func account(_ login: LivePlaylistLogin, isQuick: Bool = false) async throws -> XtreamAccount {
+        let data = try await read(Self.request(nil, login, timeout: isQuick ? 8 : 20), tries: isQuick ? 1 : 3)
+        return try XtreamReply.account(data)
+    }
+
+    func groups(_ login: LivePlaylistLogin, tries: Int = 3) async throws -> [XtreamGroup] {
+        try XtreamReply.list(XtreamGroup.self, await read(Self.request(.groups, login, timeout: 30), tries: tries))
+    }
+
+    /// Tens of thousands of channels take a while to arrive and a moment to
+    /// read, which is never done on the main actor.
+    func channels(_ login: LivePlaylistLogin, tries: Int = 3) async throws -> [XtreamChannel] {
+        try XtreamReply.list(XtreamChannel.self, await read(Self.request(.channels, login, timeout: 60), tries: tries))
+    }
+
+    struct Lists: Sendable {
+        var groups: [XtreamGroup]
+        var channels: [XtreamChannel]
+        /// The service turned a second request away while it answered another.
+        var takesOne: Bool
+    }
+
+    /// The categories and channels, asked for together. A service that won't
+    /// have that is asked again for what it turned away, one at a time.
+    func lists(_ login: LivePlaylistLogin, takesOne: Bool) async throws -> Lists {
+        guard !takesOne else { return Lists(groups: try await groups(login), channels: try await channels(login), takesOne: true) }
+        async let first = Result.of { try await groups(login, tries: 1) }
+        async let second = Result.of { try await channels(login, tries: 1) }
+        let (groups, channels) = await (first, second)
+        var wasRefused = false
+        for failure in [groups.problem, channels.problem].compactMap({ $0 }) {
+            guard failure as? Failure == .refused else { throw failure }
+            wasRefused = true
+        }
+        if wasRefused { try await wait(0.5) }
+        let known = try? groups.get(), listed = try? channels.get()
+        return Lists(groups: known == nil ? try await self.groups(login) : known ?? [],
+                     channels: listed == nil ? try await self.channels(login) : listed ?? [], takesOne: wasRefused)
+    }
+
+    /// The service's guide for all its live channels, or nil when there's no
+    /// way to fetch one.
+    func wholeGuide(_ login: LivePlaylistLogin) -> (@Sendable (_ isAutomatic: Bool, XMLTVValidators?) async throws -> XMLTVDelivery)? {
+        guard let download else { return nil }
+        let address = Self.base(login) + "/" + Self.guidePage + "?username=" + Self.encoded(login.username) + "&password=" + Self.encoded(login.password)
+        guard let url = URL(string: address), Self.isWholeGuide(url) else { return nil }
+        return { isAutomatic, validators in
+            try await download.open(XMLTVRequest(url: url, isAutomatic: isAutomatic, validators: validators,
+                                                 // Some services have no such page, which isn't a failure.
+                                                 nothingThere: .notAGuide, allows: { new in
+                Self.isWholeGuide(new) && (new.scheme == url.scheme || new.scheme == "https")
+            }))
+        }
+    }
+
+    /// What's on now and what follows. Empty when the service has no guide
+    /// for it.
+    func guide(_ login: LivePlaylistLogin, streamID: Int, limit: Int) async throws -> [XtreamListing] {
+        let more = [("stream_id", String(streamID)), ("limit", String(limit))]
+        return try XtreamReply.guide(await read(Self.request(.guide, login, more, timeout: 15), tries: 1))
+    }
+
+    /// Some services refuse a second request in quick succession, so one
+    /// that's turned away is tried again a little later.
+    private func read(_ request: URLRequest?, tries: Int) async throws -> Data {
+        guard let request, let url = request.url, Self.isAllowed(url) else { throw Failure.unreachable }
+        var left = tries, pause = 1.5
+        while true {
+            left -= 1
+            do {
+                return try await readOnce(request)
+            } catch Failure.refused where left > 0 {
+                try await wait(pause)
+                pause *= 2
+            }
+        }
+    }
+
+    private func readOnce(_ request: URLRequest) async throws -> Data {
+        let data: Data, status: Int
+        do {
+            (data, status) = try await send(request)
+        } catch {
+            try Task.checkCancellation()
+            // The system's error holds the address, and the address the
+            // password, so it stops here.
+            throw Failure.unreachable
+        }
+        try Task.checkCancellation()
+        switch status {
+        case 200..<300: return data
+        case 401: throw Failure.wrongLogin
+        case 403, 429, 458, 500...: throw Failure.refused
+        default: throw Failure.notXtream
+        }
+    }
+
+    // MARK: Addresses
+
+    private static let page = "player_api.php"
+    private static let guidePage = "xmltv.php"
+
+    static func request(_ action: Action?, _ login: LivePlaylistLogin, _ more: [(String, String)] = [],
+                        timeout: TimeInterval = 20) -> URLRequest? {
+        var fields = [("username", login.username), ("password", login.password)]
+        if let action { fields.append(("action", action.rawValue)) }
+        let query = (fields + more).map { $0.0 + "=" + encoded($0.1) }.joined(separator: "&")
+        guard let url = URL(string: base(login) + "/" + page + "?" + query) else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Vivid/\(AppleDeviceIdentity.bundleAppVersion)", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    /// Whether an address asks for something Vivid may ask for.
+    static func isAllowed(_ url: URL) -> Bool {
+        guard url.lastPathComponent == page, let parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return false }
+        let items = parts.queryItems ?? []
+        guard Set(items.map(\.name)).isSubset(of: ["username", "password", "action", "stream_id", "limit"]) else { return false }
+        return items.filter { $0.name == "action" }.allSatisfy { $0.value.flatMap(Action.init) != nil }
+    }
+
+    /// The one other page there is: the live channels' guide, asked for with
+    /// the login and nothing else.
+    static func isWholeGuide(_ url: URL) -> Bool {
+        guard url.lastPathComponent == guidePage, let parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return false }
+        return (parts.queryItems ?? []).map(\.name).sorted() == ["password", "username"]
+    }
+
+    /// A service may move its page to another host, but not turn the request
+    /// into another one or drop its encryption.
+    static func mayRedirect(from old: URL, to new: URL) -> Bool {
+        func action(_ url: URL) -> String? {
+            URLComponents(url: url, resolvingAgainstBaseURL: true)?.queryItems?.first { $0.name == "action" }?.value
+        }
+        return isAllowed(new) && action(old) == action(new) && (old.scheme == new.scheme || new.scheme == "https")
+    }
+
+    /// Where a channel plays, best first. A stream that never ends comes
+    /// before HLS: its connection closes with it, while a service goes on
+    /// counting an HLS viewer for a while, and many accounts allow only one.
+    ///
+    /// Each address holds the login. Hand it to the player and nothing else.
+    static func streams(_ login: LivePlaylistLogin, streamID: Int, formats: [String]) -> [URL] {
+        let known = ["ts", "m3u8"], allowed = known.filter(formats.contains)
+        let path = base(login) + "/live/" + encoded(login.username) + "/" + encoded(login.password) + "/" + String(streamID)
+        return (allowed.isEmpty ? known : allowed).compactMap { URL(string: path + "." + $0) }
+    }
+
+    private static func base(_ login: LivePlaylistLogin) -> String {
+        let text = login.server.absoluteString
+        return text.hasSuffix("/") ? String(text.dropLast()) : text
+    }
+
+    private static let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+
+    /// Safe anywhere in an address, whatever is in the password.
+    static func encoded(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: plain) ?? "" }
+}
+
+private final class XtreamRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        guard let old = task.originalRequest?.url, let new = request.url, XtreamClient.mayRedirect(from: old, to: new) else { return nil }
+        return request
+    }
+}
+
+extension Result where Failure == Error {
+    fileprivate static func of(_ work: () async throws -> Success) async -> Self {
+        do { return .success(try await work()) } catch { return .failure(error) }
+    }
+
+    fileprivate var problem: Error? {
+        if case .failure(let error) = self { error } else { nil }
+    }
+}

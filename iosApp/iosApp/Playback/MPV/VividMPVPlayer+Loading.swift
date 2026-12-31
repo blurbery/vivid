@@ -207,6 +207,7 @@ extension VividMPVPlayer {
             availableMemory: VividDemuxerCacheBudget.availableMemory)
         cacheBudgetMemo = choice.memo
         instance.cacheBudget = choice.memo.budget
+        if options.isLiveBroadcast { instance.broadcastOptions = LiveBroadcastEngine.options(for: options.broadcastPlaylist) }
         recordCacheBudget(choice.memo, reused: choice.reused)
         return instance
     }
