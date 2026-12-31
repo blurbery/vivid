@@ -252,8 +252,18 @@ struct LivePlaylistDiskCache: Sendable {
         folder?.appendingPathComponent(String(LiveHash.of("\(scope.server)|\(scope.profile)"), radix: 16), isDirectory: true)
     }
 
-    private func file(_ playlistID: String, _ scope: LiveScope) -> URL? {
-        folder(scope)?.appendingPathComponent("channels-v1-" + String(LiveHash.of(playlistID), radix: 16))
+    private static func listName(_ playlistID: String) -> String { "channels-v1-" + String(LiveHash.of(playlistID), radix: 16) }
+
+    /// Each account a playlist has been for has a file of its own, so one's
+    /// list is never taken for another's, whatever became of the other file.
+    private func file(_ playlistID: String, _ account: String, _ scope: LiveScope) -> URL? {
+        folder(scope)?.appendingPathComponent(Self.listName(playlistID) + "-" + String(LiveHash.of(account), radix: 16))
+    }
+
+    /// Every list there is for a playlist.
+    private static func lists(_ playlistID: String, in folder: URL) -> [URL] {
+        let name = listName(playlistID), files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.lastPathComponent == name || $0.lastPathComponent.hasPrefix(name + "-") }
     }
 
     /// Where a whole guide's programmes are kept, in with the lists. Under
@@ -263,8 +273,8 @@ struct LivePlaylistDiskCache: Sendable {
             .appendingPathComponent((kind == .own ? "whole-guide-v1-" : "guide-v2-") + String(LiveHash.of(playlistID), radix: 16))
     }
 
-    func read(_ playlistID: String, _ scope: LiveScope) async -> LivePlaylistContents? {
-        guard let file = file(playlistID, scope) else { return nil }
+    func read(_ playlistID: String, account: String, _ scope: LiveScope) async -> LivePlaylistContents? {
+        guard let file = file(playlistID, account, scope) else { return nil }
         return await withCheckedContinuation { continuation in
             Self.queue.async {
                 let saved = (try? Data(contentsOf: file)).flatMap { try? LiveDiskCache.unpack(LivePlaylistContents.Saved.self, $0) }
@@ -273,8 +283,8 @@ struct LivePlaylistDiskCache: Sendable {
         }
     }
 
-    func write(_ contents: LivePlaylistContents, _ playlistID: String, _ scope: LiveScope) {
-        guard let file = file(playlistID, scope) else { return }
+    func write(_ contents: LivePlaylistContents, _ playlistID: String, account: String, _ scope: LiveScope) {
+        guard let file = file(playlistID, account, scope) else { return }
         Self.queue.async(qos: .utility) {
             guard let data = try? LiveDiskCache.pack(contents.saved) else { return }
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -283,9 +293,15 @@ struct LivePlaylistDiskCache: Sendable {
     }
 
     func remove(_ playlistID: String, _ scope: LiveScope) {
-        guard let file = file(playlistID, scope) else { return }
+        guard let folder = folder(scope) else { return }
         let guides = LiveGuideKind.allCases.map { guideFile(playlistID, scope, $0) }
-        Self.queue.async { for file in guides + [file] { try? FileManager.default.removeItem(at: file) } }
+        Self.queue.async { for file in guides + Self.lists(playlistID, in: folder) { try? FileManager.default.removeItem(at: file) } }
+    }
+
+    /// The lists alone, of every account it has been for.
+    func removeLists(_ playlistID: String, _ scope: LiveScope) {
+        guard let folder = folder(scope) else { return }
+        Self.queue.async { for file in Self.lists(playlistID, in: folder) { try? FileManager.default.removeItem(at: file) } }
     }
 
     func removeGuide(_ playlistID: String, _ scope: LiveScope, _ kind: LiveGuideKind) {

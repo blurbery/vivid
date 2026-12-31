@@ -653,6 +653,112 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertEqual(streams.first?.host(), "other.example")
     }
 
+    /// What's playing is the old account's, so the new one waits until it's
+    /// left, as a removal does.
+    func testAnotherAccountWaitsWhileItPlays() async throws {
+        let (phone, tv, cloud) = try devices(), id = try await phone.add()
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id())
+        tv.playing = there
+        phone.now += 60
+        try await phone.store.signIn(id, .init(address: "http://other.example", username: "harbour", password: "tide-4417"))
+        phone.store.rename(id, to: "Moved")
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.store.playlist(there)?.server.host(), "tv.example")
+        XCTAssertEqual(tv.names, ["Moved"], "The rest doesn't wait")
+        let scope = try XCTUnwrap(tv.scope), record = try cloud.record
+        let synced = try XCTUnwrap(record.playlists(LivePlaylistsRecord.name(server: scope.server, profile: scope.profile)))
+        XCTAssertEqual(synced.playlists.values.first?.login?.value?.server, "http://other.example", "And it isn't put back")
+        tv.playing = nil
+        try await until { tv.store.playlist(there)?.server.host() == "other.example" }
+    }
+
+    /// A playlist that has moved to another account keeps its name between the
+    /// devices, and one added with the old login is another playlist.
+    func testTheOldLoginAddedElsewhereIsAnotherPlaylist() async throws {
+        for isLate in [false, true] {
+            let (phone, tv, cloud) = try devices(), id = try await phone.add(name: "Moved")
+            phone.now += 60
+            try await phone.store.signIn(id, .init(address: "http://other.example", username: "harbour", password: "tide-4417"))
+            phone.favourite(1, on: "other.example")
+            tv.now += 120
+            try await tv.add(name: "New")
+            tv.favourite(5)
+            if isLate {
+                // The phone's arrives between the TV's look and its save.
+                await phone.synchronize()
+                let theirs = cloud.payload
+                cloud.payload = nil
+                cloud.beforeSave = {
+                    cloud.payload = theirs
+                    cloud.version += 1
+                }
+                await tv.synchronize()
+            }
+            await inStep(phone, tv)
+            for device in [phone, tv] {
+                XCTAssertEqual(Set(device.names), ["Moved", "New"], device.name)
+                XCTAssertEqual(Set(device.store.playlists.compactMap { $0.server.host() }), ["tv.example", "other.example"], device.name)
+                let owners = device.store.favourites.compactMap { favourite in LiveBroadcast.parts(of: favourite.id).flatMap { device.store.playlist($0.playlistID)?.name } }
+                XCTAssertEqual(owners.sorted(), ["Moved", "New"], device.name)
+            }
+        }
+    }
+
+    /// One added here that the others moved to another account since is still
+    /// the same playlist.
+    func testAPlaylistMovedElsewhereIsStillTheSameOne() async throws {
+        let (phone, tv, _) = try devices(), id = try await tv.add()
+        await tv.synchronize()
+        await phone.synchronize()
+        phone.now += 60
+        try await phone.store.signIn(try XCTUnwrap(phone.id()), .init(address: "http://other.example", username: "harbour", password: "tide-4417"))
+        await inStep(phone, tv)
+        for device in [phone, tv] { XCTAssertEqual(device.store.playlists.map { $0.server.host() }, ["other.example"], device.name) }
+        XCTAssertEqual(tv.store.playlists.map(\.id), [id])
+    }
+
+    /// Two devices can change one thing at the same moment, and then have to
+    /// agree on one of them.
+    func testChangesAtTheSameMomentEndUpTheSame() async throws {
+        let (phone, tv, _) = try devices()
+        try await phone.add()
+        for stream in [1, 5, 6] { phone.favourite(stream) }
+        await inStep(phone, tv)
+        phone.now += 60
+        tv.now = phone.now
+        for (device, name, interval, moved) in [(phone, "Quay", LiveRefreshInterval.sixHours, 5), (tv, "Pier", .twelveHours, 6)] {
+            let id = try XCTUnwrap(device.id())
+            device.store.rename(id, to: name)
+            device.store.setRefreshInterval(interval, of: id)
+            device.store.moveFavourite("broadcast.\(id).\(moved)", to: 0)
+        }
+        await inStep(phone, tv)
+        let here = try XCTUnwrap(phone.id()), there = try XCTUnwrap(tv.id())
+        XCTAssertEqual(phone.names, tv.names)
+        XCTAssertEqual(phone.store.refreshInterval(of: here), tv.store.refreshInterval(of: there))
+        XCTAssertEqual(phone.favourites, tv.favourites)
+        XCTAssertEqual(phone.favourites.count, 3)
+    }
+
+    /// Taken away and added again, a favourite is a new one everywhere.
+    func testAFavouriteAddedAgainHasItsNewDate() async throws {
+        let (phone, tv, _) = try devices()
+        try await phone.add()
+        phone.favourite(1)
+        phone.now += 60
+        phone.favourite(5)
+        await inStep(phone, tv)
+        phone.now += 60
+        phone.favourite(1, false)
+        phone.now += 60
+        phone.favourite(1)
+        phone.store.setFavouriteSort(.added)
+        await inStep(phone, tv)
+        XCTAssertEqual(phone.favourites, ["Harbour One", "Tide"])
+        XCTAssertEqual(tv.favourites, phone.favourites)
+    }
+
     /// One marked elsewhere is the channel this device's own list has.
     func testAFavouriteFromElsewhereHasItsNameAndLogo() async throws {
         let (phone, tv, _) = try devices()
@@ -863,18 +969,46 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertFalse(taken.isEmpty)
         XCTAssertTrue(taken.isDisjoint(with: ours))
 
-        // The same again in the app's own settings, which that sync reads.
-        let key = LivePlaylistEnvironment.key(scope)
-        addTeardownBlock { UserDefaults.standard.removeObject(forKey: key) }
-        func bytes() throws -> [Data] {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .sortedKeys
-            return try [encoder.encode(preferences.capture(accounts: phone.accounts).entries.mapValues(\.value)),
-                        LiveChannelsDocument().encoded ?? Data(), encoder.encode(SyncedChoicesRecord())]
+        // The same again in the app's own settings, which that sync reads,
+        // beside a list of Vivid's own channels.
+        let key = LivePlaylistEnvironment.key(scope), channels = LiveChannelsSync.key(server: scope.server, profile: scope.profile)
+        let service = "playlists-apart-" + UUID().uuidString, keychain = SharedKeychain(service: service, accessGroup: nil)
+        addTeardownBlock {
+            UserDefaults.standard.removeObject(forKey: key)
+            SharedDefaults.shared.removeObject(forKey: channels)
+            SharedKeychain(service: service, accessGroup: nil).delete("vivid.cloud.preferences.ledger.v1")
         }
-        let without = try bytes()
+        SharedDefaults.shared.set(try XCTUnwrap(LiveChannelsDocument.cleared(at: phone.now).encoded), forKey: channels)
+        let vault = VividCloudPreferences(keychain: keychain)
+        func captured() throws -> [String: Data?] { try vault.capture(accounts: phone.accounts).entries.mapValues(\.value) }
+        let without = try captured()
+        XCTAssertNotNil(without["defaults|" + channels] ?? nil, "Live's own channels are in it")
         UserDefaults.standard.set(phone.defaults.data(forKey: key), forKey: key)
-        XCTAssertEqual(try bytes(), without)
+        let with = try captured()
+        XCTAssertEqual(with, without)
+        XCTAssertFalse(with.values.contains { $0.map { String(decoding: $0, as: UTF8.self).contains("tv.example") } ?? false })
+
+        // And the choices, as their own sync sends them.
+        let chosen = try await choices(from: phone.defaults, for: phone.accounts[0])
+        let alone = try await choices(from: try suite(), for: phone.accounts[0])
+        XCTAssertEqual(chosen, alone)
+        XCTAssertFalse(chosen.entries.isEmpty)
+    }
+
+    @MainActor private final class Kept { var payload: Data? }
+
+    /// What the playback choices' sync puts in its record from these settings.
+    private func choices(from defaults: UserDefaults, for account: TVSavedAccount) async throws -> SyncedChoicesRecord {
+        let kept = Kept(), series = SeriesTrackPreferences(defaults: defaults)
+        series.update(profile: account.id, series: "series", now: Date(timeIntervalSince1970: 1_800_000_000)) { $0.audio = "ja" }
+        let sync = ChoicesCloudSync(cloud: .init(user: { "someone" }, read: { (kept.payload, CKRecord(recordType: "Test")) }, save: { data, _ in
+            kept.payload = data
+            return true
+        }), defaults: defaults, series: series, accounts: { [account] }, isBusy: { false }, playerScope: { _ in nil }, activeScope: { nil },
+                                    settle: .zero, spacing: .zero)
+        sync.accountsSynchronized(removals: [:], own: [:], session: sync.session)
+        await sync.running?.value
+        return try JSONDecoder().decode(SyncedChoicesRecord.self, from: try XCTUnwrap(kept.payload))
     }
 
     /// The logins are in the payload and nowhere else.

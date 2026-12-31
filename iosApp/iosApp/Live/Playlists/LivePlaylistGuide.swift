@@ -17,6 +17,9 @@ final class LivePlaylistGuide {
         /// Nil when the channel isn't one the viewer has.
         var channel: @MainActor (String) -> LiveBroadcast?
         var hasGuide: @MainActor (LiveBroadcast) -> Bool
+        /// What the list calls the channel in a guide, empty when it doesn't
+        /// say. Nil when no list is open to tell.
+        var guideID: @MainActor (LiveBroadcast) -> String? = { _ in nil }
         /// Asks the service for one channel's guide.
         var read: @MainActor (LiveBroadcast) async throws -> [XtreamListing]
         var isOn: @MainActor () -> Bool
@@ -59,6 +62,8 @@ final class LivePlaylistGuide {
         @ObservationIgnored var described: [LiveGuideKind: Int] = [:]
         /// When the whole guide says what's on, with no gap in any of them.
         @ObservationIgnored var covered: [Range<Int>] = []
+        /// What the list called it in a guide when this was read.
+        @ObservationIgnored var guideID: String?
         /// The event in the channel's name, and the name it was read from.
         @ObservationIgnored var named: (name: String, event: LiveChannelEvent?)?
 
@@ -220,6 +225,16 @@ final class LivePlaylistGuide {
                 continue
             }
             if row.dueAt == .distantFuture { row.dueAt = .distantPast }
+            let guideID = source.guideID(channel) ?? row.guideID
+            // A list can give a number to another channel. One it has no ID
+            // for can only be told by its name.
+            if row.guideID.map({ $0 != guideID }) == true || ((guideID ?? "").isEmpty && row.timeline.name != channel.name) {
+                tasks.removeValue(forKey: id)?.cancel()
+                // With nothing of the old one's to show, it says what it said
+                // until there's an answer.
+                if row.timeline.listings.isEmpty { row.dueAt = .distantPast } else { clear(row) }
+            }
+            row.guideID = guideID
             if row.timeline.name != channel.name {
                 row.timeline.name = channel.name
                 row.revision = nextRevision()
@@ -235,18 +250,23 @@ final class LivePlaylistGuide {
         pausedUntil[playlistID] = nil
         for (id, row) in rows where LiveBroadcast.parts(of: id)?.playlistID == playlistID {
             tasks.removeValue(forKey: id)?.cancel()
-            row.timeline = LivePlaylistTimeline(channelID: id, name: row.timeline.name)
-            row.revision = nextRevision()
-            row.knowledge = .unread
-            row.isAnswered = false
-            row.dueAt = .distantPast
-            row.failures = 0
-            row.versions = [:]
-            row.described = [:]
-            row.covered = []
+            clear(row)
+            row.guideID = nil
         }
         edition += 1
         if !visible.isEmpty, !isMoving { start(after: settle) }
+    }
+
+    private func clear(_ row: Row) {
+        row.timeline = LivePlaylistTimeline(channelID: row.timeline.channelID, name: row.timeline.name)
+        row.revision = nextRevision()
+        row.knowledge = .unread
+        row.isAnswered = false
+        row.dueAt = .distantPast
+        row.failures = 0
+        row.versions = [:]
+        row.described = [:]
+        row.covered = []
     }
 
     /// A whole guide was opened, read, matched to another list or taken away.
@@ -436,9 +456,12 @@ final class LivePlaylistGuide {
         if let row = rows[id] {
             use(row)
             fill(row, channel)
+            // It answered while a guide was being opened that has nothing more.
+            if row.knowledge == .unread, row.isAnswered { learn(row, channel) }
             return row
         }
         let row = Row(LivePlaylistTimeline(channelID: id, name: channel.name), revision: nextRevision())
+        row.guideID = source.guideID(channel)
         fill(row, channel)
         learn(row, channel)
         rows[id] = row

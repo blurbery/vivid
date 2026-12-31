@@ -339,7 +339,92 @@ final class LiveRefreshTests: XCTestCase {
         XCTAssertEqual(whole.asked.count, 3)
     }
 
+    /// A whole guide the service had and now turns away hasn't been refreshed,
+    /// with nobody looking at a row that could say otherwise.
+    func testARefusedGuideThatWasThereIsntARefresh() async throws {
+        bigPlaylist(20)
+        let store = makeStore(), id = try await add(store), readAt = now
+        now += 60
+        whole.next = .problem(.refused)
+        await store.refreshGuide(id)
+        XCTAssertEqual(store.refreshState(of: id)?.guideReadAt, readAt)
+        XCTAssertEqual(store.refreshState(of: id)?.guideProblem, .playlist(.unreachable))
+        now += LivePlaylistStore.guideRetryAfter
+        store.open(id)
+        try await wait("another go") { store.refreshState(of: id)?.guideReadAt == self.now }
+        XCTAssertNil(store.refreshState(of: id)?.guideProblem)
+    }
+
+    /// Trouble with an external guide goes with it.
+    func testAGuideThatWasTakenAwayHasNoProblem() async throws {
+        let store = makeStore(), id = try await add(store)
+        whole.answer = Self.guide([("one", "Added")])
+        for isReplaced in [true, false] {
+            try await store.addExternalGuide("http://epg.example/one", to: id)
+            whole.next = .problem(.unreachable)
+            await store.refreshGuide(id)
+            XCTAssertEqual(store.refreshState(of: id)?.guideProblem, .external(.unreachable))
+            if isReplaced { try await store.addExternalGuide("http://epg.example/two", to: id) } else { store.removeExternalGuide(from: id) }
+            XCTAssertNil(store.refreshState(of: id)?.guideProblem)
+        }
+    }
+
+    /// Refreshed before the list that's kept has been opened, it's no less
+    /// that list's categories that would go.
+    func testCategoriesAreKeptWhenTheyAreRefusedBeforeTheListIsOpen() async throws {
+        let id = try await add(makeStore()), lists = folder.appendingPathComponent("lists")
+        try await wait("the saved list") { FileManager.default.subpaths(atPath: lists.path)?.contains { $0.contains("channels-v1-") } == true }
+        now += 25 * 3600
+        service.refusesGroups = true
+        let store = makeStore()
+        store.pageAppeared()
+        try await wait("the failure") { store.problem(with: id) == .unreachable }
+        store.pageDisappeared()
+        store.open(id)
+        try await wait("the list") { store.status(of: id) == .ready }
+        XCTAssertEqual(store.groups(in: id).count, 4)
+    }
+
+    /// A list can give a number to another channel, which has none of the
+    /// programmes of the one before. A new name alone is the same channel.
+    func testANumberGivenToAnotherChannelStartsAgain() async throws {
+        let store = makeStore(), id = try await add(store), row = "broadcast.\(id).1"
+        store.guide.show([row])
+        try await wait("its guide") { self.title(store, id, 1) == "Tides Tonight" }
+        service.channels[0]["name"] = "Harbour 1"
+        await store.refresh(id)
+        XCTAssertEqual(title(store, id, 1), "Tides Tonight")
+        service.guide = #"{"epg_listings":[]}"#
+        service.channels[0]["name"] = "Elsewhere"
+        service.channels[0]["epg_channel_id"] = "elsewhere"
+        await store.refresh(id)
+        XCTAssertNil(title(store, id, 1))
+        try await wait("its own answer") { store.guide.knowledge(row) == .read }
+        XCTAssertNil(title(store, id, 1))
+        store.guide.stop()
+    }
+
     // MARK: Another account
+
+    /// Nor are its channels there after a relaunch when the new list couldn't
+    /// be kept, and the old one's file is still where it was.
+    func testTheOldListIsNeverOpenedForAnotherAccount() async throws {
+        let store = makeStore(), id = try await add(store), lists = folder.appendingPathComponent("lists")
+        try await wait("the saved list") { FileManager.default.subpaths(atPath: lists.path)?.contains { $0.contains("channels-v1-") } == true }
+        let kept = try XCTUnwrap(FileManager.default.subpaths(atPath: lists.path)?.first { $0.contains("channels-v1-") })
+        let place = lists.appendingPathComponent(kept).deletingLastPathComponent().path
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: place)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: place) }
+        services["slow.example"]!.channels = [["stream_id": 1, "name": "Elsewhere One", "category_id": "2"]]
+        try await store.signIn(id, .init(address: "http://slow.example", username: "harbour", password: "tide-4417"))
+        try await settled(store, id)
+        services["slow.example"]!.isDown = true
+        let again = makeStore()
+        again.open(id)
+        try await wait("the failure") { again.status(of: id) == .failed(.unreachable) }
+        XCTAssertEqual(again.broadcasts(in: .playlist(id: id)), [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: lists.appendingPathComponent(kept).path), "It couldn't be deleted")
+    }
 
     /// What the old account's service says late is about the old account.
     func testALateReplyAboutTheAccountBeforeIsDropped() async throws {
