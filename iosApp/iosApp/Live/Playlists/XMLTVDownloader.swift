@@ -9,8 +9,16 @@ struct XMLTVRequest: Sendable {
     var validators: XMLTVValidators?
     /// What it means when there's nothing at the address.
     var nothingThere = LiveExternalGuideProblem.unreachable
-    /// The only addresses it may be sent on to.
-    var allows: @Sendable (URL) -> Bool = { XMLTVAddress.isAllowed($0) }
+    /// The only addresses it may be read from: its own, where `from` is nil,
+    /// and any it's sent on to from another.
+    var allows: @Sendable (_ from: URL?, _ to: URL) -> Bool = { _, new in XMLTVAddress.isAllowed(new) }
+
+    /// Whether it may be sent on from one address to another: only to one it
+    /// allows, and never from https to plain http, however many times it's
+    /// sent on. An address can hold a login.
+    func follows(from old: URL, to new: URL) -> Bool {
+        allows(old, new) && (old.scheme?.lowercased() != "https" || new.scheme?.lowercased() == "https")
+    }
 }
 
 enum XMLTVDelivery: Sendable {
@@ -33,7 +41,7 @@ struct XMLTVDownloader: Sendable {
     static let largest: Int64 = 4_000_000_000
 
     static let live = XMLTVDownloader(open: { request in
-        guard request.allows(request.url) else { throw LiveExternalGuideProblem.notAnAddress }
+        guard request.allows(nil, request.url) else { throw LiveExternalGuideProblem.notAnAddress }
         return try await XMLTVDownload(request).open()
     })
 }
@@ -103,6 +111,10 @@ final class XMLTVIncoming: @unchecked Sendable {
         fail(CancellationError())
         stop?()
     }
+
+    /// Whoever was reading it has finished with it, read to its end or not:
+    /// what hasn't arrived yet stops coming. What was read stands.
+    func leave() { stop?() }
 
     /// What came over the network, and what to ask with next time. Complete
     /// once it has all been read.
@@ -215,7 +227,7 @@ private final class XMLTVDownload: NSObject, URLSessionDataDelegate, @unchecked 
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? {
-        guard let url = request.url, self.request.allows(url) else {
+        guard let url = request.url, let old = response.url, self.request.follows(from: old, to: url) else {
             stop(task, .notAGuide)
             return nil
         }

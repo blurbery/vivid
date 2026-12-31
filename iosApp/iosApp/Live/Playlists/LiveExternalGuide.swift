@@ -66,9 +66,10 @@ enum XMLTVAddress {
     }
 
     /// A playlist's own pages are never read this way: `get.php` and the rest
-    /// list films and series too.
+    /// list films and series too, and so does a playlist kept as a file.
     static func isAllowed(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", let host = url.host(), !host.isEmpty else { return false }
+        guard !["m3u", "m3u8"].contains(url.pathExtension.lowercased()) else { return false }
         let parts = Set(url.pathComponents.map { $0.lowercased() })
         return parts.isDisjoint(with: ["get.php", "player_api.php", "panel_api.php", "movie", "series"])
     }
@@ -144,8 +145,12 @@ enum LiveGuideReader {
             guard writer.programmes > 0 else { throw isKnown ? LiveExternalGuideProblem.outOfDate : .noMatches }
             try writer.finish(isPartial: !isWhole, now: seconds, check: guide.check)
             guard let file = LiveGuideFile(result) else { throw LiveExternalGuideProblem.notSaved }
+            // Damaged part-way, the rest of it is no use.
+            if !isWhole { guide.leave() }
             return file
         } catch {
+            // Nothing more of it is wanted, and it may be far from all here.
+            guide.leave()
             try? FileManager.default.removeItem(at: result)
             if error is CancellationError || error is LiveExternalGuideProblem { throw error }
             // The disk, as everything else has said what it is.

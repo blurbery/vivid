@@ -560,7 +560,9 @@ final class LivePlaylistStore {
                 return found
             } catch {
                 problem = try Self.problem(error)
-                if problem != .unreachable { break }
+                // It answered over https with a certificate that isn't trusted,
+                // so the login isn't sent again without any.
+                if problem != .unreachable || error as? XtreamClient.Failure == .untrusted { break }
             }
         }
         throw problem

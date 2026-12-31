@@ -22,6 +22,10 @@ struct XtreamClient: Sendable {
         case unreachable
         /// Something answered, but not an Xtream service.
         case notXtream
+        /// It answered on https with a certificate this device doesn't trust.
+        /// Only said when there's another address to try, which then mustn't
+        /// be: plain http would hand the login to whoever answered.
+        case untrusted
     }
 
     /// Sends one request and gives back the body and HTTP status.
@@ -55,7 +59,7 @@ struct XtreamClient: Sendable {
 
     /// `isQuick` when there's another address to try.
     func account(_ login: LivePlaylistLogin, isQuick: Bool = false) async throws -> XtreamAccount {
-        let data = try await read(Self.request(nil, login, timeout: isQuick ? 8 : 20), tries: isQuick ? 1 : 3)
+        let data = try await read(Self.request(nil, login, timeout: isQuick ? 8 : 20), tries: isQuick ? 1 : 3, saysUntrusted: isQuick)
         return try XtreamReply.account(data)
     }
 
@@ -104,8 +108,8 @@ struct XtreamClient: Sendable {
         return { isAutomatic, validators in
             try await download.open(XMLTVRequest(url: url, isAutomatic: isAutomatic, validators: validators,
                                                  // Some services have no such page, which isn't a failure.
-                                                 nothingThere: .notAGuide, allows: { new in
-                Self.isWholeGuide(new) && (new.scheme == url.scheme || new.scheme == "https")
+                                                 nothingThere: .notAGuide, allows: { old, new in
+                Self.isWholeGuide(new) && (new.scheme == (old ?? url).scheme || new.scheme == "https")
             }))
         }
     }
@@ -119,13 +123,13 @@ struct XtreamClient: Sendable {
 
     /// Some services refuse a second request in quick succession, so one
     /// that's turned away is tried again a little later.
-    private func read(_ request: URLRequest?, tries: Int) async throws -> Data {
+    private func read(_ request: URLRequest?, tries: Int, saysUntrusted: Bool = false) async throws -> Data {
         guard let request, let url = request.url, Self.isAllowed(url) else { throw Failure.unreachable }
         var left = tries, pause = 1.5
         while true {
             left -= 1
             do {
-                return try await readOnce(request)
+                return try await readOnce(request, saysUntrusted: saysUntrusted)
             } catch Failure.refused where left > 0 {
                 try await wait(pause)
                 pause *= 2
@@ -133,7 +137,7 @@ struct XtreamClient: Sendable {
         }
     }
 
-    private func readOnce(_ request: URLRequest) async throws -> Data {
+    private func readOnce(_ request: URLRequest, saysUntrusted: Bool) async throws -> Data {
         let data: Data, status: Int
         do {
             (data, status) = try await send(request)
@@ -141,7 +145,7 @@ struct XtreamClient: Sendable {
             try Task.checkCancellation()
             // The system's error holds the address, and the address the
             // password, so it stops here.
-            throw Failure.unreachable
+            throw saysUntrusted && Self.isUntrusted(error) ? Failure.untrusted : Failure.unreachable
         }
         try Task.checkCancellation()
         switch status {
@@ -150,6 +154,15 @@ struct XtreamClient: Sendable {
         case 403, 429, 458, 500...: throw Failure.refused
         default: throw Failure.notXtream
         }
+    }
+
+    /// Whether a request failed because something answered on https with a
+    /// certificate that isn't trusted. A port that doesn't speak https at all
+    /// fails another way, and is the one case plain http is tried for.
+    static func isUntrusted(_ error: Error) -> Bool {
+        let codes: [URLError.Code] = [.serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
+                                      .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired]
+        return (error as? URLError).map { codes.contains($0.code) } ?? false
     }
 
     // MARK: Addresses
@@ -185,7 +198,8 @@ struct XtreamClient: Sendable {
     }
 
     /// A service may move its page to another host, but not turn the request
-    /// into another one or drop its encryption.
+    /// into another one or drop its encryption. `old` is the address that
+    /// sends it on, which after one redirect isn't the one first asked for.
     static func mayRedirect(from old: URL, to new: URL) -> Bool {
         func action(_ url: URL) -> String? {
             URLComponents(url: url, resolvingAgainstBaseURL: true)?.queryItems?.first { $0.name == "action" }?.value
@@ -215,10 +229,12 @@ struct XtreamClient: Sendable {
     static func encoded(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: plain) ?? "" }
 }
 
-private final class XtreamRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+final class XtreamRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? {
-        guard let old = task.originalRequest?.url, let new = request.url, XtreamClient.mayRedirect(from: old, to: new) else { return nil }
+        // From the answer that sends it on, not the first address: a service
+        // that moved to https can't then be sent back to http.
+        guard let old = response.url, let new = request.url, XtreamClient.mayRedirect(from: old, to: new) else { return nil }
         return request
     }
 }

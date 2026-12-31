@@ -3741,8 +3741,50 @@
         }
       }
     },
-    "%@, its channels and its favourites will be removed from this %@." : {
+    "%@, its channels and its favourites will be removed from all your Vivid devices through iCloud." : {
+      "comment" : "Settings > Live: asked before a playlist is removed. The playlist's name comes first",
       "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, die zugehörigen Kanäle und Favoriten werden über iCloud von all deinen Vivid-Geräten entfernt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, sus canales y sus favoritos se eliminarán de todos tus dispositivos con Vivid a través de iCloud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, ses chaînes et ses favoris seront retirés de tous vos appareils Vivid via iCloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@とそのチャンネル、お気に入りが、iCloudを通じてお使いのすべてのVividデバイスから削除されます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, de bijbehorende kanalen en favorieten worden via iCloud van al je Vivid-apparaten verwijderd."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 及其频道和个人收藏将通过 iCloud 从你所有的 Vivid 设备上移除。"
+          }
+        }
+      }
+    },
+    "%@, its channels and its favourites will be removed from this %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -3789,7 +3831,7 @@
       }
     },
     "%@, its channels and its favourites will be removed from this Apple TV." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -14312,6 +14354,47 @@
         }
       }
     },
+    "Automatic refreshes update the channels and then the EPG, and only happen while Vivid is open. An EPG that fails is tried again by itself." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatische Aktualisierungen aktualisieren erst die Kanäle und dann das EPG und erfolgen nur, solange Vivid geöffnet ist. Schlägt das EPG fehl, wird es einzeln erneut versucht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las actualizaciones automáticas actualizan los canales y después la EPG, y solo se realizan mientras Vivid está abierto. Si la EPG falla, se vuelve a intentar por separado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les actualisations automatiques mettent à jour les chaînes, puis l’EPG, et n’ont lieu que lorsque Vivid est ouvert. Si l’EPG échoue, il est réessayé séparément."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動更新ではチャンネル、続いてEPGが更新されます。Vividを開いている間だけ行われます。EPGの更新に失敗した場合は、EPGだけをもう一度試します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatische vernieuwingen werken eerst de kanalen bij en daarna de EPG, en gebeuren alleen terwijl Vivid open is. Als de EPG mislukt, wordt die apart opnieuw geprobeerd."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动刷新会先更新频道，再更新 EPG，且仅在 Vivid 打开时进行。如果 EPG 更新失败，会单独重试。"
+          }
+        }
+      }
+    },
     "Back to Live" : {
       "comment" : "Button that rejoins a Live channel where its timetable is\nLive: rejoins a channel at the point its timetable has reached",
       "extractionState" : "manual",
@@ -15138,8 +15221,50 @@
         }
       }
     },
+    "Couldn’t Refresh: Empty Playlist" : {
+      "comment" : "Live: a short note. The playlist's service answered with no channels, so the ones from before are kept",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisieren fehlgeschlagen: Playlist leer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido actualizar: lista vacía"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualisation impossible : playlist vide"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新できません：プレイリストが空"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vernieuwen mislukt: afspeellijst leeg"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法刷新：播放列表为空"
+          }
+        }
+      }
+    },
     "Couldn’t Refresh: No Answer" : {
-      "comment" : "Live: a short note. The playlist's service didn't answer, or sent nothing",
+      "comment" : "Live: a short note. The playlist's service didn't answer",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -16129,7 +16254,7 @@
       }
     },
     "Each automatic refresh updates the channels and the EPG together, and only happens while Vivid is open." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -17209,6 +17334,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "它包含 %2$lld 个频道中 %1$lld 个频道的节目。"
+          }
+        }
+      }
+    },
+    "It hasn’t been read on this device yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde auf diesem Gerät noch nicht gelesen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no se ha leído en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il n’a pas encore été lu sur cet appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスではまだ読み込まれていません。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze is op dit apparaat nog niet gelezen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未在此设备上读取。"
           }
         }
       }
@@ -18750,8 +18916,49 @@
         }
       }
     },
-    "Takes this playlist, its channels and its favourites off this Apple TV." : {
+    "Takes this playlist, its channels and its favourites off all your Vivid devices through iCloud." : {
       "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernt diese Playlist, ihre Kanäle und ihre Favoriten über iCloud von all deinen Vivid-Geräten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina esta lista, sus canales y sus favoritos de todos tus dispositivos con Vivid a través de iCloud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retire cette playlist, ses chaînes et ses favoris de tous vos appareils Vivid via iCloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプレイリストとそのチャンネル、お気に入りを、iCloudを通じてお使いのすべてのVividデバイスから削除します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijdert deze afspeellijst, de bijbehorende kanalen en favorieten via iCloud van al je Vivid-apparaten."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 iCloud 将此播放列表及其频道和个人收藏从你所有的 Vivid 设备上移除。"
+          }
+        }
+      }
+    },
+    "Takes this playlist, its channels and its favourites off this Apple TV." : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -19613,6 +19820,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已在直播中"
+          }
+        }
+      }
+    },
+    "In Low Data Mode, automatic EPG downloads wait." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Datensparmodus warten automatische EPG-Downloads."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En modo de datos reducidos, las descargas automáticas de la EPG esperan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En mode données réduites, les téléchargements automatiques de l’EPG attendent."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "省データモードでは、EPGの自動ダウンロードは待機します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In de lagedatamodus wachten automatische EPG-downloads."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在低数据模式下，EPG 的自动下载会等待。"
           }
         }
       }

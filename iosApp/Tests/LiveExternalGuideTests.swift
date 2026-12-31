@@ -129,6 +129,8 @@ final class LiveExternalGuideTests: XCTestCase {
         latin.append(0xE9)
         latin.append(Data("</display-name></channel></tv>".utf8))
         XCTAssertEqual(try scan(latin).channels, ["a|Café"])
+        // Its declaration can come a few bytes at a time, cut anywhere.
+        for size in [1, 7, 30, 41] { XCTAssertEqual(try scan(latin, pieces: size).channels, ["a|Café"], "\(size)") }
         XCTAssertFalse(try scan(Data((0..<5000).map { UInt8(truncatingIfNeeded: $0 &* 31) })).isGuide)
     }
 
@@ -226,7 +228,13 @@ final class LiveExternalGuideTests: XCTestCase {
         let matcher = LiveGuideMatcher(contents)
         let guide = try LiveGuideReader.read(XMLTVIncoming(file), into: result, matcher: matcher, old: old, now: now, languages: ["en"])
         let map = guide.map(matcher)
-        return (try LiveGuideReader.summary(of: guide, map, channelCount: matcher.channelCount, now: now), Kept(file: guide, map: map))
+        do {
+            return (try LiveGuideReader.summary(of: guide, map, channelCount: matcher.channelCount, now: now), Kept(file: guide, map: map))
+        } catch {
+            // As the library does with one that's read and then no use.
+            try? FileManager.default.removeItem(at: result)
+            throw error
+        }
     }
 
     /// The same whether it's unpacked or read where it lies.
@@ -277,7 +285,12 @@ final class LiveExternalGuideTests: XCTestCase {
         XCTAssertEqual(words(file, 2), ["0-60 A", "60-90 B"])
         XCTAssertEqual(summary.matched, 1, "The first has nothing from now on")
 
-        func problem(_ data: Data) -> LiveExternalGuideProblem? {
+        func files() -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []) }
+        func problem(_ data: Data, line: UInt = #line) -> LiveExternalGuideProblem? {
+            let before = files()
+            // One that's no use leaves nothing behind: neither what was made
+            // of it nor the guide itself.
+            defer { XCTAssertEqual(files(), before, line: line) }
             do { _ = try read(data, list) } catch { return error as? LiveExternalGuideProblem }
             return nil
         }
@@ -287,7 +300,37 @@ final class LiveExternalGuideTests: XCTestCase {
         XCTAssertEqual(problem(Data("<html><title>Sign in</title></html>".utf8)), .notAGuide)
         XCTAssertEqual(problem(Data()), .notAGuide)
         XCTAssertEqual(problem(Data([0x50, 0x4B, 3, 4, 0, 0])), .unsupported)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.contains("result") }, [])
+
+        // One programme with no end and nothing after it is never shown, so a
+        // channel with only that has nothing on.
+        let alone = Entry(channel: "one", start: 60, title: "Alone")
+        XCTAssertEqual(problem(Self.guide([], [alone])), .outOfDate)
+        let (other, both) = try read(Self.guide([], [alone, Entry(channel: "two", start: 0, end: 60, title: "On")]), list)
+        XCTAssertEqual(words(both, 1), [])
+        XCTAssertEqual(other, LiveExternalGuideSummary(matched: 1, channelCount: 2, until: now.addingTimeInterval(3600)))
+    }
+
+    /// What's kept on disk can be damaged, and its last words can then say
+    /// anything. That's no guide, and finding out mustn't crash.
+    func testADamagedFileIsNoGuide() throws {
+        let url = folder.appendingPathComponent("damaged")
+        // The mark of a guide's file, after places and counts no file holds.
+        let sets: [[UInt64]] = [
+            [0, 0, UInt64(Int.max / 2), 0, UInt64(Int.max), 0, 1 << 62, 0, UInt64(Int.max / 8), 0, 1 << 40, 0, 0],
+            [0, 0, UInt64.max, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [UInt64(Int.max), UInt64(Int.max), 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 64, 6, 0, 0, 0, 0],
+        ]
+        for words in sets {
+            var data = Data(count: 64)
+            for word in words + [0x3276_7464_6976_6976] { withUnsafeBytes(of: word.littleEndian) { data.append(contentsOf: $0) } }
+            try data.write(to: url)
+            XCTAssertNil(LiveGuideFile(url), "\(words)")
+        }
+        // The same with nothing in it is one, so it's the counts that were refused.
+        var empty = Data(count: 64)
+        for word in [UInt64](repeating: 0, count: 13) + [0x3276_7464_6976_6976] { withUnsafeBytes(of: word.littleEndian) { empty.append(contentsOf: $0) } }
+        try empty.write(to: url)
+        XCTAssertNotNil(LiveGuideFile(url))
     }
 
     /// A guide that stops part-way is used for what it has, with the last
@@ -403,7 +446,7 @@ final class LiveExternalGuideTests: XCTestCase {
         }
         XCTAssertEqual(XMLTVAddress.url("epg.example/a")?.scheme, "https")
         for address in ["", "ftp://epg.example/a", "file:///etc/hosts", "http://tv.example/get.php?username=a&password=b", "http://tv.example/player_api.php?action=get_vod_streams",
-                        "http://tv.example/movie/a/b/1.mp4", "http://tv.example/series/a/b/1.mp4"] {
+                        "http://tv.example/movie/a/b/1.mp4", "http://tv.example/series/a/b/1.mp4", "https://tv.example/lists/uk.m3u", "tv.example/list.M3U8?token=a"] {
             XCTAssertNil(XMLTVAddress.url(address), address)
         }
     }
@@ -694,8 +737,13 @@ final class StandInGuides: @unchecked Sendable {
     var etag: String?
     /// The next answer, when it isn't the usual one.
     var next: Answer?
-    /// Keeps whoever asks waiting until it's let go, or they give up.
-    var isHeld = false
+    private var held = false
+    /// Keeps whoever asks waiting until it's let go, or they give up. Set by
+    /// a test while whoever asked is looking at it from somewhere else.
+    var isHeld: Bool {
+        get { lock.withLock { held } }
+        set { lock.withLock { held = newValue } }
+    }
 
     init(_ folder: URL) { self.folder = folder }
 

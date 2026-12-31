@@ -157,7 +157,7 @@ struct LivePlaylistPage: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(name), its channels and its favourites will be removed from this \(HomeSettingsCopy.device).")
+            Text(verbatim: LiveSettingsCopy.removal(of: name))
         }
         .settingsLiveStage(.playlist(id: playlistID))
         .onAppear { store.open(playlistID) }

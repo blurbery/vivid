@@ -27,6 +27,8 @@ struct SettingsLiveSketch {
     struct Sidebar {
         var playlist: String?
         var categories: [String?]
+        /// The order they're in, as Live's own Sort names it.
+        var sort = LiveGroupSort.playlist
     }
 
     var rows: [Row]
@@ -73,18 +75,20 @@ struct SettingsLiveSketch {
             }
         case .playlist(let id):
             var names: [String] = [], categories: [String?] = Array(repeating: nil, count: 12), playlist: String?
+            var sort = LiveGroupSort.playlist
             if let id {
                 let store = LivePlaylistStore.shared
                 playlist = store.playlist(id)?.name
                 names = store.broadcasts(in: .playlist(id: id)).lazy.filter { !$0.isHeading }.prefix(rowCount).map(\.name)
                 let read = store.groups(in: id).prefix(14).map(\.name)
                 if !read.isEmpty { categories = read }
+                sort = store.sort(of: id)
             }
             lead = nil
             rows = (0..<rowCount).map { row in
                 Row(id: row, name: row < names.count ? names[row] : nil, title: nil, later: later(row, known: false))
             }
-            sidebar = Sidebar(playlist: playlist, categories: categories)
+            sidebar = Sidebar(playlist: playlist, categories: categories, sort: sort)
         }
     }
 }
@@ -536,7 +540,7 @@ struct SettingsLiveMiniature: View {
             HStack(spacing: sortType * 0.4) {
                 Image(systemName: "arrow.up.arrow.down").font(.system(size: sortType * 0.8, weight: .semibold))
                 Text("Sort").font(.system(size: sortType, weight: .semibold))
-                Text("Playlist Order").font(.system(size: sortType)).opacity(0.6)
+                Text(verbatim: sidebar.sort.title).font(.system(size: sortType)).opacity(0.6)
             }
             .lineLimit(1)
             .padding(.horizontal, sortHeight * 0.4)
