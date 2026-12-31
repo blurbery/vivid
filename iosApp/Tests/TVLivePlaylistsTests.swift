@@ -56,6 +56,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         let model = TVLiveModel(isRightToLeft: rightToLeft, store: standIn.store, catalogue: standIn.catalogue)
         model.canvas.frame = CGRect(origin: .zero, size: TVLiveModel.canvasFrame.size)
         model.onTopBar = { [unowned self] in self.topBar += 1 }
+        model.secondBackWait = nil
         addTeardownBlock { @MainActor in model.disappeared() }
         model.appeared()
         model.canvas.layoutIfNeeded()
@@ -407,28 +408,31 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(side.feed.canvas.focus, side.focus)
     }
 
-    /// Back, Back, Back gets out of a list of any length, and Down returns to
-    /// the channel that was left.
-    func testBackStraightAfterFullScreenGoesUpAndDownReturnsToTheChannel() async throws {
+    /// Two quick presses of Back get out of a list of any length, and Down
+    /// returns to the channel that was left.
+    func testTwoQuickBacksGoUpOnceAndDownReturnsToTheChannel() async throws {
         try await addPlaylist()
         let page = page()
+        page.secondBackWait = .milliseconds(120)
         let side = side(on: page)
         try choose(.playlist(id: playlist.id), in: side)
         side.move(Direction.down)
         let left = side.focus
         XCTAssertNotNil(left)
-        page.returnedFromFullScreen()
+        side.back()
+        XCTAssertEqual(topBar, 0, "One press waits for another")
         side.back()
         XCTAssertEqual(topBar, 1)
-        XCTAssertFalse(page.goesUpAfterReturn(), "Once for each return")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(topBar, 1, "The first press does nothing more")
         side.leftForTopBar()
         XCTAssertNil(side.focus)
         side.focusChanged(to: .playlists(.guide))
         XCTAssertEqual(side.focus, left)
-        // Anything else done on the guide first, and Back is itself again.
-        page.returnedFromFullScreen()
-        side.move(Direction.up)
-        XCTAssertFalse(page.goesUpAfterReturn())
+        // One press alone still does what it did: with nothing playing, up.
+        side.back()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(topBar, 2)
     }
 
     func testAPressPlaysAPlaylistsChannel() async throws {

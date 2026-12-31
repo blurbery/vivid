@@ -493,7 +493,8 @@ Rows of native buttons can do neither: the focus engine picks the nearest frame,
   Holding Select for 0.45 seconds opens the channel's menu instead, from the channel's stop or any of its later titles.
   The hold is a high-priority long press on the button, as on library cards, so it wins while the button is still down and its release never also opens.
 - Menu reopens full screen while something plays, and goes to the top menu when nothing does.
-  Straight after full screen it goes to the top menu too, until the viewer moves, presses or holds something, so pressing it a few times always leaves a long list (`TVLiveModel.goesUpAfterReturn`).
+  Two quick presses go to the top menu from any channel, whatever is playing, so a long list always has a way out.
+  One press waits 0.3 seconds for another before it acts, so the second is never left to the top menu, where it would leave Live or the app (`TVLiveModel.pressBack`).
   Play/Pause pauses and resumes what's playing.
 - An arrow press steps as its button goes down and repeats while it is held.
   `TVLiveArrowPresses` watches the arrows' press and release from the window with a recogniser that never recognises, so it takes nothing from the focused button; it steps at once, then after 0.45 seconds steps every 0.13 seconds until the arrow comes up.
@@ -522,7 +523,7 @@ With the guide back at now it drifts the last stretch to the line, and its title
 Coming back from full screen, the page claims focus for the guide again.
 
 With VoiceOver running the drawn guide gives way to `TVLiveAccessibleList`: one ordinary button for each channel, which says what's on and how long is left and carries the menu's rows as named actions, followed by the channel's next three titles and Add Channel.
-Back does what it does in the drawn guide: whatever is playing in the preview opens full screen again, a playlist's channel included, and with nothing playing, or straight after full screen, it goes to the top bar.
+Back does what it does in the drawn guide: whatever is playing in the preview opens full screen again, a playlist's channel included, and with nothing playing, or pressed twice, it goes to the top bar.
 A guide with two axes doesn't fit one adjustable element, which is why this path is a separate list.
 
 These were checked in the tvOS 27.2 simulator on 28 December 2026 with real remote button presses, sent by a UI test to the app running on a stand-in library with no player behind the preview.

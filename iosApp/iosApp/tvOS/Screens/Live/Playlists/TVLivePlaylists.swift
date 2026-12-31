@@ -290,7 +290,6 @@ final class TVLivePlaylists {
     /// Left from the guide's first column.
     func openSidebar() {
         guard zone == .own || zone == .guide, !isEditingOrder, page.zone == .guide else { return }
-        page.forgetReturn()
         unmounting?.cancel()
         sidebar.opened()
         sidebarRow = .section(section)
@@ -806,7 +805,6 @@ final class TVLivePlaylists {
         guard zone == .guide, hasFeed, let row = list.index(of: id, near: focus?.row) else { return }
         let next = Focus.channel(id, row: row)
         guard next != focus else { return }
-        page.forgetReturnOnceSettled()
         hasLeftForTopBar = false
         focus = next
         refreshSubject()
@@ -881,7 +879,6 @@ final class TVLivePlaylists {
 
     func move(_ direction: Navigation.Direction, repeats: Int = 0) {
         guard zone == .guide, hasFeed else { return }
-        page.forgetReturn()
         if isEditingOrder {
             switch direction {
             case .up: editOrder(.up)
@@ -918,7 +915,6 @@ final class TVLivePlaylists {
     /// it full screen.
     func select() {
         guard zone == .guide, hasFeed, !isEditingOrder else { return }
-        page.forgetReturn()
         guard let focus, let item = list.item(at: focus.row) else {
             // A playlist that couldn't be read is tried again, as a channel
             // of Vivid's own is.
@@ -945,18 +941,19 @@ final class TVLivePlaylists {
         feed.canvas.tunedChannelID = playingID
     }
 
-    /// Back reopens full screen while something plays, unless that's where
-    /// the viewer has just come from. Then, or with nothing playing, it goes
-    /// to the top bar.
+    /// Back reopens full screen while something plays. With nothing playing,
+    /// or pressed twice, it goes to the top bar.
     func back() {
         guard zone == .guide else { return }
         if isEditingOrder { return editOrder(.back) }
-        if page.goesUpAfterReturn() { return onTopBar() }
-        if reopenFullScreen() { return }
-        if own.programme != nil {
-            own.expand()
-        } else {
-            onTopBar()
+        page.pressBack { [weak self] in
+            guard let self, zone == .guide, !isEditingOrder else { return }
+            if reopenFullScreen() { return }
+            if own.programme != nil {
+                own.expand()
+            } else {
+                onTopBar()
+            }
         }
     }
 
@@ -997,7 +994,6 @@ final class TVLivePlaylists {
     /// Press and hold on a channel or one of its later titles.
     func hold() {
         guard zone == .guide, hasFeed, !isEditingOrder, let focus, let item = list.item(at: focus.row), item.kind != .heading else { return }
-        page.forgetReturn()
         let top = feed.canvas.rowFrame(focus.row).minY + TVLiveModel.canvasFrame.minY
         menu = Menu(item: item, rowTop: top)
         zone = .menu

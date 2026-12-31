@@ -69,10 +69,7 @@ struct TVLivePlaylistLayer: View {
         .onChange(of: own.channelID) { side.playbackChanged() }
         .onChange(of: broadcasts.isFullScreen) { _, isFullScreen in
             // Back from full screen: the guide has the remote again.
-            if !isFullScreen {
-                page.returnedFromFullScreen()
-                page.claimFocusForPlaylists()
-            }
+            if !isFullScreen { page.claimFocusForPlaylists() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { side.becameActive() }
