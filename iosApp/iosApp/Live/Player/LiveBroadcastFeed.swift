@@ -9,6 +9,9 @@ struct LiveBroadcastFeed {
     var allowance: @MainActor (LiveBroadcast) -> Int? = { _ in nil }
     /// What the channel has on at a moment, nil when that isn't known.
     var programme: @MainActor (LiveBroadcast, Date) -> LiveProgramme?
+    /// The channel as its playlist has it now, nil when it isn't there. An
+    /// event channel takes the event's name, and may have a new one.
+    var current: @MainActor (LiveBroadcast) -> LiveBroadcast? = { _ in nil }
     /// Whether there's a playlist at all. Without one the page has no live TV
     /// on it, not even out of sight.
     var hasPlaylists: @MainActor () -> Bool = { true }
@@ -20,6 +23,7 @@ struct LiveBroadcastFeed {
         streams: { await LivePlaylistStore.shared.streams(for: $0) },
         allowance: { LivePlaylistStore.shared.maxConnections(of: $0.playlistID) },
         programme: { LivePlaylistStore.shared.guide.programme($0.id, at: $1) },
+        current: { LivePlaylistStore.shared.broadcast($0.id) },
         hasPlaylists: { !LivePlaylistStore.shared.playlists.isEmpty },
         isListed: { LivePlaylistStore.shared.playlist($0.playlistID) != nil }
     )

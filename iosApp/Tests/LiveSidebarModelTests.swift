@@ -63,7 +63,7 @@ final class LiveSidebarModelTests: XCTestCase {
         XCTAssertTrue(model.isAvailable)
         // As the service has them: a heading, an odd prefix, two alike.
         XCTAssertEqual(model.rows.map(\.title),
-                       ["My Channels", "Favourites", "Sunrise", "### NEWS ###", "UK| Sport", "Docks", "UK| Sport", "Add Playlist"])
+                       [String(localized: "My Channels"), String(localized: "Favourites"), "Sunrise", "### NEWS ###", "UK| Sport", "Docks", "UK| Sport", String(localized: "Add Playlist")])
         XCTAssertEqual(model.rows.map(\.isCategory), [false, false, false, true, true, true, true, false])
         XCTAssertEqual(model.rows.map(\.hasGapAbove), [false, false, true, false, false, false, false, true])
         XCTAssertEqual(model.rows.filter(\.isEmpty).map(\.title), ["### NEWS ###"])
@@ -73,7 +73,7 @@ final class LiveSidebarModelTests: XCTestCase {
         model.stepSort()
         XCTAssertEqual(model.sort, .name)
         XCTAssertEqual(model.rows.map(\.title),
-                       ["My Channels", "Favourites", "Sunrise", "### NEWS ###", "Docks", "UK| Sport", "UK| Sport", "Add Playlist"])
+                       [String(localized: "My Channels"), String(localized: "Favourites"), "Sunrise", "### NEWS ###", "Docks", "UK| Sport", "UK| Sport", String(localized: "Add Playlist")])
         model.stepSort()
         XCTAssertEqual(model.rows.map(\.title)[4], "UK| Sport")
         XCTAssertEqual(store.sort(of: playlist.id), .playlist)

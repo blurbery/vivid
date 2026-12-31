@@ -172,10 +172,11 @@ final class LiveBroadcastFormatTests: XCTestCase {
     }
 
     func testTheRateIsAWholeNumber() {
-        XCTAssertEqual(LiveBroadcastFormat.rate(reading(25, 50, doubled: true)), "50 FPS")
-        XCTAssertEqual(LiveBroadcastFormat.rate(reading(29.97, 29.97)), "30 FPS")
-        XCTAssertEqual(LiveBroadcastFormat.rate(reading(nil, 59.94)), "60 FPS")
-        XCTAssertEqual(LiveBroadcastFormat.rate(reading(nil, 15.01)), "15 FPS", "it's still what's being shown")
+        func frames(_ number: String) -> String { String(localized: "\(number) fps").uppercased() }
+        XCTAssertEqual(LiveBroadcastFormat.rate(reading(25, 50, doubled: true)), frames("50"))
+        XCTAssertEqual(LiveBroadcastFormat.rate(reading(29.97, 29.97)), frames("30"))
+        XCTAssertEqual(LiveBroadcastFormat.rate(reading(nil, 59.94)), frames("60"))
+        XCTAssertEqual(LiveBroadcastFormat.rate(reading(nil, 15.01)), frames("15"), "it's still what's being shown")
         XCTAssertNil(LiveBroadcastFormat.rate(reading(25, nil)))
         XCTAssertNil(LiveBroadcastFormat.rate(reading(25, 90_000)))
     }
