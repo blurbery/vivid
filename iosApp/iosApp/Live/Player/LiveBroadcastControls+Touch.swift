@@ -10,6 +10,12 @@ struct LiveBroadcastTouchControls: View {
     /// The iPhone Duo half folded: the picture is above the crease, and these
     /// stay below it.
     let tabletop: DuoTabletop?
+    /// What the top and bottom rows leave for the iPhone Duo's camera. Nothing
+    /// on any other device.
+    let camera: PlayerCameraInsets
+    /// The iPhone Duo upright, where the channel's name has a row of its own
+    /// under the buttons, as a film's title does.
+    let isTall: Bool
     let onBack: () -> Void
 
     @State private var state = LiveBroadcastControlsState()
@@ -55,6 +61,19 @@ struct LiveBroadcastTouchControls: View {
             .receive(on: DispatchQueue.main)) { _ in brightness.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: DispatchQueue.main)) { _ in volume.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in volume.refresh() }
+        // iOS can take a moment to say that the volume can be changed. A film
+        // hears it as its sound starts, but a channel is already playing by
+        // the time it fills the screen, so it's asked until it says so.
+        .task(id: isShown) {
+            guard isShown else { return }
+            for wait in [0.1, 0.2, 0.4, 0.8, 1.6, 3] {
+                volume.refresh()
+                if volume.canAdjust { return }
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            }
+            volume.refresh()
+        }
         .onChange(of: panel) { _, panel in
             state.isHeld = panel != nil
             state.show(staying: player.isPaused)
@@ -85,8 +104,12 @@ struct LiveBroadcastTouchControls: View {
             }
             VStack(spacing: 0) {
                 top
+                    .padding(.leading, camera.topLeading)
+                    .padding(.trailing, camera.topTrailing)
                 Spacer(minLength: 0)
                 bottom
+                    .padding(.leading, camera.bottomLeading)
+                    .padding(.trailing, camera.bottomTrailing)
             }
             .padding(.top)
             .padding(.bottom, 2)
@@ -96,11 +119,18 @@ struct LiveBroadcastTouchControls: View {
     }
 
     private var top: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            buttons
+            if isTall { caption }
+        }
+    }
+
+    private var buttons: some View {
         HStack(spacing: 12) {
             button("xmark", size: 14, weight: .semibold, action: onBack)
                 .accessibilityLabel("Close Player")
                 .accessibilityIdentifier("player.close")
-            caption
+            if !isTall { caption }
             Spacer(minLength: 0)
             if pictureInPicture.isSupported {
                 button(pictureInPicture.isActive ? "pip.exit" : "pip.enter", size: 20, weight: .medium) { pictureInPicture.toggle() }

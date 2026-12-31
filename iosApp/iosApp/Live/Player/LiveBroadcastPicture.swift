@@ -132,10 +132,16 @@ struct LiveBroadcastPicture: View {
             .safeAreaPadding(insets)
             .environment(\.layoutDirection, direction)
         #else
-        LiveBroadcastTouchControls(player: player, brightness: brightness, tabletop: tabletop,
-                                   onBack: { playback.returnToPreview() })
+        // On the iPhone Duo they run under the side strip as the picture does,
+        // as they do over a film, and only the rows beside the camera keep
+        // clear of it.
+        let camera = PlayerCameraInsets(safeArea: insets, isLandscape: screen.width > screen.height,
+                                        isRightToLeft: direction == .rightToLeft, runsUnderStrip: PhoneDuo.isDuo)
+        let safe = PhoneDuo.isDuo ? EdgeInsets(top: insets.top, leading: 0, bottom: insets.bottom, trailing: 0) : insets
+        return LiveBroadcastTouchControls(player: player, brightness: brightness, tabletop: tabletop, camera: camera,
+                                   isTall: PhoneDuo.isDuo && screen.width < screen.height, onBack: { playback.returnToPreview() })
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .safeAreaPadding(insets)
+            .safeAreaPadding(safe)
             .environment(\.layoutDirection, direction)
         #endif
     }
