@@ -353,6 +353,30 @@ final class LivePlaylistReadingTests: XCTestCase {
         for list in ["[]", "{}", #"[{"category_id":"1","category_name":"A"}]"#] {
             XCTAssertNoThrow(try XtreamReply.list(XtreamGroup.self, Data(list.utf8), orNothing: false), list)
         }
+
+        // An error sent as the list's only entry is no list of categories
+        // either, and one that had them keeps them.
+        let wrapped = XtreamClient(send: { request in
+            let isCategories = request.url?.query?.contains("get_live_categories") == true
+            return (Data((isCategories ? #"[{"error":"Try again later"}]"# : #"[{"stream_id":1,"name":"One","category_id":"2"}]"#).utf8), 200)
+        }, wait: { _ in })
+        for takesOne in [false, true] {
+            do {
+                let lists = try await wrapped.lists(Self.login, takesOne: takesOne, needsGroups: true)
+                XCTFail("It was taken for a playlist with \(lists.groups.count) categories")
+            } catch { XCTAssertEqual(error as? XtreamClient.Failure, .refused) }
+            let bare = try await wrapped.lists(Self.login, takesOne: takesOne, needsGroups: false)
+            XCTAssertEqual(bare.groups.count, 0)
+            XCTAssertEqual(bare.channels.map(\.name), ["One"])
+        }
+        for error in [#"[{"error":"x"}]"#, #"[{"message":"busy"}, 7]"#, #"{"0":{"error":"x"}}"#] {
+            XCTAssertThrowsError(try XtreamReply.list(XtreamGroup.self, Data(error.utf8), orNothing: false), error) { XCTAssertEqual($0 as? XtreamClient.Failure, .refused) }
+            XCTAssertEqual(try XtreamReply.list(XtreamGroup.self, Data(error.utf8)), [], error)
+        }
+        // A few bad entries among good ones cost only themselves.
+        let mixed = #"[{"error":"x"}, null, {"category_id":"1","category_name":"A"}, 7, {"category_id":"2","category_name":"B"}, {"category_name":"No ID"}]"#
+        XCTAssertEqual(try XtreamReply.list(XtreamGroup.self, Data(mixed.utf8), orNothing: false).map(\.name), ["A", "B"])
+        XCTAssertEqual(try XtreamReply.list(XtreamGroup.self, Data("[null]".utf8), orNothing: false), [])
     }
 
     func testGuideReplies() throws {
@@ -403,6 +427,11 @@ final class LivePlaylistReadingTests: XCTestCase {
         let signedIn = #"{"user_info":{"auth":1},"epg_listings":{"0":{"title":"News at Six","start_timestamp":2000,"stop_timestamp":3000}}}"#
         XCTAssertEqual(try XtreamReply.guide(Data(signedIn.utf8)).map(\.title), ["News at Six"])
         XCTAssertEqual(try XtreamReply.guide(Data(#"{"epg_listings":{}}"#.utf8)), [])
+        // A word there says nothing about the guide. Only nothing does.
+        for word in [#"{"epg_listings":"busy"}"#, #"{"epg_listings":"Too many requests"}"#, #"{"epg_listings":503}"#, #"{"epg_listings":true}"#] {
+            XCTAssertThrowsError(try XtreamReply.guide(Data(word.utf8)), word) { XCTAssertEqual($0 as? XtreamClient.Failure, .notXtream) }
+        }
+        for nothing in [#"{"epg_listings":""}"#, #"{"epg_listings":" "}"#] { XCTAssertEqual(try XtreamReply.guide(Data(nothing.utf8)), [], nothing) }
 
         // A short word is base64 to look at. Beside a description in plain
         // words it's a title, and so is a description beside such a title.
