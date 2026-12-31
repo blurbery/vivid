@@ -827,7 +827,7 @@ enum FrozenSettings {
               touch: ["PhoneInterfaceEditors.swift::setPrimaryMenuItems("], appleTV: ["TVInterfaceEditors.swift::setPrimaryMenuItems("], home: .settings),
         .init("N6", "Live tab", .both, scope: "C", default: "hidden",
               keys: [("vivid.mobile.showLiveTab", "App/MainTabShell.swift")],
-              touch: [#"PhoneInterfaceEditors.swift::MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab")"#], appleTV: [#"TVInterfaceEditors.swift::MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab")"#], home: .settings),
+              touch: [#"PhoneLiveSettingsPages.swift::MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab")"#], appleTV: [#"TVLiveSettingsPane.swift::MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab")"#], home: .settings),
         .init("N5", "Use synced settings, clear the device override", .touch, scope: "C", default: "no override",
               keys: [],
               touch: ["preferences.useFamilySettings()"], appleTV: [], home: .settings),

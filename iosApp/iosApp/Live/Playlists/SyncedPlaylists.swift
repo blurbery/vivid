@@ -1,0 +1,406 @@
+import CryptoKit
+import Foundation
+
+/// One server and profile's playlists and favourites as the person's devices
+/// share them. Everything carries the time it was last changed, so two copies
+/// merge part by part: the later change to each wins, playlists added on two
+/// devices are both kept, and a removal is remembered.
+///
+/// It holds logins. It only ever goes into the encrypted part of an iCloud
+/// record, and each device keeps the passwords in it in its own Keychain.
+struct SyncedPlaylists: Equatable, Sendable {
+    /// Something chosen, and when. Nil once it's taken away.
+    struct Dated<Value: Codable & Equatable & Sendable>: Equatable, Sendable {
+        var value: Value?
+        /// In milliseconds since 1970.
+        var at: Int64
+    }
+
+    struct Login: Codable, Equatable, Sendable {
+        var server: String
+        var username: String
+        var password: String
+
+        /// The same account, whatever its password.
+        fileprivate var account: String { server + "\u{0}" + username }
+    }
+
+    struct Playlist: Equatable, Sendable {
+        /// Nil once it's removed.
+        var login: Dated<Login>?
+        var name: Dated<String>?
+        var sort: Dated<String>?
+        /// Hours between refreshes.
+        var interval: Dated<Int>?
+        /// The external guide's address.
+        var guide: Dated<String>?
+        /// When it was last removed. It stays if the playlist is added again,
+        /// so a device that was away can't bring back what went with it.
+        var removedAt: Int64?
+
+        var isHere: Bool { login?.value != nil }
+    }
+
+    /// Which one it is, and when it was last removed by itself, so an old copy
+    /// of it can't bring back what went before they were joined.
+    struct Joined: Codable, Equatable, Sendable {
+        var into: String
+        var removedAt: Int64?
+
+        fileprivate static func merged(_ lhs: Self, _ rhs: Self) -> Self {
+            Self(into: min(lhs.into, rhs.into), removedAt: [lhs.removedAt, rhs.removedAt].compactMap { $0 }.max())
+        }
+    }
+
+    struct Favourite: Codable, Equatable, Sendable {
+        /// A playlist channel's name, to show until its list is read.
+        var name: String?
+        /// In milliseconds since 1970, or nil when that isn't known.
+        var addedAt: Int64?
+    }
+
+    /// The time given to what a device had from before changes were dated. Any
+    /// dated change beats it.
+    static let undated: Int64 = 1
+    /// 1 January 2200. A later time is damage, and could never be beaten.
+    static let latest: Int64 = 7_258_118_400_000
+    /// How long a removal is remembered.
+    static let removalLifetime: Int64 = 365 * 24 * 3600 * 1000
+
+    var playlists: [String: Playlist] = [:]
+    /// By channel ID, with the playlist's shared ID in it.
+    var favourites: [String: Dated<Favourite>] = [:]
+    /// The viewer's own order. A favourite added elsewhere while it was being
+    /// changed follows the rest.
+    var order: Dated<[String]>?
+    var favouriteSort: Dated<String>?
+    /// Playlists that turned out to be another one.
+    var joined: [String: Joined] = [:]
+    /// When the profile was last removed.
+    var resetAt: Int64?
+    /// The saved profiles these belong to, by identity.
+    var owners: Set<String> = []
+
+    /// The same on every device that adds the same account, so adding it on
+    /// two gives one playlist.
+    static func sharedID(server: URL, username: String) -> String {
+        SHA256.hash(data: Data((server.absoluteString + "\u{0}" + username).utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func milliseconds(_ date: Date) -> Int64 { max(undated + 1, Int64((date.timeIntervalSince1970 * 1000).rounded(.down))) }
+
+    /// Nothing in it that another device needs.
+    var isEmpty: Bool {
+        playlists.isEmpty && favourites.isEmpty && order == nil && favouriteSort == nil && resetAt == nil
+    }
+
+    /// The favourites in the viewer's order.
+    var orderedFavourites: [(id: String, favourite: Favourite, at: Int64)] {
+        var seen = Set<String>()
+        let placed = (order?.value ?? []).filter { favourites[$0]?.value != nil && seen.insert($0).inserted }
+        let others = favourites.filter { $0.value.value != nil && !seen.contains($0.key) }
+            .sorted { ($0.value.at, $0.key) < ($1.value.at, $1.key) }.map(\.key)
+        return (placed + others).compactMap { id in
+            favourites[id].flatMap { entry in entry.value.map { (id, $0, entry.at) } }
+        }
+    }
+
+    // MARK: Merging
+
+    /// Both copies' changes. The same two merge the same way in either order,
+    /// and again and again.
+    static func merged(_ lhs: Self, _ rhs: Self, now: Date) -> Self {
+        var result = lhs
+        for (id, playlist) in rhs.playlists { result.playlists[id] = result.playlists[id].map { merged($0, playlist) } ?? playlist }
+        for (id, favourite) in rhs.favourites { result.favourites[id] = later(result.favourites[id], favourite) }
+        result.favouriteSort = later(lhs.favouriteSort, rhs.favouriteSort)
+        result.joined.merge(rhs.joined, uniquingKeysWith: Joined.merged)
+        result.resetAt = [lhs.resetAt, rhs.resetAt].compactMap { $0 }.max()
+        result.owners.formUnion(rhs.owners)
+        result = result.settled(now: now)
+        // Compared once both name the same playlists the same.
+        result.order = later(result.moved(lhs.order), result.moved(rhs.order))
+        if let at = result.order?.at, at <= result.resetAt ?? 0 { result.order = nil }
+        return result
+    }
+
+    static func merged(_ lhs: Playlist, _ rhs: Playlist) -> Playlist {
+        Playlist(login: later(lhs.login, rhs.login), name: later(lhs.name, rhs.name), sort: later(lhs.sort, rhs.sort),
+                 interval: later(lhs.interval, rhs.interval), guide: later(lhs.guide, rhs.guide),
+                 removedAt: [lhs.removedAt, rhs.removedAt].compactMap { $0 }.max())
+    }
+
+    /// The later change. Something taken away wins a tie, and between two that
+    /// were changed at the same moment either will do, as long as every device
+    /// takes the same one.
+    private static func later<Value>(_ lhs: Dated<Value>?, _ rhs: Dated<Value>?) -> Dated<Value>? {
+        guard let lhs, let rhs else { return lhs ?? rhs }
+        if lhs.at != rhs.at { return lhs.at > rhs.at ? lhs : rhs }
+        guard let left = lhs.value, let right = rhs.value else { return lhs.value == nil ? lhs : rhs }
+        return text(left) >= text(right) ? lhs : rhs
+    }
+
+    private static func text(_ value: some Encodable) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode([value])).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+
+    /// With duplicates joined, and without what removals took.
+    private func settled(now: Date) -> Self {
+        var result = self
+        result.followJoined()
+        result.drop(now: now)
+        // Two with one account: added on two devices, or signed in to the
+        // same one since.
+        let accounts = Dictionary(grouping: result.playlists.filter { $0.value.isHere }.keys) { result.playlists[$0]?.login?.value?.account ?? "" }
+        for ids in accounts.values where ids.count > 1 {
+            guard let kept = ids.min() else { continue }
+            for id in ids where id != kept { result.joined[id] = Joined(into: kept, removedAt: result.playlists[id]?.removedAt) }
+        }
+        result.followJoined()
+        result.drop(now: now)
+        return result
+    }
+
+    /// Where something kept under a joined playlist's ID belongs.
+    func home(of id: String) -> String {
+        var id = id, steps = 0
+        while let next = joined[id]?.into, next != id, steps < 32 {
+            id = next
+            steps += 1
+        }
+        return id
+    }
+
+    func home(ofFavourite id: String) -> String {
+        guard let (playlist, stream) = LiveBroadcast.parts(of: id) else { return id }
+        return LiveBroadcast.prefix + home(of: playlist) + "." + String(stream)
+    }
+
+    private mutating func followJoined() {
+        guard !joined.isEmpty else { return }
+        for id in playlists.keys.sorted() where home(of: id) != id {
+            guard var other = playlists.removeValue(forKey: id) else { continue }
+            let known = joined[id]?.removedAt ?? 0, removed = max(known, other.removedAt ?? 0)
+            Self.drop(&other, upTo: removed)
+            joined[id]?.removedAt = removed == 0 ? nil : removed
+            // Removed since by a device that didn't know they were one, it's
+            // gone. Any earlier removal was only ever about itself.
+            other.removedAt = !other.isHere && removed > known ? removed : nil
+            let home = home(of: id)
+            playlists[home] = Self.merged(playlists[home] ?? Playlist(), other)
+        }
+        for id in favourites.keys.sorted() where home(ofFavourite: id) != id {
+            guard let other = favourites.removeValue(forKey: id) else { continue }
+            let removed = LiveBroadcast.parts(of: id).flatMap { joined[$0.playlistID]?.removedAt } ?? 0
+            guard other.at > removed else { continue }
+            let home = home(ofFavourite: id)
+            favourites[home] = Self.later(favourites[home], other)
+        }
+    }
+
+    private func moved(_ order: Dated<[String]>?) -> Dated<[String]>? {
+        guard let order, let ids = order.value, !joined.isEmpty else { return order }
+        var seen = Set<String>()
+        return Dated(value: ids.map { home(ofFavourite: $0) }.filter { seen.insert($0).inserted }, at: order.at)
+    }
+
+    private static func drop(_ playlist: inout Playlist, upTo time: Int64) {
+        if let at = playlist.login?.at, at <= time { playlist.login = nil }
+        if let at = playlist.name?.at, at <= time { playlist.name = nil }
+        if let at = playlist.sort?.at, at <= time { playlist.sort = nil }
+        if let at = playlist.interval?.at, at <= time { playlist.interval = nil }
+        if let at = playlist.guide?.at, at <= time { playlist.guide = nil }
+    }
+
+    private mutating func drop(now: Date) {
+        let oldest = Self.milliseconds(now) - Self.removalLifetime, reset = resetAt ?? 0
+        for (id, playlist) in playlists {
+            var playlist = playlist
+            Self.drop(&playlist, upTo: max(reset, playlist.removedAt ?? 0))
+            if let removedAt = playlist.removedAt, removedAt <= max(reset, playlist.isHere ? 0 : oldest) { playlist.removedAt = nil }
+            // A removed one is only when it went.
+            if !playlist.isHere, playlist.removedAt != nil { playlist = Playlist(removedAt: playlist.removedAt) }
+            playlists[id] = playlist == Playlist() ? nil : playlist
+        }
+        favourites = favourites.filter { id, favourite in
+            let playlist = LiveBroadcast.parts(of: id).flatMap { playlists[$0.playlistID] }, removed = playlist?.removedAt ?? 0
+            // One marked by a device that hadn't heard goes with its playlist.
+            if removed > 0, playlist?.isHere == false { return false }
+            return favourite.at > max(reset, removed) && (favourite.value != nil || favourite.at > oldest)
+        }
+        if let at = favouriteSort?.at, at <= reset { favouriteSort = nil }
+        for (id, other) in joined where other.removedAt ?? .max <= reset { joined[id]?.removedAt = nil }
+    }
+}
+
+/// Printed or logged by mistake, it says nothing.
+extension SyncedPlaylists: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "SyncedPlaylists" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: []) }
+}
+
+extension SyncedPlaylists.Login: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "Login" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: []) }
+}
+
+extension SyncedPlaylists.Playlist: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "Playlist" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: []) }
+}
+
+// MARK: Encoding
+
+/// Written as `[time, value]`, or `[time]` once it's taken away.
+extension SyncedPlaylists.Dated: Codable {
+    init(from decoder: Decoder) throws {
+        var values = try decoder.unkeyedContainer()
+        at = try values.decode(Int64.self)
+        value = values.isAtEnd ? nil : try values.decode(Value.self)
+        guard (1...SyncedPlaylists.latest).contains(at) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a time"))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.unkeyedContainer()
+        try values.encode(at)
+        if let value { try values.encode(value) }
+    }
+}
+
+extension SyncedPlaylists.Playlist: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case login = "a", name = "n", sort = "s", interval = "i", guide = "g", removedAt = "r"
+    }
+}
+
+extension SyncedPlaylists: Codable {
+    private static let format = 1
+
+    private enum CodingKeys: String, CodingKey {
+        case format = "v", playlists = "p", favourites = "f", order = "o", favouriteSort = "s", joined = "j", resetAt = "r", owners = "w"
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        guard try values.decode(Int.self, forKey: .format) == Self.format else {
+            throw DecodingError.dataCorruptedError(forKey: .format, in: values, debugDescription: "Another version's playlists")
+        }
+        playlists = try values.decodeIfPresent([String: Playlist].self, forKey: .playlists) ?? [:]
+        favourites = try values.decodeIfPresent([String: Dated<Favourite>].self, forKey: .favourites) ?? [:]
+        order = try values.decodeIfPresent(Dated<[String]>.self, forKey: .order)
+        favouriteSort = try values.decodeIfPresent(Dated<String>.self, forKey: .favouriteSort)
+        joined = try values.decodeIfPresent([String: Joined].self, forKey: .joined) ?? [:]
+        resetAt = try values.decodeIfPresent(Int64.self, forKey: .resetAt)
+        owners = Set(try values.decodeIfPresent([String].self, forKey: .owners) ?? [])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(Self.format, forKey: .format)
+        if !playlists.isEmpty { try values.encode(playlists, forKey: .playlists) }
+        if !favourites.isEmpty { try values.encode(favourites, forKey: .favourites) }
+        try values.encodeIfPresent(order, forKey: .order)
+        try values.encodeIfPresent(favouriteSort, forKey: .favouriteSort)
+        if !joined.isEmpty { try values.encode(joined, forKey: .joined) }
+        try values.encodeIfPresent(resetAt, forKey: .resetAt)
+        if !owners.isEmpty { try values.encode(owners.sorted(), forKey: .owners) }
+    }
+}
+
+/// Every profile's playlists, as the record in iCloud holds them. What a later
+/// version wrote is kept as it came.
+struct LivePlaylistsRecord: Codable, Equatable, Sendable {
+    enum Entry: Equatable, Sendable {
+        case playlists(SyncedPlaylists)
+        case unknown(SettingJSONValue)
+    }
+
+    /// Apart from the saved profiles' records and the playback choices'.
+    static let recordName = "live-playlists-v1"
+    /// iCloud refuses a record over 1 MB. That's thousands of favourites.
+    static let sizeLimit = 700 * 1024
+    private static let format = 1
+
+    var entries: [String: Entry] = [:]
+    /// Saved profiles that were removed, by identity, and when.
+    var removals: [String: Int64] = [:]
+
+    static func name(server: String, profile: String) -> String { VividCloudAccountIdentity.key(serverID: server, userID: profile) }
+
+    /// Nil when there are none, or when only a later version can read them.
+    func playlists(_ name: String) -> SyncedPlaylists? {
+        if case .playlists(let playlists)? = entries[name] { playlists } else { nil }
+    }
+
+    /// False for an entry this version has to leave alone.
+    func isReadable(_ name: String) -> Bool {
+        if case .unknown? = entries[name] { false } else { true }
+    }
+
+    /// Clears what removed profiles left, once every saved profile that shares
+    /// it has gone. `current` are the ones on this device now, whose earlier
+    /// removal is over.
+    mutating func apply(_ deletions: [String: Date], current: Set<String>, now: Date) {
+        for (identity, date) in deletions { removals[identity] = max(removals[identity] ?? 0, SyncedPlaylists.milliseconds(date)) }
+        let oldest = SyncedPlaylists.milliseconds(now) - SyncedPlaylists.removalLifetime
+        // One that shares playlists still here is needed until the last of the
+        // profiles sharing them goes, however long that is, or their logins
+        // would stay in iCloud for good.
+        let needed = entries.values.reduce(into: Set<String>()) { needed, entry in
+            if case .playlists(let playlists) = entry, !playlists.playlists.isEmpty || !playlists.favourites.isEmpty { needed.formUnion(playlists.owners) }
+        }
+        removals = removals.filter { ($0.value > oldest || needed.contains($0.key)) && (deletions[$0.key] != nil || !current.contains($0.key)) }
+        for (name, entry) in entries {
+            guard case .playlists(let playlists) = entry, !playlists.owners.isEmpty else { continue }
+            let dates = playlists.owners.compactMap { removals[$0] }
+            guard dates.count == playlists.owners.count, let last = dates.max() else { continue }
+            entries[name] = .playlists(.merged(playlists, SyncedPlaylists(resetAt: last), now: now))
+        }
+    }
+
+    // MARK: Encoding
+
+    private enum CodingKeys: String, CodingKey { case format = "v", entries = "p", removals = "d" }
+
+    init(entries: [String: Entry] = [:]) { self.entries = entries }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        guard try values.decode(Int.self, forKey: .format) == Self.format else {
+            throw DecodingError.dataCorruptedError(forKey: .format, in: values, debugDescription: "Another version's record")
+        }
+        entries = try values.decode([String: Entry].self, forKey: .entries)
+        removals = try values.decodeIfPresent([String: Int64].self, forKey: .removals) ?? [:]
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(Self.format, forKey: .format)
+        try values.encode(entries, forKey: .entries)
+        if !removals.isEmpty { try values.encode(removals, forKey: .removals) }
+    }
+}
+
+extension LivePlaylistsRecord.Entry: Codable {
+    init(from decoder: Decoder) throws {
+        if let playlists = try? SyncedPlaylists(from: decoder) {
+            self = .playlists(playlists)
+        } else {
+            self = .unknown(try SettingJSONValue(from: decoder))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        switch self {
+        case .playlists(let playlists): try playlists.encode(to: encoder)
+        case .unknown(let value): try value.encode(to: encoder)
+        }
+    }
+}

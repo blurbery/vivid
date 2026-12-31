@@ -425,7 +425,7 @@ Library replaces the earlier Movies, Series and For You tabs.
 It is always shown and can't be hidden, because it is the only way to the libraries and the personal lists.
 Calendar has its own show/hide eye in Settings > General > Customise Tab Bar, outside the reorderable destinations, and when shown always sits just after Library, or after Live when that's on too.
 It shares the profile setting with the iPhone and iPad Calendar tab.
-Live has its own eye in the same place, is off until it's turned on, shares its setting with iPhone and iPad in the same way, and sits between Library and Calendar.
+Live is turned on and off in Settings > Live instead, is off until then, shares its setting with iPhone and iPad in the same way, and sits between Library and Calendar.
 Its symbol is Apple's broadcast one, a dot with waves on both sides (`dot.radiowaves.left.and.right`), the same as on iPhone and iPad.
 While Live is on, collection, series, studio and cast cards offer Add to Live when pressed and held; see [Add to Live](app-design.md#add-to-live).
 Dividers separate Search and Profile.
@@ -615,7 +615,7 @@ This does not modify any media-server backend.
 
 ## Live
 
-Live is an optional tab, off until it is switched on in Settings > General > Customise Tab Bar, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
+Live is an optional tab, off until it is switched on in Settings > Live, that turns a collection, a whole series, a studio or network, or a person into a channel whose titles play back to back by the clock.
 This section covers its Apple TV page; the channels and their timetables are described in [Live channels](server-connections.md#live-channels), and the player in [Live's player](cores/vivid.md#lives-player).
 
 The page reads left to right, as time does.
@@ -630,19 +630,22 @@ There is no artwork behind them: the page is plain black.
 The guide fills the lower half.
 
 The guide is divided by the now line.
-Left of it, pinned, each channel has its name, what's on now at full size and the time left with a ring.
+Left of it, pinned, each channel has a tile, then its name over what's on now, the same row a playlist's channel has.
+The tile shows the logo of the title that's on, the series' own for an episode, made ready for the tile's grey as a playlist's logos are; a title with no logo has its backdrop fill the tile, and one with neither has Live's plain symbol.
+A tile changes with its row's hand-over, because the next title's is read ahead at the tile's own size, away from the main thread.
+How long is left is said in the words above the guide, not in the rows.
 Right of it is the rest of the evening to scale, 5.5 points a minute: each later title set on its channel's line at its start time, with its time above its name, and the bright part of the line is the wait until the next title starts.
-On a channel the focus box goes around what's on and its time left only, and the channel's name stands outside it as the row's heading, so the box always means what a press will play.
-Everything in a row shares one centre line, so the box is the same height on a channel as on a later title.
+On a channel the focus box takes in the tile, the name and what's on, and it is as tall as the box on a later title, which hasn't changed.
 An episode too short for its name goes by its number on its own series' channel, such as S1:E2, and any title too short for its time is only a line until the focus box is on it, which grows to hold its words.
 A title whose start has scrolled under the line keeps its words beside the line until its end carries them out.
 The clock stands over what's on now, and the hours run along the top; the first hour of another day carries the day's name.
-Times and time left use the viewer's own locale and clock.
-The channel that's playing has a bright name and a play mark.
-Add Channel is the last row while there is room for another channel, up to ten.
+Times use the viewer's own locale and clock.
+The channel that's playing has a lighter shape behind its row, the focus box's own shape, and still bars after its name.
+Add Channel is the last row while there is room for another channel, up to ten: a plus on a fainter tile, with how many channels there are of the ten at its end.
+The now line, the clock and the hours stand exactly where a playlist's do, so going between My Channels and a playlist moves none of them.
 
 The guide behaves like a broadcast guide.
-The now line, the ring, the time left and the clock follow the real clock.
+The now line and the clock follow the real clock.
 When a title ends its row moves on by itself: the next title crosses the line and the new wait grows out of it.
 The rows are read again once a minute, always from now to 28 hours ahead, so later titles keep arriving at the far end for as long as the page is open.
 A row whose timetable is the one it had, moved on by the clock, keeps everything already drawn.
@@ -678,6 +681,45 @@ A step is one glide handed to the render server whole.
 Once a second the guide compares a few numbers; its words change once a minute, the now line's place every few seconds, and a row is touched when its title ends.
 Nothing is created, observed or kept in memory until the tab is opened.
 
+### Playlists on Live
+
+A viewer who adds an Xtream playlist in Settings > Live gets its live channels in the Live tab as well; its films and series are never asked for.
+What Vivid asks the service for, and where it's kept, is in [Live TV playlists](server-connections.md#live-tv-playlists).
+With no playlist the page is exactly as described above: no sidebar, no grabber and nothing added to the page's views.
+
+- A slim grabber stands at the page's leading edge, centred on the guide's rows, and brightens while the box is on a channel.
+  Left from a channel, or from Add Channel, opens the sidebar out of it: a Liquid Glass panel over the page, which stays where it is and isn't dimmed.
+  With Reduce Motion the panel fades in at its full size.
+- The sidebar lists Sort, My Channels (Vivid's own channels, as above), Favourites, each playlist with its categories exactly as it names them and in its order, and Add Playlist.
+  Sort changes the categories between Playlist Order and A to Z in place.
+  At the other end of Sort's row a round refresh button reads every playlist and its guide again, the playlist that's showing first.
+  Its symbol turns while that runs, or dims with Reduce Motion, the panel stays open and nothing on screen moves, and the note Add to Live shows says Refreshing Playlist and EPG, then Playlist and EPG Updated or why it didn't work.
+  Choosing a section shows it and closes the panel; Back and Right close it and leave the guide as it was.
+  Live opens on My Channels at every launch.
+  While the app stays open, coming back from another tab shows the section that was chosen, with the box on the channel it was on.
+- A playlist, a category or Favourites has a guide of its own in the same place (`LivePlaylistGuideCanvas`), with the rows My Channels has: the channel's logo on a tile, then its name over what's on, and one box around all three.
+  The top half shows the channel's logo in the poster's place, its name as the playlist has it, what's on in words, its times and what it's about; a channel with no guide says so.
+- A channel with no guide whose name carries an event, such as "Kayo AU 12: Cricket Strikers v Stars @ Dec 31 6:00PM AEST", shows the event (`LiveChannelEvent`).
+  Its row says the short channel name ("Kayo AU 12") over No Guide, and the event's name runs across the right from the now line in a later title's type, with its time over it exactly as the playlist wrote it; nothing is placed at a time, and the dim line carries on after it.
+  The name is cut with an ellipsis where the guide ends and stays put while the evening scrolls; an event is dimmed four hours after the start its name gives, with twelve more hours allowed when the name's time zone isn't clear, and a channel whose name says there's no event says No Event with nothing on the right.
+  It isn't a stop for the remote, and the top half shows the short name, the event as the title and its time; VoiceOver says the same three.
+  The same is drawn on iPad and the open iPhone Duo.
+  One of Vivid's own channels among the favourites keeps its poster and its title's logo.
+- The first press plays a playlist's channel in the preview and the second opens it full screen, in the live player (see [Vivid core](cores/vivid.md)).
+  Back returns to the preview, and from My Channels reopens full screen while a playlist's channel plays.
+- Holding Select on a playlist's channel offers Add to Favourites or Remove from Favourites, with the short note Add to Live shows.
+  In Favourites the menu also has Edit Order and Sort By, which steps through Custom Order, A to Z and Recently Added behind the open menu without losing the viewer's own order.
+  While there is a playlist, the menu of one of Vivid's own channels in My Channels has Add to Favourites after Shuffle Again.
+- In Edit Order the evening steps back and each row gets a grip.
+  A press picks the focused channel up; moved while the button is still down, it is put down as the button comes up; let go without moving, it stays up, Up and Down carry it, a press puts it down and Back takes it home.
+  With nothing picked up, Back leaves Edit Order.
+  If another device changes the favourites while a channel is picked up, it's put down where the order now has it, and Edit Order ends by itself when the last favourite goes or another sort is chosen there.
+- An empty Favourites says No favourites yet, and a playlist that is still being read, couldn't be read or has nothing to play uses the page's own words (Loading…, Couldn’t Load, Nothing to Play); a press tries a playlist that couldn't be read again.
+  Under VoiceOver that press is a Try Again button in the list.
+  When the last playlist goes, Live is back on My Channels, and it still is when another is added.
+
+The focus model is described in [Apple TV Focus](apple-tv-focus.md#lives-sidebar-and-playlists).
+
 ## Startup and Settings
 
 The removed marquee, legacy Browse/Recommended landings, music tab, pinned library shortcuts and tab dropdowns no longer run their former tvOS startup prefetch/cache paths.
@@ -693,7 +735,7 @@ Cached Home content can then appear while refresh continues.
 Saved-account selection, iCloud deletion and PIN rules are described in [Server Connections](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad).
 
 Settings opens on General, with the profile controls above four groups of pages.
-The groups are General and Home, Playback and Subtitles, Servers, Requests and Plugins, then Diagnostics and About.
+The groups are General, Home and Live, Playback and Subtitles, Servers, Requests and Plugins, then Diagnostics and About.
 Choosing a category pushes a page onto the Settings navigation stack.
 On split pages the list is on the right and the pane on the left follows focus with a picture, title and explanation.
 The pane never takes focus.
@@ -728,13 +770,13 @@ Playback and Subtitles read local preferences without loading server-managed pla
 Settings > Profiles ticks the signed-in account.
 On Who’s watching, the white ring marks the centre profile that has focus.
 General's Customise Tab Bar editor saves changes automatically and arranges only Home and Library with readable move controls, without a Pin Libraries section or Done button.
-Home and Library always show and can't be hidden; Live and Calendar keep their own show and hide controls below them.
+Home and Library always show and can't be hidden; Calendar keeps its own show and hide control below them, and Live's switch is in Settings > Live.
 The saved menu still keeps its Movies, Series and For You entries for other clients: moving Library before Home puts Home after all of them, and they keep their own order.
 Its preview includes Search and Profile, which can swap ends without joining the main tab order, and Live and Calendar in their fixed places.
 The preview stays expanded above the controls and shows the first tab selected.
 It uses the same labels, dividers and notch as the main tab bar.
-Below the destinations, a Live section and then a Calendar section each have their own eye, since neither tab is reordered with them; the crossed-out eye means the tab is hidden.
-Hiding Live keeps its channels.
+Below the destinations, a Calendar section has its own eye, since that tab isn't reordered with them; the crossed-out eye means the tab is hidden.
+Live has no control here: it's switched on and off in Settings > Live, and hiding it keeps its channels.
 Crash and problem reports are covered in Diagnostics.
 Home timing/geometry capture is opt-in through a developer launch argument, as described in the focus guide; local player stats remain available.
 The shared footer reads “© 2026 Vivid™”.

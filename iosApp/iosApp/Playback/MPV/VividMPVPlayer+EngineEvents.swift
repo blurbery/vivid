@@ -16,7 +16,11 @@ extension VividMPVPlayer {
         case "duration":
             duration = value as? Double ?? 0
         case "demuxer-cache-state":
+            let held = cacheSnapshot["cache-end"] as? NSNumber
             cacheSnapshot = value as? [String: Any] ?? [:]
+            // More of the channel arrived after its server refused a piece, so
+            // that was put right and explains nothing that goes wrong later.
+            if broadcastRefusal != nil, let holds = cacheSnapshot["cache-end"] as? NSNumber, holds != held { broadcastRefusal = nil }
         case "paused-for-cache":
             isBuffering = value as? Bool ?? false
             PlaybackSessionRecorder.shared.setBuffering(isBuffering)
@@ -225,6 +229,9 @@ extension VividMPVPlayer {
     }
 
     private func recordLogMessage(_ data: [String: Any]?) {
+        if source?.options.isLiveBroadcast == true, let status = LiveBroadcastEngine.refusedStatus(from: data) {
+            broadcastRefusal = status
+        }
         guard let fields = LucidLogDiagnostics.fields(from: data) else { return }
         if fields.hasPrefix("fault=") {
             let fault = String(fields.dropFirst("fault=".count))
@@ -267,12 +274,29 @@ extension VividMPVPlayer {
     private static let startHoldOption = "ao-avfoundation-compressed-hold"
 
     private func handleEndFile(_ data: [String: Any]?) {
+        if source?.options.isLiveBroadcast == true, let code = data?["error"] as? Int { return failBroadcast(code) }
         if let code = data?["error"] as? Int {
             fail(managedSource?.refusal ?? PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid playback failed (\(code))."))
         } else if data?["reason"] as? Int == 0 {
             observeEndOfFile(true)
         } else {
             cancelEndConfirmation()
+        }
+    }
+
+    /// Lucid hands over its log only once nothing else is waiting, so the
+    /// line with the HTTP status can come just after the failure it explains.
+    private func failBroadcast(_ code: Int) {
+        let token = generation
+        let refusal = broadcastRefusal
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard let self, generation == token, errorInfo == nil else { return }
+            guard let status = refusal ?? broadcastRefusal else {
+                return fail(PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid playback failed (\(code))."))
+            }
+            fail(PlaybackErrorInfo(kind: .sourceRefused, message: "The channel's server answered with status \(status).",
+                                   underlyingCode: status))
         }
     }
 

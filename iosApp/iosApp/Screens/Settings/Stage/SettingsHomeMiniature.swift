@@ -571,10 +571,21 @@ struct SettingsMiniatureDevice: View {
     var stripLeads = false
     var openTabs: [MainTabDestination]?
     var rowsAt: SettingsHomeRowTarget?
+    /// Set to draw the device's Live page in place of Home.
+    var live: SettingsLiveScene?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: kind.radius + 4, style: .continuous)
-        SettingsHomeMiniature(model: model, kind: kind, stripLeads: stripLeads, openTabs: openTabs, rowsAt: rowsAt)
+        Group {
+            if let live {
+                SettingsLiveMiniature(model: model, shape: .touch(size: kind.size, width: kind.screenWidth,
+                                                                   isPhone: kind == .phone || kind == .duoCover, hasIsland: kind.hasIsland),
+                                      scene: live)
+                    .clipShape(RoundedRectangle(cornerRadius: kind.radius, style: .continuous))
+            } else {
+                SettingsHomeMiniature(model: model, kind: kind, stripLeads: stripLeads, openTabs: openTabs, rowsAt: rowsAt)
+            }
+        }
             .padding(4)
             .background(Color(red: 11 / 255, green: 11 / 255, blue: 12 / 255), in: shape)
             .overlay(shape.strokeBorder(Color(red: 44 / 255, green: 44 / 255, blue: 46 / 255), lineWidth: 1))
@@ -666,6 +677,8 @@ struct SettingsPageStage: ViewModifier {
     /// The open tab bar's destinations, for Customise Tab Bar.
     var openTabs: [MainTabDestination]?
     var rowsAt: SettingsHomeRowTarget?
+    /// Set to show the device's Live page, on black as Live always is.
+    var live: SettingsLiveScene?
 
     private var model: SettingsMiniatureModel { .shared }
     @State private var scroll: CGFloat = 0
@@ -694,7 +707,9 @@ struct SettingsPageStage: ViewModifier {
             .overlay(alignment: .top) {
                 Color.black
                     .frame(height: height)
-                    .overlay(alignment: .top) { SettingsStageGlow(model: model).frame(height: height) }
+                    .overlay(alignment: .top) {
+                        if live == nil { SettingsStageGlow(model: model).frame(height: height) }
+                    }
                     .clipped()
                     .overlay(alignment: .bottom) {
                         LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
@@ -711,7 +726,7 @@ struct SettingsPageStage: ViewModifier {
                     .frame(height: height - metrics.top)
                     .overlay(alignment: .bottom) {
                         SettingsMiniatureDevice(model: model, kind: metrics.kind, stripLeads: metrics.stripLeads,
-                                                openTabs: openTabs, rowsAt: rowsAt)
+                                                openTabs: openTabs, rowsAt: rowsAt, live: live)
                             .scaleEffect(zoom * (height - metrics.top - 18) / metrics.kind.deviceSize.height, anchor: .bottom)
                             .fixedSize()
                             .padding(.bottom, 18)
@@ -739,7 +754,7 @@ struct SettingsPageStage: ViewModifier {
             }
             .onAppear {
                 model.start()
-                SettingsStageHost.shared.show(.glow, height: height)
+                if live == nil { SettingsStageHost.shared.show(.glow, height: height) }
             }
             .onChange(of: height) { _, new in SettingsStageHost.shared.height = new }
             .onDisappear {
@@ -754,6 +769,12 @@ extension View {
     func settingsHomeStage(zoom: CGFloat = 1, openTabs: [MainTabDestination]? = nil,
                            rowsAt: SettingsHomeRowTarget? = nil) -> some View {
         modifier(SettingsPageStage(zoom: zoom, openTabs: openTabs, rowsAt: rowsAt))
+    }
+
+    /// Pins the device's own Live page above a settings list, in the place
+    /// Home's miniature has on Home's pages.
+    func settingsLiveStage(_ scene: SettingsLiveScene) -> some View {
+        modifier(SettingsPageStage(live: scene))
     }
 }
 

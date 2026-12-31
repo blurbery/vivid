@@ -300,7 +300,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
             let target = focusTargets[id] ?? LiveWideGuideFocusTarget()
             if target.superview == nil { focusColumn.addSubview(target) }
             target.activate = { [weak self] in self?.onRequest?(.channel(id)) }
-            target.place(metrics.channelFocusFrame.offsetBy(dx: 0, dy: metrics.rowTop(index)), radius: metrics.focusRadius)
+            target.place(metrics.channelFocusFrame.offsetBy(dx: 0, dy: metrics.rowTop(index)), radius: metrics.channelFocusRadius)
             targets[id] = target
         }
         for (id, target) in focusTargets where targets[id] == nil { target.removeFromSuperview() }
@@ -308,7 +308,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         if content.showsAdd {
             if addFocusTarget.superview == nil { focusColumn.addSubview(addFocusTarget) }
             addFocusTarget.place(metrics.addFocusFrame.offsetBy(dx: 0, dy: metrics.rowTop(content.channels.count)),
-                                 radius: metrics.focusRadius)
+                                 radius: metrics.channelFocusRadius)
         } else {
             addFocusTarget.removeFromSuperview()
         }
@@ -322,12 +322,13 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         focusColumn.frame = CGRect(x: x, y: 0, width: width, height: max(scrollView.contentSize.height, 1))
     }
 
-    /// Nothing has focus on a touch screen, so the one box marks what's
-    /// playing. The drawing's own playing mark, a play symbol beside the
-    /// name, is Apple TV's and stays off here.
+    /// The channel that's playing has the row's own lighter shape behind it
+    /// and still bars after its name, as a playlist's rows have. Nothing has
+    /// focus on a touch screen, so there's no box.
     private func applyTuned(animated: Bool) {
         let tuned = content.tunedChannelID.flatMap { id in content.channels.contains { $0.channel.id == id } ? id : nil }
-        canvas.setFocus(tuned.map { .channel($0) }, animated: animated)
+        canvas.tunedChannelID = tuned
+        canvas.setFocus(nil, animated: animated)
         for (id, element) in channelElements {
             element.accessibilityTraits = Self.traits(isTuned: id == tuned)
         }
@@ -568,8 +569,8 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         if let animator { animator.addCompletion(edit) } else { edit() }
     }
 
-    /// A picture of the channel's name, what's on and the time left, cut to
-    /// the same rounded box that marks what's playing, for the menu to lift.
+    /// A picture of the channel's tile, its name and what's on, cut to the
+    /// same rounded shape that marks what's playing, for the menu to lift.
     private func liftedRow(_ channelID: String) -> UITargetedPreview? {
         guard let box = canvas.frame(of: .channel(channelID)), let centre = boxCentre(channelID),
               box.width > 0, box.height > 0 else { return nil }
@@ -595,7 +596,7 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         lifted.frame = frame
         let parameters = UIPreviewParameters()
         parameters.backgroundColor = LiveGuideTone.box
-        parameters.visiblePath = UIBezierPath(roundedRect: frame, cornerRadius: canvas.metrics.focusRadius)
+        parameters.visiblePath = UIBezierPath(roundedRect: frame, cornerRadius: canvas.metrics.channelFocusRadius)
         return UITargetedPreview(view: lifted, parameters: parameters, target: UIPreviewTarget(container: self, center: centre))
     }
 

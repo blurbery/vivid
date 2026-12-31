@@ -94,13 +94,19 @@ enum LiveChannelMenu {
     /// the menu opens.
     static func uiMenu(for channel: LiveChannel, onEdit: @escaping () -> Void) -> UIMenu {
         let current = LiveStore.shared.channel(channel.id) ?? channel
-        let groups = sections(for: current).map { section in
+        var groups = sections(for: current).map { section in
             UIMenu(options: .displayInline, children: section.map { action in
                 UIAction(title: action.title, image: UIImage(systemName: action.symbol),
                          attributes: action.isDestructive ? .destructive : []) { _ in
                     perform(action, on: current, onEdit: onEdit)
                 }
             })
+        }
+        // Add to Favourites, after Shuffle Again. Nil without a playlist,
+        // and then the menu is exactly as it was.
+        if let favourite = LiveFavouriteMark.menu(for: current) {
+            let place = sections(for: current).firstIndex { $0.contains(.edit) }.map { $0 + 1 } ?? groups.count
+            groups.insert(favourite, at: min(place, groups.count))
         }
         return UIMenu(children: groups)
     }

@@ -8,6 +8,7 @@ extension SettingsView {
         @AppStorage private var swapsUtilities: Bool
         @AppStorage private var showsDownloads: Bool
         @AppStorage private var showsCalendar: Bool
+        /// Only read here, for the preview. Its switch is in Settings > Live.
         @AppStorage private var showsLive: Bool
         @Environment(\.scenePhase) private var scenePhase
 
@@ -45,12 +46,6 @@ extension SettingsView {
                               label: showsDownloads ? Text("Hide Downloads tab") : Text("Show Downloads tab"))
                     tabSwitch(isOn: $showsCalendar, title: "Calendar", divided: true,
                               label: showsCalendar ? Text("Hide Calendar tab") : Text("Show Calendar tab"))
-                }
-                HomeSettingsGroup(footer: HomeSettingsCopy.footer(
-                    String(localized: "Live plays your collections, series, studios and people as channels that are always on. Turning it off keeps your channels."), HomeSettingsCopy.synced
-                )) {
-                    tabSwitch(isOn: $showsLive, title: "Live",
-                              label: showsLive ? Text("Hide Live tab") : Text("Show Live tab"))
                 }
                 if let message = preferences.capabilityMessage {
                     HomeSettingsGroup { notice(message) }
@@ -128,7 +123,7 @@ extension SettingsView {
             let visible = visibleItems
             let disabled = !preferences.allowsEditing || preferences.primaryMenuUsesDeviceOverride
             let footer = HomeSettingsCopy.footer(
-                String(localized: "Home and Library stay visible. Use the arrows to reorder them. Downloads, Calendar and Live have their own switches above."),
+                String(localized: "Home and Library stay visible. Use the arrows to reorder them. Downloads and Calendar have their own switches above."),
                 HomeSettingsCopy.synced,
                 String(localized: "An older setting saved on this \(HomeSettingsCopy.device) takes its place until you clear it.")
             )

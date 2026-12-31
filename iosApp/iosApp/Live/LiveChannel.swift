@@ -151,6 +151,9 @@ struct LiveProgramme: Identifiable, Hashable, Sendable {
     /// Its start in the timetable, when it's really on at other times: the
     /// title that's playing, on a channel that has drifted.
     var listedStart: Date?
+    /// Time on a playlist's channel its guide says nothing about. Its title
+    /// is the channel's name.
+    var isFiller = false
 
     /// A place in the timetable, so the same title later has another ID.
     var id: String { "\(channelID)@\(Int((listedStart ?? start).timeIntervalSince1970))" }
@@ -163,7 +166,7 @@ struct LiveProgramme: Identifiable, Hashable, Sendable {
     /// The same place in the timetable, at the times it's really on.
     func airing(from start: Date, to end: Date) -> LiveProgramme {
         LiveProgramme(channelID: channelID, start: start, end: end, title: title, episode: episode,
-                      isTonightsFilm: isTonightsFilm, listedStart: listedStart ?? self.start)
+                      isTonightsFilm: isTonightsFilm, listedStart: listedStart ?? self.start, isFiller: isFiller)
     }
 
     func progress(at date: Date) -> Double {

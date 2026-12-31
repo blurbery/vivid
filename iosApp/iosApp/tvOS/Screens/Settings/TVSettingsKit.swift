@@ -195,8 +195,13 @@ struct TVSettingsRowInfo: Equatable {
     let key: String
     let title: Text
     let detail: Text?
+    /// For a row whose words can change while it's on screen, such as a
+    /// playlist's once its channels have been counted: anything that differs
+    /// when they do, so the pane hears of it. Every other row leaves it out,
+    /// and is the same row whatever it says.
+    var revision = ""
 
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key && lhs.revision == rhs.revision }
 }
 
 struct TVSettingsRowInfoKey: PreferenceKey {
@@ -225,8 +230,13 @@ final class TVSettingsPaneModel {
         var title: Text
         var detail: Text?
         var key: String
+        /// The row's own. The pane draws again when it changes, with the same
+        /// picture, as that goes by the key.
+        var revision = ""
 
-        static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key && lhs.symbol == rhs.symbol && lhs.asset == rhs.asset }
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.key == rhs.key && lhs.symbol == rhs.symbol && lhs.asset == rhs.asset && lhs.revision == rhs.revision
+        }
     }
 
     private(set) var content: Content?
@@ -237,7 +247,7 @@ final class TVSettingsPaneModel {
     var page: String?
 
     func show(_ info: TVSettingsRowInfo) {
-        content = Content(symbol: pageSymbol, asset: pageAsset, title: info.title, detail: info.detail, key: info.key)
+        content = Content(symbol: pageSymbol, asset: pageAsset, title: info.title, detail: info.detail, key: info.key, revision: info.revision)
     }
 
     func show(symbol: String?, asset: String?, title: Text, detail: Text?, key: String) {

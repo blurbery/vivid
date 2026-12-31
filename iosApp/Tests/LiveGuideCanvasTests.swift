@@ -50,8 +50,13 @@ final class LiveGuideCanvasTests: XCTestCase {
         XCTAssertEqual(metrics.rowTop(0), 67)
         XCTAssertEqual(metrics.rowTop(2), 67 + 168)
         XCTAssertEqual(metrics.lineY, 42)
-        XCTAssertEqual(metrics.channelFocusFrame, CGRect(x: 256, y: -1, width: 544, height: 86), "The channel's name is outside it")
-        XCTAssertEqual(metrics.addFocusFrame, CGRect(x: 0, y: -1, width: 800, height: 86))
+        // A playlist's own row: the tile, then the name over what's on, and
+        // one shape round all three.
+        XCTAssertEqual(metrics.rows.tileFrame, CGRect(x: 30, y: 8, width: 124, height: 68))
+        XCTAssertEqual(metrics.rows.wordsX, 194)
+        XCTAssertEqual(metrics.channelFocusFrame, CGRect(x: 21, y: -1, width: 583, height: 86), "The tile is inside it")
+        XCTAssertEqual(metrics.addFocusFrame, metrics.channelFocusFrame, "Add Channel is a row like the others")
+        XCTAssertEqual(metrics.channelFocusRadius, 30)
         XCTAssertEqual(metrics.blockFocusFrame(x: 100, width: 300), CGRect(x: 70, y: -1, width: 330, height: 86))
         XCTAssertEqual(metrics.timelineWidth, 28 * 60 * 5.5)
         XCTAssertEqual(LiveGuideMetrics.hours, LiveStore.hoursAhead)
@@ -59,13 +64,37 @@ final class LiveGuideCanvasTests: XCTestCase {
     }
 
     func testPadAndDuoSizesFollowThePageWidth() {
-        XCTAssertEqual(LiveGuideMetrics.pad(width: 1376).pinnedWidth, (1376 * 0.36 + 44).rounded())
-        XCTAssertEqual(LiveGuideMetrics.pad(width: 1032).pinnedWidth, 480, "Room for a title on an upright iPad")
+        XCTAssertEqual(LiveGuideMetrics.pad(width: 1376).pinnedWidth, 428)
+        XCTAssertEqual(LiveGuideMetrics.pad(width: 1032).pinnedWidth, 428)
+        XCTAssertEqual(LiveGuideMetrics.pad(width: 1376).rows.tileFrame, CGRect(x: 24, y: 7, width: 86, height: 54))
         XCTAssertEqual(LiveGuideMetrics.pad(width: 1376).pointsPerMinute, 4.6)
         XCTAssertEqual(LiveGuideMetrics.pad(width: 951).pointsPerMinute, 3.5)
         let duo = LiveGuideMetrics.duo(width: 951)
         XCTAssertEqual(duo.rowHeight, 60)
-        XCTAssertEqual(duo.pinnedWidth, (951 * 0.41 + 60).rounded())
+        XCTAssertEqual(duo.pinnedWidth, 356)
+        XCTAssertEqual(duo.rows.tileFrame, CGRect(x: 24, y: 7, width: 66, height: 46))
+    }
+
+    /// The now line, the clock and the hours stand where a playlist's do, so
+    /// going between My Channels and a playlist moves none of them.
+    func testTheNowLineStandsWhereAPlaylistsDoes() {
+        XCTAssertEqual(LiveGuideMetrics.television, LivePlaylistGuideMetrics.television.guide)
+        XCTAssertEqual(LiveGuideMetrics.television.rows, LivePlaylistGuideMetrics.television)
+        for width: CGFloat in [1032, 1376] {
+            XCTAssertEqual(LiveNowLineMove.Place(LiveGuideMetrics.pad(width: width)), LiveNowLineMove.Place(LivePlaylistGuideMetrics.pad(width: width)))
+            XCTAssertEqual(LiveGuideMetrics.pad(width: width).rows, LivePlaylistGuideMetrics.pad(width: width))
+        }
+        XCTAssertEqual(LiveNowLineMove.Place(LiveGuideMetrics.duo(width: 951)), LiveNowLineMove.Place(LivePlaylistGuideMetrics.duo(width: 951)))
+        XCTAssertEqual(LiveGuideMetrics.duo(width: 951).rows, LivePlaylistGuideMetrics.duo(width: 951))
+    }
+
+    /// Larger text makes the rows taller, and the tile grows with them.
+    func testTheTileGrowsWithTallerRows() {
+        var tall = LiveGuideMetrics.pad(width: 1376)
+        tall.rowHeight = 85
+        let rows = tall.rows
+        XCTAssertEqual(rows.guide, tall)
+        XCTAssertEqual(rows.tile, CGSize(width: 86, height: (54 * 1.25).rounded()))
     }
 
     func testAPointFindsWhatIsUnderIt() {
@@ -94,8 +123,8 @@ final class LiveGuideCanvasTests: XCTestCase {
 
     func testTheFocusBoxSitsOnItsTarget() {
         let canvas = canvas(twoRows)
-        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 256, y: 67 + 84 - 1, width: 544, height: 86))
-        XCTAssertEqual(canvas.frame(of: .add), CGRect(x: 0, y: 67 + 168 - 1, width: 800, height: 86))
+        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 21, y: 67 + 84 - 1, width: 583, height: 86))
+        XCTAssertEqual(canvas.frame(of: .add), CGRect(x: 21, y: 67 + 168 - 1, width: 583, height: 86))
         let beta = twoRows[0].programmes[1]
         let frame = canvas.frame(of: .programme(beta.id))
         XCTAssertEqual(frame?.minX ?? 0, metrics.pinnedWidth + 50 * 5.5 - 30, accuracy: 0.6)
@@ -292,7 +321,145 @@ final class LiveGuideCanvasTests: XCTestCase {
         let beta = twoRows[0].programmes[1]
         let x = 1860 - (metrics.pinnedWidth + 50 * metrics.pointsPerMinute + 20)
         XCTAssertEqual(canvas.hit(at: CGPoint(x: x, y: 67 + 40)), .programme(beta))
-        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 1860 - 800, y: 67 + 84 - 1, width: 544, height: 86))
+        XCTAssertEqual(canvas.frame(of: .channel("two")), CGRect(x: 1860 - 604, y: 67 + 84 - 1, width: 583, height: 86))
+    }
+
+    // MARK: The row left of the line
+
+    func testARowIsItsTileThenItsNameOverWhatsOn() throws {
+        let canvas = canvas(twoRows)
+        let cell = try XCTUnwrap(canvas.row("one")).cell
+        XCTAssertEqual(cell.nameLabel.text, "One")
+        XCTAssertEqual(cell.titleLabel.text, "Alpha")
+        XCTAssertEqual(cell.nameLabel.frame.minX, 194, accuracy: 0.01)
+        XCTAssertEqual(cell.titleLabel.frame.minX, 194, accuracy: 0.01)
+        XCTAssertEqual(cell.nameLabel.frame.maxY, cell.titleLabel.frame.minY, accuracy: 0.01)
+        // Nothing but words and the tile: the time left and its ring are gone.
+        XCTAssertFalse(cell.subviews.contains { ($0 as? UILabel)?.text?.contains("left") == true })
+        // With neither a logo nor a backdrop, Live's own symbol stands on it.
+        XCTAssertTrue(cell.showsSymbol)
+        XCTAssertFalse(cell.hasLogo || cell.hasArtwork)
+    }
+
+    func testAChannelWithNothingToShowSaysSoWhereItsTitleGoes() throws {
+        let canvas = canvas([LiveGuideRow(id: "one", name: "One", status: .failed, programmes: [])])
+        let cell = try XCTUnwrap(canvas.row("one")).cell
+        XCTAssertEqual(cell.titleLabel.text, LiveGuideText.message(for: .failed))
+        XCTAssertTrue(cell.showsSymbol)
+    }
+
+    func testThePlayingChannelIsMarkedAndTheFocusBoxTakesInTheTile() throws {
+        let canvas = canvas(twoRows)
+        canvas.tunedChannelID = "two"
+        XCTAssertEqual(canvas.row("two")?.cell.isTuned, true)
+        XCTAssertEqual(canvas.row("one")?.cell.isTuned, false)
+        canvas.setFocus(.channel("one"), animated: false)
+        XCTAssertEqual(canvas.row("one")?.cell.isLit, true)
+        let box = try XCTUnwrap(canvas.frame(of: .channel("one")))
+        let tile = try XCTUnwrap(metrics.rows.tileFrame).offsetBy(dx: 0, dy: metrics.rowTop(0))
+        XCTAssertTrue(box.contains(tile))
+        // A later title's box is as it was.
+        let beta = twoRows[0].programmes[1]
+        XCTAssertEqual(canvas.frame(of: .programme(beta.id))?.height, 86)
+    }
+
+    func testAddChannelCountsTheChannels() throws {
+        let canvas = canvas(twoRows)
+        let labels = try XCTUnwrap(canvas.addCell).subviews.compactMap { ($0 as? UILabel)?.text }
+        XCTAssertEqual(labels, [String(localized: "Add Channel", comment: "Adds a channel to Live"), String(localized: "\(2) of \(LiveStore.maxChannels)")])
+        // The empty page has nothing to count yet.
+        let empty = self.canvas([])
+        let lone = try XCTUnwrap(empty.addCell).subviews.compactMap { $0 as? UILabel }.filter { !$0.isHidden }.compactMap(\.text)
+        XCTAssertEqual(lone, [String(localized: "Add Channel", comment: "Adds a channel to Live")])
+    }
+
+    // MARK: Tiles
+
+    private func picture(_ colour: UIColor, _ size: CGSize = CGSize(width: 200, height: 80)) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            colour.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+    }
+
+    private func wait(_ what: String, until condition: () -> Bool) async throws {
+        for _ in 0..<400 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Still waiting: \(what)")
+    }
+
+    /// The logo of what's on, its backdrop when it has no logo, the symbol
+    /// when it has neither, and the next title's own as it takes over.
+    func testATileShowsTheTitlesLogoOrItsBackdrop() async throws {
+        LiveGuideTiles.forgetAll()
+        let logo = try XCTUnwrap(picture(.red).pngData())
+        final class Asked: @unchecked Sendable {
+            private let lock = NSLock()
+            private var list: [String] = []
+            func note(_ what: String) { lock.withLock { list.append(what) } }
+            var all: [String] { lock.withLock { list } }
+        }
+        let asked = Asked()
+        let tiles = LiveGuideTiles(
+            logos: LiveChannelLogos(ground: LivePlaylistGuideCell.Tile.ground) { url in
+                asked.note(url.absoluteString)
+                if url.lastPathComponent == "broken.png" { throw URLError(.badServerResponse) }
+                return logo
+            },
+            backdrop: { link, size, _ in
+                asked.note(link)
+                XCTAssertEqual(size, CGSize(width: 124, height: 68), "At the tile's own size")
+                return link.hasSuffix("none.jpg") ? nil : self.picture(.blue, CGSize(width: 248, height: 136))
+            })
+        func title(_ id: String, logo: String? = nil, backdrop: String? = nil) -> LiveTitle {
+            LiveTitle(id: id, kind: .movie, title: id.capitalized, backdropURL: backdrop, logoURL: logo)
+        }
+        func row(_ channel: String, _ titles: [LiveTitle]) -> LiveGuideRow {
+            var time = start.addingTimeInterval(-600)
+            let programmes = titles.map { title -> LiveProgramme in
+                defer { time = time.addingTimeInterval(3600) }
+                return LiveProgramme(channelID: channel, start: time, end: time.addingTimeInterval(3600), title: title, episode: nil)
+            }
+            return LiveGuideRow(id: channel, name: channel.capitalized, status: .ready, programmes: programmes)
+        }
+        let rows = [
+            row("logo", [title("a", logo: "https://art.example/a.png", backdrop: "https://art.example/a.jpg"),
+                         title("b", backdrop: "https://art.example/b.jpg")]),
+            row("backdrop", [title("c", backdrop: "https://art.example/c.jpg")]),
+            row("broken", [title("d", logo: "https://art.example/broken.png", backdrop: "https://art.example/d.jpg")]),
+            row("neither", [title("e", logo: " ", backdrop: "https://art.example/none.jpg")])
+        ]
+        let canvas = LiveGuideCanvas(metrics: metrics, tiles: tiles)
+        canvas.frame = CGRect(x: 0, y: 0, width: 1860, height: 582)
+        canvas.apply(rows: rows, showsAdd: true, now: start)
+        canvas.layoutIfNeeded()
+        func cell(_ id: String) -> LivePlaylistGuideCell? { canvas.row(id)?.cell }
+        // Nothing is shown before it has been read: no symbol turning into a logo.
+        XCTAssertEqual(cell("logo")?.showsSymbol, false)
+        try await wait("the tiles") {
+            cell("logo")?.hasLogo == true && cell("backdrop")?.hasArtwork == true
+                && cell("broken")?.hasArtwork == true && cell("neither")?.showsSymbol == true
+        }
+        XCTAssertEqual(cell("logo")?.hasArtwork, false, "A title with a logo never shows its backdrop")
+        XCTAssertEqual(cell("backdrop")?.hasLogo, false)
+        XCTAssertEqual(cell("broken")?.hasLogo, false, "A logo that can't be read gives way to the backdrop")
+        XCTAssertFalse(asked.all.contains("https://art.example/a.jpg"))
+        // What follows on a channel is read ahead, so its tile is there as it starts.
+        XCTAssertTrue(asked.all.contains("https://art.example/b.jpg"))
+        let before = asked.all.count
+        canvas.tick(start.addingTimeInterval(3000))
+        XCTAssertEqual(cell("logo")?.hasArtwork, true, "The tile changes with the row's own hand-over")
+        XCTAssertEqual(cell("logo")?.hasLogo, false)
+        XCTAssertEqual(cell("logo")?.titleLabel.text, "B")
+        // The clock moving on reads nothing again.
+        canvas.tick(start.addingTimeInterval(3001))
+        canvas.apply(rows: rows, showsAdd: true, now: start.addingTimeInterval(3060))
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(asked.all.count, before)
     }
 
     func testTimetablesAreComparedWhereTheyOverlap() {

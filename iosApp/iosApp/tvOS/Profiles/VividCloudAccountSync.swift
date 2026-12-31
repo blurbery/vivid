@@ -148,6 +148,8 @@ final class VividCloudAccountSync {
         // In a record of its own, and nothing here waits for it.
         if let (removals, own, session) = synchronizedRemovals {
             synchronizedRemovals = nil
+            // Live's playlists too, which nothing waits for either.
+            LivePlaylistCloudSync.shared.accountsSynchronized(removals: removals, own: own, isCurrent: session == ChoicesCloudSync.shared.session)
             ChoicesCloudSync.shared.accountsSynchronized(removals: removals, own: own, session: session)
         }
     }

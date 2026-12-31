@@ -844,6 +844,7 @@ final class VividCloudPreferences {
         if !profile.isEmpty { HomeCollectionsStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeSeriesBackdrops.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { LiveDiskCache.removeAll(server: account.serverID, profile: profile) }
+        LivePlaylistStore.removeAll(of: account, accounts: TVSavedAccountStore.shared.accounts, deleting: deleting)
         LiveStore.channelsChangedElsewhere()
         TVHomeCardPreferences.shared.cloudPreferencesChanged()
         CalendarTrendingFilterStore.shared.cloudPreferencesChanged()

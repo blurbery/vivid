@@ -3,13 +3,13 @@ import SwiftUI
 
 /// A Settings page a row or a search result opens.
 enum SettingsDestination: String, CaseIterable, Identifiable {
-    case general, home, playback, subtitles, subtitleAppearance, downloads, servers, requests, plugins, diagnostics, about
+    case general, home, live, playback, subtitles, subtitleAppearance, downloads, servers, requests, plugins, diagnostics, about
 
     var id: String { rawValue }
 
     /// The overview's groups, top to bottom.
     static let groups: [[SettingsDestination]] = [
-        [.general, .home],
+        [.general, .home, .live],
         [.playback, .subtitles, .downloads],
         [.servers, .requests, .plugins],
         [.diagnostics, .about],
@@ -19,6 +19,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         switch self {
         case .general: "General"
         case .home: "Home"
+        case .live: LocalizedStringResource("tab.live", defaultValue: "Live", comment: "Title of the Live tab: the viewer's own channels, like live TV. Not the verb")
         case .playback: "Playback"
         case .subtitles: "Subtitles"
         case .subtitleAppearance: "Appearance"
@@ -36,6 +37,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .home: "house"
+        case .live: AppTab.live.icon
         case .playback: "play.rectangle"
         case .subtitles, .subtitleAppearance: "captions.bubble"
         case .downloads: "arrow.down.circle"
@@ -169,6 +171,7 @@ extension SettingsView {
         switch page {
         case .general: GeneralPage()
         case .home: HomePage()
+        case .live: LivePage()
         case .playback: PlaybackPage(model: model)
         case .subtitles: SubtitlesPage(model: model)
         case .subtitleAppearance: SubtitleAppearancePage(model: model)
@@ -549,7 +552,7 @@ enum SettingsSearchIndex {
                 Row(String(localized: "Poster Titles"), posters, String(localized: "captions", comment: "Settings search terms for Poster Titles, which was called Captions. Words people would type, not a sentence. Keep the English aliases too.")),
                 Row(String(localized: "Use Profile Default"), posters),
                 Row(String(localized: "Episodes & Extras"), String(localized: "episode list shelves detail pages layout")),
-                Row(String(localized: "Customise Tab Bar"), String(localized: "tabs customize menu reorder hide calendar downloads"), AppTab.live.title),
+                Row(String(localized: "Customise Tab Bar"), String(localized: "tabs customize menu reorder hide calendar downloads")),
                 Row(String(localized: "New Episode Alerts"), alerts, String(localized: "calendar upcoming air dates")),
                 Row(String(localized: "Request Alerts"), alerts),
                 Row(search, String(localized: "spotlight system search"))
@@ -565,6 +568,10 @@ enum SettingsSearchIndex {
             rows.append(Row(String(localized: "Combine Next Up with Continue Watching")))
             rows.append(Row(String(localized: "Home Cache"), String(localized: "metadata clear storage")))
             return rows
+        case .live:
+            // The page is found by its own name. A playlist is found by what
+            // people call one.
+            return [Row(String(localized: "Add Playlist"), "Xtream IPTV", String(localized: "live tv channels playlists"))]
         case .playback:
             let streaming = String(localized: "buffering buffer ahead streaming")
             let autoSkip = String(localized: "autoskip auto skip")

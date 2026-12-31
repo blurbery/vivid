@@ -5,6 +5,8 @@ import SwiftUI
 enum TVSettingsCategory: String, CaseIterable, Identifiable {
     case general
     case home
+    /// The Live tab's switch, and the playlists that add channels to it.
+    case live
     case playback
     case subtitles
     case server
@@ -18,10 +20,10 @@ enum TVSettingsCategory: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The rail, top to bottom: General and Home, what plays, where it
-    /// comes from, then the app itself.
+    /// The rail, top to bottom: General, Home and Live, what plays, where
+    /// it comes from, then the app itself.
     static let railGroups: [[TVSettingsCategory]] = [
-        [.general, .home],
+        [.general, .home, .live],
         [.playback, .subtitles],
         [.server, .seerr, .plugins],
         [.diagnostics, .about],
@@ -33,6 +35,7 @@ extension TVSettingsCategory {
         switch self {
         case .general: String(localized: "General")
         case .home: String(localized: "Home")
+        case .live: AppTab.live.title
         case .playback: String(localized: "Playback")
         case .subtitles: String(localized: "Subtitles")
         case .server: String(localized: "Servers")
@@ -48,6 +51,7 @@ extension TVSettingsCategory {
         switch self {
         case .general: String(localized: "App and navigation")
         case .home: String(localized: "Spotlight, Home sections, studios and collections.")
+        case .live: String(localized: "Channels and playlists")
         case .playback: String(localized: "Quality, audio and episodes")
         case .subtitles: String(localized: "Language and appearance")
         case .server: String(localized: "Connection and version")
@@ -64,6 +68,7 @@ extension TVSettingsCategory {
         switch self {
         case .general: String(localized: "Language, appearance, posters and the tab bar.")
         case .home: String(localized: "Spotlight, Home sections, studios and collections.")
+        case .live: String(localized: "Channels from your own library, and playlists if you add one.")
         case .playback: String(localized: "Quality, audio, theme music and episodes.")
         case .subtitles: String(localized: "Subtitle language and how subtitles look.")
         case .server: String(localized: "Server name, addresses and saved servers.")
@@ -79,6 +84,7 @@ extension TVSettingsCategory {
         switch self {
         case .general: String(localized: "App-level options for this Apple TV.")
         case .home: String(localized: "Spotlight, Home sections, studios and collections.")
+        case .live: String(localized: "Channels from your own library, and playlists if you add one.")
         case .playback: String(localized: "Streaming quality, audio and episode behavior for this Apple TV.")
         case .subtitles: String(localized: "Language, behavior, and on-screen appearance.")
         case .server: String(localized: "The media server this Apple TV is connected to.")
@@ -102,6 +108,7 @@ extension TVSettingsCategory {
         switch self {
         case .general: "gearshape"
         case .home: "house"
+        case .live: AppTab.live.icon
         case .playback: "play.rectangle"
         case .subtitles: "captions.bubble"
         case .server: "server.rack"
@@ -163,7 +170,8 @@ struct TVSettingsView: View {
             TVSettingsPaneModel.shared.pageSymbol = page.assetIcon == nil ? page.symbol : nil
             TVSettingsPaneModel.shared.pageAsset = page.assetIcon
             TVSettingsPaneModel.shared.page = category?.rawValue
-            showInPane(page)
+            // Back from a playlist, the pane is on its row already.
+            if !preferredFocus.isPlaylistRow { showInPane(page) }
         }
         .tint(.white)
         .environment(\.colorScheme, .dark)
@@ -321,6 +329,7 @@ struct TVSettingsView: View {
         switch category {
         case .general: GeneralPane(focus: $focus)
         case .home: HomePane(focus: $focus)
+        case .live: LivePane(focus: $focus)
         case .playback: PlaybackPane(model: model, focus: $focus)
         case .subtitles: SubtitlesPane(model: model, focus: $focus)
         case .server: ServersPane(model: model, focus: $focus)
@@ -355,6 +364,15 @@ extension TVSettingsView {
         case fontFamily, fontSize, fontColor, textOutline, textOutlineColor, backgroundStyle, backgroundOpacity, backgroundColor, position
         case sdrBrightness, hdrBrightness, dolbyVisionBrightness
         case addresses, manageServers
+        /// Settings > Live, by the playlist's ID.
+        case playlist(String), addPlaylist
+
+        var isPlaylistRow: Bool {
+            switch self {
+            case .playlist, .addPlaylist: true
+            default: false
+            }
+        }
 
         var isRail: Bool {
             if case .rail = self { return true }

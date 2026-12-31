@@ -24,6 +24,9 @@ struct TVLivePage: View {
         case option(TVLiveSetup.Row)
         /// A row of the VoiceOver list, by channel, or "add".
         case list(String)
+        /// The sidebar and a playlist's guide: nothing has it without a
+        /// playlist.
+        case playlists(TVLivePlaylists.Target)
     }
 
     @State private var model: TVLiveModel
@@ -48,8 +51,14 @@ struct TVLivePage: View {
     static let previewRadius: CGFloat = 21.75
 
     var body: some View {
-        LivePlayerHost {
-            page
+        // A playlist's channels play in a player of their own, in the same
+        // preview. Without a playlist this host draws nothing, but it's always
+        // here: Vivid's own channels play inside it, and have to play on when
+        // the first playlist arrives or the last one goes.
+        LiveBroadcastHost {
+            LivePlayerHost {
+                page
+            }
         }
     }
 
@@ -84,8 +93,14 @@ struct TVLivePage: View {
             if let menu = model.menu {
                 let view = TVLiveChannelMenu(model: model, menu: menu, focus: $target)
                 view
-                    .padding(.leading, 350)
+                    // A little inside the row's words, as a playlist's is.
+                    .padding(.leading, TVLivePlaylistMenu.leading)
                     .padding(.top, max(0, min(menu.rowTop, Self.screen.height - 40 - view.height)))
+            }
+            // The sidebar and the playlists' sections. Without a playlist
+            // there is nothing here, and the page is as it was.
+            if TVLivePlaylists.isOffered {
+                TVLivePlaylistLayer(page: model, focus: $target, isTopMenuFocused: isTopMenuFocused, onTopBar: onTopMenuFocusRequest)
             }
         }
         .frame(width: Self.screen.width, height: Self.screen.height, alignment: .topLeading)
@@ -141,12 +156,13 @@ struct TVLivePage: View {
     private var guide: some View {
         if voiceOver {
             TVLiveAccessibleList(model: model, focus: $target, onTopBar: onTopMenuFocusRequest)
-                .disabled(model.zone != .guide)
+                .disabled(model.zone != .guide || model.isStoodDown)
         } else {
             TVLiveGuide(model: model, isFocused: target == .guide)
                 .focused($target, equals: .guide)
-                // Disabled under the menu and the picker, so they own focus.
-                .disabled(model.zone != .guide)
+                // Disabled under the menu and the picker, so they own focus,
+                // and under the playlists' sidebar and sections.
+                .disabled(model.zone != .guide || model.isStoodDown)
         }
     }
 
@@ -182,6 +198,8 @@ struct TVLivePage: View {
     }
 
     private func defaultTarget() -> Target {
+        // The sidebar or a playlist's section has the remote.
+        if model.isStoodDown, let theirs = model.playlistSide?.defaultTarget(voiceOver: voiceOver) { return .playlists(theirs) }
         switch model.zone {
         case .guide:
             guard voiceOver else { return .guide }

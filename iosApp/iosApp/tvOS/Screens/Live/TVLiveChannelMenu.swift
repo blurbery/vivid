@@ -30,8 +30,14 @@ struct TVLiveChannelMenu: View {
 
     var height: CGFloat {
         let groups = groups
-        return Self.height(rows: groups.reduce(0) { $0 + $1.count }, groups: groups.count)
+        let extra = showsFavourite ? 1 : 0
+        return Self.height(rows: groups.reduce(0) { $0 + $1.count } + extra, groups: groups.count + extra)
     }
+
+    /// While there's a playlist there are Favourites, and one of Vivid's own
+    /// channels can be one: a section of its own after Edit Channel's. With
+    /// no playlist the menu is exactly as it was.
+    private var showsFavourite: Bool { TVLivePlaylists.isOffered }
 
     var body: some View {
         let groups = groups
@@ -54,6 +60,23 @@ struct TVLiveChannelMenu: View {
                     }
                     .buttonStyle(RowStyle())
                     .focused(focus, equals: .menu(action))
+                }
+                if groups[index].contains(.edit), showsFavourite {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.12))
+                        .frame(height: 1)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 8)
+                    let mark = TVLivePlaylistMenu.mark(for: menu.channel.id)
+                    Button { model.markFavourite(menu.channel) } label: {
+                        HStack {
+                            Text(verbatim: mark.title)
+                            Spacer(minLength: 12)
+                            Symbol(name: mark.symbol ?? "heart")
+                        }
+                    }
+                    .buttonStyle(RowStyle())
+                    .focused(focus, equals: .playlists(.menu(mark)))
                 }
             }
         }

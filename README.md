@@ -65,7 +65,7 @@ If you like it, a star on GitHub helps other people find it.
 
 These are finished in the source and TestFlight builds, and will reach the App Store with a later version:
 
-- **Live**, an experimental tab that turns your collections, series, studios and people into channels that are always on.
+- **Live**, an experimental tab that turns your collections, series, studios and people into channels that are always on, and can add the live TV channels from your own Xtream playlist.
 - **Centre Stage**, a new look for the Spotlight and detail pages on Apple TV.
 - **Episode lists**, with trailers, cast and details in tabs.
 - **Share links** that open a movie or series on whichever server the other person uses.

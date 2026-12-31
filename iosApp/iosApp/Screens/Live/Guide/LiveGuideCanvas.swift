@@ -1,8 +1,10 @@
 import UIKit
 
-/// Live's guide, drawn: the time header, every channel's name and what's on
-/// left of the now line, and the rest of the evening to scale on its right,
-/// each later title set on its channel's line at its start time.
+/// Live's guide, drawn: the time header, every channel's tile, name and
+/// what's on left of the now line, and the rest of the evening to scale on
+/// its right, each later title set on its channel's line at its start time.
+/// What stands left of the line is a playlist's own row (`LivePlaylistGuideCell`),
+/// so Vivid's own channels and a playlist's look the same.
 ///
 /// It is a passive picture. It takes rows and an offset, never takes focus
 /// or touches, and is hidden from VoiceOver; the page that owns it decides
@@ -43,11 +45,25 @@ final class LiveGuideCanvas: UIView {
         case added(String)
         /// A channel was shuffled again.
         case reshuffled(String)
+        /// My Channels takes a playlist's place: the guide comes up from
+        /// faint, as a playlist's does.
+        case change
     }
 
     var metrics: LiveGuideMetrics {
-        didSet { if metrics != oldValue { rebuild() } }
+        didSet {
+            guard metrics != oldValue else { return }
+            rowMetrics = metrics.rows
+            rebuild()
+        }
     }
+    /// The sizes of what stands left of the now line: a playlist's rows'.
+    private(set) var rowMetrics: LivePlaylistGuideMetrics
+    /// The logo or backdrop on each channel's tile.
+    let tiles: LiveGuideTiles
+    /// It was on screen and has left it. One that was never on screen, as in
+    /// a test, reads as it's given rows.
+    private var isDetached = false
 
     private(set) var rows: [LiveGuideRow] = []
     private(set) var showsAdd = false
@@ -55,7 +71,8 @@ final class LiveGuideCanvas: UIView {
     /// How far the guide is scrolled: `x` past now, `y` past the first row.
     private(set) var offset: CGPoint = .zero
     private(set) var focus: Focus?
-    /// The channel that's playing: its name is bright, with a play mark.
+    /// The channel that's playing: it has a lighter shape behind it, and
+    /// still bars after its name.
     var tunedChannelID: String? {
         didSet { if tunedChannelID != oldValue { applyTuned(animated: true) } }
     }
@@ -77,7 +94,7 @@ final class LiveGuideCanvas: UIView {
         var currentIndex = 0
         /// The title the cell shows, so a new one is noticed.
         var currentID: String?
-        let cell: LiveGuideCell
+        let cell: LivePlaylistGuideCell
         let strip = UIView()
         /// The bright line from now to the next title.
         let wait = CALayer()
@@ -87,8 +104,7 @@ final class LiveGuideCanvas: UIView {
         init(data: LiveGuideRow, mirrored: Bool) {
             id = data.id
             self.data = data
-            cell = LiveGuideCell(mirrored: mirrored)
-            cell.liveGuidePin()
+            cell = LivePlaylistGuideCell(mirrored: mirrored)
             strip.liveGuidePin()
             strip.isUserInteractionEnabled = false
             wait.backgroundColor = LiveGuideTone.white(LiveGuideTone.strong).cgColor
@@ -149,9 +165,12 @@ final class LiveGuideCanvas: UIView {
     var glideDrift: CGFloat = 0
     var glidingBlocks: [LiveGuideBlock] = []
 
-    /// `mirrored` is the app's own direction unless a caller knows better.
-    init(metrics: LiveGuideMetrics, mirrored: Bool? = nil) {
+    /// `mirrored` is the app's own direction unless a caller knows better,
+    /// and a test can bring its own tiles.
+    init(metrics: LiveGuideMetrics, mirrored: Bool? = nil, tiles: LiveGuideTiles? = nil) {
         self.metrics = metrics
+        rowMetrics = metrics.rows
+        self.tiles = tiles ?? LiveGuideTiles()
         fonts = LiveGuideFonts(metrics)
         let mirrored = mirrored ?? (UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft)
         isMirrored = mirrored
@@ -204,6 +223,7 @@ final class LiveGuideCanvas: UIView {
 
         boxes = (0..<3).map { _ in LiveGuideFocusBox() }
         applyBoxStyle()
+        self.tiles.onArrival = { [weak self] in self?.tilesArrived() }
     }
 
     @available(*, unavailable)
@@ -298,6 +318,10 @@ final class LiveGuideCanvas: UIView {
         CATransaction.commit()
         applyTuned(animated: false)
         refreshFocus()
+        // A title can gain its logo with nothing else about its row changing,
+        // and a logo that's ready already brings no arrival to draw it.
+        for row in rowViews { applyTile(row, animated: window != nil) }
+        wantTiles()
         if animated { glideRows(from: oldTops) }
     }
 
@@ -356,19 +380,63 @@ final class LiveGuideCanvas: UIView {
 
     private func configure(_ row: Row) {
         row.currentIndex = row.data.programmes.firstIndex { $0.end > now } ?? row.data.programmes.count
-        showCurrent(row)
         row.cell.bounds = CGRect(x: 0, y: 0, width: metrics.pinnedWidth, height: metrics.rowHeight)
+        row.cell.configure(LivePlaylistGuideItem(id: row.id, name: row.data.name, kind: .own), metrics: rowMetrics, fonts: fonts)
+        showCurrent(row, animated: false)
         row.strip.bounds = CGRect(x: 0, y: 0, width: 1, height: metrics.rowHeight)
         row.wait.cornerRadius = metrics.waitThickness / 2
     }
 
-    private func showCurrent(_ row: Row) {
+    /// What's on, in words and on the tile.
+    private func showCurrent(_ row: Row, animated: Bool) {
         let current = row.current
         row.currentID = current?.id
-        row.cell.configure(name: row.data.name,
-                           title: current.map(titleFor),
-                           message: current == nil ? LiveGuideText.message(for: row.data.status) ?? "" : nil,
-                           metrics: metrics, fonts: fonts)
+        row.cell.show(title: current.map(titleFor),
+                      words: current == nil ? LiveGuideText.message(for: row.data.status) ?? "" : "", metrics: rowMetrics)
+        applyTile(row, animated: animated)
+    }
+
+    // MARK: Tiles
+
+    /// The logo of what's on, its backdrop when it has no logo, or Live's
+    /// symbol when it has neither. Nothing is read here.
+    private func applyTile(_ row: Row, animated: Bool) {
+        let cell = row.cell
+        switch tiles.look(row.current?.title, metrics: rowMetrics, scale: scale) {
+        case .symbol:
+            cell.showArtwork(nil, metrics: rowMetrics, animated: false)
+            cell.showLogo(nil, isMissing: true, metrics: rowMetrics, animated: animated)
+        case .waiting:
+            cell.showArtwork(nil, metrics: rowMetrics, animated: false)
+            cell.showLogo(nil, isMissing: false, metrics: rowMetrics, animated: false)
+        case .logo(let image):
+            cell.showArtwork(nil, metrics: rowMetrics, animated: false)
+            cell.showLogo(image, isMissing: false, metrics: rowMetrics, animated: animated)
+        case .backdrop(let image):
+            cell.showLogo(nil, isMissing: false, metrics: rowMetrics, animated: false)
+            cell.showArtwork(image, metrics: rowMetrics, animated: animated)
+        }
+    }
+
+    /// Asks for the tiles of what's on, then of what follows on each
+    /// channel, so a tile is there when its title starts.
+    private func wantTiles() {
+        // Nothing is read for a guide that's off the screen.
+        guard !isDetached else { return }
+        var titles: [LiveTitle] = []
+        var following: [LiveTitle] = []
+        for row in rowViews {
+            if let current = row.current { titles.append(current.title) }
+            let next = row.currentIndex + 1
+            if row.data.programmes.indices.contains(next) { following.append(row.data.programmes[next].title) }
+        }
+        tiles.want(titles + following, metrics: rowMetrics, scale: scale)
+    }
+
+    private func tilesArrived() {
+        for row in rowViews { applyTile(row, animated: window != nil) }
+        // A title whose logo couldn't be read has its backdrop read instead.
+        wantTiles()
     }
 
     private func layoutRows() {
@@ -396,7 +464,9 @@ final class LiveGuideCanvas: UIView {
                 addCell = cell
             }
             cell.bounds = CGRect(x: 0, y: 0, width: metrics.pinnedWidth, height: height)
-            cell.configure(metrics: metrics, fonts: fonts)
+            // How many there are of the most allowed, once there are any.
+            let counted = rowViews.isEmpty ? nil : String(localized: "\(rowViews.count) of \(LiveStore.maxChannels)")
+            cell.configure(metrics: rowMetrics, fonts: fonts, counted: counted)
             cell.layer.position = CGPoint(x: 0, y: channels)
         } else if let addCell {
             if boxFocus == .add { hideBox(animated: false) }
@@ -405,8 +475,8 @@ final class LiveGuideCanvas: UIView {
         }
     }
 
-    /// What's on, the time left and the bright line, for now. True when a
-    /// row moved on to its next title.
+    /// What's on and the bright line, for now. True when a row moved on to
+    /// its next title.
     @discardableResult
     private func updateRowsInTime(crossing: Bool) -> Bool {
         let nowPlace = drift
@@ -423,12 +493,11 @@ final class LiveGuideCanvas: UIView {
                     row.blocks[key] = nil
                     recycle(block)
                 }
-                showCurrent(row)
+                // Its tile changes with it.
+                showCurrent(row, animated: crossing)
                 handed.append(row)
             }
             if let current {
-                row.cell.update(minutesLeft: LiveGuideText.minutesLeft(current, at: now),
-                                progress: current.progress(at: now), metrics: metrics)
                 // Starts just under the names, so it always meets the line.
                 let from = nowPlace - 2
                 let width = place(of: current.end) - metrics.gap - from
@@ -443,6 +512,7 @@ final class LiveGuideCanvas: UIView {
             if crossing { cross(row) }
             onHandover?(row.id)
         }
+        if !handed.isEmpty { wantTiles() }
         return !handed.isEmpty
     }
 
@@ -513,7 +583,17 @@ final class LiveGuideCanvas: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { setNeedsLayout() }
+        guard window != nil else {
+            // Left the screen: what its tiles were still reading is dropped,
+            // and nothing more is asked for until it's back.
+            isDetached = true
+            tiles.stop()
+            return
+        }
+        isDetached = false
+        setNeedsLayout()
+        // The screen's own scale is known now, which is what tiles are made at.
+        tilesArrived()
     }
 
     /// An arrival asked for before the guide was on screen plays once it
@@ -746,7 +826,7 @@ final class LiveGuideCanvas: UIView {
               let row = rowsByID[String(programmeID[..<at])] else { return nil }
         var frame: CGRect
         if row.current?.id == programmeID {
-            frame = row.cell.convert(row.cell.titleFrame, to: nil)
+            frame = row.cell.convert(row.cell.titleLabel.frame, to: nil)
         } else if let found = block(for: programmeID) {
             let words = found.block.words
             frame = words.convert(words.bounds, to: nil)
@@ -799,10 +879,10 @@ final class LiveGuideCanvas: UIView {
         switch focus {
         case .channel(let id):
             guard let row = rowsByID[id] else { return nil }
-            return (row.cell, metrics.channelFocusFrame, nil)
+            return (row.cell, rowMetrics.playingFrame, nil)
         case .add:
             guard let addCell else { return nil }
-            return (addCell, metrics.addFocusFrame, nil)
+            return (addCell, rowMetrics.playingFrame, nil)
         case .programme(let id):
             guard let found = block(for: id) else { return nil }
             return (found.row.strip, metrics.blockFocusFrame(x: found.block.start, width: found.block.focusLength), found.block)
@@ -831,7 +911,8 @@ final class LiveGuideCanvas: UIView {
         box.opacity = 0
         attach(box, to: host.view, over: host.block != nil)
         box.frame = host.frame
-        box.cornerRadius = min(metrics.focusRadius, host.frame.height / 2)
+        // Round a channel it is the shape the playing channel has.
+        box.cornerRadius = host.block == nil ? rowMetrics.playingRadius : min(metrics.focusRadius, host.frame.height / 2)
         box.borderColor = ringColour.cgColor
         LiveGuideMotion.fade(box, to: 1, animated: animated)
         boxFocus = focus
@@ -873,7 +954,7 @@ final class LiveGuideCanvas: UIView {
 
     private func applyTuned(animated: Bool) {
         for row in rowViews {
-            row.cell.setTuned(row.id == tunedChannelID, metrics: metrics, animated: animated)
+            row.cell.setTuned(row.id == tunedChannelID, metrics: rowMetrics, animated: animated)
         }
     }
 
@@ -905,7 +986,7 @@ final class LiveGuideCanvas: UIView {
         CATransaction.setDisableActions(true)
         for row in rowViews {
             release(blocksOf: row, keepingFocused: false)
-            showCurrent(row)
+            showCurrent(row, animated: false)
         }
         updateRowsInTime(crossing: false)
         layoutScroll()

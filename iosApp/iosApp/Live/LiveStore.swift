@@ -343,6 +343,7 @@ final class LiveStore {
     /// been used.
     static func tabChanged() {
         if isInUse, !shared.environment.isOn() { shared.rest() }
+        LivePlaylistStore.tabChanged()
     }
 
     func rest() {

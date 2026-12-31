@@ -312,7 +312,7 @@ final class TVLiveModel {
     private func show(_ focus: Focus, animated: Bool, jump: Bool = false) {
         self.focus = focus
         let target = Navigation.offset(for: focus, from: canvas.offset, in: guide, metrics: canvas.metrics, viewport: viewport)
-        canvas.setFocus(focus, animated: animated && !jump)
+        canvas.setFocus(isStoodDown ? nil : focus, animated: animated && !jump)
         canvas.setOffset(target, animated: animated && !jump)
         refreshSubject()
     }
@@ -444,7 +444,8 @@ final class TVLiveModel {
         anchor = step.anchor
         switch step.result {
         case .stay:
-            break
+            // Live playlists: Left from a row's first stop opens the sidebar.
+            if direction == .left, Self.isFirstStop(focus) { playlistSide?.openSidebar() }
         case .topBar:
             onTopBar()
         case .focus(let next):
@@ -476,6 +477,7 @@ final class TVLiveModel {
     /// it goes to the top bar.
     func back() {
         guard zone == .guide, !isLanding else { return }
+        if playlistSide?.reopenFullScreen() == true { return }
         if playback.programme != nil {
             playback.expand()
         } else {
@@ -484,6 +486,7 @@ final class TVLiveModel {
     }
 
     func playPause() {
+        if zone == .guide, playlistSide?.togglePause() == true { return }
         guard zone == .guide, playback.programme != nil else { return }
         playback.togglePause()
     }
@@ -491,6 +494,58 @@ final class TVLiveModel {
     /// What's playing changed, or closed.
     func playbackChanged() {
         canvas.tunedChannelID = playback.channelID
+    }
+
+    // MARK: Live playlists
+
+    // Hooks for `TVLivePlaylists`, which is only made once there is a
+    // playlist. Without one `playlistSide` is nil and `isStoodDown` is false,
+    // and nothing on this page differs from before.
+
+    /// The sidebar and the playlists' own guide, while there is a playlist.
+    @ObservationIgnored weak var playlistSide: TVLivePlaylists?
+    /// The sidebar or another section has the remote: the guide is disabled
+    /// and its box is gone, as the design has it.
+    private(set) var isStoodDown = false
+
+    private static func isFirstStop(_ focus: Focus) -> Bool {
+        if case .programme = focus { return false }
+        return true
+    }
+
+    func standDown() {
+        guard !isStoodDown else { return }
+        isStoodDown = true
+        dropReading()
+        canvas.setFocus(nil)
+    }
+
+    /// The guide has the remote again. Its box returns to where it was, or
+    /// with `landing` goes to the channel that's playing or the first, as it
+    /// does when Live opens.
+    func standUp(landing: Bool) {
+        guard isStoodDown else { return }
+        isStoodDown = false
+        guard zone == .guide else { return }
+        if landing || focus == nil {
+            anchor = nil
+            show(Navigation.settle(nil, in: guide, preferred: playback.channelID), animated: false, jump: true)
+        } else if let focus {
+            show(Navigation.settle(focus, in: guide), animated: true)
+        }
+        focusClaim &+= 1
+    }
+
+    /// The playlists' side changed which of its own controls has the remote.
+    func claimFocusForPlaylists() {
+        focusClaim &+= 1
+    }
+
+    /// Add to Favourites or Remove from Favourites, the row a channel's menu
+    /// has while there's a playlist.
+    func markFavourite(_ channel: LiveChannel) {
+        playlistSide?.markFavourite(channel)
+        closeMenu()
     }
 
     // MARK: A channel's menu

@@ -147,6 +147,11 @@ struct MainTabView: View {
                         .modifier(ShellBarVisibility(isHidden: router.isLiveFullScreen, isCovered: isPageShown))
                 }
 
+                // Live's sidebar opens over the tab bar. It's nothing at all
+                // until Live shows a playlist.
+                LiveTouchSidebarLayer()
+                    .modifier(ShellBarVisibility(isHidden: router.isLiveFullScreen, isCovered: isPageShown))
+
                 if showsSearchPage {
                     MobileSearchPage(safeAreaInsets: geometry.safeAreaInsets, seededQuery: $seededSearch, onDismiss: dismissSearch)
                         .transition(.mobilePageSlide)

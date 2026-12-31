@@ -20,11 +20,19 @@ enum LiveToast {
     private static let travel: CGFloat = -14
     #endif
 
-    static func show(_ text: String) {
+    /// Whether the one showing stands at the bottom of an iPhone or iPad.
+    private static var isLow = false
+
+    /// `staying` keeps the note until the next one takes its place, for work
+    /// that's under way. `low` stands it at the bottom centre on iPhone and
+    /// iPad, above the tab bar; Apple TV's is always there. Both are off for
+    /// every note there was before these.
+    static func show(_ text: String, staying: Bool = false, low: Bool = false) {
         UIAccessibility.post(notification: .announcement, argument: text)
         guard let window = keyWindow else { return }
         leaving?.cancel()
         showing?.removeFromSuperview()
+        isLow = low
 
         let host = UIHostingController(rootView: LiveToastPill(text: text))
         host.safeAreaRegions = []
@@ -36,17 +44,19 @@ enum LiveToast {
         let size = host.sizeThatFits(in: room)
         #if os(tvOS)
         let top = window.bounds.height - 70 - size.height
+        let rises = false
         #else
-        let top = top(in: window, below: CardUndo.bottom(in: window))
+        let top = low ? window.bounds.height - lowInset - size.height : top(in: window, below: CardUndo.bottom(in: window))
+        let rises = low
         #endif
         view.frame = CGRect(x: ((window.bounds.width - size.width) / 2).rounded(), y: top, width: size.width, height: size.height)
-        view.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
+        view.autoresizingMask = rises ? [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin] : [.flexibleLeftMargin, .flexibleRightMargin]
         window.addSubview(view)
         showing = view
 
         let still = UIAccessibility.isReduceMotionEnabled
         view.alpha = 0
-        view.transform = still ? .identity : CGAffineTransform(translationX: 0, y: travel)
+        view.transform = still ? .identity : CGAffineTransform(translationX: 0, y: rises ? abs(travel) : travel)
         let arrive = UIViewPropertyAnimator(
             duration: fade,
             timingParameters: UICubicTimingParameters(controlPoint1: CGPoint(x: 0.22, y: 0.8), controlPoint2: CGPoint(x: 0.24, y: 1)))
@@ -56,7 +66,7 @@ enum LiveToast {
         }
         arrive.startAnimation()
 
-        leaving = Task {
+        leaving = staying ? nil : Task {
             try? await Task.sleep(for: .seconds(stay))
             guard !Task.isCancelled else { return }
             UIView.animate(withDuration: fade, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
@@ -68,6 +78,19 @@ enum LiveToast {
         }
     }
 
+    /// Takes away a note that was staying, when what it spoke of has nothing
+    /// more to say.
+    static func hide() {
+        leaving?.cancel()
+        guard let view = showing else { return }
+        showing = nil
+        UIView.animate(withDuration: fade, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+            view.alpha = 0
+        } completion: { _ in
+            view.removeFromSuperview()
+        }
+    }
+
     #if os(iOS)
     /// The place for a note, under the other one when that's already there:
     /// this message and a card's Undo share it.
@@ -75,8 +98,12 @@ enum LiveToast {
         other.map { $0 + 8 } ?? max(62, window.safeAreaInsets.top + 8)
     }
 
+    /// From the window's bottom edge to a low note, which clears the tab bar.
+    private static let lowInset: CGFloat = 84
+
     static func bottom(in window: UIWindow) -> CGFloat? {
-        guard let showing, showing.window === window else { return nil }
+        // A low note is nowhere near what stacks under this one.
+        guard let showing, showing.window === window, !isLow else { return nil }
         return showing.center.y + showing.bounds.height / 2
     }
     #endif

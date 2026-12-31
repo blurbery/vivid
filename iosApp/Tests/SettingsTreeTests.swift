@@ -76,7 +76,7 @@ final class SettingsTreeTests: XCTestCase {
     /// Home Cache opens from Home, so it isn't on the rail.
     func testAppleTVRailFollowsTheApprovedTree() {
         XCTAssertEqual(TVSettingsCategory.railGroups, [
-            [.general, .home],
+            [.general, .home, .live],
             [.playback, .subtitles],
             [.server, .seerr, .plugins],
             [.diagnostics, .about],
