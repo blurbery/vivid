@@ -573,6 +573,7 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
 - With VoiceOver running the drawn guide gives way to `TVLivePlaylistAccessibleList`, one button for each channel with the menu's rows as named actions, and Move Up and Move Down in Favourites in place of picking a row up.
   The way into the sidebar is a button where the grabber is, in a focus section as tall as the guide so Left from any row reaches it.
   A playlist that couldn't be read and has no channels to list has a Try Again button in their place, which takes the default focus.
+  This list has no picking up, so turning VoiceOver on ends Edit Order and closes an open menu, and the remote goes to the channel the box was on.
 
 
 ## References
