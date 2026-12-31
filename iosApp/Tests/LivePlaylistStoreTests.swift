@@ -102,6 +102,13 @@ final class LivePlaylistStoreTests: XCTestCase {
 
     /// Typed without http or https, both are tried, and a clear answer from
     /// the first is the answer.
+    /// Listed twice under one number, the first is the one that's kept, and
+    /// here that's a heading.
+    func testAChannelTheListLeavesOutIsntCounted() async {
+        service.channels = [["stream_id": 1, "name": "## SPORT ##"], ["stream_id": 1, "name": "Harbour One"]]
+        await assertProblem(.noLiveChannels)
+    }
+
     func testHTTPSIsTriedFirst() async throws {
         var form = Self.form
         form.address = "tv.example:8080"
@@ -420,6 +427,26 @@ final class LivePlaylistStoreTests: XCTestCase {
         return XtreamListing(start: start, end: start + length * 60, title: title, overview: nil)
     }
 
+    /// An answer with nothing in it, while a guide kept from before is still
+    /// being opened, is an answer once that guide has nothing either.
+    func testAnEmptyAnswerWhileAGuideOpensIsAnAnswer() async throws {
+        var isOpening = true, asked = 0
+        let channel = LiveBroadcast(playlistID: "p", streamID: 1, name: "Channel 1")
+        let guide = LivePlaylistGuide(source: .init(
+            channel: { $0 == channel.id ? channel : nil }, hasGuide: { _ in true }, read: { _ in
+                asked += 1
+                return []
+            }, isOn: { true }, now: { [weak self] in self?.now ?? Date() }, isOpening: { _ in isOpening }
+        ), settle: .milliseconds(10))
+        guide.show([channel.id])
+        try await wait("the answer") { asked == 1 && guide.load.reading == 0 }
+        XCTAssertEqual(guide.knowledge(channel.id), .unread)
+        isOpening = false
+        guide.guidesChanged()
+        XCTAssertEqual(guide.knowledge(channel.id), .read)
+        guide.stop()
+    }
+
     func testOnlyRowsOnScreenAreAskedForAndNeverWhileMoving() async throws {
         var asked: [Int] = [], running = 0, most = 0
         let (guide, ids) = makeGuide { channel in
@@ -624,6 +651,8 @@ final class StandInXtream: @unchecked Sendable {
     var refusedScheme: String?
     /// Its sign-in answers, and its lists don't.
     var failsLists = false
+    /// Turns its categories away, and nothing else.
+    var refusesGroups = false
     /// The next answers' statuses.
     var statuses: [Int] = []
     var beforeAnswer: (@Sendable () -> Void)?
@@ -674,6 +703,8 @@ final class StandInXtream: @unchecked Sendable {
             case nil:
                 let usual = #"{"user_info":{"auth":1,"status":"Active","exp_date":"1900000000","max_connections":"1","allowed_output_formats":["m3u8","ts"]}}"#
                 return (Data((account ?? usual).utf8), 200)
+            case "get_live_categories" where refusesGroups:
+                return (Data(), 403)
             case "get_live_categories":
                 return (Data(####"[{"category_id":"1","category_name":"### NEWS ###"},{"category_id":2,"category_name":"UK| Sport"},{"category_id":"3","category_name":"Docks"},{"category_id":"4","category_name":"UK| Sport"}]"####.utf8), 200)
             case "get_live_streams":

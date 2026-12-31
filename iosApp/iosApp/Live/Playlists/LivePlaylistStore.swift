@@ -243,6 +243,8 @@ final class LivePlaylistStore {
         /// The guides that couldn't be read, which are all that's tried again
         /// before the next refresh.
         @ObservationIgnored var failedGuides: Set<LiveGuideKind> = []
+        /// Goes up when another external guide is chosen, or none.
+        @ObservationIgnored var guideChoices = 0
         /// The service answers one request at a time.
         @ObservationIgnored var takesOne = false
         @ObservationIgnored var names: LiveNameIndex?
@@ -528,6 +530,7 @@ final class LivePlaylistStore {
             if case .group(playlistID, _) = chosen { chosen = .playlist(id: playlistID) }
         }
         environment.disk.removeGuide(playlistID, scope, .own)
+        environment.disk.removeLists(playlistID, scope)
     }
 
     /// "Playlist", then "Playlist 2".
@@ -555,8 +558,9 @@ final class LivePlaylistStore {
                 hasAnswered = true
                 guard account.isActive else { throw LivePlaylistError.expired }
                 let lists = try await client.lists(login, takesOne: false, needsGroups: false)
-                guard lists.channels.contains(where: { !XtreamReply.isHeading($0.name) }) else { throw LivePlaylistError.noLiveChannels }
-                let found = Found(form: form, login: login, account: account, groups: lists.groups, channels: lists.channels, takesOne: lists.takesOne,
+                let channels = await Self.unique(lists.channels)
+                guard channels.contains(where: { !XtreamReply.isHeading($0.name) }) else { throw LivePlaylistError.noLiveChannels }
+                let found = Found(form: form, login: login, account: account, groups: lists.groups, channels: channels, takesOne: lists.takesOne,
                                   at: environment.now())
                 self.found = found
                 return found
@@ -575,6 +579,13 @@ final class LivePlaylistStore {
         if error is CancellationError { throw error }
         if let problem = error as? LivePlaylistError { return problem }
         return error as? XtreamClient.Failure == .wrongLogin ? .wrongLogin : .unreachable
+    }
+
+    /// The first under each number, as the list that's kept has them, so a
+    /// login isn't said to have a channel that the list then leaves out.
+    private nonisolated static func unique(_ channels: [XtreamChannel]) async -> [XtreamChannel] {
+        var seen = Set<Int>()
+        return channels.filter { seen.insert($0.id).inserted }
     }
 
     /// Off the main actor, as is the next: both go through every channel.
@@ -618,9 +629,12 @@ final class LivePlaylistStore {
     /// The list that's kept. After a sign-in to another account it's the old
     /// one's until the new one's has been read.
     private func savedList(_ playlistID: String, _ scope: LiveScope) async -> LivePlaylistContents? {
-        guard entry(playlistID)?.isAwaitingList == false else { return nil }
-        return await environment.disk.read(playlistID, scope)
+        guard let entry = entry(playlistID), !entry.isAwaitingList else { return nil }
+        return await environment.disk.read(playlistID, account: Self.account(of: entry.playlist), scope)
     }
+
+    /// Tells the lists of the accounts a playlist has been for apart.
+    private static func account(of playlist: LivePlaylist) -> String { playlist.server.absoluteString + "\u{0}" + playlist.username }
 
     /// How often the playlist refreshes by itself, counted from the last time
     /// it worked. Remembered for the playlist on this device.
@@ -762,12 +776,19 @@ final class LivePlaylistStore {
     }
 
     private func readChannels(_ playlistID: String, _ shelf: Shelf) async -> Bool {
-        guard let playlist = entry(playlistID)?.playlist else { return false }
+        guard let playlist = entry(playlistID)?.playlist, let scope else { return false }
         let client = environment.client, before = shelf.contents
         func isWanted() -> Bool { isCurrent(shelf, playlistID) && !Task.isCancelled }
         do {
             guard let login = try login(playlist) else { throw LivePlaylistError.wrongLogin }
-            let lists = try await client.lists(login, takesOne: shelf.takesOne, needsGroups: before?.groups.isEmpty == false)
+            var hasGroups = before?.groups.isEmpty == false
+            if before == nil, !shelf.isOpened {
+                // Refreshed before anyone opened it. What's kept has categories
+                // to lose all the same.
+                hasGroups = await savedList(playlistID, scope)?.groups.isEmpty == false
+                guard isWanted() else { return false }
+            }
+            let lists = try await client.lists(login, takesOne: shelf.takesOne, needsGroups: hasGroups)
             guard isWanted() else { return false }
             shelf.takesOne = lists.takesOne
             let (contents, isSame) = await Self.contents(lists, playlistID, login, environment.now(), before)
@@ -860,7 +881,7 @@ final class LivePlaylistStore {
     }
 
     private func readGuide(_ playlistID: String, _ shelf: Shelf, waits: Bool, only: Set<LiveGuideKind>?) async {
-        let readings = library.readings(of: playlistID, .external)
+        let readings = library.readings(of: playlistID, .external), choices = shelf.guideChoices
         let visible = shelf.asking ?? Task { only == nil ? await guideStore?.refreshVisible(playlistID) ?? nil : nil }
         shelf.asking = nil
         if waits, !shelf.isAsked {
@@ -881,6 +902,8 @@ final class LivePlaylistStore {
         // The list may have been read again meanwhile.
         if let contents = shelf.contents { await matchGuides(playlistID, contents) }
         guard isWanted() else { return }
+        // How the one before it did says nothing of the one chosen since.
+        if shelf.guideChoices != choices { outcomes[.external] = nil }
         settle(playlistID, shelf, outcomes, answered)
     }
 
@@ -901,6 +924,11 @@ final class LivePlaylistStore {
                 shelf.failedGuides.insert(.own)
                 isDone = false
                 problem = .playlist(reason)
+            case .failed where entry(playlistID)?.whole != nil && answered != true:
+                // There was one before, so this is a refresh that didn't work.
+                shelf.failedGuides.insert(.own)
+                isDone = false
+                problem = .playlist(.unreachable)
             case .failed, .none:
                 // It has no whole guide, so channel by channel is all there is.
                 if answered == false {
@@ -966,11 +994,11 @@ final class LivePlaylistStore {
 
     /// Another list, just read from the service.
     private func take(_ contents: LivePlaylistContents, _ playlistID: String) {
-        guard let shelf = shelf(playlistID), let scope else { return }
+        guard let entry = entry(playlistID), let shelf = shelf(playlistID), let scope else { return }
         shelf.problem = nil
         shelf.retryAt = .distantPast
-        environment.disk.write(contents, playlistID, scope)
-        let wasAwaited = entry(playlistID)?.isAwaitingList == true
+        environment.disk.write(contents, playlistID, account: Self.account(of: entry.playlist), scope)
+        let wasAwaited = entry.isAwaitingList
         change(playlistID) { $0.channelsReadAt = contents.readAt }
         describeFavourites(playlistID, contents)
         show(contents, playlistID, shelf)
@@ -1102,6 +1130,11 @@ final class LivePlaylistStore {
         let guide = LivePlaylistGuide(source: .init(
             channel: { [weak self] in self?.broadcast($0) },
             hasGuide: { [weak self] in self?.shelf($0.playlistID)?.contents?.guideless.contains($0.streamID) != true },
+            guideID: { [weak self] in
+                guard let contents = self?.shelf($0.playlistID)?.contents, let guideIDs = contents.guideIDs else { return nil }
+                // One that has none isn't one the list says nothing about.
+                return contents.guideless.contains($0.streamID) ? "\u{0}" : guideIDs[$0.streamID] ?? ""
+            },
             read: { [weak self] channel in
                 guard let self, let playlist = playlist(channel.playlistID), let login = try login(playlist) else {
                     throw XtreamClient.Failure.wrongLogin
@@ -1137,6 +1170,7 @@ final class LivePlaylistStore {
     func addExternalGuide(_ address: String, to playlistID: String) async throws -> LiveExternalGuideSummary {
         guard entry(playlistID) != nil else { throw CancellationError() }
         let summary = try await library.add(address, to: playlistID)
+        externalGuideChanged(playlistID)
         document.edited(playlistID, .guide, now: environment.now())
         saveEdit()
         // It was matched to the channels there were when it was checked.
@@ -1147,8 +1181,19 @@ final class LivePlaylistStore {
     func removeExternalGuide(from playlistID: String) {
         guard entry(playlistID)?.guide != nil else { return }
         library.remove(playlistID)
+        externalGuideChanged(playlistID)
         document.edited(playlistID, .guide, now: environment.now())
         saveEdit()
+    }
+
+    /// Another was chosen, or none, so what went wrong with the one before is
+    /// over. The playlist's own guide keeps its trouble and its next try.
+    private func externalGuideChanged(_ playlistID: String) {
+        guard let shelf = shelf(playlistID) else { return }
+        shelf.guideChoices += 1
+        let hadFailed = shelf.failedGuides.remove(.external) != nil
+        if case .external = shelf.guideProblem { shelf.guideProblem = nil }
+        if hadFailed, shelf.failedGuides.isEmpty, shelf.guideProblem == nil { shelf.guideRetryAt = .distantPast }
     }
 
     /// The screen that checked an address closed without adding it.
@@ -1389,7 +1434,19 @@ final class LivePlaylistStore {
         return (synced, arrival.isOwed)
     }
 
+    /// The person's other devices can see what's in the record now.
+    func noteShared(_ synced: SyncedPlaylists, in scope: LiveScope) {
+        followScope()
+        var document = scope == self.scope ? self.document : document(in: scope)
+        let before = document
+        document.noteShared(synced)
+        guard document != before else { return }
+        if scope == self.scope { self.document = document }
+        save(document, scope)
+    }
+
     private func show(_ arrival: LivePlaylistDocument.Arrival, _ opened: [String]) {
+        for playlistID in arrival.guides { externalGuideChanged(playlistID) }
         for playlistID in arrival.sorted {
             if let shelf = shelf(playlistID), let contents = shelf.contents { shelf.groups = contents.groups(by: sort(of: playlistID)) }
         }

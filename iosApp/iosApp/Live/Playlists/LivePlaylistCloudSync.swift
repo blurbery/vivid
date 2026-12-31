@@ -262,6 +262,9 @@ final class LivePlaylistCloudSync {
             let applied = removals.merging(user.flatMap { pendingRemovals[$0] } ?? [:], uniquingKeysWith: max)
             let (after, isOwed) = exchange(before, removals: applied)
             func finish() {
+                for partition in partitions() {
+                    if let saved = after.playlists(partition.name) { store().noteShared(saved, in: partition.scope) }
+                }
                 usedRemovals.merge(applied) { _, new in new }
                 keepUnusedRemovals()
                 // From here on this account's removals count.
