@@ -57,7 +57,10 @@ final class LiveBroadcastFormatTests: XCTestCase {
     private func asks(_ plan: inout LiveBroadcastDisplayPlan, from start: Double = 0, for seconds: Double, open: Bool = true,
                       _ now: (Double) -> LiveBroadcastReading) -> [(mode: LiveBroadcastDisplayPlan.Mode, at: Double)] {
         stride(from: start, to: start + seconds, by: 0.5).compactMap { time in
-            plan.consider(now(time), at: time, isOpen: open).map { ($0, time) }
+            plan.consider(now(time), at: time, isOpen: open).map {
+                plan.answered($0, wasAsked: true, at: time)
+                return ($0, time)
+            }
         }
     }
 
@@ -123,6 +126,21 @@ final class LiveBroadcastFormatTests: XCTestCase {
         }
     }
 
+    func testATVThatCouldntBeAskedIsAskedAgain() {
+        var plan = LiveBroadcastDisplayPlan()
+        var tries: [Double] = []
+        for time in stride(from: 0.0, to: 12, by: 0.5) {
+            guard let mode = plan.consider(reading(25, 25), at: time, isOpen: true) else { continue }
+            tries.append(time)
+            plan.answered(mode, wasAsked: tries.count == 2, at: time)
+        }
+        XCTAssertEqual(tries, [1, 6], "a little later, and not once it has been")
+        XCTAssertEqual(plan.asked, .init(rate: 25, range: .sdr))
+        // A picture whose height isn't known yet is nothing to ask about.
+        var early = LiveBroadcastDisplayPlan()
+        XCTAssertTrue(asks(&early, for: 30) { _ in self.reading(25, 25, height: 0) }.isEmpty)
+    }
+
     func testBackAtFullScreenItAsksAgain() {
         var plan = LiveBroadcastDisplayPlan()
         XCTAssertEqual(asks(&plan, for: 10) { _ in reading(25, 25) }.count, 1)
@@ -163,10 +181,22 @@ final class LiveBroadcastFormatTests: XCTestCase {
     }
 
     func testTheSoundsName() {
-        func name(_ channels: Int, _ atmos: Bool = false) -> String? { LiveBroadcastFormat.sound(channels: channels, isAtmos: atmos) }
-        XCTAssertEqual([1, 2, 6, 8].map { name($0) }, ["Mono", "Stereo", "5.1", "7.1"])
-        XCTAssertEqual(name(6, true), "Atmos")
-        XCTAssertNil(name(0))
+        func name(_ layout: String?, _ channels: Int, _ atmos: Bool = false) -> String? {
+            LiveBroadcastFormat.sound(layout: layout, channels: channels, isAtmos: atmos)
+        }
+        XCTAssertEqual(name("mono", 1), String(localized: "Mono"))
+        XCTAssertEqual(name("stereo", 2), String(localized: "Stereo"))
+        XCTAssertEqual(name("3.0", 3), "3.0", "left, centre and right have no subwoofer")
+        XCTAssertEqual(name("2.1", 3), "2.1")
+        XCTAssertEqual(name("5.1(side)", 6), "5.1")
+        XCTAssertEqual(name("7.1(wide-side)", 8), "7.1")
+        XCTAssertEqual(name("5.1", 6, true), "Atmos")
+        // Speakers with no name of their own, and none given at all.
+        XCTAssertEqual(name("fl-fr-tc", 3), String(localized: "\(3) ch"))
+        XCTAssertEqual(name("hexagonal", 6), String(localized: "\(6) ch"))
+        XCTAssertEqual(name(nil, 3), String(localized: "\(3) ch"))
+        XCTAssertEqual([1, 2, 6, 8].map { name(nil, $0) }, [String(localized: "Mono"), String(localized: "Stereo"), "5.1", "7.1"])
+        XCTAssertNil(name(nil, 0))
     }
 
     func testNoPillMovesWhenAnotherAppears() {

@@ -7,32 +7,14 @@ import UIKit
 /// which does the same for Vivid's own channels, and puts its picture in the
 /// same preview slot (`livePreviewSlot(cornerRadius:)`).
 ///
-/// Without a playlist it's the page itself, with nothing added to it. Live TV
-/// plays only while its page is what the viewer has open: another page, a
-/// title, a video starting anywhere, and a change of account all stop it.
+/// It's always there, because Vivid's own channels play inside it and the first
+/// playlist can arrive, or the last one go, while they do. Without a playlist
+/// it draws nothing and changes nothing. Live TV plays only while its page is
+/// what the viewer has open: another page, a title, a video starting anywhere,
+/// and a change of account all stop it.
 struct LiveBroadcastHost<Page: View>: View {
     private let page: Page
     @State private var playback: LiveBroadcastPlayback
-
-    /// Tests give it a playback of their own.
-    init(playback: LiveBroadcastPlayback? = nil, @ViewBuilder page: () -> Page) {
-        self.page = page()
-        _playback = State(initialValue: playback ?? .shared)
-    }
-
-    var body: some View {
-        if playback.isOffered {
-            LiveBroadcastHostedPage(playback: playback, page: page)
-        } else {
-            page
-        }
-    }
-}
-
-/// The page with a place for the picture over it.
-private struct LiveBroadcastHostedPage<Page: View>: View {
-    let playback: LiveBroadcastPlayback
-    let page: Page
     @State private var insets = EdgeInsets()
     /// The page's size while the screen is turned on its side for full
     /// screen, so it doesn't lay itself out for a shape it's never seen in.
@@ -45,7 +27,19 @@ private struct LiveBroadcastHostedPage<Page: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var direction
 
+    /// Tests give it a playback of their own.
+    init(playback: LiveBroadcastPlayback? = nil, @ViewBuilder page: () -> Page) {
+        self.page = page()
+        _playback = State(initialValue: playback ?? .shared)
+    }
+
+    /// Whether anything of live TV is drawn. A channel at full screen plays on
+    /// when its playlist goes, until the viewer comes back from it.
+    private var isDrawn: Bool { playback.isOffered || playback.phase != .idle }
+
     var body: some View {
+        // The modifiers on the page itself never come and go. Whichever of
+        // them did would give the page, and the player in it, a new life.
         page
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                 if heldSize == nil { pageSize = size }
@@ -57,15 +51,17 @@ private struct LiveBroadcastHostedPage<Page: View>: View {
             .accessibilityHidden(true, isEnabled: playback.fillsScreen)
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .overlayPreferenceValue(LivePreviewSlotKey.self) { slot in
-                GeometryReader { proxy in
-                    LiveBroadcastStage(playback: playback, slot: slot.map { proxy[$0.bounds] },
-                                       cornerRadius: slot?.cornerRadius ?? 0, screen: proxy.size, insets: insets,
-                                       direction: direction)
+                if isDrawn {
+                    GeometryReader { proxy in
+                        LiveBroadcastStage(playback: playback, slot: slot.map { proxy[$0.bounds] },
+                                           cornerRadius: slot?.cornerRadius ?? 0, screen: proxy.size, insets: insets,
+                                           direction: direction)
+                    }
+                    .ignoresSafeArea()
+                    .environment(\.layoutDirection, .leftToRight)
                 }
-                .ignoresSafeArea()
-                .environment(\.layoutDirection, .leftToRight)
             }
-            .background { WindowInsetsReader(insets: $insets).accessibilityHidden(true) }
+            .background { if isDrawn { WindowInsetsReader(insets: $insets).accessibilityHidden(true) } }
             #if os(tvOS)
             // While the picture grows, focus is between the page and the
             // controls, and Back would go past both to the shell.
@@ -88,9 +84,10 @@ private struct LiveBroadcastHostedPage<Page: View>: View {
                 if lost { playback.stop() }
             }
             .onDisappear {
-                guard playback.phase != .idle else { return }
+                let wasPlaying = playback.phase != .idle
+                // Why the last channel failed isn't news when the page is back.
                 playback.stop()
-                router.isLiveFullScreen = false
+                if wasPlaying { router.isLiveFullScreen = false }
             }
     }
 

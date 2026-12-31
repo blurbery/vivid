@@ -28,7 +28,8 @@ struct LivePage: View {
     }
 
     var body: some View {
-        // The two wrappers are the pages themselves until there's a playlist.
+        // Neither wrapper shows anything until there's a playlist. The outer
+        // one stays put when that changes, as the player is inside it.
         LiveTouchBroadcasts {
             LivePlayerHost {
                 LiveTouchPlaylists(desk: desk) {

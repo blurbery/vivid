@@ -29,9 +29,11 @@ struct LiveTouchPlaylists<Library: View>: View {
 }
 
 /// What Live plays from a playlist, and the preview's Full Screen button
-/// over it. `LivePage` wraps its player in this.
+/// over it. `LivePage` wraps its player in this, whether or not there's a
+/// playlist: Vivid's own channels play inside it, and have to play on when the
+/// first playlist arrives or the last one goes.
 ///
-/// **Without a playlist this is `page` itself.**
+/// **Without a playlist it draws nothing over `page`.**
 struct LiveTouchBroadcasts<Page: View>: View {
     private let page: Page
     @Environment(\.layoutDirection) private var direction
@@ -41,24 +43,20 @@ struct LiveTouchBroadcasts<Page: View>: View {
     }
 
     var body: some View {
-        if LivePlaylistStore.shared.playlists.isEmpty {
-            page
-        } else {
-            LiveBroadcastHost { page }
-                // The picture is drawn over the page, so what stands on it
-                // is drawn here, over the picture.
-                .overlayPreferenceValue(LivePreviewSlotKey.self) { slot in
-                    if let slot {
-                        GeometryReader { proxy in
-                            LiveTouchPreviewButton(slot: proxy[slot.bounds], pageWidth: proxy.size.width, direction: direction)
-                        }
-                        .ignoresSafeArea()
-                        // The preview's place never mirrors. What stands in
-                        // it does.
-                        .environment(\.layoutDirection, .leftToRight)
+        LiveBroadcastHost { page }
+            // The picture is drawn over the page, so what stands on it
+            // is drawn here, over the picture.
+            .overlayPreferenceValue(LivePreviewSlotKey.self) { slot in
+                if let slot, !LivePlaylistStore.shared.playlists.isEmpty {
+                    GeometryReader { proxy in
+                        LiveTouchPreviewButton(slot: proxy[slot.bounds], pageWidth: proxy.size.width, direction: direction)
                     }
+                    .ignoresSafeArea()
+                    // The preview's place never mirrors. What stands in
+                    // it does.
+                    .environment(\.layoutDirection, .leftToRight)
                 }
-        }
+            }
     }
 }
 

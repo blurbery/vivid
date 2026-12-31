@@ -45,12 +45,16 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         var paths = [".ts", ".m3u8"]
         var shows: [LiveProgramme] = []
         var isListed = true
-        var hasPlaylists = true
+        private let shelf = Shelf()
+        var hasPlaylists: Bool {
+            get { shelf.hasPlaylists }
+            set { shelf.hasPlaylists = newValue }
+        }
         var allowance: Int?
         var player: LiveBroadcastPlayer { players[players.count - 1] }
 
-        init(_ test: XCTestCase, _ change: (inout LiveBroadcastPlayer.Patience) -> Void = { _ in }) async throws {
-            server = try StreamServer()
+        init(_ test: XCTestCase, clip: String = "v3_h264_aac", _ change: (inout LiveBroadcastPlayer.Patience) -> Void = { _ in }) async throws {
+            server = try StreamServer(clip: clip)
             let base = try await server.start()
             var quick = LiveBroadcastPlayer.Patience()
             quick.opening = [0.1, 0.1, 0.1]
@@ -181,6 +185,47 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(room.own.phase, .idle)
         XCTAssertEqual(room.playback.channelID, channel(2).id)
         XCTAssertEqual(room.server.mostOpen, 1)
+    }
+
+    /// The first playlist can arrive from another device, and the last one go,
+    /// while one of Vivid's own channels plays on the same page.
+    func testPlaylistsComingAndGoingLeaveVividsOwnChannelPlaying() async throws {
+        let room = try await Room(self)
+        room.hasPlaylists = false
+        try await Task.sleep(for: .milliseconds(200))
+        room.own.press(channel: "own")
+        let player = try XCTUnwrap(room.own.player)
+        for hasPlaylists in [true, false] {
+            room.hasPlaylists = hasPlaylists
+            try await Task.sleep(for: .milliseconds(400))
+            XCTAssertEqual(room.own.phase, .preview, "playlists: \(hasPlaylists)")
+            XCTAssertTrue(room.own.player === player)
+        }
+        XCTAssertEqual(room.ownStarts, ["film"], "nothing was loaded again")
+    }
+
+    func testTheLastPlaylistGoingEndsItsChannelOnceTheViewerIsBack() async throws {
+        let room = try await Room(self)
+        try await watch(1, in: room)
+        try await open(room)
+        room.isListed = false
+        room.hasPlaylists = false
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(room.playback.phase, .fullScreen)
+        XCTAssertTrue(room.hasPicture)
+        room.playback.returnToPreview()
+        try await settle("it ends") { room.playback.phase == .idle }
+    }
+
+    func testWhyAChannelFailedGoesWhenVividsOwnPlays() async throws {
+        let room = try await Room(self)
+        room.server.refusals = [404, 404]
+        room.playback.press(channel(1))
+        try await settle("it says why") { room.playback.failure != nil }
+        room.own.press(channel: "own")
+        try await settle("the words go") { room.playback.failure == nil }
+        XCTAssertEqual(room.own.phase, .preview)
+        XCTAssertEqual(room.playback.state, .off)
     }
 
     func testAVideoStartingAnywhereStopsIt() async throws {
@@ -349,6 +394,45 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(room.server.mostOpen, 1)
     }
 
+    /// Finding out where an HLS channel is kept can take a second, and a pause
+    /// meanwhile counts.
+    func testAPauseWhileHLSConnectsIsKept() async throws {
+        let room = try await Room(self)
+        room.paths = [".m3u8"]
+        room.server.isSlow = true
+        room.playback.press(channel(1))
+        try await settle("asked for") { room.server.opened == ["1.m3u8"] }
+        room.player.pause()
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertFalse(room.player.isPlaying)
+        XCTAssertFalse(room.player.isWaiting)
+        XCTAssertEqual(room.server.kept, 1, "Lucid never opened it")
+        XCTAssertEqual(room.server.nowOpen, 0)
+        // Nor does leaving Vivid and coming back undo it.
+        room.playback.leftApp()
+        room.playback.returnedToApp()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(room.playback.phase, .preview)
+        XCTAssertEqual(room.server.opened.count, 1)
+        room.server.isSlow = false
+        room.player.play()
+        try await settle("Play opens it") { room.hasPicture && room.player.isPlaying }
+        XCTAssertEqual(room.server.opened.count, 2)
+    }
+
+    func testAPauseBetweenTriesIsKept() async throws {
+        let room = try await Room(self) { $0.busy = [0.6, 0.6, 0.6] }
+        room.server.refusals = [429]
+        room.playback.press(channel(1))
+        try await settle("refused") { room.server.refusals.isEmpty }
+        room.player.pause()
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(room.server.opened.count, 1, "it isn't tried again")
+        XCTAssertFalse(room.player.isPlaying)
+        room.player.play()
+        try await settle("Play opens it") { room.hasPicture && room.player.isPlaying }
+    }
+
     func testAStreamThatEndsWhilePausedWaitsForPlay() async throws {
         let room = try await Room(self)
         try await watch(1, in: room)
@@ -361,6 +445,20 @@ final class LiveBroadcastPlayerTests: XCTestCase {
     }
 
     func testTheSleepTimerPausesItAndLetsTheScreenSleep() async throws {
+        let room = try await Room(self) { $0.tick = .milliseconds(10) }
+        try await watch(1, in: room)
+        room.player.sleepTimer.start(minutes: 1)
+        XCTAssertTrue(room.player.isPlaying)
+        try await settle("it ran out") { room.player.isPaused }
+        XCTAssertTrue(room.player.allowsSleep)
+        XCTAssertFalse(room.player.sleepTimer.isActive)
+        XCTAssertEqual(room.server.opened.count, 1)
+        room.player.play()
+        try await settle("Play brings it back") { room.hasPicture && room.player.isPlaying }
+        XCTAssertFalse(room.player.allowsSleep)
+    }
+
+    func testAChannelThatStopsTakesItsSleepTimerWithIt() async throws {
         let room = try await Room(self)
         try await watch(1, in: room)
         XCTAssertFalse(room.player.allowsSleep)
@@ -400,6 +498,40 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(room.server.opened.count, 1)
         room.playback.stop()
         XCTAssertFalse(window.isEngaged)
+    }
+
+    /// With Background Playback off, Vivid pauses a channel as it leaves the
+    /// screen, and that one plays again. A pause in the window is the viewer's.
+    func testOnlyVividsOwnPauseEndsOnComingBack() async throws {
+        let settings = PlayerSettings.shared
+        let usual = settings.backgroundPlaybackEnabled
+        addTeardownBlock { @MainActor in settings.setBackgroundPlaybackEnabled(usual) }
+        settings.setBackgroundPlaybackEnabled(false)
+        let room = try await Room(self)
+        try await watch(1, in: room)
+        try await open(room)
+        let engine = room.player.controller.engine
+        XCTAssertFalse(engine.backgroundPlaybackEnabled)
+
+        room.playback.leftApp()
+        engine.pictureInPictureActive = true
+        engine.windowTransportRequested(playing: false)
+        try await settle("paused in the window") { room.player.isPaused }
+        engine.pictureInPictureActive = false
+        room.playback.returnedToApp()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(room.player.isPaused)
+        XCTAssertEqual(room.server.opened.count, 1)
+
+        room.player.play()
+        try await settle("playing") { room.hasPicture && room.player.isPlaying }
+        let opened = room.server.opened.count
+        room.playback.leftApp()
+        engine.pauseForBackground()
+        try await settle("paused by Vivid") { room.player.isPaused }
+        room.playback.returnedToApp()
+        try await settle("live again") { room.hasPicture && room.player.isPlaying }
+        XCTAssertEqual(room.server.opened.count, opened + 1)
     }
 
     func testAWindowOpenedFromFullScreenGoesBackThere() async throws {
@@ -481,6 +613,36 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertNil(room.playback.failure)
     }
 
+    // MARK: What the engine says went wrong
+
+    private func refuse(_ room: Room, with status: Int) {
+        room.player.controller.engine.debugReceiveEvent("log-message", data: ["prefix": "ffmpeg/http", "level": "warn",
+                                                                              "text": "HTTP error \(status) Refused\n"])
+    }
+
+    /// A 403 has it try under Lucid's own name, so the next name says whether
+    /// the failure was taken for one.
+    func testAnErrorThatWasPutRightExplainsNothingLater() async throws {
+        let room = try await Room(self)
+        try await watch(1, in: room)
+        let engine = room.player.controller.engine
+        refuse(room, with: 403)
+        XCTAssertEqual(engine.broadcastRefusal, 403)
+        engine.debugReceiveProperty("demuxer-cache-state", value: ["cache-end": 1_000_000.0])
+        engine.debugReceiveEvent("end-file", data: ["reason": 4, "error": -17])
+        try await settle("opened again") { room.server.opened.count == 2 && room.hasPicture }
+        XCTAssertTrue(room.server.agents.allSatisfy { $0.hasPrefix("Vivid/") }, "\(room.server.agents)")
+    }
+
+    func testAnErrorThatEndsItIsStillWhy() async throws {
+        let room = try await Room(self)
+        try await watch(1, in: room)
+        refuse(room, with: 403)
+        room.player.controller.engine.debugReceiveEvent("end-file", data: ["reason": 4, "error": -17])
+        try await settle("opened again") { room.server.opened.count == 2 && room.hasPicture }
+        XCTAssertFalse(room.server.agents.last?.hasPrefix("Vivid/") ?? true, "\(room.server.agents)")
+    }
+
     // MARK: What it says and what it doesn't
 
     func testItSaysTheChannelAndWhatsOn() async throws {
@@ -508,19 +670,33 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertFalse(MPRemoteCommandCenter.shared().pauseCommand.isEnabled)
     }
 
+    /// The clip has sound and subtitles in English and in French.
     func testAPickIsKeptWhenTheStreamComesBack() async throws {
-        let room = try await Room(self)
-        room.server.endsAfterClip = 1
+        let room = try await Room(self, clip: "v3_h264_tracks")
         try await watch(1, in: room)
-        XCTAssertEqual(room.player.audioTracks.count, 1)
-        XCTAssertNotNil(room.player.audioID)
-        room.player.selectAudio(room.player.audioTracks[0])
-        room.player.selectSubtitle(nil)
-        try await settle("noticed") { room.isReconnecting }
-        XCTAssertTrue(room.player.audioTracks.isEmpty)
+        let player = room.player
+        try await settle("both of each") { player.audioTracks.count == 2 && player.subtitleTracks.count == 2 }
+        // Whatever it starts with on this device, the others are picked.
+        let usualSound = player.audioID, usualSubtitles = player.subtitleID
+        let sound = try XCTUnwrap(player.audioTracks.last { $0.trackId != usualSound })
+        let subtitles = try XCTUnwrap(player.subtitleTracks.last { $0.trackId != usualSubtitles })
+        player.selectAudio(sound)
+        player.selectSubtitle(subtitles)
+        let engine = player.controller.engine
+        try await settle("both are on") {
+            engine.activeAudioTrackIndex == Int(sound.trackId) && engine.activeSubtitleTrackIndex == Int(subtitles.trackId)
+        }
+
+        room.server.dropAll()
+        try await settle("noticed", within: 15) { room.isReconnecting }
+        XCTAssertTrue(player.audioTracks.isEmpty)
         try await settle("back") { room.hasPicture }
-        XCTAssertEqual(room.player.audioID, room.player.audioTracks.first?.trackId)
-        XCTAssertNil(room.player.subtitleID)
+        XCTAssertEqual(room.server.opened.count, 2)
+        XCTAssertEqual(player.audioID, sound.trackId)
+        try await settle("on in the new stream") {
+            engine.activeAudioTrackIndex == Int(sound.trackId) && engine.activeSubtitleTrackIndex == Int(subtitles.trackId)
+        }
+        XCTAssertEqual(player.subtitleID, subtitles.trackId)
     }
 
     func testTheLoginIsNeverLoggedOrShown() async throws {
@@ -740,6 +916,28 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertTrue(isWhole("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n13\r\n#EXTM3U\n#EXTINF:6,\n\r\n0\r\n\r\n"))
     }
 
+    /// Each length is split between two chunks.
+    func testAPlaylistSentInChunksIsPutTogether() {
+        let playlist = "#EXTM3U\n" + (0..<10).map { "#EXTINF:2.000,\nseg\($0).ts\n" }.joined()
+        var sent = "HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\n\r\n", rest = Substring(playlist)
+        while !rest.isEmpty {
+            let size = rest.count == playlist.count ? 11 : 23
+            let part = rest.prefix(size)
+            sent += String(part.count, radix: 16) + ";note=1\r\n" + part + "\r\n"
+            rest = rest.dropFirst(size)
+        }
+        sent += "0\r\n\r\n"
+        XCTAssertEqual(LiveBroadcastPlaylist(sent).listed, 0, "or this proves nothing")
+        let body = LiveBroadcastAddress.body(of: Data(sent.utf8))
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), playlist)
+        XCTAssertEqual(LiveBroadcastPlaylist(playlist), LiveBroadcastPlaylist(piece: 2, listed: 10))
+        XCTAssertEqual(LiveBroadcastAddress.body(of: Data("HTTP/1.1 200 OK\r\n\r\n\(playlist)".utf8)), Data(playlist.utf8))
+        // Cut short, it gives what there is.
+        let cut = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\n#EXTM3U\n"
+        XCTAssertEqual(LiveBroadcastAddress.body(of: Data(cut.utf8)), Data("#EXTM3U\n".utf8))
+        XCTAssertEqual(LiveBroadcastAddress.body(of: Data("HTTP/1.1 200 OK".utf8)), Data())
+    }
+
     // MARK: What the page sees
 
     func testThePageHearsEveryState() async throws {
@@ -779,7 +977,7 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         }
         let page = Color.black.overlay { Text(verbatim: "Guide").livePreviewSlot(cornerRadius: 12) }
         let alone = try await views(page)
-        let hosted = try await views(LiveBroadcastHost(playback: room.playback) { page })
+        let hosted = try await views(LiveBroadcastHost(playback: room.playback) { page }.environment(room.router))
         XCTAssertEqual(hosted, alone)
         room.hasPlaylists = true
         let withOne = try await views(LiveBroadcastHost(playback: room.playback) { page }.environment(room.router))
@@ -809,6 +1007,9 @@ final class LiveBroadcastPlayerTests: XCTestCase {
             broadcast: XCTUnwrap(URL(string: "http://127.0.0.1:9/1.m3u8")), agent: nil, playlist: .init(piece: 2, listed: 10),
             panelIsInHDRMode: false))
         XCTAssertEqual(pieces["network-timeout"], "20.000000")
+        // It holds nothing behind the picture, and a memory warning's floor
+        // for a title would be more than that.
+        XCTAssertEqual(LiveBroadcastEngine.memory.backBytes, 0)
         XCTAssertEqual(pieces["demuxer-lavf-o"], "live_start_index=-7,seg_max_retry=1")
         XCTAssertEqual(pieces["stream-lavf-o"]?.contains("404,408,425,5xx"), true, pieces["stream-lavf-o"] ?? "")
     }
@@ -872,6 +1073,10 @@ final class LiveBroadcastPlayerTests: XCTestCase {
     }
 }
 
+/// Whether there's a playlist, watched by the page as the store's are.
+@MainActor @Observable
+private final class Shelf { var hasPlaylists = true }
+
 /// A loopback server whose every path is one short clip, over and over with
 /// its clock moved on each time, about as fast as it plays. It counts how many
 /// it has open. Unchecked because its state is only touched on `queue`.
@@ -881,7 +1086,7 @@ private final class StreamServer: @unchecked Sendable {
     private let clip: Data
     private var open: [ObjectIdentifier: NWConnection] = [:]
     private var state = (opened: [String](), agents: [String](), kept: 0, most: 0, ends: 0, refusals: [Int?](), isHeld: false,
-                         late: Set<Int>(), pieces: [Int](), began: Date?.none)
+                         late: Set<Int>(), pieces: [Int](), began: Date?.none, isSlow: false)
 
     /// What was asked for, in order, such as `1.ts`.
     var opened: [String] { queue.sync { state.opened } }
@@ -908,15 +1113,20 @@ private final class StreamServer: @unchecked Sendable {
         get { queue.sync { state.isHeld } }
         set { queue.sync { state.isHeld = newValue } }
     }
+    /// A playlist's address takes most of a second to answer.
+    var isSlow: Bool {
+        get { queue.sync { state.isSlow } }
+        set { queue.sync { state.isSlow = newValue } }
+    }
     /// The status each request in turn is refused with, nil to play.
     var refusals: [Int?] {
         get { queue.sync { state.refusals } }
         set { queue.sync { state.refusals = newValue } }
     }
 
-    init() throws {
+    init(clip name: String) throws {
         let bundle = Bundle(for: LiveBroadcastPlayerTests.self)
-        clip = try Data(contentsOf: XCTUnwrap(bundle.url(forResource: "v3_h264_aac", withExtension: "ts")))
+        clip = try Data(contentsOf: XCTUnwrap(bundle.url(forResource: name, withExtension: "ts")))
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -988,7 +1198,9 @@ private final class StreamServer: @unchecked Sendable {
         }
         guard !name.hasSuffix(".m3u8") else {
             let answer = Data("HTTP/1.1 302 Found\r\nLocation: /kept/\(name)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
-            return connection.send(content: answer, completion: .contentProcessed { _ in connection.cancel() })
+            return queue.asyncAfter(deadline: .now() + (state.isSlow ? 0.8 : 0)) {
+                connection.send(content: answer, completion: .contentProcessed { _ in connection.cancel() })
+            }
         }
         play(connection)
     }

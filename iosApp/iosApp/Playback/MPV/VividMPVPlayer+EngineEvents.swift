@@ -16,7 +16,11 @@ extension VividMPVPlayer {
         case "duration":
             duration = value as? Double ?? 0
         case "demuxer-cache-state":
+            let held = cacheSnapshot["cache-end"] as? NSNumber
             cacheSnapshot = value as? [String: Any] ?? [:]
+            // More of the channel arrived after its server refused a piece, so
+            // that was put right and explains nothing that goes wrong later.
+            if broadcastRefusal != nil, let holds = cacheSnapshot["cache-end"] as? NSNumber, holds != held { broadcastRefusal = nil }
         case "paused-for-cache":
             isBuffering = value as? Bool ?? false
             PlaybackSessionRecorder.shared.setBuffering(isBuffering)
@@ -284,10 +288,11 @@ extension VividMPVPlayer {
     /// line with the HTTP status can come just after the failure it explains.
     private func failBroadcast(_ code: Int) {
         let token = generation
+        let refusal = broadcastRefusal
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(80))
             guard let self, generation == token, errorInfo == nil else { return }
-            guard let status = broadcastRefusal else {
+            guard let status = refusal ?? broadcastRefusal else {
                 return fail(PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid playback failed (\(code))."))
             }
             fail(PlaybackErrorInfo(kind: .sourceRefused, message: "The channel's server answered with status \(status).",

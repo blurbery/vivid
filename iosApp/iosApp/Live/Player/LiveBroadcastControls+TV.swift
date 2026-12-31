@@ -169,6 +169,7 @@ struct LiveBroadcastTVControls: View {
         lastCircle = open
         panel = nil
         state.isHeld = false
+        show()
     }
 
     private func options(_ panel: Panel) -> some View {

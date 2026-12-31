@@ -57,7 +57,7 @@ final class LiveBroadcastPlayer {
     var showsStats = false {
         didSet { if showsStats { refreshStats(controller.engine.liveTelemetry) } }
     }
-    let sleepTimer = SleepTimer()
+    let sleepTimer: SleepTimer
 
     var isPaused: Bool { hasPicture && !isPlaying }
     var failure: String? { if case .failed(let message) = stage { message } else { nil } }
@@ -109,6 +109,8 @@ final class LiveBroadcastPlayer {
         /// Channels pressed this close together wait for the last one.
         var pressesClose: TimeInterval = 1
         var betweenPresses: TimeInterval = 0.35
+        /// One second of the sleep timer.
+        var tick: Duration = .seconds(1)
         /// How long an old stream may take to close, and for its server to
         /// notice that it has.
         var closing: TimeInterval = 4
@@ -208,6 +210,10 @@ final class LiveBroadcastPlayer {
     /// again.
     @ObservationIgnored private var isStale = false
     private var stoppedForSleep = false
+    /// The viewer or the sleep timer paused it, and nobody has asked for it
+    /// since. It counts while a channel opens as well, through every try. A
+    /// pause Vivid makes by itself as it leaves the screen isn't one.
+    @ObservationIgnored private(set) var isPausedOnPurpose = false
     @ObservationIgnored private var lastTick: TimeInterval = 0
     @ObservationIgnored private var lastTime = 0.0
     @ObservationIgnored private var statsShownAt: TimeInterval = 0
@@ -237,6 +243,7 @@ final class LiveBroadcastPlayer {
         } catch {
             fatalError("Lucid could not be set up: \(error)")
         }
+        sleepTimer = SleepTimer(tick: patience.tick)
         self.streams = streams
         self.allowance = allowance
         self.patience = patience
@@ -249,6 +256,9 @@ final class LiveBroadcastPlayer {
             self?.engineDied()
         }
         controller.onPlayRequested = { [weak self] in self?.playWasRequested() }
+        // Told just before the window's Play or Pause is done. A Play then
+        // says so itself.
+        controller.onPictureInPictureTransport = { [weak self] in self?.isPausedOnPurpose = true }
         sleepTimer.configure { [weak self] in MainActor.assumeIsolated { self?.sleepTimerFired() } }
         #if os(iOS) || os(tvOS)
         AppHealthMonitor.playerOpened()
@@ -276,6 +286,7 @@ final class LiveBroadcastPlayer {
         }
         self.channel = channel
         startAfresh()
+        isWantedAgain()
         stage = .opening
         open(startOrigin, isPress: true)
     }
@@ -284,6 +295,7 @@ final class LiveBroadcastPlayer {
     func retry() {
         guard channel != nil, !isClosed else { return }
         startAfresh()
+        isWantedAgain()
         stage = .opening
         open(.viewer(VividPlaybackHold.shared.viewerStamp()), isPress: true)
     }
@@ -318,6 +330,11 @@ final class LiveBroadcastPlayer {
         addresses = []
     }
 
+    private func isWantedAgain() {
+        isPausedOnPurpose = false
+        stoppedForSleep = false
+    }
+
     private func cancelRun() {
         run?.cancel()
         run = nil
@@ -337,7 +354,6 @@ final class LiveBroadcastPlayer {
         let number = runNumber
         origin = startOrigin
         self.isPress = isPress
-        if isPress { stoppedForSleep = false }
         let hadStream = openedAt != nil
         let pressedBefore = openedAt.map { now() - $0 < patience.pressesClose } ?? false
         steps = [("asked", now())]
@@ -390,15 +406,19 @@ final class LiveBroadcastPlayer {
         reader = nil
     }
 
+    /// False when it was paused while it waited, and then nothing is opened
+    /// until Play. A press plays whatever the controller was left at.
+    private func isStillWanted() -> Bool {
+        if isPress ? !isPausedOnPurpose : controller.shouldPlayWhenReady { return true }
+        run = nil
+        isStale = true
+        isWaiting = false
+        return false
+    }
+
     private func load(_ number: UInt64) async {
         guard !addresses.isEmpty else { return lost(.noAddress) }
-        guard isPress && !stoppedForSleep || controller.shouldPlayWhenReady else {
-            // Paused while it was waiting. Nothing is opened until Play.
-            run = nil
-            isStale = true
-            isWaiting = false
-            return
-        }
+        guard isStillWanted() else { return }
         openedAt = now()
         steps.append(("closing", now()))
         let agent = usesEngineAgent ? nil : Self.agent
@@ -414,6 +434,8 @@ final class LiveBroadcastPlayer {
                 steps.append(("address", now()))
             case .failure(let refusal): return lost(refusal.status.map(Loss.refused) ?? .wontOpen)
             }
+            // A far server takes a second or more, which is long enough.
+            guard isStillWanted() else { return }
         }
         let languages = VividInitialAudioPreference.languages(selectedOrdinal: nil, tracks: [],
                                                               fallbackLanguage: pickedAudio?.lang ?? settings.audioLanguage)
@@ -597,7 +619,10 @@ final class LiveBroadcastPlayer {
         if isPlaying { pause() } else { play() }
     }
 
-    func pause() { controller.pause() }
+    func pause() {
+        isPausedOnPurpose = true
+        controller.pause()
+    }
 
     /// The viewer's own Play, which ends a hold after a call.
     func play() {
@@ -609,7 +634,7 @@ final class LiveBroadcastPlayer {
     /// the engine still has. The controller finds no load afterwards, so it
     /// starts nothing itself.
     private func playWasRequested() {
-        stoppedForSleep = false
+        isWantedAgain()
         guard run == nil, channel != nil, !isClosed, failure == nil else { return }
         let hasWaited = pausedAt.map { now() - $0 >= patience.stalePause } ?? false
         guard isStale || hasWaited else { return }
@@ -621,17 +646,19 @@ final class LiveBroadcastPlayer {
 
     private func sleepTimerFired() {
         guard !isClosed else { return }
-        controller.pause()
+        pause()
         stoppedForSleep = true
     }
 
     /// Back in Vivid after `away` seconds, in which `played` moved on by
     /// `listened`. A stream that fell behind, or was paused only because
     /// Vivid left the screen, joins the channel again at live. One the viewer
-    /// paused stays paused.
+    /// paused, in the window as well, stays paused, and so does one the sleep
+    /// timer or a call did.
     func returned(after away: TimeInterval, listened: TimeInterval) {
         guard run == nil, !isClosed, failure == nil else { return }
-        let isWanted = controller.shouldPlayWhenReady || !settings.backgroundPlaybackEnabled
+        let vividPausedIt = !settings.backgroundPlaybackEnabled && !isPausedOnPurpose && !VividPlaybackHold.shared.isHeld
+        let isWanted = controller.shouldPlayWhenReady || vividPausedIt
         guard isWanted, isStale || !controller.shouldPlayWhenReady || away - listened > 5 else { return }
         startAfresh()
         stage = .reconnecting
@@ -842,7 +869,7 @@ final class LiveBroadcastPlayer {
             var sound = LiveBroadcastSteady<String>(), range = LiveBroadcastSteady<String>()
             while !Task.isCancelled {
                 guard let self, let core = self.controller.engine.surface.core else { return }
-                let (new, channels) = await Self.read(core)
+                let (new, heard) = await Self.read(core)
                 guard !Task.isCancelled, self.reader != nil else { return }
                 self.reading = new
                 self.listener.read(new)
@@ -852,7 +879,7 @@ final class LiveBroadcastPlayer {
                 picture.take(LiveBroadcastFormat.picture(width: new.width, height: new.height, isInterlaced: new.isInterlaced),
                              at: time, for: wait(picture))
                 rate.take(LiveBroadcastFormat.rate(new), at: time, for: wait(rate, 0.4))
-                sound.take(self.soundWords(channels), at: time, for: wait(sound))
+                sound.take(self.soundWords(heard), at: time, for: wait(sound))
                 range.take(new.width > 0 ? (new.range == .sdr ? "" : new.range.rawValue) : nil, at: time, for: wait(range))
                 let words = LiveBroadcastFormat(picture: picture.value, rate: rate.value, sound: sound.value,
                                                 range: range.value.flatMap { $0.isEmpty ? nil : $0 }, isSettled: time - began > 4)
@@ -862,18 +889,29 @@ final class LiveBroadcastPlayer {
         }
     }
 
-    /// The channels being decoded. A track sent to the receiver as it is says
-    /// how many it has instead.
-    private func soundWords(_ decoded: Int?) -> String? {
+    /// The speakers a sound is for, as the engine names them.
+    private struct Sound {
+        /// What's being decoded, and how many channels it has.
+        var decoded: String?
+        var channels: Int?
+        /// What the stream says of the track.
+        var track: String?
+    }
+
+    /// What's being decoded. A track sent to the receiver as it is goes in a
+    /// carrier with channels of its own, so the stream's word is taken then.
+    private func soundWords(_ heard: Sound) -> String? {
         let engine = controller.engine
         let track = engine.audioTracks.first { $0.id == engine.activeAudioTrackIndex }
         let output = engine.activeAudioOutputFormat ?? ""
         let isPassedOn = output.contains("AC-3") || output.hasPrefix("Compressed")
-        return LiveBroadcastFormat.sound(channels: (isPassedOn ? nil : decoded) ?? track?.channels ?? 0,
+        let known = !isPassedOn && heard.channels != nil
+        return LiveBroadcastFormat.sound(layout: known ? heard.decoded : heard.track,
+                                         channels: (known ? heard.channels : track?.channels) ?? 0,
                                          isAtmos: track?.isAtmos == true || output.contains("Atmos"))
     }
 
-    private static func read(_ core: VividPlayerCore) async -> (LiveBroadcastReading, Int?) {
+    private static func read(_ core: VividPlayerCore) async -> (LiveBroadcastReading, Sound) {
         func text(_ name: String) async -> String? {
             let value = try? await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String?, Error>) in
                 core.getPropertyAsync(name) { continuation.resume(with: $0) }
@@ -894,7 +932,11 @@ final class LiveBroadcastPlayer {
         new.peak = await text("video-params/sig-peak").flatMap(Double.init)
         new.dolbyVisionProfile = await text("current-tracks/video/dolby-vision-profile").flatMap(Int64.init) ?? 0
         new.dolbyVisionLevel = await text("current-tracks/video/dolby-vision-level").flatMap(Int64.init) ?? 0
-        return (new, await text("audio-params/channel-count").flatMap(Int.init))
+        var heard = Sound()
+        heard.decoded = await text("audio-params/hr-channels")
+        heard.channels = await text("audio-params/channel-count").flatMap(Int.init)
+        heard.track = await text("current-tracks/audio/demux-channels")
+        return (new, heard)
     }
 
     // MARK: Stats

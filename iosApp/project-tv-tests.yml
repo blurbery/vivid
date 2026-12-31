@@ -513,6 +513,8 @@ targets:
         buildPhase: resources
       - path: Tests/Fixtures/v3_h264_aac.ts
         buildPhase: resources
+      - path: Tests/Fixtures/v3_h264_tracks.ts
+        buildPhase: resources
       - path: Tests/Fixtures/v3_h264_aac.mp4
         buildPhase: resources
     dependencies:

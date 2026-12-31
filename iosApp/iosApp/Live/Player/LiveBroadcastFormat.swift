@@ -85,17 +85,27 @@ struct LiveBroadcastFormat: Equatable {
         return String(localized: "\(String(Int(rate.rounded()))) fps").uppercased()
     }
 
-    static func sound(channels: Int, isAtmos: Bool) -> String? {
+    /// `layout` is the engine's name for the speakers, such as `5.1(side)`, or
+    /// a list of them when they have none. How many there are doesn't say where
+    /// they stand: three can be 3.0 or 2.1. So without a name it's a count,
+    /// but for the ones everybody means by theirs.
+    static func sound(layout: String?, channels: Int, isAtmos: Bool) -> String? {
         if isAtmos { return "Atmos" }
+        switch layout {
+        case "mono": return String(localized: "Mono", comment: "Audio channel layout")
+        case "stereo", "downmix": return String(localized: "Stereo", comment: "Audio channel layout")
+        case "quad", "quad(side)": return "4.0"
+        case let layout?:
+            if let name = layout.range(of: #"^[0-9]+\.[0-9]"#, options: .regularExpression) { return String(layout[name]) }
+        case nil: break
+        }
         switch channels {
+        case ..<1: return nil
         case 1: return String(localized: "Mono", comment: "Audio channel layout")
         case 2: return String(localized: "Stereo", comment: "Audio channel layout")
-        case 3: return "2.1"
-        case 4, 5: return "\(channels).0"
-        case 6: return "5.1"
-        case 7: return "6.1"
-        case 8: return "7.1"
-        default: return nil
+        case 6 where layout == nil: return "5.1"
+        case 8 where layout == nil: return "7.1"
+        default: return String(localized: "\(channels) ch")
         }
     }
 }
@@ -145,12 +155,16 @@ struct LiveBroadcastDisplayPlan {
     private(set) var asked: Mode?
     private var next: Mode?
     private var since: TimeInterval = 0
+    /// Not before this, after the TV wouldn't be asked.
+    private var asksAgain: TimeInterval = 0
+    static let tryAgain: TimeInterval = 5
 
     /// Takes in what the channel is now, and answers with the mode to ask for,
     /// if any. `isOpen` once the picture fills the screen and stands still.
+    /// Whoever asks says how it went with `answered`.
     mutating func consider(_ reading: LiveBroadcastReading, at time: TimeInterval, isOpen: Bool) -> Mode? {
         let rate = reading.rate
-        guard reading.width > 0, rate != nil || reading.range != .sdr else {
+        guard reading.width > 0, reading.height > 0, rate != nil || reading.range != .sdr else {
             // Nothing worth asking for, and no reason to change what is.
             next = nil
             return nil
@@ -165,14 +179,26 @@ struct LiveBroadcastDisplayPlan {
             since = time
         }
         let wait = asked != nil ? Self.holds : rate == nil ? Self.givesUp : Self.settles
-        guard isOpen, time - since >= wait else { return nil }
-        asked = mode
-        next = nil
+        guard isOpen, time - since >= wait, time >= asksAgain else { return nil }
         return mode
+    }
+
+    /// The TV was asked for `mode`, or it wasn't: matching is off in its
+    /// settings, or its window was gone for a moment. Then it's in no mode of
+    /// the channel's, and is tried again a little later.
+    mutating func answered(_ mode: Mode, wasAsked: Bool, at time: TimeInterval) {
+        if wasAsked {
+            asked = mode
+            next = nil
+        } else {
+            asked = nil
+            asksAgain = time + Self.tryAgain
+        }
     }
 
     /// The TV has gone back to the rate the page runs at.
     mutating func rested() {
+        asksAgain = 0
         guard let asked else { return }
         self.asked = nil
         // Still what the channel is, as far as anyone knows.

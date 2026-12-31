@@ -134,7 +134,9 @@ extension VividMPVPlayer {
             instance.observeProperty(observation.name, format: observation.format)
         }
         startSessionSampler(token: token)
-        startCacheMemoryWatch(token: token)
+        // A playlist's channel holds nothing behind the picture, so a memory
+        // warning has nothing to cut. Its floor would be more, not less.
+        if !options.isLiveBroadcast { startCacheMemoryWatch(token: token) }
         videoRoute = options.audioOnly ? .audio : .sampleBuffer
         trace?.event("mpv_initialised", fields: "backend=mpv compressed_sink=avplayer pcm_sink=samplebuffer")
         let layouts = instance.airPlayPCM ? "7.1,5.1,stereo" : "auto-safe"
@@ -207,8 +209,13 @@ extension VividMPVPlayer {
             availableMemory: VividDemuxerCacheBudget.availableMemory)
         cacheBudgetMemo = choice.memo
         instance.cacheBudget = choice.memo.budget
-        if options.isLiveBroadcast { instance.broadcastOptions = LiveBroadcastEngine.options(for: options.broadcastPlaylist) }
-        recordCacheBudget(choice.memo, reused: choice.reused)
+        if options.isLiveBroadcast {
+            instance.broadcastOptions = LiveBroadcastEngine.options(for: options.broadcastPlaylist)
+            recordCacheBudget(.init(source: url, target: choice.memo.target, budget: LiveBroadcastEngine.memory,
+                                    availableMemory: choice.memo.availableMemory), reused: false)
+        } else {
+            recordCacheBudget(choice.memo, reused: choice.reused)
+        }
         return instance
     }
 

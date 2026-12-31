@@ -10,12 +10,14 @@ enum LiveBroadcastEngine {
         always + (playlist.map(segments) ?? endless)
     }
 
+    /// The most it holds ahead of the picture: half a minute of a 1080p
+    /// channel at 25 Mbps fits, and most use a tenth of it. There's nothing to
+    /// skip back to, so nothing is held behind.
+    static let memory = VividDemuxerCacheBudget(forwardBytes: 96 * VividDemuxerCacheBudget.mebibyte, backBytes: 0)
+
     private static let always: [Option] = [
-        // The most it holds ahead of the picture. Half a minute of a 1080p
-        // channel at 25 Mbps fits, and most use a tenth of it.
-        ("demuxer-max-bytes", "100663296"),
-        // There's nothing to skip back to, and the memory isn't needed.
-        ("demuxer-max-back-bytes", "0"),
+        ("demuxer-max-bytes", String(memory.forwardBytes)),
+        ("demuxer-max-back-bytes", String(memory.backBytes)),
         ("demuxer-donate-buffer", "no"),
         // Holds the first picture until a second of the channel has arrived.
         // Most servers send that much at once.

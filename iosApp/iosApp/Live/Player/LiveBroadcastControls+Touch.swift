@@ -41,6 +41,7 @@ struct LiveBroadcastTouchControls: View {
         }
         .animation(.easeOut(duration: 0.18), value: isShown)
         .environment(\.mobilePlayerControlPressChanged) { pressed in
+            state.isPressed = pressed
             if !pressed { state.show(staying: player.isPaused) }
         }
         .background(MobilePlayerScreenReader { brightness.attach(to: $0) })
@@ -56,6 +57,7 @@ struct LiveBroadcastTouchControls: View {
             .receive(on: DispatchQueue.main)) { _ in volume.refresh() }
         .onChange(of: panel) { _, panel in
             state.isHeld = panel != nil
+            state.show(staying: player.isPaused)
             player.showsStats = false
         }
         .onChange(of: player.isPaused) { _, paused in state.show(staying: paused) }
