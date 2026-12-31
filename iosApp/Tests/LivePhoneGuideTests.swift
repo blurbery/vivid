@@ -350,6 +350,24 @@ final class LivePhoneGuideTests: XCTestCase {
         XCTAssertLessThanOrEqual(guide.model.slots.count, 48)
     }
 
+    /// Edit Order has no times. VoiceOver's swipe sideways mustn't choose
+    /// one behind it: after Done a tap would play a later title from its
+    /// beginning, not join the channel.
+    @MainActor
+    func testVoiceOverCannotChooseATimeDuringEditOrder() {
+        let guide = Guide(at: now)
+        XCTAssertFalse(guide.model.slots.isEmpty)
+        guide.input.isEditing = true
+        guide.view.apply(guide.input)
+        XCTAssertFalse(guide.view.accessibilityScroll(.left))
+        XCTAssertNil(guide.view.chosen)
+        // Done: the swipe goes one time on again.
+        guide.input.isEditing = false
+        guide.view.apply(guide.input)
+        XCTAssertTrue(guide.view.accessibilityScroll(.left))
+        XCTAssertEqual(guide.view.chosen, guide.model.slots.first?.date)
+    }
+
     /// A playlist's rows have no Add Channel.
     @MainActor
     func testOnlyVividsOwnChannelsOfferAddChannel() throws {

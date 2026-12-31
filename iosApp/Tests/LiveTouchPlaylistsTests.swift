@@ -388,6 +388,30 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         XCTAssertEqual(shown.last?.0.first, channels[30_000].id)
     }
 
+    /// VoiceOver scrolls the list with no drag and no fling, so nothing says
+    /// when it has stopped. The rows it shows are told to the guide's data
+    /// all the same, which is what asks for their guide and their logos.
+    func testRowsShownByAScrollNoFingerMadeAreToldToTheGuide() async throws {
+        let channels = broadcasts(400)
+        var shown: [([String], Bool)] = []
+        var source = standIn()
+        source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
+        source.read = { [self] item, _, _ in ([programme(item.id, -10, 50, "On Now")], "", 1) }
+        source.showing = { shown.append(($0, $1)) }
+        let guide = LiveTouchPhoneGuideView(model: LiveTouchPhoneGuideModel(), source: source)
+        let host = UIViewController()
+        host.view.addSubview(guide)
+        guide.frame = CGRect(x: 0, y: 0, width: 402, height: 560)
+        _ = try await window(CGSize(width: 402, height: 874), root: host)
+        guide.apply(phoneInput("1"))
+        guide.layoutIfNeeded()
+        XCTAssertEqual(shown.last?.0.first, channels[0].id)
+        // As VoiceOver's own scroll does it: the offset moves, and that's all.
+        guide.channelScroller.contentOffset = CGPoint(x: 0, y: 200 * 78)
+        XCTAssertNotNil(guide.rows[200])
+        try await wait("the rows on screen to be told") { shown.last?.0.first == channels[200].id && shown.last?.1 == false }
+    }
+
     // MARK: The guide's place
 
     func testTheGuidesPlaceIsKeptForTheSameSectionOnly() {

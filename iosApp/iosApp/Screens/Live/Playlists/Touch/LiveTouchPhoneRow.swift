@@ -44,14 +44,20 @@ struct LiveTouchPhoneMetrics: Equatable {
     let width: CGFloat
     /// The iPhone Duo's strip, when it stands on the leading side.
     let leading: CGFloat
+    /// The closed iPhone Duo's strip, when it stands on the trailing side,
+    /// with the tab bar in it. Rows run on under it, as the preview does,
+    /// but the tabs would take a finger meant for Edit Order's grip, so the
+    /// grip and the name before it keep clear. Nothing else moves for it.
+    let trailingStrip: CGFloat
     let typeSize: DynamicTypeSize
     let isRightToLeft: Bool
     /// One height for every channel. Larger text makes them all taller.
     let rowHeight: CGFloat
 
-    init(page: LivePhoneGuideMetrics) {
+    init(page: LivePhoneGuideMetrics, trailingStrip: CGFloat = 0) {
         width = page.width
         leading = page.leading
+        self.trailingStrip = trailingStrip
         typeSize = page.typeSize
         isRightToLeft = page.isRightToLeft
         let lines = Self.name.lineHeight(for: typeSize) + Self.title.lineHeight(for: typeSize) + Self.next.lineHeight(for: typeSize)
@@ -71,10 +77,10 @@ struct LiveTouchPhoneMetrics: Equatable {
     var textStart: CGFloat { tileFrame.maxX + Self.textGap }
     var textEnd: CGFloat { width - Self.trailing }
     /// In Edit Order the name stops before the grip.
-    var editEnd: CGFloat { width - 60 }
-    var gripFrame: CGRect { CGRect(x: width - 18 - 22, y: (rowHeight - 22) / 2, width: 22, height: 22) }
-    /// Where a finger picks a row up.
-    var gripZone: CGFloat { 64 }
+    var editEnd: CGFloat { width - trailingStrip - 60 }
+    var gripFrame: CGRect { CGRect(x: width - trailingStrip - 18 - 22, y: (rowHeight - 22) / 2, width: 22, height: 22) }
+    /// Where a finger picks a row up, from the row's trailing edge.
+    var gripZone: CGFloat { trailingStrip + 64 }
 
     /// The shape behind the channel that's playing: the whole row.
     var playingFrame: CGRect {

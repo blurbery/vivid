@@ -416,6 +416,15 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         if let held = lifted, !LiveTouchChannels.isHeld(held.row.item.id, at: held.row.index, in: (0..<items.count).map { items[$0].id }) {
             dropLifted()
         }
+        // A favourite that has gone may have been the only one with a
+        // guide. How far the guide goes is worked out again from the ones
+        // that are left, as it is when Favourites opens.
+        let stays = Set((0..<items.count).map { items[$0].id })
+        let lostOne = input.section == .favourites && (0..<old.count).contains { !stays.contains(old[$0].id) }
+        if lostOne, let key = guideKey {
+            reach = nil
+            Self.guides[key] = nil
+        }
         if keepsBarRoom != hadRoom { layoutList() }
         sizeList(glides: true)
         if input.section == .library, height > 0 {
@@ -433,6 +442,15 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             follow(from: old, rowHeight: height)
         }
         materialise()
+        if lostOne {
+            // Every row there is, as one kept ready beside the screen isn't
+            // read again when it comes on.
+            for row in rows.values { read(row, animated: false) }
+            refreshTimes()
+            // A time that's no longer offered isn't still chosen.
+            if times.kept(chosen) != chosen { choose(nil, animated: false) }
+            publish()
+        }
         if animated, !UIAccessibility.isReduceMotionEnabled {
             LivePhoneMotion.run(list.layer, "opacity", from: 0.3, to: 1, duration: 0.24)
         }
@@ -936,8 +954,20 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         guard scrollView === list, !isFollowing else { return }
         materialise()
         catchUp()
-        if list.isDragging || list.isDecelerating { moving() }
+        if list.isDragging || list.isDecelerating {
+            moving()
+        } else {
+            // Moved by something other than a finger: VoiceOver's scroll,
+            // or a row it brought into view. Nothing says when that ends, so
+            // the rows are told to the guide once they've stood a moment.
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(stoodStill), object: nil)
+            perform(#selector(stoodStill), with: nil, afterDelay: 0.2)
+        }
         remember()
+    }
+
+    @objc private func stoodStill() {
+        if !list.isDragging, !list.isDecelerating { settled() }
     }
 
     /// Where a fling will come to rest is known as the finger lets go.
@@ -1344,7 +1374,9 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         let later: UIAccessibilityScrollDirection = isRightToLeft ? .right : .left
         let earlier: UIAccessibilityScrollDirection = isRightToLeft ? .left : .right
         guard direction == later || direction == earlier else { return super.accessibilityScroll(direction) }
-        guard step(forward: direction == later) else { return false }
+        // Edit Order has no times: the bar is away, and a time chosen behind
+        // it would still be chosen after Done.
+        guard input?.isEditing != true, step(forward: direction == later) else { return false }
         UIAccessibility.post(notification: .pageScrolled, argument: chosen.map { timeText($0) } ?? LiveTouchText.now)
         return true
     }

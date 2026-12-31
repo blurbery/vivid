@@ -134,7 +134,8 @@ struct LiveTouchPhonePage: View {
 
     private func guide(_ layout: LiveTouchPhoneLayout, rise: CGFloat) -> some View {
         LiveTouchPhoneGuide(
-            model: guide, place: place, section: section, metrics: LiveTouchPhoneMetrics(page: layout.metrics),
+            model: guide, place: place, section: section,
+            metrics: LiveTouchPhoneMetrics(page: layout.metrics, trailingStrip: duoSideStrip?.edge == .trailing ? duoSideStrip?.width ?? 0 : 0),
             bottomRoom: LivePhoneGuideMetrics.bottomRoom + layout.idleRise - rise, isEditingOrder: isEditingOrder,
             onRequest: { request in
                 switch request {
