@@ -1,5 +1,24 @@
 import Foundation
 
+    /// The hour and minutes by the device's 12 or 24 hour clock, with no AM or
+    /// PM: "5:00" or "17:00". Taken from the locale's own pattern, because
+    /// iOS 26 writes the hour as "05" once a format style leaves AM out.
+    static func bareTime(_ date: Date, weekday: Bool = false, calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.setLocalizedDateFormatFromTemplate(weekday ? "EEEjmm" : "jmm")
+        var isQuoted = false
+        let pattern = (formatter.dateFormat ?? "H:mm").filter { character in
+            if character == "'" { isQuoted.toggle() }
+            return isQuoted || !"abB".contains(character)
+        }
+        // With no gap where AM stood, at the end or between day and hour.
+        formatter.dateFormat = pattern.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return formatter.string(from: date)
+    }
+
 /// The words Live's guide and pages share, so a time or a title reads the
 /// same wherever it appears. Times follow the viewer's locale and clock.
 enum LiveGuideText {

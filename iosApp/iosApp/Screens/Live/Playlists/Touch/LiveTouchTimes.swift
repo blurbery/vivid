@@ -83,10 +83,7 @@ struct LiveTouchTimes: Equatable {
     /// 24 hour clock, with no AM or PM. The first time after midnight has
     /// its weekday too, so tomorrow is clear.
     func title(of slot: Date, calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
-        var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
-            .hour(.defaultDigits(amPM: .omitted)).minute(.twoDigits)
-        if slot == firstTomorrow(calendar: calendar) { style = style.weekday(.abbreviated) }
-        return slot.formatted(style)
+        LiveGuideText.bareTime(slot, weekday: slot == firstTomorrow(calendar: calendar), calendar: calendar, locale: locale)
     }
 
     private func firstTomorrow(calendar: Calendar) -> Date? {

@@ -651,8 +651,7 @@ struct SettingsLiveMiniature: View {
                 .frame(height: 34)
                 .background(Self.ink, in: Capsule())
             ForEach(0..<6, id: \.self) { step in
-                Text(Date(timeIntervalSinceReferenceDate: first + Double(step) * half),
-                     format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute(.twoDigits))
+                Text(verbatim: LiveGuideText.bareTime(Date(timeIntervalSinceReferenceDate: first + Double(step) * half)))
                     .opacity(0.62)
                     .padding(.horizontal, 15)
             }
