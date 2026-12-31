@@ -194,7 +194,9 @@ final class TVLivePlaylists {
         if zone == .own {
             zone = .guide
             page.standDown()
-            showSection(from: nil)
+            // Another tab was open, and this is a new page: the box is back
+            // on the channel it was on.
+            showSection(from: nil, on: store.leftOn.flatMap { $0.section == section ? $0.channelID : nil })
             claimFocus()
         } else if hasFeed, feed.section != section {
             // The store chose another section while the page was away with
@@ -212,6 +214,7 @@ final class TVLivePlaylists {
     func disappeared() {
         if isShowing { store.pageDisappeared() }
         isShowing = false
+        rememberPlace()
         unmounting?.cancel()
         insisting?.cancel()
         stopClock()
@@ -456,7 +459,7 @@ final class TVLivePlaylists {
     /// Shows the chosen section from its top, with the box on the channel
     /// that's playing if the section has it, otherwise on the first. `old`
     /// is where the now line stood in the guide it takes over from.
-    private func showSection(from old: LiveNowLineMove.Place?) {
+    private func showSection(from old: LiveNowLineMove.Place?, on channelID: String? = nil) {
         hasFeed = true
         let now = clockNow()
         lastMinute = Int((now.timeIntervalSinceReferenceDate / 60).rounded(.down))
@@ -469,7 +472,7 @@ final class TVLivePlaylists {
         anchor = nil
         hasLeftForTopBar = false
         changes &+= 1
-        land(preferring: playingID, animated: false)
+        land(preferring: playingID ?? channelID, animated: false)
         if let old { LiveNowLineMove.play(from: old, on: feed.canvas) }
         relist()
     }
@@ -776,10 +779,17 @@ final class TVLivePlaylists {
         }
     }
 
+    /// Notes the channel the box is on. Leaving Live goes through the top
+    /// bar, which takes the box away before the page goes.
+    private func rememberPlace() {
+        if let focus, section != .library { store.leftOn = (section, focus.channelID) }
+    }
+
     /// The top bar took the remote: the guide's box goes.
     func leftForTopBar() {
         guard zone == .guide, focus != nil, !isEditingOrder else { return }
         hasLeftForTopBar = true
+        rememberPlace()
         focus = nil
         anchor = nil
         feed.canvas.setFocus(nil)

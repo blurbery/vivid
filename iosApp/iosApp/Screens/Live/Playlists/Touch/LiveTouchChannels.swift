@@ -137,6 +137,9 @@ enum LiveTouchChannels {
 /// guide opens where the last one was.
 @MainActor
 final class LiveTouchGuidePlace {
+    /// The app's own, for as long as it's open.
+    static let shared = LiveTouchGuidePlace()
+
     private(set) var section = LiveSection.library
     /// The row at the top of the guide, and how much of it has scrolled past.
     private(set) var row = 0

@@ -802,6 +802,8 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   When Vivid leaves the screen a playlist's channel in the preview carries on in Picture in Picture, where the system opens its window.
   Where it doesn't, the channel stops, and starts again when Vivid is back.
   One of the viewer's own channels does so only from full screen.
+- **Coming back:** while the app stays open, Live comes back from another tab to the category or list that was chosen, as far down as it was.
+  A new launch, another profile or another server starts on My Channels.
 - **Favourites:** pressing and holding a playlist's channel offers Add to Favourites, or Remove from Favourites once it is one, and so does the menu of one of the viewer's own channels once there's a playlist.
   Favourites lists them together in the same rows, and its menu adds Sort By and Edit Order.
   In Edit Order each row shows its tile, its name and a grip; a row is picked up by its grip, the others make room, and holding it near the top or bottom scrolls the list.

@@ -695,7 +695,8 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   At the other end of Sort's row a round refresh button reads every playlist and its guide again, the playlist that's showing first.
   Its symbol turns while that runs, or dims with Reduce Motion, the panel stays open and nothing on screen moves, and the note Add to Live shows says Refreshing Playlist and EPG, then Playlist and EPG Updated or why it didn't work.
   Choosing a section shows it and closes the panel; Back and Right close it and leave the guide as it was.
-  Live opens on My Channels at every launch, and the section chosen is kept only while the app stays open.
+  Live opens on My Channels at every launch.
+  While the app stays open, coming back from another tab shows the section that was chosen, with the box on the channel it was on.
 - A playlist, a category or Favourites has a guide of its own in the same place (`LivePlaylistGuideCanvas`), with the rows My Channels has: the channel's logo on a tile, then its name over what's on, and one box around all three.
   The top half shows the channel's logo in the poster's place, its name as the playlist has it, what's on in words, its times and what it's about; a channel with no guide says so.
 - A channel with no guide whose name carries an event, such as "Kayo AU 12: Cricket Strikers v Stars @ Dec 31 6:00PM AEST", shows the event (`LiveChannelEvent`).

@@ -288,6 +288,11 @@ final class LivePlaylistStore {
     /// What the guide lists. It isn't saved: Live always opens on Vivid's own
     /// channels, and goes back to them on another profile or server.
     private var chosen: LiveSection = .library
+    /// Whose turn it was last, and what they had chosen.
+    @ObservationIgnored private var before: (scope: LiveScope, section: LiveSection)?
+    /// The channel Apple TV's box was on as the viewer left Live, for when
+    /// they're back. Only while the app is open, like the section.
+    @ObservationIgnored var leftOn: (section: LiveSection, channelID: String)?
     private var everything = LiveRefreshEverything.idle
     @ObservationIgnored private let environment: LivePlaylistEnvironment
     @ObservationIgnored private var scope: LiveScope?
@@ -1344,8 +1349,13 @@ final class LivePlaylistStore {
     private func followScope() {
         let current = environment.scope()
         guard current != scope else { return }
+        if let scope { before = (scope, chosen) }
         scope = current
         reload()
+        // Nobody was signed in for a moment, and it's the same viewer again:
+        // they're still where they were. After another profile's turn they
+        // start from Vivid's own channels.
+        if let before, before.scope == current, isKnown(before.section) { chosen = before.section }
     }
 
     private func reload() {

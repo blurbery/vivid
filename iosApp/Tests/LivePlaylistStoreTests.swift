@@ -132,6 +132,28 @@ final class LivePlaylistStoreTests: XCTestCase {
         XCTAssertEqual(Set(service.requests.compactMap(\.scheme)), ["https"])
     }
 
+    /// A moment with nobody signed in doesn't lose a viewer's place in Live.
+    /// Another profile's turn does.
+    func testTheSectionIsKeptForTheSameViewer() async throws {
+        let store = makeStore(), mine = scope, playlist = try await store.add(Self.form)
+        store.choose(.playlist(id: playlist.id))
+        scope = nil
+        XCTAssertEqual(store.section, .library)
+        scope = mine
+        XCTAssertEqual(store.section, .playlist(id: playlist.id))
+        scope = LiveScope(server: "server-a", profile: "two")
+        XCTAssertEqual(store.section, .library)
+        scope = mine
+        XCTAssertEqual(store.section, .library)
+        // One that's been removed isn't gone back to.
+        store.choose(.playlist(id: playlist.id))
+        store.remove(playlist.id)
+        scope = nil
+        XCTAssertEqual(store.section, .library)
+        scope = mine
+        XCTAssertEqual(store.section, .library)
+    }
+
     func testAnotherProfileNeverSeesThem() async throws {
         let store = makeStore(), mine = scope
         let playlist = try await store.add(Self.form)

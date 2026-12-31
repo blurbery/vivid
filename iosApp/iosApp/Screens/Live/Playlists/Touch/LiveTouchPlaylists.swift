@@ -202,8 +202,9 @@ private struct LiveTouchSections<Library: View>: View {
     @State private var arrival = LiveTouchArrival()
     /// Tells this page from the one it took over from.
     @State private var id = UUID()
-    /// How far down a playlist's guide is, kept here above both layouts.
-    @State private var place = LiveTouchGuidePlace()
+    /// How far down a playlist's guide is, kept above both layouts and while
+    /// another tab is open, as leaving Live takes this page away.
+    @State private var place = LiveTouchGuidePlace.shared
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.duoSideStrip) private var duoSideStrip

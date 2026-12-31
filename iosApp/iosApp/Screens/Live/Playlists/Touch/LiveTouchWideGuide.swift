@@ -281,7 +281,8 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
         scrollView.frame = bounds
         if let rows = keptRows, bounds.height > 0 {
             keptRows = nil
-            position.y = rows * canvas.guide.rowHeight
+            // The list can have got shorter while another tab was open.
+            position.y = min(rows * canvas.guide.rowHeight, max(0, furthest.y))
         }
         syncScrollView()
         layoutFocusTargets()

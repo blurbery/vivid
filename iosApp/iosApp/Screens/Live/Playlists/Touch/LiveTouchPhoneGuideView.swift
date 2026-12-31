@@ -348,7 +348,8 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         watched = []
         if appears { known = [] }
         sizeList()
-        if let kept, kept > 0 { list.contentOffset.y = kept * input.metrics.rowHeight }
+        // The list can have got shorter while another tab was open.
+        if let kept, kept > 0 { list.contentOffset.y = min(kept, CGFloat(max(0, items.count - 1))) * input.metrics.rowHeight }
         materialise(appears: appears && !UIAccessibility.isReduceMotionEnabled)
         settled()
     }

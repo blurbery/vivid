@@ -281,6 +281,27 @@ final class TVLivePlaylistsTests: XCTestCase {
 
     /// The last playlist goes while Favourites shows: it isn't still chosen
     /// when another is added.
+    /// Leaving Live for another tab takes its page away. The next one shows
+    /// the same section, with the box on the channel it was on.
+    func testLiveComesBackToTheChannelItWasLeftOn() async throws {
+        try await addPlaylist()
+        let first = page(), before = side(on: first)
+        try choose(.playlist(id: playlist.id), in: before)
+        before.move(Direction.down)
+        let left = try XCTUnwrap(before.focus)
+        XCTAssertNotEqual(name(left, in: before), before.feed.list.playable(from: 0).map { before.feed.list[$0].name })
+        // The way out is through the top bar, which takes the box first.
+        before.leftForTopBar()
+        XCTAssertNil(before.focus)
+        before.disappeared()
+        first.disappeared()
+
+        let after = side(on: page())
+        XCTAssertEqual(after.section, .playlist(id: playlist.id))
+        XCTAssertEqual(after.zone, .guide)
+        XCTAssertEqual(after.focus?.channelID, left.channelID)
+    }
+
     func testFavouritesIsntStillChosenAfterTheLastPlaylistGoes() async throws {
         try await addPlaylist()
         favourite(["Tide"])
