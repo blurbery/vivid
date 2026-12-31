@@ -45,16 +45,19 @@ enum XtreamReply {
         let reply = try decode(AccountReply.self, data)
         guard reply.isAccount else { throw XtreamClient.Failure.notXtream }
         guard let info = reply.info else { throw XtreamClient.Failure.wrongLogin }
-        if info.auth.isFalse || ["0", "false", ""].contains(info.auth.text?.lowercased()) { throw XtreamClient.Failure.wrongLogin }
-        guard info.auth.text != nil || info.status.text != nil else { throw XtreamClient.Failure.wrongLogin }
+        // Some services pad their words, which mustn't hide what they say.
+        let auth = info.auth.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let status = info.status.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if info.auth.isFalse || ["0", "false", ""].contains(auth) { throw XtreamClient.Failure.wrongLogin }
+        guard auth != nil || status != nil else { throw XtreamClient.Failure.wrongLogin }
         var account = XtreamAccount()
         account.expires = info.expires.int.flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
         account.maxConnections = info.maxConnections.int.flatMap { $0 > 0 ? $0 : nil }
         account.formats = info.formats.compactMap { $0.text?.lowercased() }
         // The service's own word comes before the date, as this device's
         // clock may be wrong.
-        if let status = info.status.text, !status.isEmpty {
-            account.isActive = !["expired", "banned", "disabled"].contains(status.lowercased())
+        if let status, !status.isEmpty {
+            account.isActive = !["expired", "banned", "disabled"].contains(status)
         } else if let expires = account.expires {
             account.isActive = expires > Date()
         }
@@ -65,12 +68,21 @@ enum XtreamReply {
         let list = try decode(LooseList<Kept<Entry>>.self, data)
         // A list asked for with the wrong password is answered like a sign-in.
         guard !list.isAccount else { throw XtreamClient.Failure.wrongLogin }
+        // Nor is an object with words for names a list: it's the service
+        // saying why there isn't one, and what was here before is kept.
+        guard !list.isNamed else { throw XtreamClient.Failure.refused }
         return list.elements.compactMap(\.value)
     }
 
     static func guide(_ data: Data) throws -> [XtreamListing] {
         if data.isEmpty { return [] }
-        return try decode(GuideReply.self, data).listings
+        let reply = try decode(GuideReply.self, data)
+        // Asked for with a password that no longer works, or answered with
+        // something else altogether: neither says the channel has no guide,
+        // so it's a failure, and the row is asked for again before long.
+        if reply.isAccount { throw XtreamClient.Failure.wrongLogin }
+        if reply.isSomethingElse { throw XtreamClient.Failure.notXtream }
+        return reply.listings
     }
 
     private static func decode<Value: Decodable>(_ type: Value.Type, _ data: Data) throws -> Value {
@@ -113,9 +125,15 @@ enum XtreamReply {
 
     private struct GuideReply: Decodable {
         var listings: [XtreamListing] = []
+        var isAccount = false
+        /// It has something in it, and none of that is a guide.
+        var isSomethingElse = false
 
         init(from decoder: Decoder) throws {
             guard let values = try? decoder.container(keyedBy: Key.self) else { return }
+            let hasGuide = values.contains("epg_listings")
+            isAccount = !hasGuide && values.contains("user_info")
+            isSomethingElse = !hasGuide && !values.allKeys.isEmpty
             let list = try? values.decode(LooseList<Kept<XtreamListing>>.self, forKey: "epg_listings")
             listings = list?.elements.compactMap(\.value) ?? []
         }
@@ -156,8 +174,12 @@ enum XtreamReply {
             return tidied(plain)
         }
         // "News" is base64 for nothing in particular. Something longer was
-        // packed from an older encoding.
-        return packed.hasSuffix("=") || packed.count >= 16 ? tidied(String(decoding: data, as: UTF8.self)) : tidied(text)
+        // packed from an older encoding, unless it's words run together
+        // ("TheBigBangTheory"): those are all letters, and most unpack to
+        // bytes that no text has in any encoding.
+        let isPacked = packed.hasSuffix("=") || (packed.count >= 16 && packed.contains { !$0.isLetter })
+        let isWords = !data.contains { ($0 < 0x20 && ![0x09, 0x0A, 0x0D].contains($0)) || $0 == 0x7F }
+        return isPacked && isWords ? tidied(String(decoding: data, as: UTF8.self)) : tidied(text)
     }
 }
 
@@ -266,6 +288,9 @@ extension XtreamReply {
     fileprivate struct LooseList<Element: Decodable>: Decodable {
         var elements: [Element] = []
         var isAccount = false
+        /// An object whose names aren't all numbers, which a list with a hole
+        /// in its numbering never is.
+        var isNamed = false
 
         init(from decoder: Decoder) {
             if var list = try? decoder.unkeyedContainer() {
@@ -277,6 +302,7 @@ extension XtreamReply {
                 }
             } else if let object = try? decoder.container(keyedBy: Key.self) {
                 isAccount = object.contains("user_info")
+                isNamed = object.allKeys.contains { $0.intValue == nil }
                 let keys = object.allKeys.sorted { ($0.intValue ?? .max, $0.stringValue) < ($1.intValue ?? .max, $1.stringValue) }
                 elements = keys.compactMap { try? object.decode(Element.self, forKey: $0) }
             }

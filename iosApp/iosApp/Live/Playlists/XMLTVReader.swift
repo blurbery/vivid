@@ -183,6 +183,9 @@ struct XMLTVScanner {
 
     private let languages: [String]
     private var encoding = String.Encoding.utf8
+    /// The guide's first bytes, kept until its encoding is known: they can
+    /// come a few at a time, with the declaration cut anywhere.
+    private var head: [UInt8]? = []
     private var buffer: [UInt8] = []
     private var looked = 0
     /// The last programme's channel, as they mostly come in runs.
@@ -208,7 +211,7 @@ struct XMLTVScanner {
     mutating func finish() throws { try take(UnsafeRawBufferPointer(start: nil, count: 0), isLast: true) }
 
     private mutating func take(_ bytes: UnsafeRawBufferPointer, isLast: Bool) throws {
-        if looked == 0, buffer.count + bytes.count > 0 { readEncoding(bytes) }
+        if head != nil { readEncoding(bytes) }
         buffer.append(contentsOf: bytes)
         looked += bytes.count
         // Out of `self` while it's read, so what's found can be handed over
@@ -219,10 +222,18 @@ struct XMLTVScanner {
         buffer = Array(held[used...])
     }
 
+    /// Looks at the first 200 bytes, however many pieces they come in, and
+    /// stops looking once the declaration has ended. Nothing is read as text
+    /// before then, as a guide's first element comes after its declaration.
     private mutating func readEncoding(_ bytes: UnsafeRawBufferPointer) {
-        let head = String(decoding: bytes.prefix(200), as: UTF8.self)
-        guard head.contains("<?xml"), let mark = head.range(of: "encoding=") else { return }
-        let name = head[mark.upperBound...].dropFirst().prefix { $0 != "\"" && $0 != "'" }
+        var kept = head ?? []
+        kept.append(contentsOf: bytes.prefix(200 - kept.count))
+        let text = String(decoding: kept, as: UTF8.self)
+        head = kept.count >= 200 || text.contains("?>") ? nil : kept
+        guard text.contains("<?xml"), let mark = text.range(of: "encoding=") else { return }
+        let rest = text[mark.upperBound...].dropFirst(), name = rest.prefix { $0 != "\"" && $0 != "'" }
+        // Without its closing quote there may be more of the name to come.
+        guard name.endIndex < rest.endIndex || head == nil else { return }
         let code = CFStringConvertIANACharSetNameToEncoding(String(name) as CFString)
         guard code != kCFStringEncodingInvalidId else { return }
         encoding = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(code))

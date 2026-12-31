@@ -46,8 +46,11 @@ final class LiveQuickRefresh {
             String(localized: "Couldn’t Refresh: Sign In Again", comment: "Live: a short note. The playlist's password no longer works")
         case .channels(.expired):
             String(localized: "Couldn’t Refresh: Account Expired", comment: "Live: a short note. The playlist's account has run out")
-        case .channels(.unreachable), .channels(.noLiveChannels):
-            String(localized: "Couldn’t Refresh: No Answer", comment: "Live: a short note. The playlist's service didn't answer, or sent nothing")
+        case .channels(.unreachable):
+            String(localized: "Couldn’t Refresh: No Answer", comment: "Live: a short note. The playlist's service didn't answer")
+        case .channels(.noLiveChannels):
+            String(localized: "Couldn’t Refresh: Empty Playlist",
+                   comment: "Live: a short note. The playlist's service answered with no channels, so the ones from before are kept")
         case .guide:
             String(localized: "Couldn’t Refresh EPG", comment: "Live: a short note. The playlist's channels were read again but its guide couldn't be")
         }

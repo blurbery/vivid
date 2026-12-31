@@ -86,8 +86,10 @@ private struct TVLivePlaylistsGroup: View {
     }
 
     private func info(for playlist: LivePlaylist) -> TVSettingsRowInfo {
-        TVSettingsRowInfo(key: TVSettingsPanePictureKind.playlistKey + playlist.id, title: Text(verbatim: playlist.name),
-                          detail: store.summary(of: playlist.id).map { Text(verbatim: LiveSettingsCopy.contents($0)) })
+        // The count comes a moment after the row does, and a name can change.
+        let contents = store.summary(of: playlist.id).map(LiveSettingsCopy.contents)
+        return TVSettingsRowInfo(key: TVSettingsPanePictureKind.playlistKey + playlist.id, title: Text(verbatim: playlist.name),
+                                 detail: contents.map { Text(verbatim: $0) }, revision: playlist.name + "\n" + (contents ?? ""))
     }
 
     private func value(for playlist: LivePlaylist, _ summary: LivePlaylistSummary?) -> Text? {
@@ -247,7 +249,7 @@ struct TVLivePlaylistPage: View {
             TVSettingsGroup {
                 Button { asksToRemove = true } label: {
                     TVSettingsRowLabel(title: "Remove Playlist")
-                        .tvSettingsControl("Remove Playlist", detail: "Takes this playlist, its channels and its favourites off this Apple TV.")
+                        .tvSettingsControl("Remove Playlist", detail: "Takes this playlist, its channels and its favourites off all your Vivid devices through iCloud.")
                 }
                 .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
             }
@@ -259,7 +261,7 @@ struct TVLivePlaylistPage: View {
             TVLiveAddPlaylistPage(purpose: .signIn(playlistID: playlistID)) { _ in signsIn = false }
         }
         .tvSystemAlert(verbatim: String(localized: "Remove Playlist?"), isPresented: $asksToRemove,
-                       message: String(localized: "\(name), its channels and its favourites will be removed from this Apple TV."),
+                       message: LiveSettingsCopy.removal(of: name),
                        buttons: [
                            .destructive("Remove Playlist") {
                                LiveExternalGuideHosts.forget(playlistID)
@@ -304,7 +306,7 @@ struct TVLivePlaylistPage: View {
     /// the rows.
     private var problemValue: Text {
         var mark = AttributedString("● ")
-        mark.foregroundColor = .red
+        mark.swiftUI.foregroundColor = .red
         return Text(mark + AttributedString(LiveSettingsCopy.refreshFailed))
     }
 

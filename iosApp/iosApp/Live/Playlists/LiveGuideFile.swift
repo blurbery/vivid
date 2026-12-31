@@ -110,11 +110,16 @@ final class LiveGuideFile: @unchecked Sendable {
         var layout = Layout()
         func word(_ place: Int) -> Int { Int(truncatingIfNeeded: base.loadUnaligned(fromByteOffset: end - size + place * 8, as: UInt64.self)) }
         for (place, path) in Layout.paths.enumerated() { layout[keyPath: path] = word(place) }
+        // Each a place, how many are there and how long one is. A damaged
+        // file can say anything, so nothing is multiplied or added until
+        // it's known to fit.
         let sections = [
-            (layout.pieces, 0), (layout.channels, layout.channelCount * 32), (layout.ids, layout.idCount * 16),
-            (layout.names, layout.nameCount * 16), (layout.brief, layout.briefCount * 12), (layout.titles, layout.titleBytes)
+            (layout.pieces, 0, 1), (layout.channels, layout.channelCount, 32), (layout.ids, layout.idCount, 16),
+            (layout.names, layout.nameCount, 16), (layout.brief, layout.briefCount, 12), (layout.titles, layout.titleBytes, 1)
         ]
-        guard word(Layout.paths.count) == Int(Layout.mark), sections.allSatisfy({ $0.0 >= 0 && $0.1 >= 0 && $0.0 + $0.1 <= end - size }) else {
+        let room = end - size
+        guard word(Layout.paths.count) == Int(Layout.mark),
+              sections.allSatisfy({ place, count, length in place >= 0 && place <= room && count >= 0 && count <= (room - place) / length }) else {
             munmap(map, end)
             return nil
         }
@@ -258,7 +263,6 @@ final class LiveGuideFile: @unchecked Sendable {
         private struct Kept {
             let id: UInt64
             var pieces: [(offset: Int, size: Int)] = []
-            var until = 0
             var waiting: [UInt8] = []
         }
 
@@ -294,7 +298,6 @@ final class LiveGuideFile: @unchecked Sendable {
             }
             let before = kept[slot].waiting.count
             LiveGuideRecord.append(programme, to: &kept[slot].waiting)
-            kept[slot].until = max(kept[slot].until, programme.end ?? programme.start)
             programmes += 1
             size += kept[slot].waiting.count - before
             if size > Self.most { try flush() }
@@ -341,7 +344,6 @@ final class LiveGuideFile: @unchecked Sendable {
             for slot in 0..<old.layout.channelCount {
                 guard let known = old.channel(slot), slots[known.id] == nil else { continue }
                 var copy = Kept(id: known.id)
-                copy.until = known.until
                 for piece in old.packed(slot) {
                     copy.pieces.append((offset, piece.count))
                     try write(piece)
@@ -362,6 +364,7 @@ final class LiveGuideFile: @unchecked Sendable {
         func finish(isPartial: Bool, now: Int, check: () throws -> Void) throws {
             try flush()
             var layout = Layout(), titles: [UInt8] = [], places: [UInt64: Int] = [:], brief: [(first: Int, count: Int)] = []
+            var untils: [Int] = []
             layout.brief = offset
             let ahead = now + LiveGuideFile.hoursInPlace * 3600
             for slot in kept.indices {
@@ -369,7 +372,11 @@ final class LiveGuideFile: @unchecked Sendable {
                 let first = layout.briefCount
                 let bytes = try records(of: kept[slot])
                 try bytes.withUnsafeBytes { bytes in
-                    for record in LiveGuideRecord.tidied(bytes) where record.start < ahead {
+                    let records = LiveGuideRecord.tidied(bytes)
+                    // From what can be shown: a programme with no end and
+                    // nothing after it is in the guide and never on screen.
+                    untils.append(records.map(\.end).max() ?? 0)
+                    for record in records where record.start < ahead {
                         let words = UnsafeRawBufferPointer(rebasing: bytes[record.title]), key = LiveHash.of(words)
                         let place = places[key] ?? titles.count
                         if place == titles.count {
@@ -398,10 +405,10 @@ final class LiveGuideFile: @unchecked Sendable {
             layout.channels = offset
             layout.channelCount = kept.count
             var firstPiece = 0
-            for (channel, brief) in zip(kept, brief) {
+            for (place, (channel, brief)) in zip(kept, brief).enumerated() {
                 try write(channel.id, 8)
                 for number in [firstPiece, channel.pieces.count, brief.first, brief.count] { try write(number, 4) }
-                try write(channel.until, 8)
+                try write(untils[place], 8)
                 firstPiece += channel.pieces.count
             }
             func put(_ list: [(key: UInt64, slot: Int)]) throws {

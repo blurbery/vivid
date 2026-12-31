@@ -106,6 +106,70 @@ final class LivePlaylistReadingTests: XCTestCase {
         XCTAssertFalse(XtreamClient.mayRedirect(from: URL(string: "https://b.example/player_api.php")!, to: URL(string: "http://b.example/player_api.php")!))
     }
 
+    /// Asked for over http and sent on to https, a request can't then be sent
+    /// back to http: each step is judged from the one before it.
+    func testARedirectNeverGoesBackToHTTP() async throws {
+        let page = "tv.example/player_api.php?username=a&password=b"
+        // Never started: it only says where the request began.
+        let task = URLSession.shared.dataTask(with: URL(string: "http://" + page)!)
+        defer { task.cancel() }
+        func follows(from old: String, to new: String) async -> Bool {
+            let response = HTTPURLResponse(url: URL(string: old)!, statusCode: 302, httpVersion: nil, headerFields: nil)!
+            let request = URLRequest(url: URL(string: new)!)
+            return await XtreamRedirects().urlSession(.shared, task: task, willPerformHTTPRedirection: response, newRequest: request) != nil
+        }
+        let up = await follows(from: "http://" + page, to: "https://" + page)
+        let back = await follows(from: "https://" + page, to: "http://" + page)
+        let across = await follows(from: "https://" + page, to: "https://b.example/player_api.php?username=a&password=b")
+        XCTAssertTrue(up)
+        XCTAssertFalse(back)
+        XCTAssertTrue(across)
+
+        // The whole guide keeps to the same rule.
+        let asked = Asked()
+        let client = XtreamClient(send: { _ in (Data(), 200) }, download: XMLTVDownloader(open: { request in
+            asked.set(request)
+            return .later
+        }))
+        _ = try await client.wholeGuide(Self.login)?(false, nil)
+        let request = try XCTUnwrap(asked.request)
+        let guide = "tv.example:8080/xmltv.php?username=harbour&password=tide-4417"
+        XCTAssertTrue(request.allows(nil, request.url))
+        XCTAssertTrue(request.follows(from: URL(string: "http://" + guide)!, to: URL(string: "https://" + guide)!))
+        XCTAssertTrue(request.follows(from: URL(string: "https://" + guide)!, to: URL(string: "https://b.example/xmltv.php?username=harbour&password=tide-4417")!))
+        XCTAssertFalse(request.follows(from: URL(string: "https://" + guide)!, to: URL(string: "http://" + guide)!))
+        XCTAssertFalse(request.follows(from: URL(string: "http://" + guide)!, to: URL(string: "http://tv.example/get.php?username=harbour&password=tide-4417")!))
+
+        // And so does an external guide, whose address can hold a login too.
+        let external = XMLTVRequest(url: URL(string: "https://epg.example/guide.xml?key=tide-guide")!)
+        XCTAssertTrue(external.follows(from: external.url, to: URL(string: "https://cdn.example/guide.xml.gz")!))
+        XCTAssertTrue(external.follows(from: URL(string: "http://epg.example/guide.xml")!, to: URL(string: "http://cdn.example/guide.xml")!))
+        XCTAssertFalse(external.follows(from: external.url, to: URL(string: "http://epg.example/guide.xml?key=tide-guide")!))
+        XCTAssertFalse(external.follows(from: URL(string: "HTTPS://epg.example/guide.xml")!, to: URL(string: "http://cdn.example/guide.xml")!))
+        XCTAssertFalse(external.follows(from: external.url, to: URL(string: "https://epg.example/list.m3u")!))
+    }
+
+    /// A certificate that isn't trusted is told apart from a service that
+    /// doesn't answer on https, but only while there's another address to
+    /// try: that one is plain http, and mustn't be sent the login.
+    func testABadCertificateIsToldApart() async {
+        func failure(_ code: URLError.Code, isQuick: Bool) async -> XtreamClient.Failure? {
+            let client = XtreamClient(send: { _ in throw URLError(code) }, wait: { _ in })
+            do { _ = try await client.account(Self.login, isQuick: isQuick) } catch { return error as? XtreamClient.Failure }
+            return nil
+        }
+        for code in [URLError.Code.serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid] {
+            let quick = await failure(code, isQuick: true), last = await failure(code, isQuick: false)
+            XCTAssertEqual(quick, .untrusted)
+            XCTAssertEqual(last, .unreachable)
+        }
+        // Not speaking https at all is what plain http is tried for.
+        for code in [URLError.Code.secureConnectionFailed, .cannotConnectToHost, .timedOut] {
+            let quick = await failure(code, isQuick: true)
+            XCTAssertEqual(quick, .unreachable)
+        }
+    }
+
     func testOddPasswordsSurviveTheTrip() throws {
         let password = "p@ss/w%rd?&=#é+1"
         let login = LivePlaylistLogin(server: URL(string: "http://tv.example/tv")!, username: "od d+user", password: password)
@@ -168,6 +232,12 @@ final class LivePlaylistReadingTests: XCTestCase {
         for other in ["", "<html>Welcome {}</html>", "[]", "null", #"{"error":"x"}"#] {
             XCTAssertThrowsError(try account(other), other) { XCTAssertEqual($0 as? XtreamClient.Failure, .notXtream) }
         }
+        // Padded, which mustn't hide what they say.
+        XCTAssertFalse(try account(#"{"user_info":{"auth":1,"status":" Expired\n","exp_date":"1900000000"}}"#).isActive)
+        XCTAssertTrue(try account(#"{"user_info":{"auth":" 1 ","status":" Active "}}"#).isActive)
+        for wrong in [#"{"user_info":{"auth":" 0 "}}"#, #"{"user_info":{"auth":"false ","status":"Active"}}"#, #"{"user_info":{"auth":"  "}}"#] {
+            XCTAssertThrowsError(try account(wrong), wrong) { XCTAssertEqual($0 as? XtreamClient.Failure, .wrongLogin) }
+        }
     }
 
     func testOneBadEntryNeverLosesTheList() throws {
@@ -204,6 +274,27 @@ final class LivePlaylistReadingTests: XCTestCase {
         for bad in ["<html>[busy]</html>", #"[{"stream_id":1,"name":"cut o"#, ""] {
             XCTAssertThrowsError(try XtreamReply.list(XtreamChannel.self, Data(bad.utf8)), bad)
         }
+        // Words where a list should be are the service saying no, not a list
+        // with nothing in it.
+        for refusal in [#"{"error":"Too many requests"}"#, #"{"status":"error","message":"Try again later"}"#, #"{"0":{"category_id":"1","category_name":"A"},"error":"x"}"#] {
+            XCTAssertThrowsError(try XtreamReply.list(XtreamGroup.self, Data(refusal.utf8)), refusal) { XCTAssertEqual($0 as? XtreamClient.Failure, .refused) }
+            XCTAssertThrowsError(try XtreamReply.list(XtreamChannel.self, Data(refusal.utf8)), refusal) { XCTAssertEqual($0 as? XtreamClient.Failure, .refused) }
+        }
+    }
+
+    /// The channels arrive and the categories are refused in words: the list
+    /// isn't read, so the one from before, with its categories, is kept.
+    func testACategoryErrorIsNotAnEmptySidebar() async {
+        let client = XtreamClient(send: { request in
+            let isCategories = request.url?.query?.contains("get_live_categories") == true
+            return (Data((isCategories ? #"{"error":"Try again later"}"# : #"[{"stream_id":1,"name":"One","category_id":"2"}]"#).utf8), 200)
+        }, wait: { _ in })
+        for takesOne in [false, true] {
+            do {
+                let lists = try await client.lists(Self.login, takesOne: takesOne)
+                XCTFail("It was taken for a playlist with \(lists.groups.count) categories")
+            } catch { XCTAssertEqual(error as? XtreamClient.Failure, .refused) }
+        }
     }
 
     func testGuideReplies() throws {
@@ -226,6 +317,23 @@ final class LivePlaylistReadingTests: XCTestCase {
         }
         XCTAssertEqual(XtreamReply.unwrapped("News"), "News")
         XCTAssertEqual(XtreamReply.unwrapped("TmV3cw"), "News", "Base64 without its padding")
+        // Words run together are base64 to look at, and aren't.
+        for title in ["TheBigBangTheory", "Nachrichtensendung", "PremierLeagueHighlights", "Fussballbundesliga"] {
+            XCTAssertEqual(XtreamReply.unwrapped(title), title)
+        }
+        // Packed from an older encoding, it's still unpacked.
+        var old = Data("Caf".utf8)
+        old.append(0xE9)
+        old.append(Data(" Nachrichten".utf8))
+        XCTAssertEqual(XtreamReply.unwrapped(old.base64EncodedString()), "Caf\u{FFFD} Nachrichten")
+
+        // A password that no longer works, or no guide reply at all, isn't a
+        // channel with nothing on: the row has to be asked for again.
+        XCTAssertThrowsError(try XtreamReply.guide(Data(#"{"user_info":{"auth":0}}"#.utf8))) { XCTAssertEqual($0 as? XtreamClient.Failure, .wrongLogin) }
+        for other in [#"{"error":"Too many requests"}"#, #"{"status":"error","message":"busy"}"#] {
+            XCTAssertThrowsError(try XtreamReply.guide(Data(other.utf8)), other) { XCTAssertEqual($0 as? XtreamClient.Failure, .notXtream) }
+        }
+        XCTAssertEqual(try XtreamReply.guide(Data("{}".utf8)), [])
     }
 
     // MARK: Lists
@@ -274,6 +382,30 @@ final class LivePlaylistReadingTests: XCTestCase {
         }
         XCTAssertFalse(LivePlaylistContents.isSafe("http://a/a/p%2Fq/i.png", odd))
         XCTAssertNil(contents([], [(1, "A", nil)], logo: "http://a/tide-4417/1.png").channels[0].logoURL)
+
+        // Anywhere after the host, as it is or written another way.
+        let both = Data("harbour:tide-4417".utf8).base64EncodedString(), hex = "tide-4417".utf8.map { String(format: "%02X", $0) }.joined()
+        for logo in ["http://a/logos/tide-4417.png", "http://a/i.png?k=harbour:tide-4417", "http://a/i.png?token=viewer:tide-4417", "http://a/x/tide%2D4417.png",
+                     "http://a/x/tide%252D4417.png", "http://a/x/abcTIDE-4417def.png", "http://a/live%2Fharbour%2Ftide-4417%2F1.png", "http://a/i.png?auth=\(both)",
+                     "http://a/i.png?h=\(hex)", "http://a/i.png#tide-4417", "http://a/i.png?u=harbour", "http://a/harbour.png", "http://a/i.png?who=x:harbour",
+                     "http://a/i.png?next=http%3A%2F%2Fb%2Flive%2Fharbour%2Fx%2F1.ts", "http://harbour@a/i.png"] {
+            XCTAssertFalse(LivePlaylistContents.isSafe(logo, Self.login), logo)
+            XCTAssertNil(contents([], [(1, "A", nil)], logo: logo).channels[0].logoURL, logo)
+        }
+        for logo in ["http://a/harbourside/logo.png", "http://a/logos/harbour-news.png", "https://a/logo@2x.png", "http://a/100%.png", "http://a/tide-441.png"] {
+            XCTAssertTrue(LivePlaylistContents.isSafe(logo, Self.login), logo)
+        }
+        // A short, plain one is in the names of ordinary logos too, and only
+        // counts where a login would be.
+        let plain = LivePlaylistLogin(server: Self.login.server, username: "tv", password: "sport")
+        for logo in ["http://tv.example/logos/sky-sport-1.png", "http://a/tv/eurosport.png", "http://a/sports/sky%20sport%20hd.png", "http://a/x.png?cat=sports",
+                     "http://a/bbc.tv.png"] {
+            XCTAssertTrue(LivePlaylistContents.isSafe(logo, plain), logo)
+        }
+        for logo in ["http://a/live/tv/sport/1.png", "http://a/sport.png", "http://a/sport/bbc.png", "http://a/i.png?p=sport", "http://a/i.png?k=tv:sport",
+                     "http://a/i.png?u=tv", "http://a/%73port/1.png", "http://a/i.png?k=x%3Asport"] {
+            XCTAssertFalse(LivePlaylistContents.isSafe(logo, plain), logo)
+        }
     }
 
     func testSearch() {
@@ -453,4 +585,13 @@ final class LivePlaylistReadingTests: XCTestCase {
             return LiveHash.mix(state)
         }
     }
+}
+
+/// The request a whole guide was asked for with.
+private final class Asked: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: XMLTVRequest?
+
+    var request: XMLTVRequest? { lock.withLock { kept } }
+    func set(_ request: XMLTVRequest) { lock.withLock { kept = request } }
 }

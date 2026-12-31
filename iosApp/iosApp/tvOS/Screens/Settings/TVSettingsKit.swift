@@ -195,8 +195,13 @@ struct TVSettingsRowInfo: Equatable {
     let key: String
     let title: Text
     let detail: Text?
+    /// For a row whose words can change while it's on screen, such as a
+    /// playlist's once its channels have been counted: anything that differs
+    /// when they do, so the pane hears of it. Every other row leaves it out,
+    /// and is the same row whatever it says.
+    var revision = ""
 
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key && lhs.revision == rhs.revision }
 }
 
 struct TVSettingsRowInfoKey: PreferenceKey {

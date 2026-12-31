@@ -27,9 +27,24 @@ enum LiveSettingsCopy {
     }
 
     /// Under a playlist's refresh rows. Nothing refreshes while Vivid is
-    /// closed, so it says so.
+    /// closed, so it says so, and an EPG that couldn't be read is tried again
+    /// without the channels.
     static var autoRefresh: String {
-        String(localized: "Each automatic refresh updates the channels and the EPG together, and only happens while Vivid is open.")
+        let schedule = String(localized: "Automatic refreshes update the channels and then the EPG, and only happen while Vivid is open. An EPG that fails is tried again by itself.")
+        #if os(tvOS)
+        return schedule
+        #else
+        // An Apple TV has no Low Data Mode to wait in.
+        return schedule + " " + String(localized: "In Low Data Mode, automatic EPG downloads wait.")
+        #endif
+    }
+
+    /// Asked before a playlist is removed. It goes from every device the
+    /// profile's playlists sync to, and its favourites don't come back with
+    /// it.
+    static func removal(of name: String) -> String {
+        String(localized: "\(name), its channels and its favourites will be removed from all your Vivid devices through iCloud.",
+               comment: "Settings > Live: asked before a playlist is removed. The playlist's name comes first")
     }
 
     static var refreshingNow: String { String(localized: "Refreshing…") }
@@ -191,8 +206,12 @@ enum LiveSettingsCopy {
     /// What a playlist's external guide holds, when it was read, and anything
     /// wrong with the last reading.
     static func status(of guide: LiveExternalGuide) -> String {
-        // One added on another device, which hasn't been read here yet.
-        guard guide.readAt != .distantPast else { return guide.isRefreshing ? refreshingNow : guide.problem.map(failure) ?? refreshingNow }
+        // One added on another device, which hasn't been read here yet. It
+        // may not be being read either: Low Data Mode puts that off.
+        guard guide.readAt != .distantPast else {
+            if guide.isRefreshing { return refreshingNow }
+            return guide.problem.map(failure) ?? String(localized: "It hasn’t been read on this device yet.")
+        }
         let summary = guide.summary
         var sentences: [String] = []
         if let until = summary.until {
@@ -573,18 +592,23 @@ final class LiveExternalGuideModel {
 /// function on `LivePlaylistStore`.
 @MainActor
 enum LiveExternalGuideHosts {
+    /// What was last read or added here, for when the Keychain can't be asked.
     private static var known: [String: String] = [:]
 
+    /// Asked for again each time: another device can change the guide, or
+    /// take it away, and the Keychain is the only place that says so.
     static func host(of playlistID: String) -> String? {
-        if let host = known[playlistID] { return host }
         #if DEBUG
         // The fixture keeps nothing in the Keychain, and must not read the
         // signed-in profile's.
-        if LiveFixture.shared != nil { return nil }
+        if LiveFixture.shared != nil { return known[playlistID] }
         #endif
-        let secret = LivePlaylistEnvironment.guideSecret(playlistID)
-        guard let address = try? LivePlaylistEnvironment.live.password(secret) else { return nil }
-        remember(address, for: playlistID)
+        do {
+            let address = try LivePlaylistEnvironment.live.password(LivePlaylistEnvironment.guideSecret(playlistID))
+            known[playlistID] = address.flatMap { XMLTVAddress.url($0)?.host() }
+        } catch {
+            // Locked, most likely: what was known still stands.
+        }
         return known[playlistID]
     }
 
