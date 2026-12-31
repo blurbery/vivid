@@ -521,6 +521,7 @@ With the guide back at now it drifts the last stretch to the line, and its title
 Coming back from full screen, the page claims focus for the guide again.
 
 With VoiceOver running the drawn guide gives way to `TVLiveAccessibleList`: one ordinary button for each channel, which says what's on and how long is left and carries the menu's rows as named actions, followed by the channel's next three titles and Add Channel.
+Back does what it does in the drawn guide: whatever is playing in the preview opens full screen again, a playlist's channel included, and with nothing playing it goes to the top bar.
 A guide with two axes doesn't fit one adjustable element, which is why this path is a separate list.
 
 These were checked in the tvOS 27.2 simulator on 28 December 2026 with real remote button presses, sent by a UI test to the app running on a stand-in library with no player behind the preview.
@@ -571,6 +572,7 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
   Outside Edit Order Select is not watched, so the button's own press and hold are all there is.
 - With VoiceOver running the drawn guide gives way to `TVLivePlaylistAccessibleList`, one button for each channel with the menu's rows as named actions, and Move Up and Move Down in Favourites in place of picking a row up.
   The way into the sidebar is a button where the grabber is, in a focus section as tall as the guide so Left from any row reaches it.
+  A playlist that couldn't be read and has no channels to list has a Try Again button in their place, which takes the default focus.
 
 
 ## References
