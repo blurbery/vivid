@@ -1224,7 +1224,7 @@ After applying account changes, Vivid reads each remaining filter again before m
 A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 Every other synced default is read again at the same point, so one changed or reset while the sync waited is dated then and isn't replaced by another device's value.
 A change that ends on the value the sync first read can't be told from no change, except for the Trending filter, which counts its edits.
-The Tab Bar switches (Downloads, Calendar, Live and swapping Search with Profile) are saved in the standard defaults only, so sync reads that copy first and brings the App Group copy back in step.
+The Tab Bar switches (Downloads, Calendar and swapping Search with Profile) and the Live switch in Settings > Live are saved in the standard defaults only, so sync reads that copy first and brings the App Group copy back in step.
 The top menu and card presentation are kept per kind of device: iPhone, iPad and Apple TV each have their own vault entry, named with the device family.
 The entry older builds shared between every kind of device is read once, to seed a family that has no entry yet and no different menu of its own, and is never written again.
 A difference from an older build's last observation doesn't count as a new edit, as that build may have read a device override.
