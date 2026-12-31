@@ -176,9 +176,11 @@ final class LivePlaylistCloudSync {
             }
         }
         accountsAreCurrent = true
-        // Nothing is read for someone who doesn't use this, but a profile
-        // removed here is remembered for when it is.
-        guard isUsed else { return keepUnusedRemovals(own: own) }
+        // Nothing is read for someone who doesn't use this, but for a profile
+        // removed here: its playlists' logins go from iCloud with it, and
+        // nothing comes back from there (`exchange`).
+        if !isUsed { keepUnusedRemovals(own: own) }
+        guard isUsed || owesRemovals else { return }
         let identities = Set(accounts().map { VividCloudAccountIdentity.key(for: $0) })
         // Those of a sync that hasn't been used yet are still owed.
         let unused = self.removals.filter { usedRemovals[$0.key] != $0.value }
@@ -194,6 +196,9 @@ final class LivePlaylistCloudSync {
     /// Whether there's anything to sync here, or was, or could be. Everyone
     /// else stops at this.
     private var isUsed: Bool { hasSomething || lastUser != nil || isLiveOn() }
+
+    /// Whether profiles were removed here that iCloud hasn't been told of.
+    private var owesRemovals: Bool { user.map { pendingRemovals[$0]?.isEmpty == false } ?? !pendingRemovals.isEmpty }
 
     private var hasSomething: Bool { partitions().contains { hasPlaylists($0.scope) } }
 
@@ -270,7 +275,7 @@ final class LivePlaylistCloudSync {
                 usedRemovals.merge(applied) { _, new in new }
                 keepUnusedRemovals()
                 // From here on this account's removals count.
-                if !after.entries.isEmpty, let user, lastUser != user {
+                if isUsed, !after.entries.isEmpty, let user, lastUser != user {
                     lastUser = user
                     defaults.set(user, forKey: Self.userKey)
                 }
@@ -325,6 +330,9 @@ final class LivePlaylistCloudSync {
             record.apply(removals, current: Set(accounts().map { VividCloudAccountIdentity.key(for: $0) }), now: now())
         }
         let isAnotherAccount = lastUser != nil && lastUser != user
+        // Only here to clear a removed profile's: Live is off, so the others'
+        // playlists stay where they are.
+        guard isUsed else { return (record, false) }
         for partition in partitions where record.isReadable(partition.name) {
             let known = record.playlists(partition.name)
             guard known != nil || hasPlaylists(partition.scope) else { continue }

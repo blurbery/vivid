@@ -945,9 +945,19 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         await phone.synchronize()
         let reads = cloud.reads, removedAt = phone.now + 60
         tv.isLiveOn = false
+        // Nothing is read there but to clear a removed profile's playlists,
+        // and none come to the device.
+        await tv.synchronize()
+        XCTAssertEqual(cloud.reads, reads)
         tv.accounts = []
         await tv.synchronize(own: [identity: removedAt])
-        XCTAssertEqual(cloud.reads, reads)
+        XCTAssertGreaterThan(cloud.reads, reads)
+        XCTAssertFalse(String(decoding: try XCTUnwrap(cloud.payload), as: UTF8.self).contains("tide-"))
+        XCTAssertEqual(tv.names, [])
+        let cleared = cloud.reads
+        tv.now += 600
+        await tv.synchronize()
+        XCTAssertEqual(cloud.reads, cleared, "Once it's done, it isn't read again")
         tv.relaunch()
         tv.now += 120
         tv.accounts = accounts

@@ -1320,10 +1320,11 @@ Earlier Vivid versions don't read the record.
 |---|---|
 | Each playlist's name, address, username and password | Channel lists |
 | Its category sort, Auto Refresh and External EPG address | The EPG and any External EPG |
-| Favourites of both kinds, with their channels' names, custom order, chosen sort and when each was added | Logos, and when each playlist was refreshed |
+| Favourites of both kinds, with their order, chosen sort, when each was added, and the names of a playlist's channels | Logos, and when each playlist was refreshed |
 
 - **When.** After each sync of the saved accounts, unless it has read the record within 15 seconds and there's nothing new, two seconds after a change, and when Live is turned on.
   Someone with no playlist has it read at most every five minutes, or sooner when a saved profile was added or removed, and never with Live off unless this device has synced playlists before.
+  Deleting a saved profile is the exception: the record is read then to clear that profile's playlists from it, and with Live off nothing comes back from it.
   There's no push, so another device takes a change when Vivid next syncs there.
 - **Merging.** Each part of a playlist and each favourite carries the time it was changed, and the later change wins.
   Playlists added on two devices are both kept.
@@ -1331,6 +1332,7 @@ Earlier Vivid versions don't read the record.
 - **Passwords.** One that arrives goes into the device's own Keychain.
   If the Keychain refuses it, it's tried again, and a password that can't be read just now is never taken for a removal.
 - **Removals.** A removal wins over anything older and is remembered for a year, with nothing left but its ID and when it went.
+  For a playlist that was added again, or joined with another copy of itself, the time stays in the record for longer.
   A playlist that's playing stays until the viewer leaves its channel.
   One that was signed in to another account elsewhere waits in the same way before it changes here.
 - **Deleted profiles.** Deleting a saved profile clears its playlists from the record, once no other saved profile shares them.
