@@ -368,7 +368,8 @@ The job can't tell whether the wording is right, so follow [Covering a change in
 
 The repository and its source releases are public.
 The app is free on the [App Store](https://apps.apple.com/app/id6809770754).
-TestFlight betas are separate and are now only available to [GitHub Sponsors](https://github.com/sponsors/blurbery).
+TestFlight betas are separate, free and open to everyone through the [public TestFlight link](https://testflight.apple.com/join/Ycb8t685).
+Don't offer TestFlight as a sponsor reward: [App Review Guideline 2.2](https://developer.apple.com/app-store/review/guidelines/#beta-testing) doesn't allow beta access in exchange for compensation, including crowd-funding rewards.
 
 Each newly published source release also posts its version and update bullets to the Vivid Discord server's GitHub channel.
 The notification uses Vivid's silver-grey embed colour and ends with a direct link to the corresponding GitHub release.
