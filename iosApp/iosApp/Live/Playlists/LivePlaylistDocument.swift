@@ -32,6 +32,20 @@ struct LivePlaylistDocument: Codable, Equatable {
             maxConnections = account.maxConnections
         }
 
+        /// Signed in to another account, whose channels haven't been read here
+        /// yet. What's kept is still the old account's.
+        var isAwaitingList: Bool { channelsReadAt == .distantPast }
+
+        /// Another account's channels, guide and limits are its own.
+        mutating func forgetAccount() {
+            formats = []
+            expires = nil
+            maxConnections = nil
+            whole = nil
+            channelsReadAt = .distantPast
+            guideReadAt = nil
+        }
+
         fileprivate func editedAt(_ part: Part) -> Int64? { edits?[part.rawValue] }
         fileprivate mutating func setEdited(_ part: Part, _ at: Int64) { edits = (edits ?? [:]).merging([part.rawValue: at]) { _, new in new } }
     }
@@ -255,6 +269,8 @@ struct LivePlaylistDocument: Codable, Equatable {
         var removed: [String] = []
         /// Signed in again elsewhere.
         var signedIn: [String] = []
+        /// The ones of those that are for another account now.
+        var accounts: [String] = []
         var sorted: [String] = []
         /// Another external guide's address, or none.
         var guides: [String] = []
@@ -268,12 +284,30 @@ struct LivePlaylistDocument: Codable, Equatable {
     mutating func take(_ synced: SyncedPlaylists, mine: SyncedPlaylists, isPlaying: (String) -> Bool, password: (String) throws -> String?,
                        savePassword: (String, String) -> Bool) -> Arrival {
         var arrival = Arrival(), local: [String: String] = [:], had: [String: SyncedPlaylists.Playlist] = [:]
+        /// When what was chosen for each before was taken away.
+        var gone: [String: Int64] = [:]
+        /// What each was called before.
+        var called: [String: String] = [:]
+        func isUnread(_ playlistID: String) -> Bool {
+            do { _ = try password(playlistID) } catch { return true }
+            return false
+        }
         // Playlists that turned out to be one another become the first here.
         // One that's playing goes first, so it's the one that stays.
         for entry in entries.filter({ isPlaying($0.playlist.id) }) + entries.filter({ !isPlaying($0.playlist.id) }) {
             guard let was = entry.sharedID else { continue }
             let id = synced.home(of: was)
             if let kept = local[id] {
+                // Signed in to since, with a password that can't be read just
+                // now and that nobody else has. It's joined once it can be.
+                if mine.playlists[was]?.login == nil, entry.editedAt(.login) ?? SyncedPlaylists.undated > synced.playlists[id]?.login?.at ?? 0,
+                   isUnread(entry.playlist.id) {
+                    arrival.isOwed = true
+                    continue
+                }
+                // After waiting, both are called the same, and what this one
+                // had says nothing of the one that's kept.
+                if called[id] == was { had[id] = nil }
                 adoptFavourites(of: entry.playlist.id, into: kept)
                 entries.removeAll { $0.playlist.id == entry.playlist.id }
                 arrival.removed.append(entry.playlist.id)
@@ -284,6 +318,8 @@ struct LivePlaylistDocument: Codable, Equatable {
             } else {
                 local[id] = entry.playlist.id
                 had[id] = mine.playlists[was]
+                called[id] = was
+                gone[id] = max(synced.resetAt ?? 0, synced.joined[was]?.removedAt ?? 0)
                 if let place = place(of: entry.playlist.id) { entries[place].sharedID = id }
             }
         }
@@ -293,8 +329,12 @@ struct LivePlaylistDocument: Codable, Equatable {
                 guard playlist.isHere else {
                     // Without a removal it's only that nobody could read its
                     // password just now.
-                    guard playlist.removedAt != nil else { continue }
-                    if isPlaying(playlistID) {
+                    guard let removedAt = playlist.removedAt else { continue }
+                    if entries[place].editedAt(.login) ?? SyncedPlaylists.undated > removedAt {
+                        // Added again since it was removed, with a password
+                        // that couldn't be read just now to say so.
+                        arrival.isOwed = true
+                    } else if isPlaying(playlistID) {
                         arrival.isOwed = true
                     } else {
                         drop(playlistID)
@@ -303,7 +343,7 @@ struct LivePlaylistDocument: Codable, Equatable {
                     }
                     continue
                 }
-                update(place, playlist, had[id], &arrival, password, savePassword)
+                update(place, playlist, had[id], gone: max(gone[id] ?? 0, playlist.removedAt ?? 0), &arrival, password, savePassword)
             } else if let login = playlist.login, let value = login.value, let server = URL(string: value.server) {
                 let playlistID = UUID().uuidString.lowercased()
                 guard savePassword(value.password, playlistID) else {
@@ -316,7 +356,7 @@ struct LivePlaylistDocument: Codable, Equatable {
                 entries.append(entry)
                 local[id] = playlistID
                 arrival.added.append(playlistID)
-                update(entries.count - 1, playlist, nil, &arrival, password, savePassword)
+                update(entries.count - 1, playlist, nil, gone: 0, &arrival, password, savePassword)
             }
         }
         takeFavourites(synced, local)
@@ -332,14 +372,31 @@ struct LivePlaylistDocument: Codable, Equatable {
         return arrival
     }
 
-    private mutating func update(_ place: Int, _ theirs: SyncedPlaylists.Playlist, _ mine: SyncedPlaylists.Playlist?, _ arrival: inout Arrival,
-                                 _ password: (String) throws -> String?, _ savePassword: (String, String) -> Bool) {
+    private mutating func update(_ place: Int, _ theirs: SyncedPlaylists.Playlist, _ mine: SyncedPlaylists.Playlist?, gone: Int64,
+                                 _ arrival: inout Arrival, _ password: (String) throws -> String?, _ savePassword: (String, String) -> Bool) {
         let playlistID = entries[place].playlist.id
         /// What's here can't be read just now, so it can't be compared, and it
         /// may be the newer one.
         func isUnread(_ account: String) -> Bool {
             do { _ = try password(account) } catch { return true }
             return false
+        }
+        // Chosen before it was removed, and not again since it came back.
+        let edits = entries[place].edits
+        func isGone(_ part: Part) -> Bool { edits?[part.rawValue] ?? SyncedPlaylists.undated <= gone }
+        if theirs.sort == nil, isGone(.sort) {
+            if entries[place].sort != nil { arrival.sorted.append(playlistID) }
+            entries[place].sort = nil
+            entries[place].edits?[Part.sort.rawValue] = nil
+        }
+        if theirs.interval == nil, isGone(.interval) {
+            entries[place].interval = nil
+            entries[place].edits?[Part.interval.rawValue] = nil
+        }
+        if theirs.guide == nil, isGone(.guide) {
+            if entries[place].guide != nil { arrival.guides.append(playlistID) }
+            entries[place].guide = nil
+            entries[place].edits?[Part.guide.rawValue] = nil
         }
         if theirs.login != nil, mine != nil, mine?.login == nil, isUnread(playlistID) {
             arrival.isOwed = true
@@ -348,9 +405,8 @@ struct LivePlaylistDocument: Codable, Equatable {
             if savePassword(value.password, playlistID) {
                 let playlist = entries[place].playlist
                 if playlist.server != server || playlist.username != value.username {
-                    // Another account's channels, so these are read again.
-                    entries[place].channelsReadAt = .distantPast
-                    entries[place].guideReadAt = nil
+                    entries[place].forgetAccount()
+                    arrival.accounts.append(playlistID)
                 }
                 entries[place].playlist.server = server
                 entries[place].playlist.username = value.username
@@ -390,6 +446,15 @@ struct LivePlaylistDocument: Codable, Equatable {
         }
     }
 
+    /// The favourites among a playlist's channels, as its list has them now.
+    mutating func describeFavourites(of playlistID: String, _ channel: (Int) -> LiveBroadcast?) {
+        for place in favourites.indices {
+            guard let (owner, streamID) = LiveBroadcast.parts(of: favourites[place].id), owner == playlistID, let known = channel(streamID),
+                  favourites[place].broadcast != known else { continue }
+            favourites[place].broadcast = known
+        }
+    }
+
     private mutating func adoptFavourites(of other: String, into kept: String) {
         for place in favourites.indices {
             guard let (playlistID, stream) = LiveBroadcast.parts(of: favourites[place].id), playlistID == other else { continue }
@@ -421,5 +486,4 @@ struct LivePlaylistDocument: Codable, Equatable {
 extension LiveExternalGuideRecord {
     /// An address that came from another device, before it's been read here.
     static let awaited = LiveExternalGuideRecord(summary: .init(matched: 0, channelCount: 0), readAt: .distantPast)
-    var isAwaited: Bool { readAt == .distantPast }
 }

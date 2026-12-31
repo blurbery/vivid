@@ -127,7 +127,8 @@ final class LiveSidebarModelTests: XCTestCase {
         // Nothing arrives for one that has none, and then it's said.
         feed.show(.group(playlistID: playlist.id, groupID: "3"), at: now)
         XCTAssertEqual(feed.canvas.near[0]?.cell.titleLabel.text ?? "", "")
-        try await Task.sleep(for: .milliseconds(400))
+        let quiet = feed.list[0].id
+        try await wait("it to be read") { self.store.guide.knowledge(quiet) == .read }
         feed.tick(now.addingTimeInterval(2))
         XCTAssertEqual(feed.canvas.near[0]?.cell.titleLabel.text, String(localized: "No Guide"))
 

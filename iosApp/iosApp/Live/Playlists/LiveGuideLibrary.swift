@@ -42,6 +42,8 @@ final class LiveGuideLibrary {
     struct Source {
         /// The playlist's channels with their guide IDs.
         var contents: @MainActor (String) async -> LivePlaylistContents?
+        /// Which reading of the list is in use. Nil when none is open.
+        var list: @MainActor (String) -> UUID?
         var record: @MainActor (String, LiveGuideKind) -> LiveExternalGuideRecord?
         var setRecord: @MainActor (LiveExternalGuideRecord?, String, LiveGuideKind) -> Void
         /// Asks for a guide. Nil when there's none to ask for.
@@ -63,6 +65,9 @@ final class LiveGuideLibrary {
         /// Low Data Mode is on, and nobody asked.
         case later
         case failed(LiveExternalGuideProblem)
+        /// There may be one, but its login or address couldn't be read, so it
+        /// wasn't asked for.
+        case unavailable(LivePlaylistError)
         /// There's none, or it was called off.
         case none
     }
@@ -127,8 +132,7 @@ final class LiveGuideLibrary {
     func state(of playlistID: String) -> LiveExternalGuide? {
         guard let record = source.record(playlistID, .external) else { return nil }
         let shelf = shelf(playlistID, .external)
-        return LiveExternalGuide(summary: record.summary, readAt: record.readAt, isRefreshing: shelf.isReading || (record.isAwaited && shelf.problem == nil),
-                                 problem: shelf.problem)
+        return LiveExternalGuide(summary: record.summary, readAt: record.readAt, isRefreshing: shelf.isReading, problem: shelf.problem)
     }
 
     // MARK: Adding
@@ -149,14 +153,16 @@ final class LiveGuideLibrary {
     @discardableResult
     func add(_ address: String, to playlistID: String) async throws -> LiveExternalGuideSummary {
         let (reading, address) = try await reading(typed: address, playlistID)
-        guard source.file(playlistID, .external) != nil else { throw CancellationError() }
+        do { try install(reading, playlistID, .external, address: address) } catch {
+            // Still here when only the address couldn't be kept.
+            if !FileManager.default.fileExists(atPath: reading.url.path) { checked = nil }
+            throw error
+        }
+        checked = nil
         // One being read from the address before is no use now.
         let shelf = shelf(playlistID, .external)
         shelf.isPreempted = false
         shelf.reading?.cancel()
-        guard source.saveAddress(address, playlistID) else { throw LiveExternalGuideProblem.notSaved }
-        checked = nil
-        try install(reading, playlistID, .external)
         return reading.summary
     }
 
@@ -186,11 +192,24 @@ final class LiveGuideLibrary {
         drop(playlistID, .own)
     }
 
-    private func drop(_ playlistID: String, _ kind: LiveGuideKind) {
+    /// The playlist is for another account now. Its own guide goes. One the
+    /// viewer added stays, and is matched to the new channels as it's opened
+    /// again.
+    func accountChanged(_ playlistID: String) {
+        if checked?.playlistID == playlistID { forgetCheck() }
+        drop(playlistID, .own)
+        close(playlistID, .external)
+    }
+
+    private func close(_ playlistID: String, _ kind: LiveGuideKind) {
         let shelf = shelves.removeValue(forKey: Key(playlistID: playlistID, kind: kind))
         shelf?.isPreempted = false
         shelf?.reading?.cancel()
         shelf?.isReading = false
+    }
+
+    private func drop(_ playlistID: String, _ kind: LiveGuideKind) {
+        close(playlistID, kind)
         if let file = source.file(playlistID, kind) { try? FileManager.default.removeItem(at: file) }
     }
 
@@ -212,7 +231,9 @@ final class LiveGuideLibrary {
 
     private func reading(_ address: String, _ playlistID: String) async throws -> Reading {
         let address = address.trimmingCharacters(in: .whitespacesAndNewlines), owner = owner
-        if let checked, checked.address == address, checked.playlistID == playlistID, source.now().timeIntervalSince(checked.at) < 10 * 60 {
+        if let checked, checked.address == address, checked.playlistID == playlistID, source.now().timeIntervalSince(checked.at) < 10 * 60,
+           // It holds only what the channels of the time had.
+           source.list(playlistID).map({ $0 == checked.reading.matched }) ?? true {
             return checked.reading
         }
         forgetCheck()
@@ -298,8 +319,11 @@ final class LiveGuideLibrary {
             guard shelves[key] === shelf, !Task.isCancelled, source.isOn() else { return .none }
             let open: (@Sendable (Bool, XMLTVValidators?) async throws -> XMLTVDelivery)?
             // The Keychain can be locked for a while, which is no reason to
-            // ask for a login again.
-            do { open = try source.open(playlistID, kind) } catch { return .none }
+            // ask for a login again. Nor has the guide been read.
+            do { open = try source.open(playlistID, kind) } catch {
+                if kind == .external { shelf.problem = .unreachable }
+                return .unavailable(error as? LivePlaylistError ?? .unreachable)
+            }
             guard let open else { return .none }
             let old = shelf.file, isCurrent = old.map { !$0.isPartial && !shelf.map.needsReading } ?? false
             let validators = isCurrent ? source.record(playlistID, kind)?.validators : nil
@@ -459,17 +483,29 @@ final class LiveGuideLibrary {
 
     private nonisolated static func listings(_ file: LiveGuideFile, _ slot: Int) async -> [XtreamListing] { file.listings(slot) }
 
-    /// Puts a guide that was just read in its place.
-    private func install(_ reading: Reading, _ playlistID: String, _ kind: LiveGuideKind) throws {
+    /// Puts a guide that was just read in its place. `address` is where it's
+    /// from when that's new, and either both are kept or nothing changes.
+    private func install(_ reading: Reading, _ playlistID: String, _ kind: LiveGuideKind, address: String? = nil) throws {
         guard let place = source.file(playlistID, kind) else { throw CancellationError() }
+        // The one that's there, until the new address is kept too.
+        let before = FileManager.default.temporaryDirectory.appendingPathComponent(Self.leftover + UUID().uuidString)
+        var isAside = false
         do {
             try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if address != nil { isAside = rename(place.path, before.path) == 0 }
             // In one step, so there's always one or the other.
             guard rename(reading.url.path, place.path) == 0 else { throw LiveExternalGuideProblem.notSaved }
         } catch {
+            if isAside { _ = rename(before.path, place.path) }
             try? FileManager.default.removeItem(at: reading.url)
             throw LiveExternalGuideProblem.notSaved
         }
+        if let address, !source.saveAddress(address, playlistID) {
+            _ = rename(place.path, reading.url.path)
+            if isAside { _ = rename(before.path, place.path) }
+            throw LiveExternalGuideProblem.notSaved
+        }
+        if isAside { try? FileManager.default.removeItem(at: before) }
         let shelf = shelf(playlistID, kind)
         shelf.problem = nil
         shelf.isOpened = true

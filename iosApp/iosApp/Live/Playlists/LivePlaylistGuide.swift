@@ -57,7 +57,8 @@ final class LivePlaylistGuide {
         /// The readings its programmes are from, and its descriptions.
         @ObservationIgnored var versions: [LiveGuideKind: Int] = [:]
         @ObservationIgnored var described: [LiveGuideKind: Int] = [:]
-        @ObservationIgnored var wholeUntil = 0
+        /// When the whole guide says what's on, with no gap in any of them.
+        @ObservationIgnored var covered: [Range<Int>] = []
         /// The event in the channel's name, and the name it was read from.
         @ObservationIgnored var named: (name: String, event: LiveChannelEvent?)?
 
@@ -227,6 +228,27 @@ final class LivePlaylistGuide {
         if !visible.isEmpty, !isMoving { start(after: settle) }
     }
 
+    /// A playlist is for another account, whose channels can have the same
+    /// numbers. Its rows start again with nothing known.
+    func forget(_ playlistID: String) {
+        takesOne.remove(playlistID)
+        pausedUntil[playlistID] = nil
+        for (id, row) in rows where LiveBroadcast.parts(of: id)?.playlistID == playlistID {
+            tasks.removeValue(forKey: id)?.cancel()
+            row.timeline = LivePlaylistTimeline(channelID: id, name: row.timeline.name)
+            row.revision = nextRevision()
+            row.knowledge = .unread
+            row.isAnswered = false
+            row.dueAt = .distantPast
+            row.failures = 0
+            row.versions = [:]
+            row.described = [:]
+            row.covered = []
+        }
+        edition += 1
+        if !visible.isEmpty, !isMoving { start(after: settle) }
+    }
+
     /// A whole guide was opened, read, matched to another list or taken away.
     func guidesChanged() {
         for id in visible { _ = row(id) }
@@ -270,7 +292,7 @@ final class LivePlaylistGuide {
                 continue
             }
             // The whole guide has it, for an hour yet at least.
-            let isCovered = TimeInterval(row.wholeUntil) > now.timeIntervalSince1970 + 3600
+            let moment = Int(now.timeIntervalSince1970), isCovered = row.covered.contains { $0.contains(moment) && $0.upperBound > moment + 3600 }
             guard row.isUrgent || (row.dueAt <= now && !isCovered), now >= pausedUntil[channel.playlistID] ?? .distantPast else { continue }
             guard busy[channel.playlistID, default: 0] < (takesOne.contains(channel.playlistID) ? 1 : Self.atOnce) else { continue }
             busy[channel.playlistID, default: 0] += 1
@@ -408,12 +430,14 @@ final class LivePlaylistGuide {
     }
 
     private func row(_ id: String) -> Row? {
+        // Asked for first, as this can be what finds out that it's another
+        // profile's turn, and then the rows are gone.
+        guard id.hasPrefix(LiveBroadcast.prefix), let channel = source.channel(id) else { return nil }
         if let row = rows[id] {
             use(row)
-            if let channel = source.channel(id) { fill(row, channel) }
+            fill(row, channel)
             return row
         }
-        guard id.hasPrefix(LiveBroadcast.prefix), let channel = source.channel(id) else { return nil }
         let row = Row(LivePlaylistTimeline(channelID: id, name: channel.name), revision: nextRevision())
         fill(row, channel)
         learn(row, channel)
@@ -434,13 +458,27 @@ final class LivePlaylistGuide {
         if row.versions[.own, default: 0] != own {
             let listings = own == 0 ? [] : source.brief(channel, .own, from)
             timeline.setWhole(listings, keepsRecent: false)
-            row.wholeUntil = listings.last?.end ?? 0
+            row.covered = Self.stretches(of: listings)
         }
         if row.versions[.external, default: 0] != external { timeline.setExternal(external == 0 ? [] : source.brief(channel, .external, from)) }
         row.versions = [.own: own, .external: external]
         row.described = [:]
         show(timeline, in: row, now)
         learn(row, channel)
+    }
+
+    /// The time a list of programmes in order covers, with those that follow
+    /// one another taken together.
+    private static func stretches(of listings: [XtreamListing]) -> [Range<Int>] {
+        var stretches: [Range<Int>] = []
+        for listing in listings where listing.end > listing.start {
+            if let last = stretches.last, listing.start - last.upperBound < LivePlaylistTimeline.shortGap {
+                stretches[stretches.count - 1] = last.lowerBound..<max(last.upperBound, listing.end)
+            } else {
+                stretches.append(listing.start..<listing.end)
+            }
+        }
+        return stretches
     }
 
     private func dropOldRows() {
