@@ -110,6 +110,7 @@ final class LiveBroadcastPlayback {
 
     private struct Left {
         let channel: LiveBroadcast
+        let account: [String]?
         let isFullScreen: Bool
         let at: Date
         let played: TimeInterval
@@ -480,7 +481,7 @@ final class LiveBroadcastPlayback {
         guard let player, let channel, !player.isPaused, !player.isPausedOnPurpose, player.failure == nil else { return }
         // A picture on its way counts as where it's going.
         let isFullScreen = phase == .fullScreen || phase == .expanding
-        let left = Left(channel: channel, isFullScreen: isFullScreen, at: .now, played: player.played)
+        let left = Left(channel: channel, account: feed.account(channel), isFullScreen: isFullScreen, at: .now, played: player.played)
         if !isFullScreen {
             #if os(iOS)
             guard !PictureInPictureCoordinator.shared.ownsEngagedSession(player) else { return }
@@ -504,7 +505,8 @@ final class LiveBroadcastPlayback {
             return player.returned(after: Date.now.timeIntervalSince(left.at), listened: player.played - left.played)
         }
         // Who's watching is asked first, and may change whose Live this is.
-        guard phase == .idle, !asksWhoIsWatching(), own().phase == .idle else { return }
+        // The playlist can have been signed in to another account meanwhile.
+        guard phase == .idle, !asksWhoIsWatching(), own().phase == .idle, feed.account(left.channel) == left.account else { return }
         tune(to: left.channel, startOrigin: .automatic)
     }
 }

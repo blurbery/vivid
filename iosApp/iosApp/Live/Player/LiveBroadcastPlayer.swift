@@ -200,6 +200,8 @@ final class LiveBroadcastPlayer {
     @ObservationIgnored private var troubleBegan: TimeInterval?
     @ObservationIgnored private var hadPicture = false
     @ObservationIgnored private var pictureCame: TimeInterval?
+    /// What `played` was then.
+    @ObservationIgnored private var playedBefore: TimeInterval = 0
     /// The viewer's own press counts through every try of an opening.
     @ObservationIgnored private var origin = PlaybackStartOrigin.automatic
     @ObservationIgnored private var isPress = false
@@ -382,16 +384,28 @@ final class LiveBroadcastPlayer {
             if hadStream, isAlone { pause = max(pause, patience.settling) }
             if pause > 0 { try? await Task.sleep(for: .seconds(pause)) }
             guard let self, self.isCurrent(number) else { return }
-            if self.addresses.isEmpty {
-                let addresses = await self.streams(channel)
-                guard self.isCurrent(number) else { return }
-                let kind = self.movedTo ?? self.better.kind(in: channel.playlistID, allowance: self.allowance(channel))
-                let playable = addresses.filter { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
-                self.addresses = playable.filter { $0.pathExtension.lowercased() == kind }
-                    + playable.filter { $0.pathExtension.lowercased() != kind }
-            }
+            // Asked for every time: the password can have been changed on
+            // another device since the last.
+            let addresses = await self.streams(channel)
+            guard self.isCurrent(number) else { return }
+            self.take(addresses.filter { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }, for: channel)
             await self.load(number)
         }
+    }
+
+    /// The channel's addresses as they are now. While it's being tried they
+    /// keep their order, as `place` counts along it. None at all is a password
+    /// that couldn't be read just now, and then the ones it had still do.
+    private func take(_ new: [URL], for channel: LiveBroadcast) {
+        func kind(_ address: URL) -> String { address.pathExtension.lowercased() }
+        if !addresses.isEmpty, new.isEmpty || Set(new.map(kind)) == Set(addresses.map(kind)) {
+            addresses = addresses.map { old in new.first { kind($0) == kind(old) } ?? old }
+            return
+        }
+        place = 0
+        refusedForGood = []
+        let first = movedTo ?? better.kind(in: channel.playlistID, allowance: allowance(channel))
+        addresses = new.filter { kind($0) == first } + new.filter { kind($0) != first }
     }
 
     private func isCurrent(_ number: UInt64) -> Bool {
@@ -491,7 +505,8 @@ final class LiveBroadcastPlayer {
     private func lost(_ loss: Loss) {
         guard channel != nil, !isClosed else { return }
         let hadPicture = hadPicture
-        if let pictureCame, now() - pictureCame >= patience.steadyPlay {
+        // Counted by what has played: a stream that stands still isn't steady.
+        if pictureCame != nil, played - playedBefore >= patience.steadyPlay {
             tries = 0
             busyTries = 0
             troubleBegan = nil
@@ -788,6 +803,7 @@ final class LiveBroadcastPlayer {
         hadPicture = true
         steps.append(("picture", now()))
         pictureCame = now()
+        playedBefore = played
         lastTick = now()
         // The first picture comes a moment before the rest, while the engine
         // still calls itself paused. The viewer hasn't paused anything.
