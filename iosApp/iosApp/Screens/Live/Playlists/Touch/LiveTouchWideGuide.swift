@@ -88,7 +88,9 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
     private let tap = UITapGestureRecognizer()
     /// Picks a row up by its grip in Edit Order.
     private let lift = UILongPressGestureRecognizer()
-    private var lifted: (id: String, startY: CGFloat, steps: Int)?
+    /// The favourite that's picked up: where it was when it was, and how
+    /// many places the drag has moved it since.
+    private var lifted: (id: String, from: Int, startY: CGFloat, steps: Int)?
     /// Where the finger holding it is, in this view.
     private var liftTouch: CGFloat = 0
     private let edgeScroll = LiveTouchEdgeScroll()
@@ -373,7 +375,11 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
     /// The row a point in this view is in, anywhere along it.
     private func row(at point: CGPoint) -> Int? {
         let guide = canvas.guide
-        let y = convert(point, to: canvas).y - guide.headerHeight - guide.rowsTopInset + canvas.offset.y
+        let inCanvas = convert(point, to: canvas).y
+        // The hours stay put over the rows, so a point on them is on no
+        // row, however far the rows behind have scrolled.
+        guard inCanvas >= guide.headerHeight else { return nil }
+        let y = inCanvas - guide.headerHeight - guide.rowsTopInset + canvas.offset.y
         guard y >= 0, guide.rowHeight > 0 else { return nil }
         let index = Int(y / guide.rowHeight)
         return feed.list.indices.contains(index) ? index : nil
@@ -432,21 +438,25 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
         switch recogniser.state {
         case .began:
             guard let index = row(at: point), let item = feed.list.item(at: index) else { return }
-            lifted = (item.id, point.y + position.y, 0)
+            lifted = (item.id, index, point.y + position.y, 0)
             canvas.setEditing(.init(lifted: item.id), animated: true)
             edgeScroll.start()
         case .changed:
             followLift()
         case .ended, .cancelled, .failed:
-            edgeScroll.stop()
-            guard lifted != nil else { return }
-            lifted = nil
-            canvas.liftTravel = 0
-            canvas.setEditing(isEditing ? .init(lifted: nil) : nil, animated: true)
-            remember()
+            endLift()
         default:
             break
         }
+    }
+
+    private func endLift() {
+        edgeScroll.stop()
+        guard lifted != nil else { return }
+        lifted = nil
+        canvas.liftTravel = 0
+        canvas.setEditing(isEditing ? .init(lifted: nil) : nil, animated: true)
+        remember()
     }
 
     /// Puts the picked-up row under the finger, a place at a time, so every
@@ -454,8 +464,12 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
     private func followLift() {
         let height = canvas.guide.rowHeight
         guard var held = lifted, height > 0 else { return }
-        var travel = liftTouch + position.y - held.startY - CGFloat(held.steps) * height
         let store = LivePlaylistStore.shared
+        // The order came in from another device while it was held: the
+        // drag's travel no longer says where the channel should go, so the
+        // lift ends and the order stays as it came in.
+        guard LiveTouchChannels.isHeld(held.id, at: held.from + held.steps, in: store.favourites.map(\.id)) else { return endLift() }
+        var travel = liftTouch + position.y - held.startY - CGFloat(held.steps) * height
         while abs(travel) > height / 2 {
             let step = travel > 0 ? 1 : -1
             let before = store.favourites.map(\.id)

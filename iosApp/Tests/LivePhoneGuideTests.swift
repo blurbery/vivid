@@ -145,6 +145,11 @@ final class LivePhoneGuideTests: XCTestCase {
             LiveTouchPhoneGuideView.forgetGuides()
             var source = LiveTouchPhoneGuideView.Source()
             source.clock = { [unowned self] in self.time }
+            // Half hours counted in a zone of the test's own, wherever it runs.
+            var utc = Calendar(identifier: .gregorian)
+            utc.timeZone = TimeZone(identifier: "UTC")!
+            source.calendar = utc
+            source.scope = { "test" }
             source.list = { [unowned self] _ in
                 LivePlaylistGuideList(items: self.channels.map { LivePlaylistGuideItem(id: $0, name: $0, kind: .own) })
             }
