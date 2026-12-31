@@ -471,6 +471,7 @@ final class TVLivePlaylists {
         changes &+= 1
         land(preferring: playingID, animated: false)
         if let old { LiveNowLineMove.play(from: old, on: feed.canvas) }
+        relist()
     }
 
     /// The page shows Vivid's own channels again.
@@ -555,6 +556,7 @@ final class TVLivePlaylists {
         }
         if let menu, list.index(of: menu.item.id) == nil { closeMenu() }
         settleFocus()
+        relist()
     }
 
     private func settleFocus() {
@@ -650,9 +652,22 @@ final class TVLivePlaylists {
             } else {
                 next = .channel(item, words: Self.words(for: item, data: data, library: library))
             }
-        } else if case .programme = subject {
-            // The top bar has the remote: the words stay as they were.
+        } else if case .programme(let item, let programme) = subject {
+            // The top bar has the remote: the words stay as they were, until
+            // their programme is over and what the channel has on now takes
+            // its place. A later title is left until it has been on.
             next = subject
+            let now = feed.canvas.now
+            if programme.start <= now, let row = list.index(of: item.id), let data = feed.canvas.data(at: row),
+               data.current(at: now)?.id != programme.id {
+                if let current = data.current(at: now) {
+                    next = .programme(item, current)
+                } else if item.kind == .broadcast, let event = data.event {
+                    next = .event(item, event)
+                } else {
+                    next = .channel(item, words: Self.words(for: item, data: data, library: library))
+                }
+            }
         } else if case .channel = subject {
             next = subject
         } else if case .event = subject {
@@ -812,6 +827,27 @@ final class TVLivePlaylists {
         if isShown { listedRows.insert(id) } else { listedRows.remove(id) }
         guard zone != .own, hasFeed else { return }
         store.guide.show(Array(listedRows))
+    }
+
+    /// The drawn guide tells the store which channels it shows whenever its
+    /// rows change, another section's included, and under VoiceOver it isn't
+    /// on screen: the list's rows are. A row that stays through the change
+    /// doesn't appear again to say so, so they're all said again here.
+    private func relist() {
+        guard !listedRows.isEmpty, zone != .own, hasFeed else { return }
+        store.guide.show(Array(listedRows))
+    }
+
+    /// VoiceOver came on or went off. Its list stands in for the drawn guide
+    /// and has no Edit Order, so that ends as it comes on, as does an open
+    /// menu that could begin it, and the channel the box was on has the
+    /// remote.
+    func voiceOverChanged(_ isOn: Bool) {
+        guard isOn else { return }
+        closeMenu()
+        guard isEditingOrder else { return }
+        leaveEditOrder(animated: false)
+        if zone == .guide { claimFocus() }
     }
 
     /// One press of a direction, or one repeat while it's held.
@@ -1069,7 +1105,10 @@ final class TVLivePlaylists {
         case .stay:
             break
         case .pickUp(let id):
-            liftedOrder = store.favourites.map(\.id)
+            // From the list its row is from, which can be behind the store
+            // while the guide moves. An order that came in meanwhile is then
+            // seen as one from elsewhere, and ends the lift.
+            liftedOrder = list.indices.map { list[$0].id }
             canvas.setEditing(.init(lifted: id), animated: true)
         case .moveBox(let row):
             show(.channel(list[row].id, row: row), animated: true)
