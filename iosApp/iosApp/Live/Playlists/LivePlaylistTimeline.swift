@@ -113,14 +113,18 @@ struct LivePlaylistTimeline: Sendable {
     /// and nor can one with hours of nothing after it.
     static func closed<Listing: LiveTimed>(_ listings: [Listing]) -> [Listing] {
         guard listings.contains(where: { $0.end == 0 }) else { return listings }
-        let sorted = listings.sorted { $0.start < $1.start }
-        return sorted.enumerated().compactMap { place, listing in
-            guard listing.end == 0 else { return listing }
-            guard let next = sorted[place...].first(where: { $0.start > listing.start }), next.start - listing.start <= 6 * hour else { return nil }
-            var listing = listing
-            listing.end = next.start
-            return listing
+        var closed: [Listing] = [], next: Int?, later: Int?
+        // From the last one back, so what follows is known without looking.
+        for var listing in listings.sorted(by: { $0.start < $1.start }).reversed() {
+            if let later, later > listing.start { next = later }
+            later = listing.start
+            if listing.end == 0 {
+                guard let next, next - listing.start <= 6 * hour else { continue }
+                listing.end = next
+            }
+            closed.append(listing)
         }
+        return closed.reversed()
     }
 
     /// Everything on from `start` to `end`, whole programmes at both ends.

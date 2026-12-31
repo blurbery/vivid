@@ -17,6 +17,8 @@ final class LiveRefreshTests: XCTestCase {
     private var saved: [LiveScope: Data] = [:]
     private var passwords: [String: String] = [:]
     private var isOn = true
+    /// The Keychain can't be read, or won't be written to.
+    private var isLocked = false, refusesPasswords = false
     private var scope = LiveScope(server: "server-a", profile: "one")
 
     override func setUp() async throws {
@@ -38,10 +40,15 @@ final class LiveRefreshTests: XCTestCase {
         return LivePlaylistStore(environment: LivePlaylistEnvironment(
             scope: { [weak self] in self?.scope }, isOn: { [weak self] in self?.isOn ?? false }, now: { [weak self] in self?.now ?? Date() },
             client: client, disk: LivePlaylistDiskCache(folder: folder.appendingPathComponent("lists")),
-            load: { [weak self] in self?.saved[$0] }, save: { [weak self] in self?.saved[$1] = $0 }, password: { [weak self] in self?.passwords[$0] },
+            load: { [weak self] in self?.saved[$0] }, save: { [weak self] in self?.saved[$1] = $0 },
+            password: { [weak self] id in
+                if self?.isLocked == true { throw KeychainReadFailure(status: errSecInteractionNotAllowed) }
+                return self?.passwords[id]
+            },
             savePassword: { [weak self] password, id in
-                self?.passwords[id] = password
-                return self != nil
+                guard let self, !refusesPasswords else { return false }
+                passwords[id] = password
+                return true
             },
             removePassword: { [weak self] in self?.passwords[$0] = nil }, guides: whole.downloader, guidePatience: .milliseconds(30)
         ))
@@ -271,6 +278,171 @@ final class LiveRefreshTests: XCTestCase {
         XCTAssertEqual(whole.automatic, [true, false])
         XCTAssertEqual(title(store, id, 3), "Whole 3 26")
         store.pageDisappeared()
+    }
+
+    /// The system can clear Caches at any time, and what the list was read is
+    /// no help without it.
+    func testAListThatWasClearedIsReadAgain() async throws {
+        let id = try await add(makeStore()), lists = folder.appendingPathComponent("lists")
+        try await wait("the saved list") { FileManager.default.subpaths(atPath: lists.path)?.contains { $0.contains("channels-v1-") } == true }
+        try FileManager.default.removeItem(at: lists)
+        service.clear()
+        service.isDown = true
+        now += 60
+        let store = makeStore()
+        store.open(id)
+        try await wait("the failure") { store.status(of: id) == .failed(.unreachable) }
+        let asked = service.requests.count
+        store.open(id)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(service.requests.count, asked, "It waits before another go")
+        service.isDown = false
+        now += LivePlaylistStore.retryAfter
+        store.open(id)
+        try await wait("the list") { store.status(of: id) == .ready }
+        XCTAssertEqual(store.broadcasts(in: .playlist(id: id)).count, 6)
+    }
+
+    /// A guide nobody could ask for hasn't been refreshed.
+    func testAGuideWhoseLoginCantBeReadIsTriedAgain() async throws {
+        bigPlaylist(20)
+        let store = makeStore(), id = try await add(store), readAt = now
+        XCTAssertEqual(store.refreshState(of: id)?.guideReadAt, readAt)
+        now += 60
+        isLocked = true
+        await store.refreshGuide(id)
+        XCTAssertEqual(store.refreshState(of: id)?.guideReadAt, readAt)
+        XCTAssertEqual(store.refreshState(of: id)?.guideProblem, .playlist(.unreachable))
+        XCTAssertEqual(title(store, id, 3), "Whole 3 1", "The one from before is used")
+        isLocked = false
+        now += LivePlaylistStore.guideRetryAfter
+        store.open(id)
+        try await wait("another go") { store.refreshState(of: id)?.guideReadAt == self.now }
+        XCTAssertNil(store.refreshState(of: id)?.guideProblem)
+    }
+
+    /// Put off in Low Data Mode while everything else worked, an external
+    /// guide is still to be read.
+    func testAnExternalGuideThatIsPutOffHasAnotherTurn() async throws {
+        let store = makeStore(), id = try await add(store)
+        whole.answer = Self.guide([("one", "Added")], hours: 60)
+        try await store.addExternalGuide("http://epg.example/guide", to: id)
+        now += 25 * 3600
+        whole.next = .later
+        store.open(id)
+        try await wait("its turn") { self.whole.asked.count == 2 && store.refreshState(of: id)?.guideReadAt == self.now }
+        try await settled(store, id)
+        XCTAssertNil(store.refreshState(of: id)?.guideProblem)
+        now += LivePlaylistStore.guideRetryAfter
+        store.open(id)
+        try await wait("another go") { store.externalGuide(of: id)?.readAt == self.now }
+        XCTAssertEqual(whole.asked.count, 3)
+    }
+
+    // MARK: Another account
+
+    /// What the old account's service says late is about the old account.
+    func testALateReplyAboutTheAccountBeforeIsDropped() async throws {
+        let store = makeStore(), id = try await add(store), old = service, gate = Gate()
+        services["slow.example"]!.account =
+            #"{"user_info":{"auth":1,"status":"Active","exp_date":"1900000000","max_connections":"4","allowed_output_formats":["ts"]}}"#
+        old.clear()
+        // The third request is the one about the account.
+        old.beforeAnswer = { [weak old] in if old?.requests.count == 2 { gate.wait() } }
+        await store.refresh(id)
+        try await wait("the question") { gate.isReached }
+        try await store.signIn(id, .init(address: "http://slow.example", username: "harbour", password: "tide-4417"))
+        XCTAssertEqual(store.maxConnections(of: id), 4)
+        gate.open()
+        try await wait("the late reply") { old.requests.count == 3 }
+        try await settled(store, id)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(store.maxConnections(of: id), 4)
+    }
+
+    /// Its channels can have the same numbers, and never the old programmes.
+    func testAnotherAccountHasNoneOfTheOldGuide() async throws {
+        bigPlaylist(20)
+        let store = makeStore(), id = try await add(store)
+        XCTAssertEqual(title(store, id, 2), "Whole 2 1")
+        store.guide.show(["broadcast.\(id).2"])
+        whole.next = .problem(.refused)
+        try await store.signIn(id, .init(address: "http://slow.example", username: "harbour", password: "tide-4417"))
+        XCTAssertEqual(store.broadcast("broadcast.\(id).2")?.name, "Harbour Two")
+        XCTAssertNotEqual(title(store, id, 2), "Whole 2 1")
+        try await settled(store, id)
+        try await wait("its own guide") { self.title(store, id, 2) == "Tides Tonight" }
+        store.guide.stop()
+        // Nor is it there after a relaunch.
+        let again = makeStore()
+        again.open(id)
+        try await wait("the list") { again.status(of: id) == .ready && again.refreshState(of: id)?.running == nil }
+        XCTAssertNil(title(again, id, 2))
+    }
+
+    /// The first thing asked after a switch can be a row, and the old
+    /// profile's is gone by then.
+    func testARowIsNeverAnotherProfiles() async throws {
+        bigPlaylist(20)
+        let store = makeStore(), id = try await add(store)
+        XCTAssertEqual(title(store, id, 3), "Whole 3 1")
+        scope = LiveScope(server: "server-a", profile: "two")
+        XCTAssertNil(title(store, id, 3))
+    }
+
+    // MARK: Adding a guide
+
+    func testAReplacementThatCantBeKeptChangesNothing() async throws {
+        let store = makeStore(), id = try await add(store), first = "http://epg.example/one", second = "http://epg.example/two"
+        whole.answer = Self.guide([("one", "First")])
+        try await store.addExternalGuide(first, to: id)
+        let before = store.externalGuide(of: id), lists = folder.appendingPathComponent("lists")
+        let kept = try XCTUnwrap(FileManager.default.subpaths(atPath: lists.path)?.first { $0.contains("guide-v2-") })
+        let place = lists.appendingPathComponent(kept).deletingLastPathComponent().path
+        whole.answer = Self.guide([("one", "Second")])
+        for isFull in [true, false] {
+            if isFull { try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: place) } else { refusesPasswords = true }
+            do {
+                try await store.addExternalGuide(second, to: id)
+                XCTFail("It should have thrown")
+            } catch { XCTAssertEqual(error as? LiveExternalGuideProblem, .notSaved) }
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: place)
+            refusesPasswords = false
+            XCTAssertEqual(passwords[id + ".guide"], first)
+            XCTAssertEqual(store.externalGuide(of: id), before)
+            let again = makeStore()
+            again.open(id)
+            try await wait("the one from before") { self.title(again, id, 1) == "First 1" }
+        }
+        try await store.addExternalGuide(second, to: id)
+        XCTAssertEqual(passwords[id + ".guide"], second)
+        XCTAssertEqual(title(store, id, 1), "Second 1")
+    }
+
+    /// A check holds only what the channels of the time had, so once they've
+    /// changed the guide is read again.
+    func testAGuideCheckedBeforeTheListChangedIsReadAgain() async throws {
+        let store = makeStore(), id = try await add(store), address = "http://epg.example/guide"
+        whole.answer = Self.guide([("one", "Old"), ("two", "New")])
+        _ = try await store.checkExternalGuide(address, for: id)
+        service.channels[0]["epg_channel_id"] = "two"
+        await store.refresh(id)
+        try await store.addExternalGuide(address, to: id)
+        XCTAssertEqual(whole.asked.count, 2)
+        XCTAssertEqual(title(store, id, 1), "New 1")
+    }
+
+    /// A whole guide that only knows about later says nothing of now.
+    func testAGapNowIsAskedForByItself() async throws {
+        service.whole = whole
+        whole.answer = Data("""
+        <tv><programme start="20270115130000 +0000" stop="20270115150000 +0000" channel="one"><title>Later</title></programme></tv>
+        """.utf8)
+        let store = makeStore(), id = try await add(store)
+        XCTAssertNil(title(store, id, 1))
+        store.guide.show(["broadcast.\(id).1"])
+        try await wait("what's on now") { self.title(store, id, 1) == "Tides Tonight" }
+        store.guide.stop()
     }
 
     // MARK: By hand
@@ -637,10 +809,17 @@ private final class LogoShelf: @unchecked Sendable {
 /// Holds a stand-in's answers until it's opened.
 private final class Gate: @unchecked Sendable {
     private let condition = NSCondition()
-    private var isOpen = false
+    private var isOpen = false, arrived = 0
+
+    var isReached: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return arrived > 0
+    }
 
     func wait() {
         condition.lock()
+        arrived += 1
         while !isOpen { condition.wait() }
         condition.unlock()
     }

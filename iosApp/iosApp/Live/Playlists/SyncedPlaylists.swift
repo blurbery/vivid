@@ -348,7 +348,13 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
     mutating func apply(_ deletions: [String: Date], current: Set<String>, now: Date) {
         for (identity, date) in deletions { removals[identity] = max(removals[identity] ?? 0, SyncedPlaylists.milliseconds(date)) }
         let oldest = SyncedPlaylists.milliseconds(now) - SyncedPlaylists.removalLifetime
-        removals = removals.filter { $0.value > oldest && (deletions[$0.key] != nil || !current.contains($0.key)) }
+        // One that shares playlists still here is needed until the last of the
+        // profiles sharing them goes, however long that is, or their logins
+        // would stay in iCloud for good.
+        let needed = entries.values.reduce(into: Set<String>()) { needed, entry in
+            if case .playlists(let playlists) = entry, !playlists.playlists.isEmpty || !playlists.favourites.isEmpty { needed.formUnion(playlists.owners) }
+        }
+        removals = removals.filter { ($0.value > oldest || needed.contains($0.key)) && (deletions[$0.key] != nil || !current.contains($0.key)) }
         for (name, entry) in entries {
             guard case .playlists(let playlists) = entry, !playlists.owners.isEmpty else { continue }
             let dates = playlists.owners.compactMap { removals[$0] }

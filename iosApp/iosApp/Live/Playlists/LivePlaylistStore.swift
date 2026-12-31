@@ -225,8 +225,12 @@ final class LivePlaylistStore {
         @ObservationIgnored var opening: Task<Void, Never>?
         @ObservationIgnored var refreshing: Task<Bool, Never>?
         @ObservationIgnored var guiding: Task<Void, Never>?
-        /// The guide is read once the channels have been.
-        @ObservationIgnored var isGuideNext = false
+        /// Asks when the account ends, behind a refresh.
+        @ObservationIgnored var account: Task<Void, Never>?
+        /// Waits for the channels, which come before the guide.
+        @ObservationIgnored var guideNext: Task<Void, Never>?
+        /// The list that's kept was looked for, whether or not it was there.
+        @ObservationIgnored var isOpened = false
         /// The rows on screen are being asked for: whether any answered.
         @ObservationIgnored var asking: Task<Bool?, Never>?
         /// A refresh nobody asked for, waiting for the page to settle.
@@ -246,12 +250,16 @@ final class LivePlaylistStore {
         func cancel() {
             opening?.cancel()
             refreshing?.cancel()
+            account?.cancel()
+            guideNext?.cancel()
             guiding?.cancel()
             asking?.cancel()
             asking = nil
             patience?.cancel()
             opening = nil
             refreshing = nil
+            account = nil
+            guideNext = nil
             guiding = nil
             isOpening = false
             isAsked = false
@@ -457,14 +465,19 @@ final class LivePlaylistStore {
         guard environment.savePassword(found.login.password, playlistID) else { throw NotSaved() }
         self.found = nil
         document.willSignIn(playlistID)
+        let isAnother = entry(playlistID).map { $0.playlist.server != found.login.server || $0.playlist.username != found.login.username } ?? false
         edit(playlistID, .login) { entry in
+            if isAnother { entry.forgetAccount() }
             entry.playlist.server = found.login.server
             entry.playlist.username = found.login.username
             entry.take(found.account)
         }
         shelf(playlistID)?.cancel()
+        if isAnother, let scope { forgetAccount(playlistID, scope) }
         shelf(playlistID)?.takesOne = found.takesOne
         take(contents, playlistID)
+        // The guide the viewer added is matched to the new channels at once.
+        if isAnother { await matchGuides(playlistID, contents) }
         startGuide(playlistID, byHand: true, waits: false)
     }
 
@@ -494,6 +507,27 @@ final class LivePlaylistStore {
         environment.removePassword(playlistID)
         environment.removePassword(LivePlaylistEnvironment.guideSecret(playlistID))
         environment.disk.remove(playlistID, scope)
+    }
+
+    /// A playlist is for another account now. That one's numbers for channels
+    /// and categories are its own, so nothing kept of the one before is used
+    /// with it.
+    private func forgetAccount(_ playlistID: String, _ scope: LiveScope) {
+        if scope == self.scope {
+            if let shelf = shelves[playlistID] {
+                shelf.cancel()
+                shelf.contents = nil
+                shelf.groups = []
+                shelf.version += 1
+                shelf.names = nil
+                shelf.takesOne = false
+                shelf.failedGuides = []
+            }
+            libraryStore?.accountChanged(playlistID)
+            guideStore?.forget(playlistID)
+            if case .group(playlistID, _) = chosen { chosen = .playlist(id: playlistID) }
+        }
+        environment.disk.removeGuide(playlistID, scope, .own)
     }
 
     /// "Playlist", then "Playlist 2".
@@ -557,13 +591,16 @@ final class LivePlaylistStore {
     func open(_ playlistID: String) {
         guard let shelf = shelf(playlistID), let scope, shelf.opening == nil else { return }
         guard shelf.contents == nil else { return refreshIfDue(playlistID) }
-        let disk = environment.disk
         shelf.isOpening = true
         shelf.opening = Task {
-            let saved = await disk.read(playlistID, scope)
+            let saved = await savedList(playlistID, scope)
             guard isCurrent(shelf, playlistID), !Task.isCancelled else { return }
+            shelf.isOpened = true
             // A reading that finished meanwhile is newer.
-            if shelf.contents == nil, let saved { show(saved, playlistID, shelf) }
+            if shelf.contents == nil, let saved {
+                describeFavourites(playlistID, saved)
+                show(saved, playlistID, shelf)
+            }
             if let contents = shelf.contents { await library.open(playlistID, contents) }
             guard isCurrent(shelf, playlistID), !Task.isCancelled else { return }
             shelf.isOpening = false
@@ -571,6 +608,13 @@ final class LivePlaylistStore {
             guideStore?.guidesChanged()
             refreshIfDue(playlistID)
         }
+    }
+
+    /// The list that's kept. After a sign-in to another account it's the old
+    /// one's until the new one's has been read.
+    private func savedList(_ playlistID: String, _ scope: LiveScope) async -> LivePlaylistContents? {
+        guard entry(playlistID)?.isAwaitingList == false else { return nil }
+        return await environment.disk.read(playlistID, scope)
     }
 
     /// How often the playlist refreshes by itself, counted from the last time
@@ -644,7 +688,7 @@ final class LivePlaylistStore {
     func refreshGuide(_ playlistID: String) async {
         // The rows on screen are asked for along with the channels, as they're
         // what someone is waiting to see.
-        if let shelf = shelf(playlistID), shelf.asking == nil, !shelf.takesOne, environment.isOn() {
+        if let shelf = shelf(playlistID), shelf.asking == nil, !shelf.takesOne, environment.isOn(), entry(playlistID)?.isAwaitingList == false {
             shelf.asking = Task { await guideStore?.refreshVisible(playlistID) ?? nil }
         }
         await refresh(playlistID)
@@ -672,24 +716,27 @@ final class LivePlaylistStore {
         func isOld(_ date: Date?) -> Bool { date.map { abs(now.timeIntervalSince($0)) >= interval } ?? true }
         let areChannelsOld = isOld(readAt(playlistID)), isGuideOld = isOld(entry.guideReadAt)
         // Caches can be cleared.
+        let isListMissing = shelf.isOpened && shelf.contents == nil
         let isMissing = shelf.contents != nil && LiveGuideKind.allCases.contains { kind in
             (kind == .own ? entry.whole : entry.guide) != nil && libraryStore?.has(playlistID, kind) != true
         }
         // A guide that failed waits by itself, and has the channels left alone.
         let canReadGuide = now >= shelf.guideRetryAt, isRetry = shelf.guideRetryAt != .distantPast
         // A page can open again at any point of this, and mustn't start it over.
-        guard !shelf.isGuideNext else { return }
-        if areChannelsOld || (isGuideOld && entry.guideReadAt != nil && !isRetry && shelf.guiding == nil) {
+        guard shelf.guideNext == nil else { return }
+        let isAllDue = areChannelsOld || (isGuideOld && entry.guideReadAt != nil && !isRetry && shelf.guiding == nil)
+        if isAllDue || isListMissing {
             guard now >= shelf.retryAt else { return }
             startChannels(playlistID, shelf)
-            guard canReadGuide else { return }
-            shelf.isGuideNext = true
-            Task {
+            guard canReadGuide, let refreshing = shelf.refreshing else { return }
+            shelf.guideNext = Task {
                 // Without the new channels there's nothing to match one to.
-                let worked = await shelf.refreshing?.value == true
-                shelf.isGuideNext = false
-                guard worked, isCurrent(shelf, playlistID) else { return }
-                startGuide(playlistID, byHand: false, waits: true)
+                let worked = await refreshing.value
+                guard isCurrent(shelf, playlistID), !Task.isCancelled else { return }
+                shelf.guideNext = nil
+                guard worked else { return }
+                // A list that had only gone from here may still have its guide.
+                if isAllDue { startGuide(playlistID, byHand: false, waits: true) } else { refreshIfDue(playlistID) }
             }
         } else if isGuideOld || isMissing || !shelf.failedGuides.isEmpty {
             guard shelf.guiding == nil, canReadGuide else { return }
@@ -728,15 +775,20 @@ final class LivePlaylistStore {
             shelf.retryAt = .distantPast
             if isSame {
                 change(playlistID) { $0.channelsReadAt = contents.readAt }
+                describeFavourites(playlistID, contents)
             } else {
                 take(contents, playlistID)
             }
             await matchGuides(playlistID, shelf.contents ?? contents)
+            guard isWanted() else { return false }
             // When the account ends can have changed, which nothing waits for.
+            shelf.account?.cancel()
             let account = Task {
-                guard let account = try? await client.account(login), isCurrent(shelf, playlistID) else { return }
+                // Someone may have signed in to another one meanwhile.
+                guard let account = try? await client.account(login), isWanted() else { return }
                 change(playlistID) { $0.take(account) }
             }
+            shelf.account = account
             if shelf.takesOne { await account.value }
             return isWanted()
         } catch {
@@ -840,6 +892,10 @@ final class LivePlaylistStore {
                 shelf.failedGuides.insert(.own)
                 isDone = false
                 if answered != true { problem = .playlist(.unreachable) }
+            case .unavailable(let reason):
+                shelf.failedGuides.insert(.own)
+                isDone = false
+                problem = .playlist(reason)
             case .failed, .none:
                 // It has no whole guide, so channel by channel is all there is.
                 if answered == false {
@@ -848,9 +904,16 @@ final class LivePlaylistStore {
                 }
             }
         }
-        if case .failed(let external) = outcomes[.external] {
+        switch outcomes[.external] {
+        case .failed(let external):
             shelf.failedGuides.insert(.external)
             problem = problem ?? .external(external)
+        case .unavailable:
+            shelf.failedGuides.insert(.external)
+            problem = problem ?? .external(.unreachable)
+        // Not a problem, but it's still to be read.
+        case .later: shelf.failedGuides.insert(.external)
+        case .done, .unchanged, Optional.none, .some(.none): break
         }
         shelf.guideProblem = problem
         let isTriedAgain = !isDone || !shelf.failedGuides.isEmpty
@@ -902,18 +965,22 @@ final class LivePlaylistStore {
         shelf.problem = nil
         shelf.retryAt = .distantPast
         environment.disk.write(contents, playlistID, scope)
+        let wasAwaited = entry(playlistID)?.isAwaitingList == true
         change(playlistID) { $0.channelsReadAt = contents.readAt }
-        var favourites = document.favourites
-        for place in favourites.indices {
-            guard let (owner, streamID) = LiveBroadcast.parts(of: favourites[place].id), owner == playlistID,
-                  let channel = contents.channel(streamID) else { continue }
-            favourites[place].broadcast = channel
-        }
-        if favourites != document.favourites {
-            document.favourites = favourites
-            saveDocument()
-        }
+        describeFavourites(playlistID, contents)
         show(contents, playlistID, shelf)
+        // Favourites were on screen before the new account's list was here.
+        if wasAwaited { guideStore?.forget(playlistID) }
+    }
+
+    /// The favourites from a list are named as it has them now, which one from
+    /// another device or a list read before this may not be.
+    private func describeFavourites(_ playlistID: String, _ contents: LivePlaylistContents) {
+        var described = document
+        described.describeFavourites(of: playlistID, contents.channel)
+        guard described != document else { return }
+        document = described
+        saveDocument()
     }
 
     private func show(_ contents: LivePlaylistContents, _ playlistID: String, _ shelf: Shelf) {
@@ -1034,6 +1101,8 @@ final class LivePlaylistStore {
                 guard let self, let playlist = playlist(channel.playlistID), let login = try login(playlist) else {
                     throw XtreamClient.Failure.wrongLogin
                 }
+                // The number may be another channel's in the new list.
+                guard entry(channel.playlistID)?.isAwaitingList == false else { throw XtreamClient.Failure.unreachable }
                 return try await environment.client.guide(login, streamID: channel.streamID, limit: LivePlaylistGuide.programmesAsked)
             },
             isOn: environment.isOn, now: environment.now,
@@ -1065,6 +1134,8 @@ final class LivePlaylistStore {
         let summary = try await library.add(address, to: playlistID)
         document.edited(playlistID, .guide, now: environment.now())
         saveEdit()
+        // It was matched to the channels there were when it was checked.
+        if let contents = shelf(playlistID)?.contents { await library.listChanged(playlistID, contents) }
         return summary
     }
 
@@ -1083,6 +1154,7 @@ final class LivePlaylistStore {
         let environment = environment
         let library = LiveGuideLibrary(source: .init(
             contents: { [weak self] in await self?.contentsForGuide($0) },
+            list: { [weak self] in self?.shelf($0)?.contents?.id },
             record: { [weak self] id, kind in kind == .own ? self?.entry(id)?.whole : self?.entry(id)?.guide },
             setRecord: { [weak self] record, id, kind in
                 self?.change(id) { if kind == .own { $0.whole = record } else { $0.guide = record } }
@@ -1107,7 +1179,8 @@ final class LivePlaylistStore {
         guard let entry = entry(playlistID) else { return nil }
         switch kind {
         case .own:
-            return try login(entry.playlist).flatMap(environment.client.wholeGuide)
+            guard let login = try login(entry.playlist) else { throw LivePlaylistError.wrongLogin }
+            return environment.client.wholeGuide(login)
         case .external:
             guard entry.guide != nil else { return nil }
             guard let address = try environment.password(LivePlaylistEnvironment.guideSecret(playlistID)), let url = XMLTVAddress.url(address) else {
@@ -1123,7 +1196,7 @@ final class LivePlaylistStore {
     private func contentsForGuide(_ playlistID: String) async -> LivePlaylistContents? {
         guard let shelf = shelf(playlistID), let scope else { return nil }
         if let contents = shelf.contents, contents.guideIDs != nil { return contents }
-        if shelf.contents == nil, let saved = await environment.disk.read(playlistID, scope), saved.guideIDs != nil { return saved }
+        if shelf.contents == nil, let saved = await savedList(playlistID, scope), saved.guideIDs != nil { return saved }
         await refresh(playlistID)
         return self.shelf(playlistID)?.contents
     }
@@ -1134,7 +1207,14 @@ final class LivePlaylistStore {
     /// Every address has the login in it. It goes to the player and nowhere
     /// else: never into a log, an error, Now Playing or anything saved.
     func streams(for broadcast: LiveBroadcast) async -> [URL] {
-        guard !broadcast.isHeading, let entry = entry(broadcast.playlistID), let login = try? login(entry.playlist) else { return [] }
+        guard !broadcast.isHeading else { return [] }
+        if entry(broadcast.playlistID)?.isAwaitingList == true {
+            // A favourite from the account before. Its number can be another
+            // channel's in the new list, so that's read first.
+            await refresh(broadcast.playlistID)
+            guard shelf(broadcast.playlistID)?.contents?.channel(broadcast.streamID)?.name == broadcast.name else { return [] }
+        }
+        guard let entry = entry(broadcast.playlistID), !entry.isAwaitingList, let login = try? login(entry.playlist) else { return [] }
         return XtreamClient.streams(login, streamID: broadcast.streamID, formats: entry.formats)
     }
 
@@ -1284,6 +1364,9 @@ final class LivePlaylistStore {
         if isShown {
             for playlistID in arrival.removed { libraryStore?.removeAll(playlistID) }
             for playlistID in arrival.guides { libraryStore?.forget(playlistID, .external) }
+            for (playlistID, shelf) in shelves where !arrival.accounts.contains(playlistID) {
+                if let contents = shelf.contents { document.describeFavourites(of: playlistID, contents.channel) }
+            }
             if self.document != document { self.document = document }
         }
         save(document, scope)
@@ -1294,11 +1377,14 @@ final class LivePlaylistStore {
                 environment.removePassword(LivePlaylistEnvironment.guideSecret(playlistID))
             }
         }
-        if isShown { show(arrival) }
+        // Read again from here on if they had been, on any page.
+        let opened = isShown ? arrival.accounts.filter { shelves[$0]?.contents != nil || shelves[$0]?.opening != nil } : []
+        for playlistID in arrival.accounts { forgetAccount(playlistID, scope) }
+        if isShown { show(arrival, opened) }
         return (synced, arrival.isOwed)
     }
 
-    private func show(_ arrival: LivePlaylistDocument.Arrival) {
+    private func show(_ arrival: LivePlaylistDocument.Arrival, _ opened: [String]) {
         for playlistID in arrival.sorted {
             if let shelf = shelf(playlistID), let contents = shelf.contents { shelf.groups = contents.groups(by: sort(of: playlistID)) }
         }
@@ -1306,6 +1392,10 @@ final class LivePlaylistStore {
             guard let shelf = shelf(playlistID) else { continue }
             shelf.refreshing?.cancel()
             shelf.refreshing = nil
+            shelf.account?.cancel()
+            shelf.account = nil
+            shelf.guideNext?.cancel()
+            shelf.guideNext = nil
             shelf.isRefreshing = false
             shelf.problem = nil
             shelf.guideProblem = nil
@@ -1315,9 +1405,18 @@ final class LivePlaylistStore {
         guard arrival != .init() else { return }
         guideStore?.channelsChanged()
         guideStore?.guidesChanged()
+        for playlistID in opened { open(playlistID) }
         // On screen, what came is read now. Anywhere else it waits until it's
         // opened, like any other.
         if pages > 0 { refreshDue() }
+    }
+
+    /// A saved card was removed. Its playlists stay while another card uses
+    /// the same server and profile.
+    static func removeAll(of account: TVSavedAccount, accounts: [TVSavedAccount], deleting: Set<String>, environment: LivePlaylistEnvironment = .live) {
+        guard let profile = account.profile?.id, !profile.isEmpty,
+              !VividCloudPreferences.stillUsesProfile(of: account, accounts: accounts, deleting: deleting) else { return }
+        removeAll(server: account.serverID, profile: profile, environment: environment)
     }
 
     /// A saved profile was removed, so its playlists go with it. Reads one

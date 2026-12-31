@@ -211,7 +211,8 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertEqual(tv.store.sort(of: there.id), .name)
         XCTAssertEqual(tv.store.refreshInterval(of: there.id), .sixHours)
         XCTAssertEqual(tv.password(LivePlaylistEnvironment.guideSecret(there.id)), "http://epg.example/guide?key=tide-9")
-        XCTAssertEqual(tv.store.externalGuide(of: there.id)?.isRefreshing, true, "It hasn't been read here yet")
+        XCTAssertEqual(tv.store.externalGuide(of: there.id)?.readAt, .distantPast, "It hasn't been read here yet")
+        XCTAssertEqual(tv.store.externalGuide(of: there.id)?.isRefreshing, false, "Nor is it being read")
         XCTAssertEqual(tv.favourites, ["Lantern", "Harbour One", "Tide"])
         XCTAssertEqual(tv.store.favourites.map(\.id).first, "broadcast.\(there.id).4")
 
@@ -536,6 +537,158 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertEqual(phone.store.externalGuide(of: id)?.summary, summary)
     }
 
+    /// Its removal is still in the record, and nobody could be told yet that
+    /// it's back.
+    func testAPlaylistAddedAgainStaysWhileItsPasswordCantBeRead() async throws {
+        let (phone, tv, _) = try devices(), first = try await phone.add()
+        await inStep(phone, tv)
+        phone.now += 60
+        phone.store.remove(first)
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.names, [])
+        phone.now += 60
+        let id = try await phone.add(name: "Back")
+        phone.favourite(1)
+        phone.locksKeychain = true
+        await inStep(phone, tv)
+        XCTAssertEqual(phone.store.playlists.map(\.id), [id])
+        XCTAssertEqual(phone.password(id), "tide-4417")
+        XCTAssertEqual(phone.favourites, ["Harbour One"])
+        XCTAssertEqual(phone.store.broadcasts(in: .playlist(id: id)).count, 6)
+
+        phone.locksKeychain = false
+        await inStep(phone, tv)
+        XCTAssertEqual(phone.store.playlists.map(\.id), [id])
+        XCTAssertEqual(tv.names, ["Back"])
+        XCTAssertEqual(tv.favourites, ["Harbour One"])
+    }
+
+    /// Two were joined elsewhere, but one has been signed in to another
+    /// account here since, which can't be read to say so.
+    func testJoiningWaitsForANewerPasswordThatCantBeRead() async throws {
+        let (phone, tv, _) = try devices()
+        try await phone.add("tv.example")
+        let other = try await phone.add("other.example")
+        await inStep(phone, tv)
+        tv.now += 60
+        try await tv.store.signIn(try XCTUnwrap(tv.id("other.example")), .init(address: "http://tv.example", username: "harbour", password: "tide-4417"))
+        await tv.synchronize()
+        phone.now += 120
+        try await phone.store.signIn(other, .init(address: "http://third.example", username: "harbour", password: "tide-4417"))
+        phone.locksKeychain = true
+        await phone.synchronize()
+        XCTAssertEqual(phone.password(other), "tide-4417")
+        XCTAssertNotNil(phone.id("third.example"))
+        phone.locksKeychain = false
+        await inStep(phone, tv, times: 3)
+        for device in [phone, tv] { XCTAssertEqual(device.store.playlists.map { $0.server.host() }, ["third.example"], device.name) }
+    }
+
+    // MARK: Added again, or for another account
+
+    /// A device that was away has what was chosen before the playlist was
+    /// removed, which isn't how it came back.
+    func testSettingsFromBeforeARemovalDontComeBack() async throws {
+        let (phone, tv, _) = try devices(), first = try await phone.add()
+        phone.store.setSort(.name, of: first)
+        phone.store.setRefreshInterval(.sixHours, of: first)
+        phone.guides.answer = Self.guide
+        try await phone.store.addExternalGuide("http://epg.example/guide", to: first)
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id())
+        XCTAssertNotNil(tv.password(LivePlaylistEnvironment.guideSecret(there)))
+
+        phone.now += 60
+        phone.store.remove(first)
+        phone.now += 60
+        let id = try await phone.add()
+        await inStep(phone, tv)
+        for (device, id) in [(phone, id), (tv, there)] {
+            XCTAssertEqual(device.store.playlists.map(\.id), [id], device.name)
+            XCTAssertEqual(device.store.sort(of: id), .playlist, device.name)
+            XCTAssertEqual(device.store.refreshInterval(of: id), .day, device.name)
+            XCTAssertNil(device.store.externalGuide(of: id), device.name)
+            XCTAssertNil(device.password(LivePlaylistEnvironment.guideSecret(id)), device.name)
+        }
+        // And what's chosen since is.
+        phone.now += 60
+        phone.store.setSort(.name, of: id)
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.store.sort(of: there), .name)
+    }
+
+    /// Another account's channel can have the same number, so nothing of the
+    /// old one's plays or is shown with the new login.
+    func testAnotherAccountElsewhereBringsItsOwnChannels() async throws {
+        let (phone, tv, _) = try devices(), id = try await phone.add()
+        phone.favourite(1)
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id())
+        tv.store.open(there)
+        try await until { tv.store.status(of: there) == .ready && tv.store.maxConnections(of: there) == 1 }
+        let old = try XCTUnwrap(tv.store.broadcast("broadcast.\(there).1"))
+
+        let service = try XCTUnwrap(services["other.example"])
+        service.channels = [["stream_id": 1, "name": "Elsewhere One", "category_id": "2"]]
+        phone.now += 60
+        try await phone.store.signIn(id, .init(address: "http://other.example", username: "harbour", password: "tide-4417"))
+        service.isDown = true
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.store.broadcasts(in: .playlist(id: there)), [])
+        XCTAssertNil(tv.store.maxConnections(of: there))
+        try await until { tv.store.status(of: there) == .failed(.unreachable) }
+        var streams = await tv.store.streams(for: old)
+        XCTAssertEqual(streams, [], "Its number means nothing there yet")
+        // Nor is the old list back after a relaunch.
+        tv.relaunch()
+        tv.store.open(there)
+        try await until { tv.store.status(of: there) == .failed(.unreachable) }
+
+        service.isDown = false
+        streams = await tv.store.streams(for: old)
+        XCTAssertEqual(streams, [], "It's another channel now")
+        XCTAssertEqual(tv.favourites, ["Elsewhere One"])
+        let new = try XCTUnwrap(tv.store.broadcast("broadcast.\(there).1"))
+        streams = await tv.store.streams(for: new)
+        XCTAssertEqual(streams.first?.host(), "other.example")
+    }
+
+    /// One marked elsewhere is the channel this device's own list has.
+    func testAFavouriteFromElsewhereHasItsNameAndLogo() async throws {
+        let (phone, tv, _) = try devices()
+        try await phone.add()
+        await inStep(phone, tv)
+        services["tv.example"]?.channels[0]["name"] = "Harbour One HD"
+        services["tv.example"]?.channels[0]["stream_icon"] = "http://art.example/one.png"
+        let there = try XCTUnwrap(tv.id())
+        tv.store.open(there)
+        try await until { tv.store.status(of: there) == .ready }
+        phone.favourite(1)
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.favourites, ["Harbour One HD"])
+        XCTAssertEqual(tv.store.broadcasts(in: .favourites).first?.logoURL, "http://art.example/one.png")
+        await inStep(phone, tv)
+        XCTAssertEqual(phone.favourites, ["Harbour One"], "Its own list has it so")
+    }
+
+    /// Put off in Low Data Mode, a guide from another device isn't being read.
+    func testAGuideThatIsPutOffIsntBusy() async throws {
+        let (phone, tv, _) = try devices(), id = try await phone.add()
+        phone.guides.answer = Self.guide
+        try await phone.store.addExternalGuide("http://epg.example/guide", to: id)
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id())
+        tv.guides.next = .later
+        tv.guides.answer = Self.guide
+        tv.store.open(there)
+        try await until { tv.guides.asked.count == 1 && tv.store.refreshState(of: there)?.running == nil }
+        XCTAssertEqual(tv.store.externalGuide(of: there)?.isRefreshing, false)
+        XCTAssertNil(tv.store.externalGuide(of: there)?.problem)
+        tv.now += 3600
+        tv.store.open(there)
+        try await until { tv.store.externalGuide(of: there)?.summary.matched == 1 }
+    }
+
     // MARK: Profiles and iCloud accounts
 
     func testAnotherProfileNeverSeesThemAndASwitchPartWayLosesNothing() async throws {
@@ -690,7 +843,9 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         tv.isLiveOn = false
         await inStep(phone, tv)
         XCTAssertEqual(tv.store.playlists.count, 1)
+        #if targetEnvironment(simulator)
         XCTAssertNil(LivePlaylistCloudSync.Cloud.live, "A simulator never reaches iCloud")
+        #endif
     }
 
     /// The other records never hold any of it, by their names or their rules
@@ -798,6 +953,27 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
             let data = try JSONEncoder.sorted.encode(one)
             XCTAssertEqual(try JSONDecoder().decode(Synced.self, from: data), one)
         }
+    }
+
+    /// The first card's removal is still known when the last one goes, however
+    /// much later that is, so no login is left in iCloud.
+    func testCardsRemovedYearsApartLeaveNoLogin() throws {
+        let day: TimeInterval = 24 * 3600, first = Date(timeIntervalSince1970: 1_800_000_000), last = first + 400 * day
+        let login = Synced.Dated(value: Synced.Login(server: "http://tv.example", username: "harbour", password: "tide-4417"),
+                                 at: Synced.milliseconds(first) - 1)
+        var synced = Synced()
+        synced.playlists["a"] = .init(login: login)
+        synced.owners = ["one", "two"]
+        var record = LivePlaylistsRecord(entries: ["name": .playlists(synced)])
+        record.apply(["one": first], current: ["two"], now: first)
+        record.apply([:], current: ["two"], now: first + 380 * day)
+        XCTAssertEqual(record.playlists("name")?.playlists["a"]?.login, login, "The other card still has it")
+        record.apply(["two": last], current: [], now: last)
+        XCTAssertEqual(record.playlists("name")?.playlists.isEmpty, true)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(record), as: UTF8.self).contains("tide-"))
+        // Neither is remembered for ever.
+        record.apply([:], current: [], now: last + 366 * day)
+        XCTAssertEqual(record.removals, [:])
     }
 
     func testARemovalIsForgottenAfterAYear() {

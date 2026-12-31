@@ -138,12 +138,14 @@ final class LivePlaylistStoreTests: XCTestCase {
 
         service.clear()
         // One that was being added when the profile changed belongs to nobody.
-        service.beforeAnswer = { Thread.sleep(forTimeInterval: 0.03) }
+        let answers = HeldAnswers()
+        service.beforeAnswer = { answers.wait() }
         var other = Self.form
         other.address = "http://other.example"
         let form = other, adding = Task { try await store.add(form) }
-        try await wait("the first request") { !self.service.requests.isEmpty }
+        try await wait("the first request") { answers.hasArrived }
         scope = LiveScope(server: "server-a", profile: "two")
+        answers.open()
         do {
             _ = try await adding.value
             XCTFail("It should have thrown")
@@ -262,6 +264,22 @@ final class LivePlaylistStoreTests: XCTestCase {
         XCTAssertNil(passwords[playlist.id])
         XCTAssertNotNil(passwords[other.id])
         XCTAssertNotNil(saved[scope!])
+    }
+
+    /// Two cards can be for one profile, and its playlists are both's.
+    func testRemovingOneCardLeavesThePlaylistsTheOtherUses() async throws {
+        let playlist = try await makeStore().add(Self.form), mine = scope!
+        let profile = UserProfile(id: "one", name: "viewer", avatarEmoji: nil, hasPin: false, isChild: false, isPrimary: true)
+        let cards = ["a", "b"].map { TVSavedAccount(id: $0, serverID: "server-a", userID: $0, username: $0, profile: profile, requiresLogin: false) }
+        try await wait("its list") { !self.savedFiles().isEmpty }
+        let kept = saved[mine]
+        LivePlaylistStore.removeAll(of: cards[0], accounts: cards, deleting: [VividCloudAccountIdentity.key(for: cards[0])], environment: environment)
+        XCTAssertEqual(saved[mine], kept)
+        XCTAssertEqual(passwords[playlist.id], Self.password)
+        XCTAssertFalse(savedFiles().isEmpty)
+        LivePlaylistStore.removeAll(of: cards[1], accounts: [cards[1]], deleting: [VividCloudAccountIdentity.key(for: cards[1])], environment: environment)
+        XCTAssertNil(saved[mine])
+        XCTAssertNil(passwords[playlist.id])
     }
 
     // MARK: Sorting and favourites
@@ -553,6 +571,33 @@ final class LivePlaylistStoreTests: XCTestCase {
 }
 
 /// An Xtream service in memory, which keeps every address it was asked for.
+/// Keeps a stand-in's answers back until it's opened, and says when the first
+/// was asked for.
+private final class HeldAnswers: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var isOpen = false, arrived = 0
+
+    var hasArrived: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return arrived > 0
+    }
+
+    func wait() {
+        condition.lock()
+        arrived += 1
+        while !isOpen { condition.wait() }
+        condition.unlock()
+    }
+
+    func open() {
+        condition.lock()
+        isOpen = true
+        condition.broadcast()
+        condition.unlock()
+    }
+}
+
 final class StandInXtream: @unchecked Sendable {
     private let lock = NSLock()
     private var asked: [URL] = []
