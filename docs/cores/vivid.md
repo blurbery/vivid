@@ -104,7 +104,8 @@ Why a channel failed goes from the preview when another plays there or the page 
   The third stop in two minutes moves the channel to its other address, once.
   If that plays for a minute without stopping, the playlist's other channels start with it until Vivid closes.
 - **Drops.** An end or a stall is a lost stream, never the end of a title.
-  It's opened again after 0.5, 1, 2, 4, 8 and 15 seconds, and 20 seconds of play earns every try back.
+  It's opened again after 0.5, 1, 2, 4, 8 and 15 seconds, and 20 seconds that really played earn every try back, so a channel that keeps stalling runs out.
+  Each try uses the playlist's login as it is then, so a password changed on another device is taken up.
   No new try is planned once 90 seconds have gone by, though one that's already waiting can run past that.
   A server that's busy is asked again for the same address, and one that refuses it outright for the other.
   While a channel opens, a fault on the server also moves to the other address, and so does a 401 or 403 once Vivid has asked under both of the player names it uses.
@@ -112,7 +113,10 @@ Why a channel failed goes from the preview when another plays there or the page 
   Then the preview empties with the reason, or full screen shows Retry and Back.
 - **Always live.** Nothing seeks.
   Play after a pause of two seconds or more, and coming back to Vivid after falling behind, open the stream again.
-- **Pausing.** A pause by the viewer or the sleep timer holds while a channel is still opening and through every try, until somebody asks for it again.
+- **Whose channel.** The same number on another account is another channel.
+  A channel remembers its account, so Retry and coming back to Live never open one from an account the playlist has moved to since.
+- **Pausing.** Play/Pause works while a channel opens or reconnects.
+  A pause by the viewer or the sleep timer holds while a channel is still opening and through every try, until somebody asks for it again.
   With Background Playback off, Vivid pauses a channel as it leaves the screen, and only that pause ends by itself on coming back: one made in the Picture in Picture window, by the sleep timer or by a call stays, even a call that came and went while the channel opened.
   A channel still opening at full screen waits until the viewer is back, and one in a Picture in Picture window is paused when that window closes.
 - **Names.** A refresh can give a channel another name, as playlists do with their event channels.
