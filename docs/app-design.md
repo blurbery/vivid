@@ -601,7 +601,8 @@ The page's own width decides, so folding the Duo, Split View and resizing a Stag
   Live never sends the Duo a rotation request.
 
 The iPad and open Duo page was checked in the iOS simulator only, on the demonstration library used to build it: an iPad in portrait and the open Duo in landscape with its strip on the trailing side, including right-to-left, the largest standard text size, folding, and a page left open and sent to the background across several title changes.
-It hasn't been checked on a physical iPad or iPhone Duo, in iPad landscape, Split View or Stage Manager, with a pointer, a hardware keyboard or VoiceOver in use, with real video in the preview, or against a real server.
+Since then blurbery has used it on a physical iPhone Duo, unfolded, with their own library.
+It hasn't been checked on a physical iPad, in iPad landscape, Split View or Stage Manager, or with a pointer, a hardware keyboard or VoiceOver in use.
 
 ### Home spotlight
 
@@ -1547,7 +1548,8 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   On the cover screen the profile to the strip's side sits in the strip, below the status icons.
 
 blurbery checked these layouts in the iPhone Duo simulator (iOS 27.1, Xcode 27.1), folding and turning it with Device Hub, including the half-folded player and Search.
-No physical iPhone Duo has been tested.
+None of these layouts has a recorded check on a physical iPhone Duo.
+Live is the exception: blurbery has used it on one, folded and unfolded (see [Playlists on iPhone, iPad and iPhone Duo](#playlists-on-iphone-ipad-and-iphone-duo)).
 Settings keeping its page across a fold was checked in the simulator on iOS 27.2 (Xcode 27.2) with Playback, Servers, a profile's own page, and pages opened from Playback, Profiles and My Requests.
 The Next Up sizes on both screens and its half-folded layout were checked in the simulator with a placeholder video, not with real playback reaching Next Up.
 The player opening in portrait on the cover screen, turning to landscape after an unfold and back to portrait after a fold was checked in the simulator on iOS 27.2 (Xcode 27.2).
