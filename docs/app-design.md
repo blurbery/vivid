@@ -787,14 +787,16 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
 - **A playlist's guide at 700 points and wider:** iPad and the open iPhone Duo keep the timeline, drawn as Apple TV draws it, with each logo on a tile and the playing channel's row on a lighter shape with still bars.
   Beside the Duo's side strip the preview stands close to the strip.
 - **Event names:** many playlists keep channels for single events, with the match in the channel's name and no guide.
-  Such a row goes by the channel's short name, with the event as what's on and its time under it exactly as the playlist wrote it.
+  On iPhone and the closed Duo such a row goes by the channel's short name, with the event as what's on and its time under it exactly as the playlist wrote it.
+  On iPad and the open Duo the channel says No Guide and the event runs across the timeline with its time over it, as on [Apple TV](apple-tv-browsing.md).
   No time is converted.
   An event that's over leaves the main line to the channel's name, with the time and the event dim under it, and a channel with none says No Event.
   The row says the same at every time, and counts as having no guide for the time bar.
 - **The preview:** a playlist's channel plays in the same preview through live TV's own player.
   A tap on the picture shows its quality pills for about four seconds, at the bottom corner opposite Full Screen: resolution, frame rate, sound, and the HDR type when there is one.
   The tap never enlarges it; Full Screen, or a second tap on the channel's row, does.
-  When Vivid leaves the screen a playlist's channel in the preview carries on in Picture in Picture.
+  When Vivid leaves the screen a playlist's channel in the preview carries on in Picture in Picture, where the system opens its window.
+  Where it doesn't, the channel stops, and starts again when Vivid is back.
   One of the viewer's own channels does so only from full screen.
 - **Favourites:** pressing and holding a playlist's channel offers Add to Favourites, or Remove from Favourites once it is one, and so does the menu of one of the viewer's own channels once there's a playlist.
   Favourites lists them together in the same rows, and its menu adds Sort By and Edit Order.

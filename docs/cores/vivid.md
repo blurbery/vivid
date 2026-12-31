@@ -92,7 +92,8 @@ Why a channel failed goes from the preview when another plays there or the page 
 - **Two kinds of address.** A service offers a channel as one endless stream (`.ts`), as HLS (`.m3u8`), or both, and Lucid plays both itself.
   HLS goes first where the account allows three streams or more, because it holds far more in hand.
   Where it allows fewer, or doesn't say, the endless stream goes first: a service goes on counting an HLS viewer for about ten seconds, so every change of channel would wait for the one before.
-  A playlist that turns an HLS channel away once starts the rest as endless streams until Vivid closes.
+  When a service turns away an HLS channel that's opening because the account is busy, the playlist's next channels start as endless streams, until the other kind proves better or Vivid closes.
+  A channel that's missing or a fault on the server doesn't count.
 - **HLS.** Lucid reads a playlist's address twice, which a strict service counts as two streams, so `LiveBroadcastAddress` follows the service's redirect first and hands Lucid the address it leads to.
   It reads the length of the pieces there too, and aims to start 12 seconds behind the newest one, and three pieces at the fewest, so that much is in hand from the first moments.
   A playlist that lists less than that gives less.
@@ -103,8 +104,10 @@ Why a channel failed goes from the preview when another plays there or the page 
   The third stop in two minutes moves the channel to its other address, once.
   If that plays for a minute without stopping, the playlist's other channels start with it until Vivid closes.
 - **Drops.** An end or a stall is a lost stream, never the end of a title.
-  It's opened again after 0.5, 1, 2, 4, 8 and 15 seconds, for 90 seconds at most, and 20 seconds of play earns every try back.
+  It's opened again after 0.5, 1, 2, 4, 8 and 15 seconds, and 20 seconds of play earns every try back.
+  No new try is planned once 90 seconds have gone by, though one that's already waiting can run past that.
   A server that's busy is asked again for the same address, and one that refuses it outright for the other.
+  While a channel opens, a fault on the server also moves to the other address, and so does a 401 or 403 once Vivid has asked under both of the player names it uses.
   Then the preview empties with the reason, or full screen shows Retry and Back.
 - **Always live.** Nothing seeks.
   Play after a pause of two seconds or more, and coming back to Vivid after falling behind, open the stream again.

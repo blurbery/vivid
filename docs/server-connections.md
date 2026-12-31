@@ -1335,7 +1335,7 @@ Earlier Vivid versions don't read the record.
 - **Deleted profiles.** Deleting a saved profile clears its playlists from the record, once no other saved profile shares them.
   What's left is when that was, under one-way hashes that stand for the profile.
 - **iCloud accounts.** Signing out of iCloud or switching to another account never takes a playlist off the device.
-  Another account gets what this device has, and gives it that account's playlists.
+  Another account gets what this device has, logins included, and gives it that account's playlists.
 - **Limits.** A record over 700 KB isn't sent, so changes stay on the device that made them.
   A record this version can't read is never written over, and an entry a later version wrote is kept as it came.
 
@@ -1597,6 +1597,8 @@ Some playlists keep channels for single events and put the event in the channel'
 [LiveChannelEvent](../iosApp/iosApp/Live/Playlists/LiveChannelEvent.swift) reads a name only when it's plainly written that way: a channel with its number, a colon or a bar, then the event, with or without a time.
 A dash counts too after a channel named for events, games, matches or pay-per-view, because radio stations are written with a dash as well.
 The time is shown as the playlist wrote it, because its time zone can't always be known.
+It's shown for a channel with nothing in its guide for the next 24 hours.
+An event with a time also takes the place of a guide that only says nothing is on, or that gives three or more programmes the same title; a guide with different programmes always wins.
 An event counts as over four hours after its start, or later when its time zone isn't clear.
 A name that says "No Event" shows No Event, and any other name is left alone.
 
@@ -1607,7 +1609,7 @@ A name that says "No Event" shows No Event, and any other name is left alone.
 - **Channel by channel.** The rows on screen are asked for one by one until the whole EPG covers them, up to four at once.
   That's all there is with a service that has no `xmltv.php`, which isn't an error.
 - **Auto Refresh** reads the channels and then the EPG every 6, 12 or 24 hours, 24 to begin with, counted from the last time each worked.
-  It only happens while Vivid is open: when Live's page opens, once a minute while it's up, and when Vivid comes back to the front.
+  It only happens while Vivid is open: when Live's page opens, once a minute while it's up, when Vivid comes back to the front there, and when Settings > Live or a playlist's own settings open.
   Failed channels are tried again after 10 minutes and a failed EPG after an hour.
 - **Low Data Mode.** Vivid doesn't fetch a whole EPG or an External EPG by itself there, and Refresh EPG still does.
 - **Refreshing by hand.** Refresh Playlist and Refresh EPG are in the playlist's settings, and the round button in Live's sidebar refreshes every playlist.

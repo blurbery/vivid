@@ -611,7 +611,8 @@ That sum is the real memory ceiling; the forward limit only decides the split on
 An 80 Mbps remux needs about 9.5 MiB a second, so a 10 second skip back needs about 100 MiB behind the playhead.
 Until December 2026 every device kept 256 MiB ahead and 16 MiB behind, about 1 second of such a remux once the forward buffer filled, so every skip back fetched from the server again.
 
-`VividDemuxerCacheBudget` picks the split at each load from the device's memory:
+`VividDemuxerCacheBudget` picks the split at each load from the device's memory.
+A live TV playlist's channel is the exception: it always gets 96 MiB ahead and nothing behind (see [Live TV's own player](vivid.md#live-tvs-own-player)).
 
 | Device memory | Ahead | Behind | Ceiling | Measured behind at 80 Mbps |
 | --- | --- | --- | --- | --- |
@@ -641,6 +642,7 @@ This holds whatever triggers the reload: a reconnect, audio recovery or a header
 A new title or version, a full stop of the player, or a memory warning during the title makes the next load measure afresh.
 A failed load keeps the split, so a retry of the same title gets it too.
 A memory warning during playback sets `demuxer-donate-buffer=no` and `demuxer-max-back-bytes` to 16 MiB, which drops the rest of the back buffer and leaves the read-ahead alone, so playback doesn't stall.
+A live TV playlist's channel has no back buffer to drop, so it doesn't watch for one.
 mpv applies demuxer options only when its demuxer thread next runs, and nothing wakes it for an option change: while playing that's the next packet read, so the cut is immediate, but while paused, or once the whole file has been read, it waits until playback resumes or the next seek.
 The cut lasts until the next load, and because unused read-ahead is no longer lent to it, the back buffer then stays at 16 MiB even on Apple TV at low bitrates, where it used to hold minutes.
 The trace records the split as `mpv_cache_budget`, with the memory it was chosen from and whether a reload reused it, and a memory warning's cut as `mpv_cache_shed_requested`.
