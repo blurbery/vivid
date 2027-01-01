@@ -84,10 +84,7 @@ final class JellyfinAdapterTests: XCTestCase {
     }
 
     private func adapter(_ handler: @escaping (URLRequest) throws -> (Int, Any)) -> JellyfinAdapter {
-        JellyfinRequestStub.handler = handler
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [JellyfinRequestStub.self]
-        let session = URLSession(configuration: configuration)
+        let session = JellyfinRequestStub.session(answering: handler)
         self.session = session
         return JellyfinAdapter(connection: JellyfinConnection(
             serverURL: "https://media.example.test/jellyfin", token: "test-token", userID: user,
@@ -773,10 +770,7 @@ final class JellyfinAdapterTests: XCTestCase {
     }
 
     private func signInConnection(_ handler: @escaping (URLRequest) throws -> (Int, Any)) -> JellyfinConnection {
-        JellyfinRequestStub.handler = handler
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [JellyfinRequestStub.self]
-        let session = URLSession(configuration: configuration)
+        let session = JellyfinRequestStub.session(answering: handler)
         self.session = session
         return JellyfinConnection(serverURL: "https://media.example.test/jellyfin", token: nil, userID: nil,
                                   identity: nil, sessionOverride: session)
@@ -1961,6 +1955,18 @@ private final class JellyfinRequestStub: URLProtocol {
         get { lock.lock(); defer { lock.unlock() }; return storedHandler }
         set { lock.lock(); defer { lock.unlock() }; storedHandler = newValue }
     }
+    /// The session whose requests are answered. A request a test left behind
+    /// can start after the next test has set its handler, and must not reach it.
+    nonisolated(unsafe) private static var storedSession: String?
+    private static let sessionHeader = "X-Stub-Session"
+    static func session(answering handler: @escaping (URLRequest) throws -> (Int, Any)) -> URLSession {
+        let id = UUID().uuidString
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [JellyfinRequestStub.self]
+        configuration.httpAdditionalHeaders = [sessionHeader: id]
+        lock.withLock { (storedSession, storedHandler) = (id, handler) }
+        return URLSession(configuration: configuration)
+    }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
@@ -1979,9 +1985,10 @@ private final class JellyfinRequestStub: URLProtocol {
                 }
                 request.httpBody = data
             }
-            // A request still in flight after its test's tearDown cleared the
-            // handler fails on its own instead of asserting into the next test.
-            guard let handler = Self.handler else {
+            // A request still in flight after its test ended fails on its own
+            // instead of asserting into the next test.
+            let current = Self.lock.withLock { Self.storedSession }
+            guard let handler = Self.handler, request.value(forHTTPHeaderField: Self.sessionHeader) == current else {
                 client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
                 return
             }
