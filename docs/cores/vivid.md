@@ -134,7 +134,7 @@ Why a channel failed goes from the preview when another plays there or the page 
     Skips add up and go half a second after the last press.
     Jumps made while it's paused stay paused, however close together.
   - **Two minutes from now** is as close as a service is asked for.
-    Anything nearer joins the channel at live.
+    A skip on to anything nearer joins the channel at live, and a skip back to it goes two minutes back, unless it's held.
   - **When it fails** is `LiveArchiveTries`, apart from the rules for a live channel.
     400, 404, 410 or no answer tries the service's other forms of address.
     After those, a skip to the last ten minutes, or carrying on into them, joins the channel at live.

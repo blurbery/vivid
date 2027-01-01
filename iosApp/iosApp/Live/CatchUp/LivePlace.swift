@@ -11,6 +11,8 @@ struct LivePlaceClock: Equatable, Sendable {
     private(set) var stream: Double?
     /// The stream's time a seek is on its way to.
     private var landing: Double?
+    /// Its time as that seek began.
+    private var leaving: Double?
 
     init(moment: Date, stream: Double? = nil) {
         self.moment = moment
@@ -23,7 +25,7 @@ struct LivePlaceClock: Equatable, Sendable {
         guard time.isFinite else { return }
         if let landing {
             // Where it was is still reported until the seek lands.
-            guard abs(time - landing) < 1.5 else { return }
+            guard abs(time - landing) < 1.5, leaving.map({ abs(time - landing) <= abs(time - $0) }) ?? true else { return }
             self.landing = nil
             moment += time - landing
         } else if let stream, time > stream, time - stream < 5 {
@@ -37,6 +39,7 @@ struct LivePlaceClock: Equatable, Sendable {
     mutating func seek(to date: Date) -> Double? {
         guard let time = time(at: date) else { return nil }
         landing = time
+        leaving = stream
         stream = time
         moment = date
         return time

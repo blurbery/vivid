@@ -140,6 +140,7 @@ private struct TVLivePastAccessibleList: View {
             // A row a long way off doesn't exist until it's scrolled to.
             .onAppear { proxy.scrollTo(list.boxID, anchor: .center) }
             .onChange(of: list.rows.isEmpty) { proxy.scrollTo(list.boxID, anchor: .center) }
+            .onChange(of: list.rows.first?.id == .status) { proxy.scrollTo(list.boxID, anchor: .center) }
         }
     }
 
