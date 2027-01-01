@@ -136,7 +136,12 @@ enum LiveGuideReader {
                 openEnded[raw] = end == nil ? start : nil
                 return true
             }, programme: { raw, programme in
-                if programme.start >= to { openEnded[raw] = nil }
+                var programme = programme
+                if programme.start >= to {
+                    openEnded[raw] = nil
+                    // Only its start is wanted. With no length it isn't kept.
+                    programme = .init(start: programme.start, end: programme.start, title: programme.title, overview: nil)
+                }
                 try writer.add(programme, to: known[raw]?.id ?? LiveGuideKey.id(raw))
             })
             guide.rewind()

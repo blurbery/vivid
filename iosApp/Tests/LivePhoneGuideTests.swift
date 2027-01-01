@@ -390,7 +390,7 @@ final class LivePhoneGuideTests: XCTestCase {
     /// Rows of several series show only the series. VoiceOver says which
     /// episode it is too, or one after another would sound the same.
     @MainActor
-    func testVoiceOverSaysWhichEpisodeOfASeriesIsOn() {
+    func testVoiceOverSaysWhichEpisodeOfASeriesIsOn() throws {
         let guide = Guide(at: now)
         let item = LivePlaylistGuideItem(id: "studio.a", name: "Studio", kind: .own)
         let series = LiveTitle(id: "s", kind: .series, title: "Fleabag")
@@ -401,6 +401,16 @@ final class LivePhoneGuideTests: XCTestCase {
         let film = LiveProgramme(channelID: "studio.a", start: now, end: now.addingTimeInterval(1800),
                                  title: LiveTitle(id: "f", kind: .movie, title: "Heat"), episode: nil)
         XCTAssertEqual(guide.view.spokenTitle(film, in: item), "Heat")
+        // And its row says it, for what's on and for what follows.
+        let metrics = LiveTouchPhoneMetrics(page: LivePhoneGuideMetrics(width: 402, leading: 0, timeStart: 190, isShort: false, typeSize: .large, isRightToLeft: false))
+        let fonts = LiveTouchPhoneFonts(metrics), row = LiveTouchPhoneRow(metrics: metrics, fonts: fonts)
+        let after = LiveProgramme(channelID: "studio.a", start: programme.end, end: programme.end.addingTimeInterval(1800), title: series,
+                                  episode: LiveEpisode(id: "e4", seriesID: "s", season: 1, number: 4, title: "Afterwards"))
+        row.guide = guide.view
+        row.configure(item, index: 0, metrics: metrics, fonts: fonts, isEditing: false)
+        row.show(LiveTouchNowNext([programme, after], at: now), message: "", isWaiting: false, chosen: nil, animated: false)
+        let says = try XCTUnwrap(row.accessibilityValue)
+        for words in ["E3", "E4"] { XCTAssertTrue(says.contains(words), says) }
     }
 
     /// A playlist's rows have no Add Channel.

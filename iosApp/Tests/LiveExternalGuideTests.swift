@@ -738,7 +738,11 @@ final class LiveExternalGuideTests: XCTestCase {
         let far = Entry(channel: "one", start: 7 * 24 * 60, end: 7 * 24 * 60 + 60, title: "Next Week")
         let on = Entry(channel: "two", start: 0, end: 60, title: "On")
         let list = contents([(1, "One", "one"), (2, "Two", "two")])
-        XCTAssertEqual(try read(Self.guide([], [near, next, on]), list).1.listings(1).first?.title, "Last")
+        // The one that ends it isn't kept, nor the day the guide lasts until.
+        let last = [XtreamListing(start: Int(now.timeIntervalSince1970) + 71 * 3600, end: Int(now.timeIntervalSince1970) + 73 * 3600, title: "Last", overview: nil)]
+        let (whole, file) = try read(Self.guide([], [near, next, on]), list)
+        XCTAssertEqual(file.listings(1), last)
+        XCTAssertEqual(whole.until, now.addingTimeInterval(73 * 3600))
         let (summary, kept) = try read(Self.guide([], [Entry(channel: "one", start: 60, title: "Alone"), far, on]), list)
         XCTAssertEqual(kept.listings(1).map(\.title), [])
         XCTAssertEqual(summary.until, now.addingTimeInterval(3600))
@@ -748,7 +752,7 @@ final class LiveExternalGuideTests: XCTestCase {
         let mark = try XCTUnwrap(data.range(of: Data("Next</title>".utf8))).lowerBound, tv = Data("<tv>".utf8).count
         data.insert(contentsOf: Data(("<!--" + String(repeating: "x", count: 128 * 1024 - mark - 7) + "-->").utf8), at: tv)
         XCTAssertEqual(data.range(of: Data("Next</title>".utf8))?.lowerBound, 128 * 1024)
-        XCTAssertEqual(try read(data, list).1.listings(1).first?.title, "Last")
+        XCTAssertEqual(try read(data, list).1.listings(1), last)
     }
 
     /// Matching a guide to a list takes a moment, and the playlist can have
