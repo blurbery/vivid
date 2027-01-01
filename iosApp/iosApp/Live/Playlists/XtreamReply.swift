@@ -120,7 +120,7 @@ enum XtreamReply {
         if data.isEmpty { return [] }
         guard let reply = try? decode(GuideReply<XtreamPastListing>.self, data) else { throw XtreamClient.Failure.refused }
         if reply.saysNo { throw XtreamClient.Failure.wrongLogin }
-        if reply.isSomethingElse, !reply.isAccount { throw XtreamClient.Failure.refused }
+        if reply.isSomethingElse || reply.isUnreadable, !reply.isAccount { throw XtreamClient.Failure.refused }
         return reply.listings
     }
 
@@ -186,6 +186,9 @@ enum XtreamReply {
         var saysNo = false
         /// It has something in it, and none of that is a guide.
         var isSomethingElse = false
+        /// A list with something in it, and none of that is a programme, such
+        /// as an error sent as its only entry.
+        var isUnreadable = false
 
         init(from decoder: Decoder) throws {
             guard let values = try? decoder.container(keyedBy: Key.self) else { return }
@@ -203,6 +206,7 @@ enum XtreamReply {
             let isWord = list?.isList != true && !word.isFalse && word.text?.allSatisfy(\.isWhitespace) == false
             isSomethingElse = hasGuide ? list?.isNamed == true || isWord : !values.allKeys.isEmpty
             listings = list?.elements.compactMap(\.value) ?? []
+            isUnreadable = list?.isList == true && list?.elements.isEmpty == false && listings.isEmpty
         }
     }
 

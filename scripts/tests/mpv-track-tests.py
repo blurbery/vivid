@@ -101,6 +101,8 @@ final class Core {
     static var audioSessionOwner: UUID?
     var audioSessionToken: UUID?
     ''' + group_declaration + r'''
+    let ownTeardown = DispatchGroup()
+    var isBesideOthers = false
     var deactivatesAudioSessionOnStop = false
     var core: Core?
     func activate() {

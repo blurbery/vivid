@@ -42,6 +42,8 @@ final class TVLivePastList {
 
     /// Goes up when the rows change, for the VoiceOver list.
     private(set) var changes = 0
+    /// Goes up when there are other rows, and not only other words.
+    private(set) var arrangements = 0
 
     let item: LivePlaylistGuideItem
     let channel: LiveBroadcast
@@ -141,7 +143,10 @@ final class TVLivePastList {
         draw(animated: false)
         changes &+= 1
         onChange()
-        if isNew { onRows() }
+        if isNew {
+            arrangements &+= 1
+            onRows()
+        }
     }
 
     private static var nothing: String {

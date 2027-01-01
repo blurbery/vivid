@@ -118,6 +118,7 @@ struct LiveMultiviewTouchScreen: View {
                 }
             }
             .onChange(of: staysAwake) { _, stays in controls.show(staying: stays) }
+            .onChange(of: layout.hasList) { controls.show(staying: staysAwake) }
             .onChange(of: arrangement) { old, new in
                 // A new large one says what it is, and so do pictures that are
                 // back from full screen.

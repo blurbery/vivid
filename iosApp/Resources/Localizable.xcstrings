@@ -18386,6 +18386,48 @@
         }
       }
     },
+    "Large picture, playing sound" : {
+      "comment" : "Multiview with VoiceOver: the large one of the channels on screen, and the one that's heard",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Großes Bild, mit Ton"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen grande, con sonido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grande image, avec le son"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大きい画面、音声を再生中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groot beeld, met geluid"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大画面，正在播放声音"
+          }
+        }
+      }
+    },
     "Last read: %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19452,48 +19494,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已置顶"
-          }
-        }
-      }
-    },
-    "playing sound" : {
-      "comment" : "Multiview with VoiceOver: after Large picture or Small picture 1 of 3, the one that's heard",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "mit Ton"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "con sonido"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "avec le son"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声を再生中"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "met geluid"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在播放声音"
           }
         }
       }
@@ -20779,6 +20779,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "小画面，第 %1$lld 个，共 %2$lld 个"
+          }
+        }
+      }
+    },
+    "Small picture %lld of %lld, playing sound" : {
+      "comment" : "Multiview with VoiceOver: one of the small channels beside the large one, and the one that's heard, for example Small picture 1 of 3, playing sound",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kleines Bild %1$lld von %2$lld, mit Ton"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen pequeña %1$lld de %2$lld, con sonido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Petite image %1$lld sur %2$lld, avec le son"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小さい画面 %2$lldつ中%1$lldつ目、音声を再生中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klein beeld %1$lld van %2$lld, met geluid"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小画面，第 %1$lld 个，共 %2$lld 个，正在播放声音"
           }
         }
       }
