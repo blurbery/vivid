@@ -1987,8 +1987,9 @@ private final class JellyfinRequestStub: URLProtocol {
             }
             // A request still in flight after its test ended fails on its own
             // instead of asserting into the next test.
-            let current = Self.lock.withLock { Self.storedSession }
-            guard let handler = Self.handler, request.value(forHTTPHeaderField: Self.sessionHeader) == current else {
+            // Both are read at once, or the next test could set its own between.
+            let (current, answer) = Self.lock.withLock { (Self.storedSession, Self.storedHandler) }
+            guard let handler = answer, request.value(forHTTPHeaderField: Self.sessionHeader) == current else {
                 client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
                 return
             }
