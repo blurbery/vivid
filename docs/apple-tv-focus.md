@@ -42,6 +42,7 @@ The cinema intro prompt uses the same focus state: Skip claims focus, and while 
 Once controls are visible, normal focus movement owns navigation.
 Revealing controls must not seed Skip again, and skip focus sections must wrap the buttons rather than their full-screen positioning frames.
 Visible skip prompts sit above the measured transport stack with a 32-point gap, clearing the title, shortcuts and timeline.
+Every skip prompt label, countdown Cancel included, has a minimum width rather than a fixed one, so a longer translation widens its button.
 The remote Play/Pause command remains owned by the player shell.
 While the controls are hidden, the press view that hears the remote asks for focus once when it appears with nothing focused, however long the picture took to come; it never takes focus from another control.
 Skip and countdown Cancel use a native focusable view that consumes Select once on press-down, including its release/cancellation.
