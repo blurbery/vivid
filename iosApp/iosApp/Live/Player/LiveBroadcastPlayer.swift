@@ -1011,6 +1011,8 @@ final class LiveBroadcastPlayer {
         guard !isClosed, failure == nil else { return }
         if wasPlayingAsItLeft {
             wasPlayingAsItLeft = false
+            // Paused since, from the Lock Screen or by the sleep timer.
+            guard !isPausedOnPurpose, !stoppedForSleep, !isHeldForACall else { return }
             isWantedAgain()
             return carryOn(.automatic, isPress: true)
         }

@@ -675,7 +675,7 @@ final class LiveBroadcastPlayback {
         defer { finishClosing() }
         guard let player else { return }
         #if os(iOS)
-        let isInWindow = PictureInPictureCoordinator.shared.ownsEngagedSession(player)
+        let isInWindow = PictureInPictureCoordinator.shared.ownsEngagedSession(player) || player.controller.engine.pictureInPictureActive
         #else
         let isInWindow = false
         #endif
@@ -689,9 +689,7 @@ final class LiveBroadcastPlayback {
         let left = Left(channel: channel, account: feed.account(channel), isFullScreen: isFullScreen, at: .now, played: player.played,
                         moment: player.moment, wentBack: player.wentBack)
         if !isFullScreen {
-            #if os(iOS)
-            guard !PictureInPictureCoordinator.shared.ownsEngagedSession(player) else { return }
-            #endif
+            guard !isInWindow else { return }
             stop()
         }
         #if os(iOS)
