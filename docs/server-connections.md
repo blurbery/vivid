@@ -1332,12 +1332,13 @@ Earlier Vivid versions don't read the record.
   Two with the same address and username become one, with both sets of favourites.
 - **Hidden categories and channels.** Hiding or showing every category is one choice, and each category or channel changed by itself has its own.
   After every category is hidden at once, ones the service adds later stay hidden too.
-  The later choice wins, so what two devices hide apart is all kept, and the later category order wins whole.
+  The later choice wins, so what two devices hide apart is all kept, up to the limits below, and the later category order wins whole.
   A category hidden on another device while it's open here stays until the viewer leaves it.
-  Each pinned category carries its place among them all, so what two devices pin apart is all kept, and a pinned category is never hidden.
+  Each pinned category carries its place among them all, so what two devices pin apart is kept in the same way, and a pinned category is never hidden.
   Hidden channels stay in Favourites, and hiding goes by the service's IDs, so a channel that's renamed stays hidden.
   When a playlist is signed in to another account, only choices whose ID still has the same name are kept.
   Hide All is kept too, unless every category that had been shown or pinned is gone.
+  What another device hides or pins on the old account before it hears of the new one isn't taken.
 - **Earlier versions.** Vivid 1.50 and earlier would drop these choices from a playlist as they save it, so they're in an entry of their own in the same record, which those versions keep as it came.
   Those versions show every category and channel, and Playlist Order in place of the viewer's own order.
 - **Passwords.** One that arrives goes into the device's own Keychain.
@@ -1355,7 +1356,9 @@ Earlier Vivid versions don't read the record.
   Up to 1,000 channels can be hidden one by one for each server and profile, over all its playlists.
   The same goes for 1,000 categories chosen one by one, and for how much room their IDs and order take up; Hide All takes none.
   Up to 100 categories can be pinned, over all its playlists, and then Pin Category isn't offered.
-  One more than there's room for isn't hidden, rather than showing something hidden before.
+  One more than there's room for isn't hidden, rather than showing something hidden before, and Vivid says there's no room.
+  A playlist's own order holds up to 2,000 categories, and all the orders together 96 KB; any past that follow in the playlist's order, and a move that can't be kept isn't made.
+  When two devices' choices come to more than a limit together, the latest ones stay.
   What's hidden is only sent while the record has 200 KB to spare, because Vivid 1.50 and earlier can't leave it out to make room for a favourite or a login.
   A record this version can't read is never written over, and an entry a later version wrote is kept as it came.
 
@@ -1610,8 +1613,9 @@ These requests keep no cookies and use none of the media server's sign-in.
 
 #### Channels and events
 
-Categories and channels keep the playlist's own names and order.
-Sort shows the categories A to Z instead, for each playlist, without changing its order.
+Categories and channels keep the playlist's own names, and its order while Sort is Playlist Order.
+Sort also has A to Z and, once there is one, the viewer's Custom Order, and neither changes what the service sent.
+Hidden categories and channels are left out, and pinned categories are listed apart.
 An empty list from a service that had channels before counts as a failed refresh, and the channels from before stay.
 
 Some playlists keep channels for single events and put the event in the channel's name.

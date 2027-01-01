@@ -208,6 +208,10 @@ final class LiveSidebarChoicesTests: XCTestCase {
                 if Bool.random(using: &random) { choices.hide(channel: stream, "c", at: time()) } else { choices.show(channel: stream, at: time()) }
             }
             if Int.random(in: 0...3, using: &random) == 0 { choices.channelsShownAt = time() }
+            for id in ["1", "2", "4"] where Bool.random(using: &random) {
+                choices.pin(id, id, place: 1, at: time())
+                if Bool.random(using: &random) { choices.unpin(id, saysShown: Bool.random(using: &random), at: time()) }
+            }
             if Bool.random(using: &random) { choices.order = .init(value: Bool.random(using: &random) ? .init(ids: ["2", "1"], names: [4, 5]) : nil, at: time()) }
             return choices
         }
@@ -392,6 +396,15 @@ final class LiveSidebarChoicesTests: XCTestCase {
         try await store.add(.init(address: "http://" + host, username: user, password: "tide-4417")).id
     }
 
+    /// Waits for a list, and for no longer than it could take.
+    private func ready(_ store: LivePlaylistStore, _ id: String, line: UInt = #line) async throws {
+        for _ in 0..<1000 where store.status(of: id) == .loading { try await Task.sleep(for: .milliseconds(5)) }
+        guard store.status(of: id) == .ready else {
+            XCTFail("\(store.status(of: id))", line: line)
+            throw CancellationError()
+        }
+    }
+
     private func names(_ store: LivePlaylistStore, _ section: LiveSection) -> [String] { store.broadcasts(in: section).map(\.name) }
 
     /// Each channel is found where it's listed, and a hidden one nowhere.
@@ -434,12 +447,18 @@ final class LiveSidebarChoicesTests: XCTestCase {
         XCTAssertEqual(store.groups(in: id).count, 4)
         XCTAssertEqual(names(store, .playlist(id: id)).count, 6)
         assertInStep(store, id)
-        // Another profile's turn isn't touched by it.
+        // Another profile's turn isn't touched by it, though it has the same
+        // playlist with the same category hidden.
+        store.hideCategory("2", in: id)
+        saved.data[LiveScope(server: "server", profile: "two")] = saved.data[saved.scope]
         saved.scope = LiveScope(server: "server", profile: "two")
-        _ = store.playlists
+        XCTAssertEqual(store.playlists.map(\.id), [id])
+        await store.refresh(id)
+        XCTAssertEqual(store.groups(in: id).count, 3)
         let edits = saved.edits
         store.undo(undo)
         XCTAssertEqual(saved.edits, edits)
+        XCTAssertEqual(store.groups(in: id).count, 3)
     }
 
     func testHidingChannels() async throws {
@@ -608,12 +627,12 @@ final class LiveSidebarChoicesTests: XCTestCase {
         for playlist in [id, other] { first.setSort(.name, of: playlist) }
         let store = makeStore()
         store.open(id)
-        while store.status(of: id) != .ready { try await Task.sleep(for: .milliseconds(5)) }
+        try await ready(store, id)
         XCTAssertNotEqual(store.status(of: other), .ready)
         store.moveCategoryToTop("4", in: id)
         XCTAssertEqual(store.groups(in: id).map(\.id), ["4", "1", "3", "2"])
         store.open(other)
-        while store.status(of: other) != .ready { try await Task.sleep(for: .milliseconds(5)) }
+        try await ready(store, other)
         XCTAssertEqual(store.sort(of: other), .custom)
         XCTAssertEqual(store.groups(in: other).map(\.id), ["1", "3", "2", "4"])
         // It's an order of its own now, which the other devices get too.
@@ -635,7 +654,148 @@ final class LiveSidebarChoicesTests: XCTestCase {
         XCTAssertEqual(document.entries.map(\.playlist.id), [other, id])
     }
 
+    /// One that's removed and added again goes to the end, and not back to
+    /// where it had been put.
+    func testARemovedPlaylistLeavesItsPlace() {
+        let now = Date(timeIntervalSince1970: 1), order = Synced.Dated(value: ["b", "a"], at: 5)
+        let both = Synced(playlists: ["a": Self.playlist(server: "http://a"), "b": Self.playlist(server: "http://b")], playlistOrder: order)
+        XCTAssertEqual(Synced.merged(both, both, now: now).playlistOrder?.value, ["b", "a"])
+        var gone = both
+        gone.playlists["b"] = .init(removedAt: 9)
+        let met = Synced.merged(both, gone, now: now)
+        XCTAssertEqual(met.playlistOrder?.value, ["a"])
+        XCTAssertEqual(Synced.merged(met, both, now: now), met)
+    }
+
+    /// Resetting one playlist ends the A to Z it was left in when another was
+    /// put in an order of its own.
+    func testResetEndsTheAToZBehindAnothersOrder() async throws {
+        let store = makeStore(), id = try await add(store), other = try await add(store, "harbour2")
+        store.moveCategoryToTop("4", in: id)
+        for sort in [LiveSidebarSort.name, .custom] { for playlist in [id, other] { store.setSort(sort, of: playlist) } }
+        XCTAssertEqual(store.groups(in: other).map(\.id), ["1", "3", "2", "4"])
+        XCTAssertTrue(store.isSidebarChanged(other))
+        store.resetSidebar(other)
+        XCTAssertEqual(store.groups(in: other).map(\.id), ["1", "2", "3", "4"])
+        XCTAssertFalse(store.isSidebarChanged(other))
+        XCTAssertEqual(store.groups(in: id).map(\.id), ["4", "1", "2", "3"], "The other's own order stays")
+    }
+
+    /// A menu that was open as its number became another channel's.
+    func testOnlyTheChannelThatWasPressedIsHidden() async throws {
+        let store = makeStore(), id = try await add(store), channel = "broadcast.\(id).4"
+        XCTAssertNil(store.hideChannel(channel, named: "Something Else"))
+        XCTAssertFalse(store.isHidden(channel))
+        XCTAssertNotNil(store.hideChannel(channel, named: "Lantern"))
+    }
+
+    // MARK: Accounts
+
+    /// What was hidden on one account never reaches another that has taken its
+    /// place, whichever device is heard from first.
+    func testChoicesStayWithTheirAccount() {
+        let now = Date(timeIntervalSince1970: 1)
+        var old = Choices(), new = Choices()
+        old.hide(channel: 1, "Old One", at: 20)
+        new.hide(channel: 2, "New Two", at: 10)
+        let here = Synced(playlists: ["p": Self.playlist(new, at: 15, server: "http://new")])
+        let there = Synced(playlists: ["p": Self.playlist(old, at: 5, server: "http://old")])
+        for met in [Synced.merged(here, there, now: now), Synced.merged(there, here, now: now)] {
+            XCTAssertEqual(met.playlists["p"]?.sidebar?.hiddenChannels, [2])
+            XCTAssertEqual(Synced.merged(met, there, now: now), met)
+        }
+        // A new password is the same account.
+        var changed = Self.playlist(new, at: 15)
+        changed.login?.value?.password = "another"
+        let same = Synced.merged(Synced(playlists: ["p": changed]), Synced(playlists: ["p": Self.playlist(old, at: 5)]), now: now)
+        XCTAssertEqual(same.playlists["p"]?.sidebar?.hiddenChannels, [1, 2])
+    }
+
+    /// Nor does what's hidden on a new account go out under the old login while
+    /// the new one's password can't be read.
+    func testChoicesWaitForTheirLogin() async throws {
+        let store = makeStore(), id = try await add(store)
+        var document = try JSONDecoder().decode(LivePlaylistDocument.self, from: try XCTUnwrap(saved.data[saved.scope]))
+        let record = document.synced(with: nil, keepsEverything: false) { [saved] in saved.passwords[$0] }
+        let shared = try XCTUnwrap(record.playlists.keys.first)
+        let place = try XCTUnwrap(document.entries.firstIndex { $0.playlist.id == id })
+        document.entries[place].sharedID = shared
+        document.entries[place].isShared = true
+        document.entries[place].playlist.username = "sunset"
+        document.edited(id, .login, now: Date(timeIntervalSince1970: 1_800_000_100))
+        XCTAssertTrue(document.editSidebar(id, now: Date(timeIntervalSince1970: 1_800_000_200)) { $0.hide(channel: 1, "Harbour One", at: $1) })
+        var refused = document
+        XCTAssertNil(refused.synced(with: record, keepsEverything: false) { _ in throw CancellationError() }.playlists[shared]?.sidebar)
+        XCTAssertEqual(document.synced(with: record, keepsEverything: false) { _ in "tide-4417" }.playlists[shared]?.sidebar?.hiddenChannels, [1])
+    }
+
+    /// Two devices that added the same playlist pinned much the same: counted
+    /// once they're one, there's room for them all.
+    func testJoinedPlaylistsAreCountedOnce() {
+        var one = Choices(), other = Choices()
+        for place in 0...50 { one.pin("c\(place)", "c", place: place + 1, at: Int64(10 + place)) }
+        for place in 1...50 { other.pin("c\(place)", "c", place: place, at: Int64(100 + place)) }
+        let met = Synced.merged(Synced(playlists: ["a": Self.playlist(one)]), Synced(playlists: ["b": Self.playlist(other)]), now: Date(timeIntervalSince1970: 1))
+        XCTAssertEqual(met.playlists.count, 1)
+        XCTAssertEqual(met.playlists["a"]?.sidebar?.pins.values.count { $0.value != nil }, 51)
+    }
+
+    /// Hide All, and one category taken out of the pins, on an account whose
+    /// numbers mean other things: it isn't shown for that, and nothing is left
+    /// hidden that the viewer never hid.
+    func testWhatAnUnpinShowsIsCheckedOnAnotherAccount() {
+        for saysShown in [true, false] {
+            var choices = Choices()
+            choices.pin("1", "Docks", place: 1, at: 10)
+            choices.setAll(isHidden: true, at: 20)
+            choices.unpin("1", saysShown: saysShown, at: 30)
+            XCTAssertFalse(choices.isHidden(category: "1"))
+            var same = choices
+            same.check([.init(id: "1", name: "Docks", count: 1), .init(id: "2", name: "Sport", count: 1)], at: 40)
+            if saysShown { XCTAssertTrue(same.hidesNew && !same.isHidden(category: "1")) }
+            same.setAll(isHidden: true, at: 41)
+            same.pin("1", "Docks", place: 1, at: 42)
+            same.unpin("1", saysShown: saysShown, at: 43)
+            choices.check([.init(id: "1", name: "Something Else", count: 1)], at: 40)
+            XCTAssertFalse(choices.hidesNew, "With none left showing, all of them do")
+            // With one that's still the same, the rest stay hidden.
+            same.set(category: "2", "Sport", isHidden: false, at: 50)
+            same.check([.init(id: "1", name: "Something Else", count: 1), .init(id: "2", name: "Sport", count: 1)], at: 60)
+            XCTAssertTrue(same.hidesNew && !same.isHidden(category: "2"))
+            XCTAssertTrue(same.isHidden(category: "1"))
+        }
+    }
+
+    /// Taken out after Hide All, a category still shows however many others
+    /// come and go.
+    func testTakingOutManyPinsHidesNoneOfThem() {
+        for saysShown in [true, false] {
+            var choices = Choices()
+            for place in 0..<Choices.categoryLimit + 5 {
+                let id = "c\(place)"
+                if place < 2 { choices.set(category: id, id, isHidden: true, at: 1) }
+                choices.pin(id, id, place: 1, at: Int64(2 * place + 10))
+                choices.unpin(id, saysShown: saysShown && place < 2, at: Int64(2 * place + 11))
+            }
+            var trimmed = ["p": choices]
+            Choices.trim(&trimmed)
+            for id in ["c0", "c1"] { XCTAssertEqual(trimmed["p"]?.isHidden(category: id), false, id) }
+        }
+    }
+
     // MARK: Pinned
+
+    /// An open category that's pinned stays open, as Hide All leaves it.
+    func testHideAllLeavesAPinnedCategoryOpen() async throws {
+        let store = makeStore(), id = try await add(store), open = LiveSection.group(playlistID: id, groupID: "3")
+        store.pinCategory("3", in: id)
+        store.choose(open)
+        store.setAllCategories(in: id, areHidden: true)
+        XCTAssertEqual(store.section, open)
+        store.unpinCategory("3", in: id)
+        store.setAllCategories(in: id, areHidden: true)
+        XCTAssertEqual(store.section, .playlist(id: id))
+    }
 
     /// Under Favourites whatever the list does, in the viewer's order, and
     /// back in its place once it's unpinned.

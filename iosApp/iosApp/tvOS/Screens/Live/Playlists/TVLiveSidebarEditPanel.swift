@@ -217,7 +217,7 @@ private struct TVLiveSidebarEditAccessibleList: View {
         .buttonStyle(RowStyle())
         .focused(focus, equals: .playlists(.editRow(row.id)))
         .accessibilityLabel(Text(verbatim: [row.title, Self.words(row)].compactMap { $0 }.joined(separator: ", ")))
-        .accessibilityValue(Text(verbatim: !row.isCategory ? "" : row.isPinned ? LiveSidebarModel.pinnedTitle : TVLiveSidebarEditing.state(isHidden: row.isHidden)))
+        .accessibilityValue(Text(verbatim: !row.isCategory ? "" : row.isPinned ? LiveSidebarModel.pinnedState : TVLiveSidebarEditing.state(isHidden: row.isHidden)))
         .accessibilityActions {
             if editing.canMove(row.id, by: -1) { Button(TVLiveSidebarMenu.Action.moveUp.title) { move(row.id, by: -1) } }
             if editing.canMove(row.id, by: 1) { Button(TVLiveSidebarMenu.Action.moveDown.title) { move(row.id, by: 1) } }

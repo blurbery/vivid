@@ -811,7 +811,7 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   In Edit Sidebar they come first, under Pinned, with a filled pin in place of the eye: a press there unpins one, and the grip moves it among them.
 - **Edit Sidebar:** the same glass panel, with its list changed for one of every category, hidden ones too.
   "Edit Sidebar" and Done take the place of Sort and refresh.
-  Each category has an eye, its name and a grip, and two with the same name also show how many channels they have.
+  Each category has an eye, its name and a grip, and two with the same name also show how many channels they have where there's room, which VoiceOver always says.
   A press anywhere but the grip opens or closes the eye.
   A hidden category's name dims to 42% and its closed eye stays bright.
   A row is picked up by its grip and lifts onto a lighter plate while the others make room, only among its own playlist's categories, and holding it near the top or bottom scrolls the list.

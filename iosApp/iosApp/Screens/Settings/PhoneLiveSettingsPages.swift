@@ -298,7 +298,7 @@ private struct LiveHiddenChannelsPage: View {
                     }
                 }
             }
-            HomeSettingsGroup {
+            HomeSettingsGroup(footer: store.hiddenChannelCount(in: playlistID) > 0 ? LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) : nil) {
                 Button { store.showAllChannels(in: playlistID) } label: {
                     Text("Show All", comment: "Live: shows every hidden category or channel of a playlist again")
                         .font(.system(size: 17, weight: .medium))
@@ -320,7 +320,11 @@ private struct LiveHiddenChannelsPage: View {
     private func row(_ channel: LiveBroadcast, category: String?, divided: Bool) -> some View {
         let isHidden = store.isHidden(channel.id)
         return Button {
-            if isHidden { store.showChannel(channel.id) } else { store.hideChannel(channel.id) }
+            if isHidden {
+                store.showChannel(channel.id)
+            } else if store.hideChannel(channel.id) == nil, !store.canHideChannels {
+                LiveToast.show(LiveSidebarModel.tooManyHidden, low: true)
+            }
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: isHidden ? "eye.slash" : "eye")

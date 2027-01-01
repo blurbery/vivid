@@ -374,7 +374,9 @@ final class TVLivePlaylists {
             return
         }
         let was = section
-        if wanted != was { sidebar.choose(wanted) }
+        // Said again, it's still what the viewer chose, for the next time the
+        // page opens.
+        sidebar.choose(wanted)
         guard section != was else { return closeSidebar() }
         shutSidebar()
         let old: LiveNowLineMove.Place = was == .library ? .init(page.canvas.metrics) : .init(feed.canvas.metrics)
@@ -540,6 +542,8 @@ final class TVLivePlaylists {
             if let hidden = Self.sliding({ sidebar.hide(section) }) {
                 say(TVLiveSidebarMenu.hiddenWords(category: hidden.name))
                 showOpenSection()
+            } else if sidebar.isListed(section) {
+                say(LiveSidebarModel.noRoom)
             }
         }
         land(on: heir(of: row.id, from: before, to: sidebar.rows))
@@ -580,6 +584,7 @@ final class TVLivePlaylists {
         editing.onFocus = { [weak self] in self?.claimFocus() }
         editing.onHidden = { [weak self] in self?.showOpenSection() }
         editing.onLeave = { [weak self] in self?.endEditing() }
+        editing.onRefused = { [weak self] in self?.say(LiveSidebarModel.noRoom) }
         self.editing = editing
         claimFocus()
     }
@@ -1255,7 +1260,7 @@ final class TVLivePlaylists {
     @discardableResult
     private func hide(_ item: Item) -> Bool {
         let name = store.guide.event(item.id)?.channel
-        guard let hidden = store.hideChannel(item.id) else { return false }
+        guard let hidden = store.hideChannel(item.id, named: item.name) else { return false }
         say(TVLiveSidebarMenu.hiddenWords(channel: name ?? hidden.name))
         return true
     }

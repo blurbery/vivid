@@ -796,6 +796,46 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         LiveTouchPhoneGuideView.forgetGuides()
     }
 
+    /// The time bar ends where the furthest guide does, as channels are hidden
+    /// and as what's on them goes.
+    func testTheTimeBarEndsWithTheFurthestGuideThatsLeft() async throws {
+        LiveTouchPhoneGuideView.forgetGuides()
+        var channels = broadcasts(200), ends = ["broadcast.p.0": 400, "broadcast.p.1": 100], revision = 1
+        var source = standIn()
+        source.clock = { [now] in now }
+        source.calendar = utc
+        source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
+        source.read = { [self] item, _, _ in (ends[item.id].map { [programme(item.id, -10, $0, "On Now")] } ?? [], "", revision) }
+        source.showing = { _, _ in }
+        source.revision = { _ in revision }
+        source.isKnown = { _ in true }
+        source.isReading = { false }
+        let model = LiveTouchPhoneGuideModel()
+        let guide = LiveTouchPhoneGuideView(model: model, source: source)
+        let host = UIViewController()
+        host.view.addSubview(guide)
+        guide.frame = CGRect(x: 0, y: 0, width: 402, height: 560)
+        _ = try await window(CGSize(width: 402, height: 874), root: host)
+        guide.apply(phoneInput("1"))
+        guide.layoutIfNeeded()
+        let whole = model.slots.count
+        XCTAssertGreaterThan(whole, 5)
+        model.choose(model.slots.last?.date)
+        XCTAssertNotNil(guide.chosen)
+        channels.removeFirst()
+        guide.apply(phoneInput("2"))
+        XCTAssertLessThan(model.slots.count, 5)
+        XCTAssertFalse(model.slots.isEmpty)
+        XCTAssertNil(guide.chosen, "That time isn't offered any more")
+        // The other's is over, with the channel still there.
+        ends = [:]
+        revision += 1
+        guide.passTime()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(model.slots.isEmpty)
+        LiveTouchPhoneGuideView.forgetGuides()
+    }
+
     func testASectionWithNoGuideHasNoTimeBar() async throws {
         LiveTouchPhoneGuideView.forgetGuides()
         let channels = broadcasts(20)

@@ -48,19 +48,14 @@ enum LiveTouchChannels {
 
     /// Leaves a channel out of its playlist's lists. It plays on if it's
     /// playing, stays in Favourites, and Undo stands on the page for a moment.
-    static func hide(_ id: String) {
+    static func hide(_ id: String, named name: String) {
         let store = LivePlaylistStore.shared
-        guard let undo = store.hideChannel(id) else {
+        guard let undo = store.hideChannel(id, named: name) else {
             // One that has gone from the list says nothing.
-            if store.broadcast(id) != nil, !store.canHideChannels { LiveToast.show(tooManyHidden, low: true) }
+            if store.broadcast(id) != nil, !store.canHideChannels { LiveToast.show(LiveSidebarModel.tooManyHidden, low: true) }
             return
         }
         LiveTouchUndoNote.show(undo) { store.undo(undo) }
-    }
-
-    private static var tooManyHidden: String {
-        String(localized: "Too many channels are hidden one by one. Hide their category instead.",
-               comment: "Live: a short note when a channel can't be hidden because the viewer has hidden as many as Vivid keeps")
     }
 
     /// What pressing and holding a channel offers in a playlist and in
@@ -80,7 +75,7 @@ enum LiveTouchChannels {
         guard section == .favourites else {
             guard item.kind == .broadcast, section.playlistID != nil else { return UIMenu(children: [mark]) }
             let leave = UIAction(title: LiveTouchSidebarWords.hideChannel, image: UIImage(systemName: LiveTouchSidebarWords.hideSymbol)) { _ in
-                hide(item.id)
+                hide(item.id, named: item.name)
                 onHidden()
             }
             return UIMenu(children: [mark, leave])

@@ -91,6 +91,9 @@ final class LiveTouchSidebarEditView: UIScrollView, UIScrollViewDelegate, UIGest
     private var look: LiveTouchSidebarEditRow.Look?
     private var rows: [Layout.Row: LiveTouchSidebarEditRow] = [:]
     private let tap = UITapGestureRecognizer()
+    /// What the finger that's down went down on. The list can change before it
+    /// comes up, and then it isn't a press on whatever is there.
+    private var pressed: (category: LiveSidebarCategory, playlistID: String)?
     private let lift = UILongPressGestureRecognizer()
     private let edgeScroll = LiveTouchEdgeScroll()
     /// Where the finger is on the panel, for when the list scrolls under it.
@@ -268,22 +271,38 @@ final class LiveTouchSidebarEditView: UIScrollView, UIScrollViewDelegate, UIGest
             guard let playlist = playlists.first(where: { $0.id == id }) else { return }
             // With no categories read there's nothing to hide.
             let offers = !playlist.isPins && (playlist.hasHidden || !playlist.categories.isEmpty)
-            row.show(playlist: playlist, offersAll: offers) { [weak self] in self?.toggleAll(id) }
+            row.show(playlist: playlist, offersAll: offers) { [weak self] in
+                self?.toggleAll(id)
+                return true
+            }
         case .note:
             row.showNote()
         case .category(let id, let playlistID):
             guard let category = playlists.first(where: { $0.id == playlistID })?.categories.first(where: { $0.id == id }) else { return }
-            row.show(category: category, onPress: { [weak self] in self?.flip(id, in: playlistID) },
+            row.show(category: category, onPress: { [weak self] in self?.flip(id, in: playlistID) ?? false },
                      actions: { [weak self] in self?.moves(id, in: playlistID) ?? [] })
         }
     }
 
-    private func flip(_ id: String, in playlistID: String) {
-        guard let category = playlists.first(where: { $0.id == playlistID })?.categories.first(where: { $0.id == id }) else { return }
-        guard setHidden(!category.isHidden, id, playlistID) else { return }
+    private func category(_ id: String, _ playlistID: String) -> LiveSidebarCategory? {
+        playlists.first { $0.id == playlistID }?.categories.first { $0.id == id }
+    }
+
+    /// False when nothing was changed.
+    @discardableResult
+    private func flip(_ id: String, in playlistID: String) -> Bool {
+        guard let category = category(id, playlistID) else { return false }
+        guard setHidden(!category.isHidden, id, playlistID) else {
+            LiveToast.show(LiveSidebarModel.noRoom, low: true)
+            return false
+        }
         // Its row is another one now, further down.
-        guard !category.isPinned else { return UIAccessibility.post(notification: .layoutChanged, argument: nil) }
-        UIAccessibility.post(notification: .announcement, argument: LiveTouchSidebarWords.state(isHidden: !category.isHidden))
+        if category.isPinned {
+            UIAccessibility.post(notification: .layoutChanged, argument: nil)
+        } else {
+            UIAccessibility.post(notification: .announcement, argument: LiveTouchSidebarWords.state(isHidden: !category.isHidden))
+        }
+        return true
     }
 
     /// Move Up and Move Down, for VoiceOver and a keyboard, which can't drag.
@@ -323,12 +342,30 @@ final class LiveTouchSidebarEditView: UIScrollView, UIScrollViewDelegate, UIGest
         let point = touch.location(in: self)
         if recogniser === lift { return isOnGrip(point.x) && category(at: point) != nil }
         // The touch that stops a moving list presses nothing.
-        if recogniser === tap { return !isDecelerating && !(touch.view is UIControl) && !isOnGrip(point.x) && category(at: point) != nil }
+        if recogniser === tap {
+            pressed = nil
+            return !isDecelerating && !(touch.view is UIControl) && !isOnGrip(point.x) && pressBegan(at: point)
+        }
         return true
     }
 
     @objc private func tapped(_ recogniser: UITapGestureRecognizer) {
-        guard recogniser.state == .ended, let found = category(at: recogniser.location(in: self)) else { return }
+        guard recogniser.state == .ended else { return }
+        pressEnded(at: recogniser.location(in: self))
+    }
+
+    /// A finger goes down. False with no category under it.
+    func pressBegan(at point: CGPoint) -> Bool {
+        pressed = category(at: point).flatMap { found in category(found.id, found.playlistID).map { ($0, found.playlistID) } }
+        return pressed != nil
+    }
+
+    /// The finger comes up: a press, if it's on the row it went down on and
+    /// that would still do what it did then.
+    func pressEnded(at point: CGPoint) {
+        defer { self.pressed = nil }
+        guard let pressed, let found = category(at: point), found == (pressed.category.id, pressed.playlistID),
+              category(found.id, found.playlistID)?.isHidden == pressed.category.isHidden else { return }
         flip(found.id, in: found.playlistID)
     }
 
@@ -495,7 +532,9 @@ final class LiveTouchSidebarEditRow: UIView, UIPointerInteractionDelegate {
     private let count = UILabel()
     private let grip = UIImageView()
     private let all = UIButton(type: .custom)
-    private var press: () -> Void = {}
+    private var press: () -> Bool = { false }
+    /// What the playlist's button said as the finger went down on it.
+    private var allTitle: String?
     private var actions: () -> [UIAccessibilityCustomAction] = { [] }
 
     init(look: Look) {
@@ -523,6 +562,8 @@ final class LiveTouchSidebarEditRow: UIView, UIPointerInteractionDelegate {
         all.titleLabel?.minimumScaleFactor = 0.6
         all.setTitleColor(Self.ink, for: .normal)
         all.setTitleColor(Self.ink.withAlphaComponent(0.5), for: .highlighted)
+        all.addTarget(self, action: #selector(allWentDown), for: .touchDown)
+        all.addTarget(self, action: #selector(allLeft), for: [.touchCancel, .touchUpOutside])
         all.addTarget(self, action: #selector(allPressed), for: .primaryActionTriggered)
         all.isPointerInteractionEnabled = true
         for view in [plate, symbol, name, count, grip, all] { addSubview(view) }
@@ -534,7 +575,7 @@ final class LiveTouchSidebarEditRow: UIView, UIPointerInteractionDelegate {
 
     // MARK: What it says
 
-    func show(category: LiveSidebarCategory, onPress: @escaping () -> Void, actions: @escaping () -> [UIAccessibilityCustomAction]) {
+    func show(category: LiveSidebarCategory, onPress: @escaping () -> Bool, actions: @escaping () -> [UIAccessibilityCustomAction]) {
         kind = .category
         press = onPress
         self.actions = actions
@@ -548,13 +589,13 @@ final class LiveTouchSidebarEditRow: UIView, UIPointerInteractionDelegate {
         // Two with one name are told apart by their channels, or by their
         // playlists.
         accessibilityLabel = [category.name, count.text].compactMap { $0 }.joined(separator: ", ")
-        accessibilityValue = category.isPinned ? LiveSidebarModel.pinnedTitle : LiveTouchSidebarWords.state(isHidden: category.isHidden)
+        accessibilityValue = category.isPinned ? LiveSidebarModel.pinnedState : LiveTouchSidebarWords.state(isHidden: category.isHidden)
         accessibilityTraits = .button
         isAccessibilityElement = true
         setNeedsLayout()
     }
 
-    func show(playlist: LiveSidebarModel.Editing, offersAll: Bool, onAll: @escaping () -> Void) {
+    func show(playlist: LiveSidebarModel.Editing, offersAll: Bool, onAll: @escaping () -> Bool) {
         kind = .playlist
         press = onAll
         symbol.image = Self.symbol(playlist.isPins ? LiveTouchSidebarWords.pinSymbol : "tv")
@@ -609,11 +650,18 @@ final class LiveTouchSidebarEditRow: UIView, UIPointerInteractionDelegate {
 
     override func accessibilityActivate() -> Bool {
         guard kind == .category else { return false }
-        press()
-        return true
+        return press()
     }
 
-    @objc private func allPressed() { press() }
+    @objc private func allPressed() {
+        // Another device can turn Hide All into Show All under the finger.
+        defer { allTitle = nil }
+        guard allTitle == nil || allTitle == all.title(for: .normal) else { return }
+        _ = press()
+    }
+
+    @objc private func allWentDown() { allTitle = all.title(for: .normal) }
+    @objc private func allLeft() { allTitle = nil }
 
     // MARK: Drawing
 
@@ -677,7 +725,7 @@ final class LiveTouchSidebarEditRow: UIView, UIPointerInteractionDelegate {
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if kind == .category, presses.contains(where: { $0.type == .select }) { press() } else { super.pressesEnded(presses, with: event) }
+        if kind == .category, presses.contains(where: { $0.type == .select }) { _ = press() } else { super.pressesEnded(presses, with: event) }
     }
 
     func pointerInteraction(_ interaction: UIPointerInteraction, regionFor request: UIPointerRegionRequest, defaultRegion: UIPointerRegion) -> UIPointerRegion? {

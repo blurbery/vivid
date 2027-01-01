@@ -551,7 +551,7 @@ final class LivePlaylistStore {
         if entry(playlistID)?.sidebar?.isHidden(category: groupID) ?? false != isHidden {
             guard editSidebar(playlistID, { $0.set(category: groupID, group.name, isHidden: isHidden, at: $1) }) else { return false }
         }
-        if isHidden, chosen == .group(playlistID: playlistID, groupID: groupID) { choose(.playlist(id: playlistID)) }
+        if isHidden, !isPinned(groupID, in: playlistID), chosen == .group(playlistID: playlistID, groupID: groupID) { choose(.playlist(id: playlistID)) }
         return true
     }
 
@@ -559,7 +559,8 @@ final class LivePlaylistStore {
     /// follow: after Hide All they stay hidden.
     func setAllCategories(in playlistID: String, areHidden: Bool) {
         guard let entry = entry(playlistID) else { return }
-        if areHidden, case .group(playlistID, _) = chosen { choose(.playlist(id: playlistID)) }
+        // A pinned one still shows.
+        if areHidden, case .group(playlistID, let open) = chosen, !isPinned(open, in: playlistID) { choose(.playlist(id: playlistID)) }
         // Shown already, there's nothing to say.
         guard areHidden || entry.sidebar.map({ $0.hidesNew || $0.categories.values.contains { $0.value?.isHidden == true } }) == true else { return }
         editSidebar(playlistID) { $0.setAll(isHidden: areHidden, at: $1) }
@@ -610,7 +611,7 @@ final class LivePlaylistStore {
     @discardableResult
     func unpinCategory(_ groupID: String, in playlistID: String) -> Bool {
         guard isPinned(groupID, in: playlistID) else { return false }
-        return editSidebar(playlistID) { $0.unpin(groupID, at: $1) }
+        return editSidebar(playlistID) { $0.unpin(groupID, at: $1) } || editSidebar(playlistID) { $0.unpin(groupID, saysShown: false, at: $1) }
     }
 
     /// Puts a pinned category at another place in `pins`, counted without it.
@@ -759,11 +760,12 @@ final class LivePlaylistStore {
 
     /// Leaves a playlist's channel out of its lists. It stays in Favourites,
     /// and plays on if it's playing. Nil when it can't be hidden: a heading,
-    /// one that isn't in the list, or one too many.
+    /// one that isn't in the list, or one too many. With a name, nor when the
+    /// number is another channel's since.
     @discardableResult
-    func hideChannel(_ id: String) -> LiveSidebarUndo? {
+    func hideChannel(_ id: String, named name: String? = nil) -> LiveSidebarUndo? {
         guard let (playlistID, stream) = LiveBroadcast.parts(of: id), let channel = shelf(playlistID)?.contents?.channel(stream), !channel.isHeading,
-              let scope, isHidden(id) || canHideChannels else { return nil }
+              name == nil || name == channel.name, let scope, isHidden(id) || canHideChannels else { return nil }
         guard isHidden(id) || editSidebar(playlistID, { $0.hide(channel: stream, channel.name, at: $1) }) else { return nil }
         return LiveSidebarUndo(name: channel.name, hidden: .channel(id: id), scope: scope)
     }
@@ -818,6 +820,8 @@ final class LivePlaylistStore {
         guard let entry = entry(playlistID) else { return false }
         if let choices = entry.sidebar, choices.hidesNew || choices.hasPins || choices.hasOrder || !choices.hiddenChannels.isEmpty
             || choices.categories.values.contains(where: { $0.value?.isHidden == true }) { return true }
+        // It's in the A to Z it had before another took its own order.
+        if entry.isCustomOrder == true, entry.sort == .name { return true }
         return sort(of: playlistID) == .name || (sort(of: playlistID) == .custom && !hasOrders)
     }
 
@@ -829,6 +833,7 @@ final class LivePlaylistStore {
     /// another playlist has one.
     func resetSidebar(_ playlistID: String) {
         guard isSidebarChanged(playlistID) else { return }
+        if entry(playlistID)?.isCustomOrder == true { change(playlistID) { $0.sort = nil } }
         editSidebar(playlistID, sorts: true) { $0.reset(at: $1) }
         guard sort(of: playlistID) == .name || !hasOrders else { return }
         for playlist in playlists { setSort(.playlist, of: playlist.id) }

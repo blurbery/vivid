@@ -203,7 +203,7 @@ private struct TVLiveSidebarList: View {
                                     }
                                 }
                             }
-                            .accessibilityValue(Text(verbatim: row.isPinned ? LiveSidebarModel.pinnedTitle : ""))
+                            .accessibilityValue(Text(verbatim: row.isPinned ? LiveSidebarModel.pinnedState : ""))
                             .accessibilityAddTraits(row.section == current ? .isSelected : [])
                             .padding(.top, row.hasGapAbove ? 16 : 0)
                             .id(row.id)

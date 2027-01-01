@@ -737,7 +737,8 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   If another device changes the favourites while a channel is picked up, it's put down where the order now has it, and Edit Order ends by itself when the last favourite goes or another sort is chosen there.
 - An empty Favourites says No favourites yet, and a playlist that is still being read, couldn't be read or has nothing to play uses the page's own words (Loading…, Couldn’t Load, Nothing to Play), and one whose channels are all hidden says so; a press tries a playlist that couldn't be read again.
   Under VoiceOver that press is a Try Again button in the list.
-  When the last playlist goes, Live is back on My Channels, and it still is when another is added.
+  When the last playlist goes, Live is back on My Channels.
+  If that's empty, Live opens the next playlist that's added.
 
 The focus model is described in [Apple TV Focus](apple-tv-focus.md#lives-sidebar-and-playlists).
 

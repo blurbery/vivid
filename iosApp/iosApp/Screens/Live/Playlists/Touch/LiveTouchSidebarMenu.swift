@@ -70,7 +70,10 @@ enum LiveTouchSidebarMenu: Hashable {
         case .moveUp: stage.glide { model.move(section, by: -1) }
         case .moveDown: stage.glide { model.move(section, by: 1) }
         case .hide:
-            guard let undo = stage.glide({ model.hide(section) }) else { return }
+            guard let undo = stage.glide({ model.hide(section) }) else {
+                if model.isListed(section) { LiveToast.show(LiveSidebarModel.noRoom, low: true) }
+                return
+            }
             LiveTouchUndoNote.show(undo) { stage.glide { model.undo(undo) } }
         case .edit:
             let row: LiveTouchSidebarEditLayout.Row? = switch section {

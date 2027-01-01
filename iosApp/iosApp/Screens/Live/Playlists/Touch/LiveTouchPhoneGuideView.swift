@@ -65,8 +65,9 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     private(set) var times: LiveTouchTimes
     /// How far the guide has been seen to go, in this section.
     private var reach: Date?
-    /// The channels it was seen in, with a row now or not.
-    private var guided: Set<String> = []
+    /// How far each channel's own goes, for those it has been seen in, with a
+    /// row now or not. `reach` is the furthest.
+    private var reaches: [String: Date] = [:]
     /// Goes up with each choice of time, so a row knows it's out of date.
     private var stamp = 0
     private var timer: Timer?
@@ -311,7 +312,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             // its own guide.
             chosen = nil
             reach = nil
-            guided = []
+            reaches = [:]
             stamp += 1
         }
         if isResized { fonts = LiveTouchPhoneFonts(next.metrics) }
@@ -424,25 +425,11 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         if let held = lifted, !LiveTouchChannels.isHeld(held.row.item.id, at: held.row.index, in: (0..<items.count).map { items[$0].id }) {
             dropLifted()
         }
-        // A favourite that has gone may have been the only one with a
-        // guide. How far the guide goes is worked out again from the ones
-        // that are left, as it is when Favourites opens.
-        var lostOne = false
-        if input.section == .favourites {
-            let stays = Set((0..<items.count).map { items[$0].id })
-            lostOne = (0..<old.count).contains { !stays.contains(old[$0].id) }
-        }
-        // So may a channel that was hidden. With every one that's left in a
-        // row it's worked out from those, and in a longer list once none of
-        // the channels it was seen in is left.
-        if input.section.playlistID != nil, items.count < old.count {
-            lostOne = items.count <= rows.count || (!guided.isEmpty && !(0..<items.count).contains { guided.contains(items[$0].id) })
-        }
-        if lostOne, let key = guideKey {
-            reach = nil
-            guided = []
-            Self.guides[key] = nil
-        }
+        // A favourite that has gone, or a channel that was hidden, takes its
+        // own guide with it. How far the guide goes is then what the ones that
+        // are left say.
+        let lostOne = input.section != .library && forgetReaches()
+        if lostOne, reach == nil, let key = guideKey { Self.guides[key] = nil }
         if keepsBarRoom != hadRoom { layoutList() }
         sizeList(glides: true)
         if input.section == .library, height > 0 {
@@ -599,9 +586,51 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
                  chosen: chosen.map { timeText($0) }, event: event, isEventOver: isEventOver, animated: animated)
         if row.item.kind == .own { setArt(on: row, for: content.on?.title, animated: animated) }
         if let end = content.reach {
-            guided.insert(row.item.id)
+            reaches[row.item.id] = end
             saw(guideTo: end)
+        } else if reaches[row.item.id] != nil, event != nil || source.isKnown(row.item) {
+            // It had something on, and has nothing now.
+            reaches[row.item.id] = nil
+            settleReach()
         }
+    }
+
+    /// Takes out the channels that have left the list. False when none of them
+    /// had a guide.
+    private func forgetReaches() -> Bool {
+        guard !reaches.isEmpty else { return false }
+        var left: [String: Date] = [:]
+        // A list can have 50,000 channels, and only a few have been seen.
+        for index in 0..<items.count {
+            let id = items[index].id
+            guard let end = reaches[id] else { continue }
+            left[id] = end
+            if left.count == reaches.count { return false }
+        }
+        reaches = left
+        reach = left.values.max()
+        return true
+    }
+
+    /// Once the rows that are being read are done: the time bar ends where the
+    /// furthest channel does, and goes when there's none.
+    private func settleReach() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(reachSettled), object: nil)
+        perform(#selector(reachSettled), with: nil, afterDelay: 0)
+    }
+
+    @objc private func reachSettled() {
+        let furthest = reaches.values.max()
+        guard input != nil, furthest != reach else { return }
+        reach = furthest
+        refreshTimes()
+        if furthest == nil, let key = guideKey {
+            Self.guides[key] = nil
+            waitToSettle()
+        }
+        // A time that's no longer offered isn't still chosen.
+        if times.kept(chosen) != chosen { choose(nil) }
+        publish()
     }
 
     /// A programme was found, so the section has a guide, and it goes at
@@ -676,6 +705,12 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         if isListWaiting {
             relist(animated: false)
             return showPlaying(animated: false)
+        }
+        // Rows aren't looked at as time passes while the list moves, and what
+        // one that stayed on screen says may have ended, or begun.
+        now = source.clock()
+        for index in onScreen {
+            if let row = rows[index], needsReading(row) { read(row, animated: true) }
         }
         logoReach.stop()
         let shown = onScreen.compactMap { items.item(at: $0) }.filter { $0.kind != .heading }

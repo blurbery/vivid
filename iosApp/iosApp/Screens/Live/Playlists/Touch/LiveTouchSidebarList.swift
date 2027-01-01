@@ -228,7 +228,7 @@ private struct LiveTouchSidebarRowView: View {
         }
         .buttonStyle(LiveTouchSidebarRowStyle(isCurrent: isCurrent))
         .hoverEffect(.highlight)
-        .accessibilityValue(Text(verbatim: isPinned ? LiveSidebarModel.pinnedTitle : ""))
+        .accessibilityValue(Text(verbatim: isPinned ? LiveSidebarModel.pinnedState : ""))
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 }

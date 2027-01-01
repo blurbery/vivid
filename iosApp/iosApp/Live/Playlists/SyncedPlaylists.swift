@@ -40,6 +40,23 @@ struct SyncedPlaylists: Equatable, Sendable {
         /// What's hidden and in what order. It isn't written with the rest:
         /// see `SyncedSidebars`.
         var sidebar: LiveSidebarChoices?
+        /// Each copy's `sidebar` by its account, only while two are merged:
+        /// what's hidden goes by an account's own numbers, which mean other
+        /// things on another.
+        fileprivate var sidebars: [String: LiveSidebarChoices] = [:]
+
+        fileprivate mutating func setSidebarApart() {
+            sidebars = sidebar.map { [login?.value?.account ?? "": $0] } ?? [:]
+            sidebar = nil
+        }
+
+        /// The one for the account it has in the end. A copy that couldn't say
+        /// which was its own is for that one.
+        fileprivate mutating func chooseSidebar() {
+            let own = login?.value.flatMap { sidebars[$0.account] }, unsaid = sidebars[""]
+            sidebar = own.flatMap { own in unsaid.map { LiveSidebarChoices.merged(own, $0) } } ?? own ?? unsaid
+            sidebars = [:]
+        }
 
         var isHere: Bool { login?.value != nil }
     }
@@ -116,7 +133,9 @@ struct SyncedPlaylists: Equatable, Sendable {
     /// Both copies' changes. The same two merge the same way in either order,
     /// and again and again.
     static func merged(_ lhs: Self, _ rhs: Self, now: Date) -> Self {
-        var result = lhs
+        var result = lhs, rhs = rhs
+        for id in lhs.playlists.keys { result.playlists[id]?.setSidebarApart() }
+        for id in rhs.playlists.keys { rhs.playlists[id]?.setSidebarApart() }
         for (id, playlist) in rhs.playlists { result.playlists[id] = result.playlists[id].map { merged($0, playlist) } ?? playlist }
         for (id, favourite) in rhs.favourites { result.favourites[id] = later(result.favourites[id], favourite) }
         result.favouriteSort = later(lhs.favouriteSort, rhs.favouriteSort)
@@ -129,6 +148,10 @@ struct SyncedPlaylists: Equatable, Sendable {
         if let at = result.order?.at, at <= result.resetAt ?? 0 { result.order = nil }
         result.playlistOrder = later(result.movedPlaylists(lhs.playlistOrder), result.movedPlaylists(rhs.playlistOrder))
         if let at = result.playlistOrder?.at, at <= result.resetAt ?? 0 { result.playlistOrder = nil }
+        // One that was removed has no place to come back to.
+        if let order = result.playlistOrder {
+            result.playlistOrder?.value = order.value?.filter { result.playlists[$0]?.isHere == true }
+        }
         return result
     }
 
@@ -136,7 +159,8 @@ struct SyncedPlaylists: Equatable, Sendable {
         Playlist(login: later(lhs.login, rhs.login), name: later(lhs.name, rhs.name), sort: later(lhs.sort, rhs.sort),
                  interval: later(lhs.interval, rhs.interval), guide: later(lhs.guide, rhs.guide),
                  removedAt: [lhs.removedAt, rhs.removedAt].compactMap { $0 }.max(),
-                 sidebar: lhs.sidebar.flatMap { left in rhs.sidebar.map { LiveSidebarChoices.merged(left, $0) } } ?? lhs.sidebar ?? rhs.sidebar)
+                 sidebar: lhs.sidebar.flatMap { left in rhs.sidebar.map { LiveSidebarChoices.merged(left, $0) } } ?? lhs.sidebar ?? rhs.sidebar,
+                 sidebars: lhs.sidebars.merging(rhs.sidebars, uniquingKeysWith: LiveSidebarChoices.merged))
     }
 
     /// The later change. Something taken away wins a tie, and between two that
@@ -171,6 +195,12 @@ struct SyncedPlaylists: Equatable, Sendable {
         }
         result.followJoined()
         result.drop(now: now)
+        for id in result.playlists.keys {
+            result.playlists[id]?.chooseSidebar()
+            if result.playlists[id]?.sidebar?.isEmpty == true { result.playlists[id]?.sidebar = nil }
+        }
+        // Once two of the same are one, or what both have is counted twice.
+        result.trimSidebars()
         return result
     }
 
@@ -224,12 +254,19 @@ struct SyncedPlaylists: Equatable, Sendable {
     }
 
     private static func drop(_ playlist: inout Playlist, upTo time: Int64) {
-        playlist.sidebar?.drop(upTo: time)
+        for account in playlist.sidebars.keys { playlist.sidebars[account]?.drop(upTo: time) }
         if let at = playlist.login?.at, at <= time { playlist.login = nil }
         if let at = playlist.name?.at, at <= time { playlist.name = nil }
         if let at = playlist.sort?.at, at <= time { playlist.sort = nil }
         if let at = playlist.interval?.at, at <= time { playlist.interval = nil }
         if let at = playlist.guide?.at, at <= time { playlist.guide = nil }
+    }
+
+    private mutating func trimSidebars() {
+        var sidebars = playlists.compactMapValues(\.sidebar)
+        guard !sidebars.isEmpty else { return }
+        LiveSidebarChoices.trim(&sidebars)
+        for (id, sidebar) in sidebars { playlists[id]?.sidebar = sidebar }
     }
 
     private mutating func drop(now: Date) {
@@ -241,15 +278,10 @@ struct SyncedPlaylists: Equatable, Sendable {
             // A removed one is only when it went.
             if !playlist.isHere, playlist.removedAt != nil { playlist = Playlist(removedAt: playlist.removedAt) }
             // What was hidden on one that isn't here says nothing.
-            if !playlist.isHere { playlist.sidebar = nil }
-            playlist.sidebar?.forget(upTo: oldest)
-            if playlist.sidebar?.isEmpty == true { playlist.sidebar = nil }
+            if !playlist.isHere { playlist.sidebars = [:] }
+            for account in playlist.sidebars.keys { playlist.sidebars[account]?.forget(upTo: oldest) }
+            playlist.sidebars = playlist.sidebars.filter { !$0.value.isEmpty }
             playlists[id] = playlist == Playlist() ? nil : playlist
-        }
-        var sidebars = playlists.compactMapValues(\.sidebar)
-        if !sidebars.isEmpty {
-            LiveSidebarChoices.trim(&sidebars)
-            for (id, sidebar) in sidebars { playlists[id]?.sidebar = sidebar }
         }
         favourites = favourites.filter { id, favourite in
             let playlist = LiveBroadcast.parts(of: id).flatMap { playlists[$0.playlistID] }, removed = playlist?.removedAt ?? 0

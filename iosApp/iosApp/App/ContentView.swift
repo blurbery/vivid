@@ -112,6 +112,9 @@ struct ContentView: View {
                 // Holding the avatar opened it, and Back can return to the same
                 // profile. Choosing another one ends its queue below.
                 if showing, WhosWatchingReturn.shared.isOpen { return }
+                #else
+                // It names something of the profile that's leaving.
+                if showing { LiveTouchUndoNote.hide(animated: false) }
                 #endif
                 PlaybackQueue.shared.sessionChanged(locked: showing || router.authState != .authenticated)
             }

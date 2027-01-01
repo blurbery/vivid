@@ -16667,6 +16667,48 @@
         }
       }
     },
+    "Every hidden category and channel in %@ shows again, its pins are removed and your own order is cleared. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own." : {
+      "comment" : "Settings > Live: asked before Reset Sidebar. The placeholder is the playlist's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle ausgeblendeten Kategorien und Kanäle in %@ werden wieder angezeigt, die angehefteten gelöst und deine eigene Reihenfolge gelöscht. Auch deine anderen Playlists werden wieder nach der Reihenfolge der Playlist sortiert, sofern keine eine eigene Reihenfolge hat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se volverán a mostrar todas las categorías y canales ocultos de %@, se quitarán sus categorías fijadas y se borrará tu propio orden. Tus otras listas también volverán al orden de la lista, a menos que alguna tenga un orden propio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes les catégories et chaînes masquées de %@ réapparaîtront, ses catégories ne seront plus épinglées et votre ordre personnalisé sera effacé. Vos autres playlists reviendront aussi à l’ordre de la playlist, sauf si l’une d’elles a son propre ordre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@の非表示のカテゴリとチャンネルがすべて再表示され、ピン留めが解除され、設定した順序は消去されます。独自の順序を持つプレイリストがない限り、ほかのプレイリストの並べ替えもプレイリスト順に戻ります。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle verborgen categorieën en kanalen van %@ worden weer getoond, vastgezette categorieën worden losgemaakt en je eigen volgorde wordt gewist. Ook je andere afspeellijsten gaan terug naar de volgorde van de afspeellijst, tenzij er een zijn eigen volgorde heeft."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@中所有隐藏的分类和频道都会重新显示，其置顶会被移除，你设置的顺序也会清除。其他播放列表也会恢复为播放列表顺序，除非其中有播放列表设置了自己的顺序。"
+          }
+        }
+      }
+    },
     "Everything in that guide is over. Try again once it’s been updated." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17587,6 +17629,54 @@
         }
       }
     },
+    "live.category.pinned" : {
+      "comment" : "Live with VoiceOver: one category that's pinned under Favourites",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pinned"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angeheftet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fijada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épinglée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ピン留め済み"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vastgezet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已置顶"
+          }
+        }
+      }
+    },
     "My Channels" : {
       "comment" : "Live's sidebar: the channels made from the viewer's own library",
       "extractionState" : "manual",
@@ -17887,6 +17977,48 @@
         }
       }
     },
+    "No room for more sidebar changes. Use Hide All, or Reset Sidebar in Settings." : {
+      "comment" : "Live: a short note when a category can't be hidden or moved because the viewer has changed as many as Vivid keeps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Platz für weitere Änderungen an der Seitenleiste. Verwende „Alle ausblenden“ oder in den Einstellungen „Seitenleiste zurücksetzen“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No caben más cambios en la barra lateral. Usa Ocultar todo, o Restablecer barra lateral en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de modifier davantage la barre latérale. Utilisez Tout masquer, ou Réinitialiser la barre latérale dans Réglages."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドバーをこれ以上変更できません。「すべて非表示」か、設定の「サイドバーをリセット」を使ってください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er is geen ruimte voor meer wijzigingen in de navigatiekolom. Gebruik Verberg alles, of Herstel navigatiekolom in Instellingen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法再更改边栏。请使用“全部隐藏”，或在设置中使用“还原边栏”。"
+          }
+        }
+      }
+    },
     "Only live channels are added. The playlist’s films and series aren’t." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18012,7 +18144,7 @@
       }
     },
     "Pinned" : {
-      "comment" : "Live, Edit Sidebar: above the categories pinned under Favourites, and what VoiceOver says of one",
+      "comment" : "Live, Edit Sidebar: above the categories pinned under Favourites",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -18299,6 +18431,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按住频道即可将其添加到个人收藏。"
+          }
+        }
+      }
+    },
+    "Press to hide every category that isn’t pinned" : {
+      "comment" : "Live on Apple TV, Edit Sidebar: what the remote does on a playlist",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücken: alle nicht angehefteten Kategorien ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa para ocultar todas las categorías que no están fijadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez pour masquer toutes les catégories non épinglées"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押すとピン留めしていないカテゴリをすべて非表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk om alle categorieën te verbergen die niet zijn vastgezet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下可隐藏所有未置顶的分类"
           }
         }
       }
@@ -50978,48 +51152,6 @@
         }
       }
     },
-    "Every hidden category and channel in %@ shows again, and your own order for it is removed." : {
-      "comment" : "Settings > Live: asked before Reset Sidebar. The placeholder is the playlist's name",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle ausgeblendeten Kategorien und Kanäle in %@ werden wieder angezeigt und deine eigene Reihenfolge dafür wird entfernt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se volverán a mostrar todas las categorías y canales ocultos de %@, y se eliminará el orden que le has dado."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toutes les catégories et chaînes masquées de %@ réapparaîtront, et votre ordre personnalisé sera supprimé."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@の非表示のカテゴリとチャンネルがすべて再表示され、設定した順序は削除されます。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle verborgen categorieën en kanalen van %@ worden weer getoond en je eigen volgorde ervoor wordt verwijderd."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@中所有隐藏的分类和频道都会重新显示，你为其设置的顺序也会移除。"
-          }
-        }
-      }
-    },
     "Every Time" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -80880,48 +81012,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按住图块以重新排列。更改会自动存储。"
-          }
-        }
-      }
-    },
-    "Press to hide every category" : {
-      "comment" : "Live on Apple TV, Edit Sidebar: what the remote does on a playlist with nothing hidden",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drücken: alle Kategorien ausblenden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pulsa para ocultar todas las categorías"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appuyez pour masquer toutes les catégories"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "押すとすべてのカテゴリを非表示"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Druk om alle categorieën te verbergen"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按下可隐藏所有分类"
           }
         }
       }

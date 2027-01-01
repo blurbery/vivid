@@ -275,7 +275,7 @@ struct TVLivePlaylistPage: View {
                            .cancel("Cancel"),
                        ])
         .tvSystemAlert("Reset Sidebar?", isPresented: $asksToReset,
-                       message: "Every hidden category and channel in \(name) shows again, and your own order for it is removed.",
+                       message: "Every hidden category and channel in \(name) shows again, its pins are removed and your own order is cleared. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own.",
                        buttons: [
                            .destructive("Reset Sidebar") { store.resetSidebar(playlistID) },
                            .cancel("Cancel"),
@@ -305,7 +305,8 @@ struct TVLivePlaylistPage: View {
             Button { if isChanged { asksToReset = true } } label: {
                 TVSettingsValueLabel(title: Text("Reset Sidebar"))
                     .opacity(isChanged ? 1 : 0.45)
-                    .tvSettingsControl("Reset Sidebar", detail: "Reset Sidebar shows every category and channel in \(name) again and goes back to Playlist Order.")
+                    .tvLiveSettingsInfo(TVSettingsRowInfo(key: "Reset Sidebar", title: Text("Reset Sidebar"),
+                                                          detail: Text(verbatim: LiveSettingsCopy.reset(of: name)), revision: name))
             }
             .buttonStyle(TVSettingsPaneRowStyle())
         }
@@ -393,7 +394,7 @@ private struct TVLiveHiddenChannelsPage: View {
 
     var body: some View {
         let name = store.playlist(playlistID)?.name ?? ""
-        let hidden = store.hiddenChannels(in: playlistID)
+        let hidden = store.hiddenChannels(in: playlistID), count = store.hiddenChannelCount(in: playlistID)
         let rows = LiveHiddenRows.current(listed, hidden: hidden, in: store.listed)
         let categories = Dictionary(store.categories(in: playlistID, withPinned: true).map { ($0.id, $0) }) { first, _ in first }
         TVLiveSettingsPanePage(title: Text("Hidden Channels"), picture: .live(.playlist(id: playlistID))) {
@@ -413,14 +414,15 @@ private struct TVLiveHiddenChannelsPage: View {
                 // Dims with nothing left to show, and then a press does nothing.
                 // It isn't disabled, which would take its focus away under the
                 // press. How many there are is known before the list is read.
-                Button { store.showAllChannels(in: playlistID) } label: {
+                Button { if count > 0 { store.showAllChannels(in: playlistID) } } label: {
                     TVSettingsValueLabel(title: Text(verbatim: TVLiveSidebarEditing.allTitle(showsAll: true)))
-                        .opacity(store.hiddenChannelCount(in: playlistID) == 0 ? 0.45 : 1)
+                        .opacity(count == 0 ? 0.45 : 1)
                         .tvLiveSettingsInfo(info("all", detail: Text("Shows every hidden channel again.")))
                 }
                 .buttonStyle(TVSettingsPaneRowStyle())
             }
             .padding(.top, 20)
+            if count > 0, let words = LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) { TVSettingsFooter(words) }
         }
         .onExitCommand { dismiss() }
         .onAppear { store.open(playlistID) }
@@ -432,7 +434,11 @@ private struct TVLiveHiddenChannelsPage: View {
     private func row(_ channel: LiveBroadcast, category: LiveSidebarCategory?, playlist: String) -> some View {
         let isHidden = store.isHidden(channel.id)
         return Button {
-            if isHidden { store.showChannel(channel.id) } else { store.hideChannel(channel.id) }
+            if isHidden {
+                store.showChannel(channel.id)
+            } else if store.hideChannel(channel.id) == nil, !store.canHideChannels {
+                LiveToast.show(LiveSidebarModel.tooManyHidden)
+            }
         } label: {
             HStack(spacing: 24) {
                 TVSettingsValueLabel(title: Text(verbatim: channel.name), subtitle: category.map { Text(verbatim: $0.name) })

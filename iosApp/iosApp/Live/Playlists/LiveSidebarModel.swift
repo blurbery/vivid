@@ -224,8 +224,29 @@ final class LiveSidebarModel {
     }
 
     static var pinnedTitle: String {
-        String(localized: "Pinned", comment: "Live, Edit Sidebar: above the categories pinned under Favourites, and what VoiceOver says of one")
+        String(localized: "Pinned", comment: "Live, Edit Sidebar: above the categories pinned under Favourites")
     }
+
+    /// What VoiceOver says of one.
+    static var pinnedState: String {
+        String(localized: "live.category.pinned", defaultValue: "Pinned", comment: "Live with VoiceOver: one category that's pinned under Favourites")
+    }
+
+    /// Said when a change couldn't be made, as Vivid only keeps so many.
+    static var noRoom: String {
+        String(localized: "No room for more sidebar changes. Use Hide All, or Reset Sidebar in Settings.",
+               comment: "Live: a short note when a category can't be hidden or moved because the viewer has changed as many as Vivid keeps")
+    }
+
+    /// The same for channels.
+    static var tooManyHidden: String {
+        String(localized: "Too many channels are hidden one by one. Hide their category instead.",
+               comment: "Live: a short note when a channel can't be hidden because the viewer has hidden as many as Vivid keeps")
+    }
+
+    /// Whether the sidebar has a row for a section, so a change that wasn't
+    /// made to it was one too many.
+    func isListed(_ section: LiveSection) -> Bool { rows.contains { $0.section == section } }
 
     /// Edit Sidebar's eye. False when there's no room for another choice. A
     /// pinned category has a pin in its place, which takes it out.

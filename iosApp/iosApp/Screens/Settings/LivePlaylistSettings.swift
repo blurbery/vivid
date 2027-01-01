@@ -54,7 +54,7 @@ enum LiveSettingsCopy {
     }
 
     static func resetQuestion(of name: String) -> String {
-        String(localized: "Every hidden category and channel in \(name) shows again, and your own order for it is removed.",
+        String(localized: "Every hidden category and channel in \(name) shows again, its pins are removed and your own order is cleared. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own.",
                comment: "Settings > Live: asked before Reset Sidebar. The placeholder is the playlist's name")
     }
 
@@ -63,6 +63,17 @@ enum LiveSettingsCopy {
     static func hiddenChannels(of name: String) -> String {
         String(localized: "Hidden channels stay out of \(name) and its categories. One in Favourites still shows there.",
                comment: "Settings > Live: under the hidden channels. The placeholder is the playlist's name")
+    }
+
+    /// Why no hidden channel is listed, when there are some. Nil once the
+    /// playlist has been read.
+    @MainActor
+    static func hiddenWaits(_ status: LivePlaylistStore.Status) -> String? {
+        switch status {
+        case .ready: nil
+        case .loading: String(localized: "Loading…")
+        case .failed(let problem): refreshFailure(problem)
+        }
     }
 
     static var refreshingNow: String { String(localized: "Refreshing…") }

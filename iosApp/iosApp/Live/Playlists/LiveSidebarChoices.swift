@@ -88,6 +88,11 @@ struct LiveSidebarChoices: Equatable, Sendable {
 
     func isPinned(_ id: String) -> Bool { pins[id]?.value != nil }
 
+    /// Taking its pin out is all that shows it.
+    private func isShownByItsPin(_ id: String) -> Bool {
+        pins[id].map { $0.value == nil } == true && !isHidden(category: id) && categories[id]?.value?.isHidden ?? hidesNew
+    }
+
     var hasPins: Bool { pins.values.contains { $0.value != nil } }
 
     func isHidden(channel stream: Int) -> Bool { channels[stream]?.value != nil }
@@ -120,9 +125,14 @@ struct LiveSidebarChoices: Equatable, Sendable {
     }
 
     /// It's back in its playlist's list, and shows there even after Hide All.
-    mutating func unpin(_ id: String, at time: Int64) {
+    /// `saysShown` is false when there's no room to say so for it by itself,
+    /// and then the pin that's out is what shows it.
+    mutating func unpin(_ id: String, saysShown: Bool = true, at time: Int64) {
+        let name = pins[id]?.value
         pins[id] = .init(value: nil, at: time)
         pinPlaces[id] = nil
+        // Said with its name, which a pin that's out doesn't have.
+        if saysShown, let name, categories[id]?.value?.isHidden ?? hidesNew { categories[id] = .init(value: Category(isHidden: false, name: name), at: time) }
     }
 
     mutating func hide(channel stream: Int, _ name: String, at time: Int64) {
@@ -171,7 +181,13 @@ struct LiveSidebarChoices: Equatable, Sendable {
     mutating func check(_ groups: [LivePlaylistGroup], at time: Int64) {
         guard !groups.isEmpty else { return }
         let names = Dictionary(groups.map { ($0.id, Self.hash(of: $0.name)) }) { first, _ in first }
-        let hadShown = hasPins || categories.values.contains { $0.value?.isHidden == false }
+        let byPin = pins.keys.filter(isShownByItsPin)
+        let hadShown = hasPins || !byPin.isEmpty || categories.values.contains { $0.value?.isHidden == false }
+        for id in byPin {
+            // Its own hide has the name. Without one nothing says what it was.
+            let own = categories[id]?.value
+            categories[id] = .init(value: own.flatMap { names[id] == $0.name ? Category(isHidden: false, name: $0.name) : nil }, at: time)
+        }
         for (id, pin) in pins {
             guard let name = pin.value, names[id] != name else { continue }
             pins[id] = .init(value: nil, at: time)
@@ -238,7 +254,7 @@ struct LiveSidebarChoices: Equatable, Sendable {
         // One that was taken out may be all that shows its category, over Hide
         // All or a hide from another device.
         pins = pins.filter { id, pin in
-            pin.at > oldest || pin.value != nil || (!isHidden(category: id) && categories[id]?.value?.isHidden ?? hidesNew)
+            pin.at > oldest || pin.value != nil || isShownByItsPin(id)
         }
         if let at = pinsClearedAt, at <= oldest { pinsClearedAt = nil }
         categories = categories.filter { $0.value.at > oldest || $0.value.value.map { $0.isHidden || hidesNew } ?? false }
@@ -273,14 +289,15 @@ struct LiveSidebarChoices: Equatable, Sendable {
     /// Keeps a server and profile's choices within their limits, as two
     /// devices' meet. The latest stay, and the same ones on every device.
     static func trim(_ playlists: inout [String: Self]) {
-        trim(&playlists, \.channels, to: channelLimit) { $0.value != nil }
-        trim(&playlists, \.channels, to: channelLimit) { $0.value == nil }
-        trim(&playlists, \.categories, to: categoryLimit, bytes: categoryBytes, size: { size(of: $0) + 40 }) { $0.value != nil }
-        trim(&playlists, \.categories, to: categoryLimit, bytes: categoryBytes, size: { size(of: $0) + 40 }) { $0.value == nil }
-        trim(&playlists, \.pins, to: pinLimit, bytes: pinBytes, size: { size(of: $0) + 40 }) { $0.value != nil }
+        trim(&playlists, \.channels, to: channelLimit) { $2.value != nil }
+        trim(&playlists, \.channels, to: channelLimit) { $2.value == nil }
+        trim(&playlists, \.categories, to: categoryLimit, bytes: categoryBytes, size: { size(of: $0) + 40 }) { $2.value != nil }
+        trim(&playlists, \.pins, to: pinLimit, bytes: pinBytes, size: { size(of: $0) + 40 }) { $2.value != nil }
         // The ones taken out are remembered for far longer, or a copy that
-        // hasn't heard would put them back.
-        trim(&playlists, \.pins, to: categoryLimit, bytes: categoryBytes, size: { size(of: $0) + 40 }) { $0.value == nil }
+        // hasn't heard would put them back. One that's all that shows its
+        // category stays, and there are never more of those than were hidden.
+        trim(&playlists, \.pins, to: categoryLimit, bytes: categoryBytes, size: { size(of: $0) + 40 }) { $2.value == nil && !$0.isShownByItsPin($1) }
+        trim(&playlists, \.categories, to: categoryLimit, bytes: categoryBytes, size: { size(of: $0) + 40 }) { $2.value == nil }
         for (id, choices) in playlists where !choices.pinPlaces.isEmpty { playlists[id]?.pinPlaces = choices.pinPlaces.filter { choices.isPinned($0.key) } }
         var left = orderBytes
         let dates = playlists.compactMap { id, choices in choices.order.map { (at: $0.at, playlist: id) } }
@@ -296,17 +313,17 @@ struct LiveSidebarChoices: Equatable, Sendable {
 
     private static func trim<Key: Hashable & Comparable, Value>(
         _ playlists: inout [String: Self], _ part: WritableKeyPath<Self, [Key: Dated<Value>]>, to limit: Int, bytes: Int = .max,
-        size: (Key) -> Int = { _ in 0 }, where isCounted: (Dated<Value>) -> Bool
+        size: (Key) -> Int = { _ in 0 }, where isCounted: (Self, Key, Dated<Value>) -> Bool
     ) {
         var count = 0, total = 0
         for choices in playlists.values {
-            for (key, choice) in choices[keyPath: part] where isCounted(choice) {
+            for (key, choice) in choices[keyPath: part] where isCounted(choices, key, choice) {
                 count += 1
                 total += size(key)
             }
         }
         guard count > limit || total > bytes else { return }
-        let all = playlists.flatMap { id, choices in choices[keyPath: part].filter { isCounted($0.value) }.map { (at: $0.value.at, playlist: id, key: $0.key) } }
+        let all = playlists.flatMap { id, choices in choices[keyPath: part].filter { isCounted(choices, $0.key, $0.value) }.map { (at: $0.value.at, playlist: id, key: $0.key) } }
         count = 0
         total = 0
         for choice in all.sorted(by: { ($1.at, $0.playlist, $0.key) < ($0.at, $1.playlist, $1.key) }) {

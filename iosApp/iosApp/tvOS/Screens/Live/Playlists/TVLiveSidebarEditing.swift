@@ -63,6 +63,8 @@ final class TVLiveSidebarEditing {
         var isNote: Bool { if case .note = id { true } else { false } }
         /// "Pinned", over the pinned categories. It never has the box either.
         var isHeading: Bool { id == .playlist(LiveSidebarModel.pinsID) }
+        /// What a press would do, which another device can change.
+        func isSamePress(as other: Row) -> Bool { id == other.id && isHidden == other.isHidden && showsAll == other.showsAll }
         /// What's small at a category's end.
         @MainActor var words: String? { playlist ?? count.map(LiveSettingsCopy.channels) }
     }
@@ -76,7 +78,7 @@ final class TVLiveSidebarEditing {
             case .hide: String(localized: "Press to hide · Hold to move", comment: "Live on Apple TV, Edit Sidebar: what the remote does on a category that shows")
             case .show: String(localized: "Press to show · Hold to move", comment: "Live on Apple TV, Edit Sidebar: what the remote does on a hidden category")
             case .unpin: String(localized: "Press to unpin · Hold to move", comment: "Live on Apple TV, Edit Sidebar: what the remote does on a pinned category")
-            case .hideAll: String(localized: "Press to hide every category", comment: "Live on Apple TV, Edit Sidebar: what the remote does on a playlist")
+            case .hideAll: String(localized: "Press to hide every category that isn’t pinned", comment: "Live on Apple TV, Edit Sidebar: what the remote does on a playlist")
             case .showAll: String(localized: "Press to show every category", comment: "Live on Apple TV, Edit Sidebar: what the remote does on a playlist with something hidden")
             case .carry: String(localized: "Press to place · Back to cancel", comment: "Live on Apple TV, Edit Sidebar: what the remote does while a category is picked up")
             case .done: String(localized: "Changes are saved", comment: "Live on Apple TV, Edit Sidebar: said while Done has focus. Every change is saved as it's made")
@@ -119,7 +121,7 @@ final class TVLiveSidebarEditing {
     @ObservationIgnored private var isPressSpent = false
     /// The row Select went down on. The list can change before it comes up,
     /// and then the press isn't for the row that's under the box.
-    @ObservationIgnored private var pressed: Row.ID?
+    @ObservationIgnored private var pressed: Row?
     @ObservationIgnored private var isWatching = false
     @ObservationIgnored private var hasFinished = false
     @ObservationIgnored private let sidebar: LiveSidebarModel
@@ -129,6 +131,8 @@ final class TVLiveSidebarEditing {
     @ObservationIgnored var onHidden: () -> Void = {}
     /// Back with nothing picked up.
     @ObservationIgnored var onLeave: () -> Void = {}
+    /// There was no room for a change.
+    @ObservationIgnored var onRefused: () -> Void = {}
 
     /// Opens on a section's row, or on the first category there is.
     init(sidebar: LiveSidebarModel, isRightToLeft: Bool, on section: LiveSection?) {
@@ -219,14 +223,14 @@ final class TVLiveSidebarEditing {
     /// A press, as it's let go: hides or shows a category, or all of a
     /// playlist's.
     func press() {
-        guard !isPressSpent, lift == nil, !isOnDone, let box, pressed == nil || pressed == rows[box].id else { return }
+        guard !isPressSpent, lift == nil, !isOnDone, let box, pressed?.isSamePress(as: rows[box]) != false else { return }
         toggle(rows[box])
     }
 
     /// Select has been held long enough: the category is picked up, and the
     /// button is still down.
     func hold() {
-        guard !isPressSpent, lift == nil, !isOnDone, let box, pressed == nil || pressed == rows[box].id,
+        guard !isPressSpent, lift == nil, !isOnDone, let box, pressed == nil || pressed?.id == rows[box].id,
               case .category(let playlistID, let id) = rows[box].id,
               let range = categories(of: playlistID) else { return }
         isPressSpent = true
@@ -239,7 +243,7 @@ final class TVLiveSidebarEditing {
         guard !isOnDone else { return }
         if isDown {
             isPressSpent = false
-            pressed = box.map { rows[$0].id }
+            pressed = box.map { rows[$0] }
         }
         guard let lift, let box, let range = categories(of: lift.playlistID) else { return }
         isPressSpent = true
@@ -302,7 +306,14 @@ final class TVLiveSidebarEditing {
     private func putDown() {
         guard let lift, let box, let range = categories(of: lift.playlistID) else { return }
         self.lift = nil
-        if ids(in: range) != lift.before { sidebar.place(lift.id, in: lift.playlistID, at: box - range.lowerBound, of: lift.before) }
+        guard ids(in: range) != lift.before else { return }
+        place(lift.id, in: lift.playlistID, at: box - range.lowerBound, of: lift.before)
+    }
+
+    private func place(_ id: String, in playlistID: String, at place: Int, of listed: [String]) {
+        if sidebar.place(id, in: playlistID, at: place, of: listed) { return }
+        // One that another device had moved meanwhile isn't for want of room.
+        if sidebar.editing.first(where: { $0.id == playlistID })?.categories.map(\.id) == listed { onRefused() }
     }
 
     /// Ends whatever is under way: the panel is closing or VoiceOver's list is
@@ -332,7 +343,10 @@ final class TVLiveSidebarEditing {
         switch row.id {
         case .note: return
         case .playlist(let id): sidebar.toggleAll(in: id)
-        case .category(let playlistID, let id): sidebar.setHidden(!row.isHidden, id, in: playlistID)
+        case .category(let playlistID, let id):
+            // One that has gone from the playlist isn't for want of room.
+            if !sidebar.setHidden(!row.isHidden, id, in: playlistID),
+               sidebar.editing.contains(where: { $0.id == playlistID && $0.categories.contains { $0.id == id } }) { onRefused() }
         }
         reload()
         onHidden()
@@ -367,7 +381,7 @@ final class TVLiveSidebarEditing {
         guard canMove(id, by: offset), case .category(let playlistID, let category) = id, let range = categories(of: playlistID),
               let place = rows.firstIndex(where: { $0.id == id }) else { return }
         listed(id)
-        sidebar.place(category, in: playlistID, at: place + offset - range.lowerBound, of: ids(in: range))
+        self.place(category, in: playlistID, at: place + offset - range.lowerBound, of: ids(in: range))
         reload()
     }
 

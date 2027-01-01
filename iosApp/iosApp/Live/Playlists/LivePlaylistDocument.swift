@@ -293,11 +293,10 @@ struct LivePlaylistDocument: Codable, Equatable {
             playlist.removedAt = shared?.removed[id]
             // Signed in to another account elsewhere, and not here yet: what's
             // chosen here is for the old one's channels, whose numbers can
-            // mean others there.
-            let hasMovedOn = theirs?.login.map { login in
-                login.at > entry.editedAt(.login) ?? SyncedPlaylists.undated
-                    && login.value.map { $0.server != entry.playlist.server.absoluteString || $0.username != entry.playlist.username } == true
-            } == true
+            // mean others there. Nor is it for theirs when this one's is the
+            // newer, and its password can't be read to say so.
+            let isAnother = theirs?.login?.value.map { $0.server != entry.playlist.server.absoluteString || $0.username != entry.playlist.username } == true
+            let hasMovedOn = isAnother && (playlist.login == nil || theirs?.login?.at ?? 0 > entry.editedAt(.login) ?? SyncedPlaylists.undated)
             playlist.sidebar = hasMovedOn ? theirs?.sidebar : entry.sidebar
             // Nothing to give until its password can be read.
             if playlist.login != nil || theirs?.isHere == true {

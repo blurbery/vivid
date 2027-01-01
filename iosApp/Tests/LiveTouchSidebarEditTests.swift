@@ -168,13 +168,56 @@ final class LiveTouchSidebarEditTests: XCTestCase {
         XCTAssertTrue(placed.isEmpty)
     }
 
+    /// The list can change between a finger going down and coming up. Then it
+    /// isn't a press on whatever is there now.
+    func testAPressIsOnlyForWhatItBeganOn() throws {
+        var flipped: [String] = []
+        let view = makeView([playlist("one", numbered(4))]), point = try middle(of: "1", in: view)
+        view.setHidden = { isHidden, id, _ in
+            flipped.append(id + (isHidden ? " hidden" : " shown"))
+            return true
+        }
+        XCTAssertTrue(view.pressBegan(at: point))
+        view.pressEnded(at: point)
+        XCTAssertEqual(flipped, ["1 hidden"])
+        // Another category is there.
+        XCTAssertTrue(view.pressBegan(at: point))
+        view.show([playlist("one", ["1", "0", "2", "3"])], typeSize: .large, isRightToLeft: false)
+        view.pressEnded(at: point)
+        // The same one, which another device has hidden.
+        XCTAssertTrue(view.pressBegan(at: point))
+        view.show([.init(id: "one", name: "one", categories: ["1", "0", "2", "3"].map { LiveSidebarCategory(id: $0, name: $0, isHidden: $0 == "0") }, hidesNew: false)],
+                  typeSize: .large, isRightToLeft: false)
+        view.pressEnded(at: point)
+        // Nor does a finger that came down nowhere press anything.
+        XCTAssertFalse(view.pressBegan(at: CGPoint(x: 100, y: 5)))
+        view.pressEnded(at: point)
+        XCTAssertEqual(flipped, ["1 hidden"])
+        XCTAssertTrue(view.pressBegan(at: point))
+        view.pressEnded(at: point)
+        XCTAssertEqual(flipped, ["1 hidden", "0 shown"])
+    }
+
+    /// VoiceOver isn't told a press worked when there was no room for it.
+    func testARefusedPressSaysSo() throws {
+        let view = makeView([playlist("one", numbered(4))])
+        let row = try XCTUnwrap(view.subviews.compactMap { $0 as? LiveTouchSidebarEditRow }.first { $0.accessibilityLabel == "1" })
+        XCTAssertTrue(row.accessibilityActivate())
+        view.setHidden = { _, _, _ in false }
+        XCTAssertFalse(row.accessibilityActivate())
+    }
+
     func testOnlyTheRowsNearThePanelExistAndTheHeldOneStays() throws {
         let view = makeView([playlist("one", numbered(2_000))])
         XCTAssertLessThan(view.subviews.filter { $0 is LiveTouchSidebarEditRow }.count, 60)
         let start = try middle(of: "2", in: view)
+        let row = try XCTUnwrap(view.subviews.compactMap { $0 as? LiveTouchSidebarEditRow }.first { $0.accessibilityLabel == "2" })
         view.pickUp(at: start)
         view.contentOffset.y = 30_000
         view.drag(to: 300)
+        XCTAssertTrue(row.superview === view, "The row that's held is still the same one")
+        XCTAssertFalse(row.isHidden)
+        XCTAssertTrue(row.frame.intersects(view.bounds), "And it's where the finger is: \(row.frame)")
         XCTAssertLessThan(view.subviews.filter { $0 is LiveTouchSidebarEditRow }.count, 60)
         XCTAssertNotNil(view.held)
         let lift = try XCTUnwrap(view.held)

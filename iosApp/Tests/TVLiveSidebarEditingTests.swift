@@ -624,6 +624,32 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         XCTAssertFalse(editing.isCarrying)
     }
 
+    /// Another device hides one as Select is down on Hide All, which is Show
+    /// All by the time it's up: that isn't what was pressed.
+    func testAPressThatWouldDoTheOppositeDoesNothing() async throws {
+        try await add()
+        let editing = try edit(side())
+        editing.move(.up)
+        XCTAssertEqual(editing.hint, .hideAll)
+        editing.select(isDown: true)
+        store.setCategory("4", in: playlist.id, isHidden: true)
+        try await wait("Show All") { editing.hint == .showAll }
+        editing.select(isDown: false)
+        editing.press()
+        XCTAssertEqual(hidden, ["4"])
+        // The same for one category.
+        editing.move(.down)
+        XCTAssertEqual(editing.boxID, rowID("1"))
+        editing.select(isDown: true)
+        store.setCategory("1", in: playlist.id, isHidden: true)
+        try await wait("the row to be hidden") { editing.hint == .show }
+        editing.select(isDown: false)
+        editing.press()
+        XCTAssertEqual(hidden, ["1", "4"])
+        press(editing)
+        XCTAssertEqual(hidden, ["4"])
+    }
+
     /// Another device only hides one: the row that's up stays up.
     func testALiftOutlastsAHideElsewhere() async throws {
         try await add()

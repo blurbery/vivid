@@ -21,6 +21,8 @@ enum LiveTouchUndoNote {
         let words = LiveTouchSidebarWords.hidden(undo.name)
         let host = UIHostingController(rootView: LiveTouchUndoPill(words: words) {
             hide()
+            // Someone else may be about to watch.
+            guard !TVSavedAccountStore.shared.showsSelector else { return }
             take()
         })
         host.safeAreaRegions = []
