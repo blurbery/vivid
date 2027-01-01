@@ -553,6 +553,9 @@ final class TVLiveModel {
     }
 
     func standDown() {
+        // Back on a playlist's guide waits here too, and this guide has stood
+        // down for that one already.
+        dropFirstBack()
         guard !isStoodDown else { return }
         isStoodDown = true
         dropReading()

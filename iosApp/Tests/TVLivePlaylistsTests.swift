@@ -435,6 +435,37 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(topBar, 2)
     }
 
+    /// Left straight after Back opens the sidebar, and Back is forgotten.
+    func testBackIsForgottenOnceTheSidebarOpens() async throws {
+        try await standIn.add(["c1"])
+        try await addPlaylist()
+        let page = page()
+        page.secondBackWait = .milliseconds(60)
+        let side = side(on: page)
+        page.back()
+        page.move(TVLiveGuideNavigation.Direction.left)
+        XCTAssertEqual(side.zone, .sidebar)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(topBar, 0)
+        XCTAssertEqual(side.zone, .sidebar)
+    }
+
+    /// The same from a playlist's guide, with the sidebar closed again before
+    /// the wait was over.
+    func testBackIsForgottenThroughAPlaylistsSidebarToo() async throws {
+        try await addPlaylist()
+        let page = page()
+        page.secondBackWait = .milliseconds(60)
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.back()
+        side.openSidebar()
+        side.closeSidebar()
+        XCTAssertEqual(side.zone, .guide)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(topBar, 0)
+    }
+
     func testAPressPlaysAPlaylistsChannel() async throws {
         try await addPlaylist()
         let page = page()
