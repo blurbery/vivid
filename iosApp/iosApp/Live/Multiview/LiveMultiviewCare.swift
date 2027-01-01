@@ -126,6 +126,8 @@ extension LiveMultiview {
         let id = tile.id, account = tile.account
         player.waitsForRoom = { [weak self, weak player] channel in
             guard let self, let player else { return }
+            // Full screen's own Retry comes only here, and has a stream again.
+            if !memory.ledger.isOpen(id), self.tile(id)?.player === player { memory.ledger.opens(id, on: account, isNew: true, at: now) }
             await waitForRoom(for: id, on: account, channel, player)
             memory.ledger.asks(id, at: now)
         }
