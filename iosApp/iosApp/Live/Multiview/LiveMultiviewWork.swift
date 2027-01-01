@@ -10,9 +10,9 @@ extension LiveMultiview {
     /// Why nothing at all can be added now: four, or as many as the device
     /// shows. Nil while there's room.
     var limit: Limit? {
-        let device = Self.deviceLimit ?? 1, most = min(device, memory.managed ?? device)
+        let device = Self.deviceLimit ?? 1
         if tiles.count >= Self.most { return .four }
-        if tiles.count >= most { return .device(most) }
+        if tiles.count >= device { return .device(device) }
         if tiles.contains(where: \.is4K), tiles.count >= LiveMultiviewGuard.mostWithFourK(deviceShows: device) { return .fourK }
         // Until it has cooled down.
         if care.isHot { return .device(tiles.count) }

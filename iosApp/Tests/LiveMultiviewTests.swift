@@ -411,6 +411,8 @@ final class LiveMultiviewTests: XCTestCase {
         multiview.makeLarge(channel(3).id)
         try await stand(still: room)
         multiview.memoryIsShort()
+        XCTAssertEqual(room.state(channel(2)), .playing, "the first only cuts what they hold")
+        multiview.memoryIsShort()
         XCTAssertEqual(room.state(channel(2)), .closed(.eased))
         XCTAssertEqual(room.state(channel(1)), .playing)
         XCTAssertEqual(room.state(channel(3)), .playing)
@@ -421,7 +423,7 @@ final class LiveMultiviewTests: XCTestCase {
         XCTAssertEqual(multiview.tiles.count, 3, "their places stay")
         multiview.remove(channel(1).id)
         multiview.remove(channel(2).id)
-        XCTAssertEqual(multiview.limit, .device(1), "what it managed is remembered")
+        XCTAssertNil(multiview.limit, "and can be tried again")
     }
 
     // MARK: Leaving and coming back
@@ -611,7 +613,7 @@ final class LiveMultiviewTests: XCTestCase {
         let room = try await Room(self)
         try await show([channel(1), channel(2)], in: room)
         let multiview = try room.multiview
-        multiview.memoryIsShort()
+        for _ in 0..<2 { multiview.memoryIsShort() }
         XCTAssertEqual(room.state(channel(2)), .closed(.eased))
         multiview.care.heat = { .critical }
         multiview.tryAgain(channel(2).id)
@@ -721,35 +723,25 @@ final class LiveStreamLedgerTests: XCTestCase {
 
 /// What gives way when the device can't keep up.
 final class LiveMultiviewGuardTests: XCTestCase {
-    private func picture(_ id: String, dropped: Int? = 0, software: Bool? = false) -> LiveMultiviewGuard.Picture {
-        .init(id: id, height: 1_080, rate: 50, isDecodedInSoftware: software, dropped: dropped)
+    private func picture(_ id: String, dropped: Int? = 0) -> LiveMultiviewGuard.Picture {
+        .init(id: id, rate: 50, dropped: dropped)
     }
 
-    func testANewOneThatIsDecodedInSoftwareGoes() {
+    /// Of 250 pictures a look. One that opens badly, or a service that
+    /// stutters, closes nothing.
+    func testOnlyLongTroubleClosesTheNewestSmallOne() {
         var guarding = LiveMultiviewGuard()
-        let order = guarding.look([picture("1"), picture("2", software: true)], newest: ["2"], heat: .nominal, at: 0)
-        XCTAssertEqual(order, .init(close: "2", why: .software))
-        XCTAssertEqual(order?.isLasting, true)
-        // Not one that has been on for longer than that.
-        var later = LiveMultiviewGuard()
-        XCTAssertNil(later.look([picture("1"), picture("2")], newest: ["2"], heat: .nominal, at: 0))
-        XCTAssertNil(later.look([picture("1"), picture("2", software: true)], newest: ["2"], heat: .nominal, at: 60))
-        XCTAssertNil(later.look([picture("1", software: true)], newest: [], heat: .critical, at: 61), "never the large one")
-    }
-
-    func testDroppedPicturesCloseTheNewestSmallOne() {
-        var guarding = LiveMultiviewGuard()
-        XCTAssertNil(guarding.look([picture("1"), picture("2")], newest: ["2"], heat: .nominal, at: 0))
-        // Six of 250 is over two in a hundred, and it's the new one's doing
-        // whichever drops them.
-        XCTAssertEqual(guarding.look([picture("1", dropped: 6), picture("2")], newest: ["2"], heat: .nominal, at: 5)?.close, "2")
-
-        var later = LiveMultiviewGuard()
-        for time in stride(from: 0.0, through: 30, by: 5) {
-            XCTAssertNil(later.look([picture("1"), picture("2")], newest: ["2"], heat: .nominal, at: time))
+        func look(_ dropped: Int, at time: TimeInterval) -> LiveMultiviewGuard.Order? {
+            guarding.look([picture("1", dropped: dropped), picture("2")], newest: ["2"], heat: .nominal, at: time)
         }
-        XCTAssertNil(later.look([picture("1", dropped: 20), picture("2")], newest: ["2"], heat: .nominal, at: 35), "one bad moment")
-        XCTAssertEqual(later.look([picture("1", dropped: 40), picture("2")], newest: ["2"], heat: .nominal, at: 40)?.why, .drops)
+        XCTAssertNil(look(0, at: 0))
+        XCTAssertNil(look(100, at: 5))
+        XCTAssertNil(look(200, at: 10))
+        XCTAssertNil(look(210, at: 15), "better again")
+        XCTAssertNil(look(310, at: 20))
+        XCTAssertNil(look(410, at: 25))
+        XCTAssertEqual(look(510, at: 30), .init(close: "2", why: .drops), "whichever drops them")
+        XCTAssertNil(guarding.look([picture("1", dropped: 900)], newest: [], heat: .critical, at: 35), "never the large one")
     }
 
     func testHeatTakesThemOneAtATime() {
@@ -759,7 +751,6 @@ final class LiveMultiviewGuardTests: XCTestCase {
         XCTAssertNil(guarding.look(pictures, newest: ["3", "2"], heat: .serious, at: 25))
         let order = guarding.look(pictures, newest: ["3", "2"], heat: .serious, at: 30)
         XCTAssertEqual(order, .init(close: "3", why: .heat))
-        XCTAssertEqual(order?.isLasting, false, "it cools down")
         XCTAssertNil(guarding.look(pictures, newest: ["2"], heat: .serious, at: 35))
         XCTAssertEqual(guarding.look(pictures, newest: ["2"], heat: .critical, at: 40)?.close, "2")
     }

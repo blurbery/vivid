@@ -8,32 +8,27 @@ import Foundation
 struct LiveMultiviewGuard: Sendable {
     struct Picture: Equatable, Sendable {
         var id: String
-        /// Zero until it's known.
-        var height = 0
         /// The pictures a second it's shown at, nil until that's known.
         var rate: Double?
-        /// Nil until the engine says.
-        var isDecodedInSoftware: Bool?
         /// Counts up for as long as its stream is open.
         var dropped: Int?
         /// It has been playing since the last look.
         var isPlaying = true
     }
 
-    enum Trouble: Equatable, Sendable { case software, drops, heat, memory }
+    enum Trouble: Equatable, Sendable { case drops, heat, memory }
 
     struct Order: Equatable, Sendable {
         var close: String
         var why: Trouble
-        /// The device has shown how many it can manage.
-        var isLasting: Bool { why != .heat }
     }
 
     static let glance: TimeInterval = 5
-    /// How long one is new for. What goes wrong then is its doing.
-    static let trial: TimeInterval = 10
-    /// More than this much of the pictures dropped.
-    static let tooMany = 0.02
+    /// More than this much of the pictures dropped, this many looks in a row. A
+    /// channel drops some as it opens, as the sound moves and when its service
+    /// stutters, and the viewer would sooner have it than a smoother screen
+    /// without it. Only a device that can't go on loses one.
+    static let tooMany = 0.15, looks = 3
     /// How long the device may be seriously hot before one goes.
     static let hotFor: TimeInterval = 30
 
@@ -45,7 +40,6 @@ struct LiveMultiviewGuard: Sendable {
     private var counts: [String: Count] = [:]
     /// How many looks in a row one has dropped too many.
     private var bad: [String: Int] = [:]
-    private var began: [String: TimeInterval] = [:]
     private var hotSince: TimeInterval?
 
     /// A picture that's 4K takes the room of more than one: one of them, and
@@ -74,8 +68,6 @@ struct LiveMultiviewGuard: Sendable {
         let ids = Set(pictures.map(\.id))
         counts = counts.filter { ids.contains($0.key) }
         bad = bad.filter { ids.contains($0.key) }
-        began = began.filter { ids.contains($0.key) }
-        for picture in pictures where picture.isPlaying && began[picture.id] == nil { began[picture.id] = now }
         let struggling = pictures.filter { isStruggling($0, at: now) }
         guard let last = newest.first else { return nil }
         if heat == .critical { return Order(close: last, why: .heat) }
@@ -90,13 +82,7 @@ struct LiveMultiviewGuard: Sendable {
         } else {
             hotSince = nil
         }
-        if let began = began[last], now - began <= Self.trial,
-           pictures.contains(where: { $0.id == last && $0.height >= 720 && $0.isDecodedInSoftware == true }) {
-            return Order(close: last, why: .software)
-        }
-        guard !struggling.isEmpty else { return nil }
-        let isNew = began[last].map { now - $0 <= Self.trial + Self.glance } ?? false
-        guard isNew || struggling.contains(where: { bad[$0.id, default: 0] >= 2 }) else { return nil }
+        guard struggling.contains(where: { bad[$0.id, default: 0] >= Self.looks }) else { return nil }
         startAgain()
         return Order(close: last, why: .drops)
     }
