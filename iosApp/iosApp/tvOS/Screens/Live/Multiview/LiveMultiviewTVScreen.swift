@@ -208,7 +208,7 @@ struct LiveMultiviewTVScreen: View {
                 TVLiveMultiviewLook(
                     tile: tile, isLarge: place == 0, size: frame.size, cornerRadius: cornerRadius(at: place),
                     isLit: model.litPlace == place && !isFullScreen && hasLanded, showsSound: model.showsSound(tile.id, at: place) && hasLanded,
-                    showsPlay: place == 0 && multiview.isStoppedFromOutside, isHidden: isFullScreen && place > 0, direction: direction,
+                    showsPlay: place == 0 && multiview.isStoppedFromOutside, isHidden: isFullScreen, direction: direction,
                     onClosed: { model.closed(tile, $0) })
                     .clipShape(TVLiveMultiviewCut(isInFront: place == 0, others: others))
                     .position(x: frame.midX, y: frame.midY)

@@ -458,9 +458,9 @@ final class LiveBroadcastPlayback {
     /// Opens what's playing full screen, or the pictures of multiview when that's
     /// what was left.
     func expand() {
-        // Something from the channel's past is opened as it is: multiview is
-        // always at live.
-        if phase == .preview, player?.isInPast != true, let channelID, let multiviewMemory, !multiviewMemory.others(beside: channelID, feed: feed).isEmpty {
+        // One that's paused, behind or in its past is opened as it is:
+        // multiview is always at live.
+        if phase == .preview, player?.isBehindOrPaused == false, let channelID, let multiviewMemory, !multiviewMemory.others(beside: channelID, feed: feed).isEmpty {
             return openMultiview(.watching)
         }
         growToFullScreen()

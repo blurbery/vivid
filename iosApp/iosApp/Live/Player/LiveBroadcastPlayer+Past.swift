@@ -17,6 +17,9 @@ extension LiveBroadcastPlayer {
     var isLive: Bool { standing?.isLive ?? true }
     /// What's playing comes from the channel's past.
     var isInPast: Bool { if case .past = spot { true } else { false } }
+    /// The same as not `isLive`, from the player itself: what the controls are
+    /// told changes once a second.
+    var isBehindOrPaused: Bool { isInPast || clock != nil || isParked }
     /// The service keeps what the channel has broadcast.
     var hasPast: Bool { reach != nil }
 

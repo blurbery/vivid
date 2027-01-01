@@ -90,10 +90,14 @@ struct LiveMultiviewGuard: Sendable {
     private mutating func isStruggling(_ picture: Picture, at now: TimeInterval) -> Bool {
         guard picture.isPlaying, let dropped = picture.dropped else {
             counts[picture.id] = nil
+            bad[picture.id] = nil
             return false
         }
         defer { counts[picture.id] = Count(at: now, dropped: dropped) }
-        guard let before = counts[picture.id], now > before.at, dropped >= before.dropped else { return false }
+        guard let before = counts[picture.id], now > before.at, dropped >= before.dropped else {
+            bad[picture.id] = nil
+            return false
+        }
         let shown = (picture.rate ?? 50) * (now - before.at)
         let isBad = shown > 0 && Double(dropped - before.dropped) / shown > Self.tooMany
         bad[picture.id] = isBad ? bad[picture.id, default: 0] + 1 : 0

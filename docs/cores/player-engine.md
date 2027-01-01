@@ -612,7 +612,7 @@ An 80 Mbps remux needs about 9.5 MiB a second, so a 10 second skip back needs ab
 Until December 2026 every device kept 256 MiB ahead and 16 MiB behind, about 1 second of such a remux once the forward buffer filled, so every skip back fetched from the server again.
 
 `VividDemuxerCacheBudget` picks the split at each load from the device's memory.
-A live TV playlist's channel is the exception: at live it gets 96 MiB ahead and nothing behind, or up to 64 MiB behind where its past can be played, and more once the viewer pauses it (see [Live TV's own player](vivid.md#live-tvs-own-player)).
+A live TV playlist's channel is the exception: at live it gets 96 MiB ahead and nothing behind, or up to 64 MiB behind where its past can be played, and more once the viewer pauses it; a small picture in [multiview](../live-multiview.md) gets 32 MiB ahead and nothing behind (see [Live TV's own player](vivid.md#live-tvs-own-player)).
 
 | Device memory | Ahead | Behind | Ceiling | Measured behind at 80 Mbps |
 | --- | --- | --- | --- | --- |
