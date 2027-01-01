@@ -185,7 +185,8 @@ final class LiveEventTests: XCTestCase {
 
     func testAnEventIsToComeThenLiveThenOver() throws {
         let event = try XCTUnwrap(event("NBA 03: Reds vs. Blues @ 31 Dec 07:00 PM ET")), start = try XCTUnwrap(event.start)
-        XCTAssertEqual([-1, 0, 3 * 3600 - 1, 3 * 3600].map { event.stage(at: start.addingTimeInterval($0)) }, [.upcoming, .live, .live, .over])
+        let after: [TimeInterval] = [-1, 0, 3 * 3600 - 1, 3 * 3600]
+        XCTAssertEqual(after.map { event.stage(at: start.addingTimeInterval($0)) }, [.upcoming, .live, .live, .over])
         XCTAssertEqual(try XCTUnwrap(self.event("NBA 08: NO EVENT")).stage(at: start), .none)
     }
 
