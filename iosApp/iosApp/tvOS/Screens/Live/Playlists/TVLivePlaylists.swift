@@ -317,7 +317,6 @@ final class TVLivePlaylists {
         case .guide:
             guard voiceOver else { return .guide }
             if let focus { return .list(focus.channelID) }
-            if hasLeftForTopBar, let leftChannel, list.index(of: leftChannel, near: nil) != nil { return .list(leftChannel) }
             return list.playable(from: 0).map { .list(list[$0].id) } ?? (canRetry ? .list(Self.retryRow) : .sidebarButton)
         }
     }

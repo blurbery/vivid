@@ -605,7 +605,8 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
   Turning VoiceOver on puts a picked-up category down where it is.
 
 The menus, Edit Sidebar and their rules have tests in `iosApp/Tests/TVLiveSidebarEditingTests.swift`.
-They haven't been tried with a real Siri Remote, in the tvOS simulator or with VoiceOver.
+They were used in the tvOS 27.2 simulator on 1 January 2027 with real remote button presses, sent by a UI test to the app on a stand-in playlist.
+They haven't been tried on a physical Apple TV or with VoiceOver.
 
 
 ## References
