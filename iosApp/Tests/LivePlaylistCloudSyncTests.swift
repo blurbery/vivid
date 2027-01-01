@@ -1057,7 +1057,9 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         tv.relaunch()
         await tv.synchronize()
         tv.sync.playlistsChanged()
-        try await Task.sleep(for: .milliseconds(120))
+        // The check that waits a moment has been made, and then whatever it
+        // started.
+        await tv.sync.pending?.value
         await tv.sync.running?.value
         XCTAssertEqual(cloud.reads, 0)
         tv.settle = .seconds(600)

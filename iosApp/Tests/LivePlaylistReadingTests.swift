@@ -230,7 +230,8 @@ final class LivePlaylistReadingTests: XCTestCase {
             XCTAssertNil(account.expires, never)
             XCTAssertFalse(account.isEndUnknown, never)
         }
-        for unknown in [#"{"user_info":{"auth":1}}"#, #"{"user_info":{"auth":1,"exp_date":"1 March 2027"}}"#] {
+        for unknown in [#"{"user_info":{"auth":1}}"#, #"{"user_info":{"auth":1,"exp_date":"1 March 2027"}}"#,
+                        #"{"user_info":{"auth":1,"exp_date":{}}}"#, #"{"user_info":{"auth":1,"exp_date":[1900000000]}}"#] {
             let account = try account(unknown)
             XCTAssertNil(account.expires, unknown)
             XCTAssertTrue(account.isEndUnknown, unknown)

@@ -111,7 +111,7 @@ final class LivePlaylistCloudSync {
     private var usedRemovals: [String: Date] = [:]
     private var identities: Set<String> = []
     private var lastRead: ContinuousClock.Instant?
-    private var pending: Task<Void, Never>?
+    private(set) var pending: Task<Void, Never>?
     private(set) var running: Task<Void, Never>?
     private var runsAgain = false
     /// Something the Keychain refused, or a playlist that was playing.

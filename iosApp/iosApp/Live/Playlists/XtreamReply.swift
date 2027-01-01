@@ -121,7 +121,7 @@ enum XtreamReply {
                 expires = values.loose("exp_date")
                 // Nothing, 0 and these words are how services say never.
                 let end = expires.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-                isEndUnknown = !values.contains("exp_date")
+                isEndUnknown = !values.contains("exp_date") || expires.isUnreadable
                     || (expires.int == nil && !["", "null", "none", "false", "never", "unlimited"].contains(end))
                 maxConnections = values.loose("max_connections")
                 formats = (try? values.decode(LooseList<Loose>.self, forKey: "allowed_output_formats"))?.elements ?? []
@@ -281,6 +281,8 @@ extension XtreamReply {
     struct Loose: Decodable {
         var text: String?
         private(set) var isFalse = false
+        /// A list or an object, which says nothing here.
+        private(set) var isUnreadable = false
         private var number: Int?
         /// It came as a number with a fraction, which `number` has rounded,
         /// or as `true`, which is no number at all.
@@ -304,6 +306,8 @@ extension XtreamReply {
                 text = isOn ? "1" : nil
                 isRounded = isOn
                 isFalse = !isOn
+            } else {
+                isUnreadable = true
             }
         }
 

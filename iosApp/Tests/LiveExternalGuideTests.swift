@@ -743,6 +743,9 @@ final class LiveExternalGuideTests: XCTestCase {
         let (whole, file) = try read(Self.guide([], [near, next, on]), list)
         XCTAssertEqual(file.listings(1), last)
         XCTAssertEqual(whole.until, now.addingTimeInterval(73 * 3600))
+        // Nor does it matter which of two is listed first.
+        let later = Entry(channel: "one", start: 75 * 60, end: 76 * 60, title: "Later")
+        for order in [[near, later, next, on], [near, next, later, on]] { XCTAssertEqual(try read(Self.guide([], order), list).1.listings(1), last) }
         let (summary, kept) = try read(Self.guide([], [Entry(channel: "one", start: 60, title: "Alone"), far, on]), list)
         XCTAssertEqual(kept.listings(1).map(\.title), [])
         XCTAssertEqual(summary.until, now.addingTimeInterval(3600))
