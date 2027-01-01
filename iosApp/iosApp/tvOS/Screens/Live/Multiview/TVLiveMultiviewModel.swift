@@ -342,8 +342,11 @@ final class TVLiveMultiviewModel {
 
     /// A picture closed by itself.
     func closed(_ tile: LiveMultiviewTile, _ reason: LiveMultiviewTile.Reason) {
-        // Its menu may have nothing left in it.
-        if let menu = navigation.menu, actions(on: menu).isEmpty { closeMenu() }
+        // Its menu may have nothing left in it, or not what the remote was on.
+        if let menu = navigation.menu {
+            let left = actions(on: menu)
+            if left.isEmpty { closeMenu() } else if case .menu(let action) = navigation.current, !left.contains(action) { claim(.menu(left[0])) }
+        }
         say(LiveMultiviewText.closed(tile.name, reason))
     }
 
