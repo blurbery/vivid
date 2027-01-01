@@ -466,6 +466,21 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(topBar, 0)
     }
 
+    /// Back and then a press, with nothing playing: the channel plays, and the
+    /// Back before it does nothing more.
+    func testBackIsForgottenOnceAChannelIsPressed() async throws {
+        try await addPlaylist()
+        let page = page()
+        page.secondBackWait = .milliseconds(60)
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.back()
+        side.select()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(pressed, ["Harbour One"])
+        XCTAssertEqual(topBar, 0)
+    }
+
     /// Nor does it act on a guide that has taken the place of the one it was
     /// pressed on, as when a refresh drops the category that's open.
     func testBackIsForgottenWhenAnotherGuideComes() async throws {

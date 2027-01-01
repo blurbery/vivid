@@ -474,6 +474,8 @@ final class TVLiveModel {
     func select() {
         guard zone == .guide, !isLanding, let focus else { return }
         dropReading()
+        // A Back before it was for what was playing then.
+        dropFirstBack()
         switch focus {
         case .add:
             if !store.isFull { openPicker() }

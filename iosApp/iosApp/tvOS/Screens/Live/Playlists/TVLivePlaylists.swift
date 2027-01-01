@@ -918,6 +918,8 @@ final class TVLivePlaylists {
     /// it full screen.
     func select() {
         guard zone == .guide, hasFeed, !isEditingOrder else { return }
+        // A Back before it was for what was playing then.
+        page.dropFirstBack()
         guard let focus, let item = list.item(at: focus.row) else {
             // A playlist that couldn't be read is tried again, as a channel
             // of Vivid's own is.
