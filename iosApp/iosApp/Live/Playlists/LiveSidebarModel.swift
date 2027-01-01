@@ -244,6 +244,12 @@ final class LiveSidebarModel {
                comment: "Live: a short note when a channel can't be hidden because the viewer has hidden as many as Vivid keeps")
     }
 
+    /// Whether a section still has the name a menu opened with. On another
+    /// account its number can be another category's.
+    func isStill(_ section: LiveSection, _ title: String) -> Bool {
+        if case .group = section { self.title(of: section) == title } else { true }
+    }
+
     /// Whether the sidebar has a row for a section, so a change that wasn't
     /// made to it was one too many.
     func isListed(_ section: LiveSection) -> Bool { rows.contains { $0.section == section } }
@@ -260,8 +266,11 @@ final class LiveSidebarModel {
     }
 
     /// Hide All, or Show All once anything is hidden.
-    func toggleAll(in playlistID: String) {
-        guard let playlist = editing.first(where: { $0.id == playlistID }), !playlist.isPins else { return }
+    ///
+    /// `showsAll` is which of the two was pressed: another device can have
+    /// changed it since.
+    func toggleAll(in playlistID: String, showsAll: Bool? = nil) {
+        guard let playlist = editing.first(where: { $0.id == playlistID }), !playlist.isPins, showsAll ?? playlist.hasHidden == playlist.hasHidden else { return }
         store.setAllCategories(in: playlistID, areHidden: !playlist.hasHidden)
     }
 

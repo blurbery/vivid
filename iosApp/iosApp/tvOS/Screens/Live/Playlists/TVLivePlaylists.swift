@@ -530,6 +530,7 @@ final class TVLivePlaylists {
     func perform(_ action: TVLiveSidebarMenu.Action, on row: LiveSidebarModel.Row) {
         guard zone == .sidebar, editing == nil, let section = row.section else { return }
         sidebarMenu = nil
+        guard sidebar.isStill(section, row.title) else { return land(on: row.id) }
         let before = sidebar.rows
         switch action {
         case .pin: Self.sliding { sidebar.pin(section) }

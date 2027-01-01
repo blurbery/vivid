@@ -827,7 +827,15 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         XCTAssertLessThan(model.slots.count, 5)
         XCTAssertFalse(model.slots.isEmpty)
         XCTAssertNil(guide.chosen, "That time isn't offered any more")
-        // The other's is over, with the channel still there.
+        // The other's ends sooner than it did.
+        let before = model.slots.count
+        ends["broadcast.p.1"] = 50
+        revision += 1
+        guide.passTime()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertLessThan(model.slots.count, before)
+        XCTAssertFalse(model.slots.isEmpty)
+        // And is over, with the channel still there.
         ends = [:]
         revision += 1
         guide.passTime()

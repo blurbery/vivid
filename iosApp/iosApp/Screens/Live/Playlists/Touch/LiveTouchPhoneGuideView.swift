@@ -586,8 +586,10 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
                  chosen: chosen.map { timeText($0) }, event: event, isEventOver: isEventOver, animated: animated)
         if row.item.kind == .own { setArt(on: row, for: content.on?.title, animated: animated) }
         if let end = content.reach {
-            reaches[row.item.id] = end
+            let before = reaches.updateValue(end, forKey: row.item.id)
             saw(guideTo: end)
+            // It was the furthest, and ends sooner now.
+            if let before, before > end, before == reach { settleReach() }
         } else if reaches[row.item.id] != nil, event != nil || source.isKnown(row.item) {
             // It had something on, and has nothing now.
             reaches[row.item.id] = nil

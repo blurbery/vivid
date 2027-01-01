@@ -114,7 +114,7 @@ struct LiveTouchSidebarList: View {
             ForEach(LiveTouchSidebarMenu.actions(for: section, in: model), id: \.self) { action in
                 Button(action.title) {
                     let place = model.rows.firstIndex { $0.id == row.id }
-                    LiveTouchSidebarMenu.perform(action, on: section, stage: stage, y: places.y(of: row.id))
+                    LiveTouchSidebarMenu.perform(action, on: section, titled: row.title, stage: stage, y: places.y(of: row.id))
                     guard action == .hide, let place, let next = model.rows.dropFirst(place).first ?? model.rows.last else { return }
                     Task {
                         try? await Task.sleep(for: .milliseconds(350))

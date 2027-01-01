@@ -459,13 +459,13 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                 configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
         guard isOpen, !stage.isEditing, let row = places.row(at: location),
-              let section = stage.model.rows.first(where: { $0.id == row })?.section else { return nil }
+              let held = stage.model.rows.first(where: { $0.id == row }), let section = held.section else { return nil }
         let menu = LiveTouchSidebarMenu.sections(for: section, in: stage.model)
         guard !menu.isEmpty else { return nil }
         return UIContextMenuConfiguration(identifier: LiveTouchSidebarHeldRow(section: section), previewProvider: nil) { [weak self] _ in
             UIMenu(children: menu.map { group in
                 UIMenu(options: .displayInline, children: group.map { action in
-                    UIAction(title: action.title, image: UIImage(systemName: action.symbol)) { _ in self?.chosen(action, on: section) }
+                    UIAction(title: action.title, image: UIImage(systemName: action.symbol)) { _ in self?.chosen(action, on: section, titled: held.title) }
                 })
             })
         }
@@ -474,16 +474,16 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
     /// The rows move as the menu goes. The system says it has gone most of a
     /// second later, once the held row is back in its place, so that row is
     /// let go of instead: it's hidden, moved or replaced by then.
-    private func chosen(_ action: LiveTouchSidebarMenu, on section: LiveSection) {
+    private func chosen(_ action: LiveTouchSidebarMenu, on section: LiveSection, titled title: String) {
         hasChosen = true
         DispatchQueue.main.async { [weak self] in
             self?.isMenuOpen = false
-            self?.perform(action, on: section)
+            self?.perform(action, on: section, titled: title)
         }
     }
 
-    private func perform(_ action: LiveTouchSidebarMenu, on section: LiveSection) {
-        LiveTouchSidebarMenu.perform(action, on: section, stage: stage, y: places.y(of: .section(section)))
+    private func perform(_ action: LiveTouchSidebarMenu, on section: LiveSection, titled title: String) {
+        LiveTouchSidebarMenu.perform(action, on: section, titled: title, stage: stage, y: places.y(of: .section(section)))
     }
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,

@@ -1540,8 +1540,12 @@ final class LivePlaylistStore {
     /// Another playlist was put in the viewer's own order before this one was
     /// here: it keeps the A to Z it was in, as an order of its own.
     private func keepOrder(_ playlistID: String, _ contents: LivePlaylistContents) {
-        guard let entry = entry(playlistID), entry.isCustomOrder == true, entry.sort == .name, entry.sidebar?.hasOrder != true, !contents.groups.isEmpty,
-              document.editSidebar(playlistID, now: environment.now(), { $0.setOrder(contents.groups(by: .name), at: $1) }) else { return }
+        guard let entry = entry(playlistID), entry.isCustomOrder == true, entry.sort == .name, entry.sidebar?.hasOrder != true, !contents.groups.isEmpty else { return }
+        let groups = contents.groups(by: .name)
+        var document = document
+        // With more than an order can hold it stays in the A to Z it's in.
+        guard document.editSidebar(playlistID, now: environment.now(), { $0.setOrder(groups, at: $1) }), keeps(groups, playlistID, in: document) else { return }
+        self.document = document
         change(playlistID) { $0.sort = nil }
         saveEdit()
     }

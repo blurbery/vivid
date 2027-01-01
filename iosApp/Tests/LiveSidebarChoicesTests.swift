@@ -740,6 +740,30 @@ final class LiveSidebarChoicesTests: XCTestCase {
         XCTAssertEqual(same.playlists["p"]?.sidebar?.hiddenChannels, [1, 2])
     }
 
+    /// Vivid 1.50 can sign a playlist in to another account and leave what was
+    /// hidden on the last one beside it in the record.
+    func testChoicesLeftBesideAnotherLoginArentTaken() throws {
+        var choices = Choices()
+        choices.hide(channel: 7, "Old Seven", at: 5)
+        var record = LivePlaylistsRecord()
+        record.set(Synced(playlists: ["p": Self.playlist(choices, server: "http://old")]), for: "name")
+        let read = try JSONDecoder().decode(LivePlaylistsRecord.self, from: Data(Self.json(record).utf8))
+        XCTAssertEqual(read.playlists("name")?.playlists["p"]?.sidebar, choices)
+        record.entries["name"] = .playlists(Synced(playlists: ["p": Self.playlist(at: 9, server: "http://new")]))
+        XCTAssertNotNil(record.playlists("name")?.playlists["p"])
+        XCTAssertNil(record.playlists("name")?.playlists["p"]?.sidebar)
+    }
+
+    /// Hide All that another device has made Show All meanwhile does nothing.
+    func testHideAllIsOnlyWhatWasPressed() async throws {
+        let store = makeStore(), id = try await add(store), model = LiveSidebarModel(store: store)
+        store.setCategory("2", in: id, isHidden: true)
+        model.toggleAll(in: id, showsAll: false)
+        XCTAssertEqual(store.groups(in: id).count, 3)
+        model.toggleAll(in: id, showsAll: true)
+        XCTAssertEqual(store.groups(in: id).count, 4)
+    }
+
     /// Nor does what's hidden on a new account go out under the old login while
     /// the new one's password can't be read.
     func testChoicesWaitForTheirLogin() async throws {
@@ -810,6 +834,38 @@ final class LiveSidebarChoicesTests: XCTestCase {
             Choices.trim(&trimmed)
             for id in ["c0", "c1"] { XCTAssertEqual(trimmed["p"]?.isHidden(category: id), false, id) }
         }
+    }
+
+    /// Pins taken out after Hide All are kept within a limit too, however long
+    /// a service's IDs are.
+    func testPinsTakenOutAreKeptWithinALimit() throws {
+        var choices = Choices()
+        choices.setAll(isHidden: true, at: 1)
+        var refused = false
+        for place in 0..<100 where !refused {
+            let id = String(repeating: "x", count: 16_000) + String(place)
+            var next = choices
+            next.pin(id, "x", place: 1, at: Int64(10 + 2 * place))
+            next.unpin(id, saysShown: false, at: Int64(11 + 2 * place))
+            if Choices.isTooMuch(["p": next]) { refused = true } else { choices = next }
+        }
+        XCTAssertTrue(refused)
+        XCTAssertLessThan(choices.pins.keys.reduce(0) { $0 + $1.utf8.count }, 200_000)
+        // What was accepted is all still there, and still shown.
+        var trimmed = ["p": choices]
+        Choices.trim(&trimmed)
+        XCTAssertEqual(trimmed["p"], choices)
+        XCTAssertFalse(choices.pins.isEmpty)
+    }
+
+    /// A menu is for the category it opened on.
+    func testAMenuIsForTheCategoryItOpenedOn() async throws {
+        let store = makeStore(), id = try await add(store), model = LiveSidebarModel(store: store), sport = LiveSection.group(playlistID: id, groupID: "2")
+        let title = model.title(of: sport)
+        XCTAssertFalse(title.isEmpty)
+        XCTAssertTrue(model.isStill(sport, title))
+        XCTAssertFalse(model.isStill(sport, "Something Else"))
+        XCTAssertTrue(model.isStill(.playlist(id: id), "Renamed"), "A playlist is itself, whatever it's called")
     }
 
     // MARK: Pinned

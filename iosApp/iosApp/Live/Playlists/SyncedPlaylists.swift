@@ -385,13 +385,16 @@ extension SyncedPlaylists: Codable {
 struct SyncedSidebars: Equatable, Sendable {
     /// By the playlist's shared ID.
     var playlists: [String: LiveSidebarChoices] = [:]
+    /// Which account each was chosen on. Vivid 1.50 and earlier can sign a
+    /// playlist in to another and leave these as they were.
+    var accounts: [String: UInt32] = [:]
     var order: SyncedPlaylists.Dated<[String]>?
 }
 
 extension SyncedSidebars: Codable {
     private static let format = 2, kind = "sidebar"
 
-    private enum CodingKeys: String, CodingKey { case format = "v", kind = "k", playlists = "p", order = "o" }
+    private enum CodingKeys: String, CodingKey { case format = "v", kind = "k", playlists = "p", accounts = "a", order = "o" }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -399,6 +402,7 @@ extension SyncedSidebars: Codable {
             throw DecodingError.dataCorruptedError(forKey: .format, in: values, debugDescription: "Another version's sidebar")
         }
         playlists = try values.decodeIfPresent([String: LiveSidebarChoices].self, forKey: .playlists) ?? [:]
+        accounts = try values.decodeIfPresent([String: UInt32].self, forKey: .accounts) ?? [:]
         order = try values.decodeIfPresent(SyncedPlaylists.Dated<[String]>.self, forKey: .order)
     }
 
@@ -407,6 +411,7 @@ extension SyncedSidebars: Codable {
         try values.encode(Self.format, forKey: .format)
         try values.encode(Self.kind, forKey: .kind)
         if !playlists.isEmpty { try values.encode(playlists, forKey: .playlists) }
+        if !accounts.isEmpty { try values.encode(accounts, forKey: .accounts) }
         try values.encodeIfPresent(order, forKey: .order)
     }
 }
@@ -415,9 +420,15 @@ extension SyncedPlaylists {
     /// Puts the sidebar's choices with their playlists, so they're merged,
     /// joined and removed with them. A playlist that isn't here has none.
     mutating func join(_ sidebars: SyncedSidebars) {
-        for (id, choices) in sidebars.playlists where playlists[home(of: id)] != nil { playlists[id, default: Playlist()].sidebar = choices }
+        for (id, choices) in sidebars.playlists where playlists[home(of: id)] != nil {
+            // Chosen on another account, whose numbers mean other things.
+            if let chosenOn = sidebars.accounts[id], let account = account(of: id) ?? account(of: home(of: id)), account != chosenOn { continue }
+            playlists[id, default: Playlist()].sidebar = choices
+        }
         playlistOrder = sidebars.order
     }
+
+    private func account(of id: String) -> UInt32? { playlists[id]?.login?.value.map { LiveSidebarChoices.hash(of: $0.account) } }
 
     /// Takes them out again, to be written apart. Nil when there are none.
     mutating func splitSidebars() -> SyncedSidebars? {
@@ -425,7 +436,10 @@ extension SyncedPlaylists {
         playlistOrder = nil
         for (id, playlist) in playlists {
             guard let choices = playlist.sidebar else { continue }
-            if !choices.isEmpty { sidebars.playlists[id] = choices }
+            if !choices.isEmpty {
+                sidebars.playlists[id] = choices
+                sidebars.accounts[id] = account(of: id)
+            }
             var playlist = playlist
             playlist.sidebar = nil
             playlists[id] = playlist == Playlist() ? nil : playlist
@@ -496,6 +510,7 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
             case nil: entries[name] = nil
             case .playlists(let playlists)?:
                 sidebars.playlists = sidebars.playlists.filter { playlists.playlists[playlists.home(of: $0.key)]?.isHere == true }
+                sidebars.accounts = sidebars.accounts.filter { sidebars.playlists[$0.key] != nil }
                 if !playlists.playlists.values.contains(where: \.isHere) { sidebars.order = nil }
                 entries[name] = sidebars == SyncedSidebars() ? nil : .sidebars(sidebars)
             case .sidebars?, .unknown?: break

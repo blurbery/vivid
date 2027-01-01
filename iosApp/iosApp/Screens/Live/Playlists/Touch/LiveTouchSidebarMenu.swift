@@ -61,8 +61,10 @@ enum LiveTouchSidebarMenu: Hashable {
 
     /// `y` is how far down the list the row is, for Edit Sidebar to open with
     /// it there.
-    static func perform(_ action: LiveTouchSidebarMenu, on section: LiveSection, stage: LiveTouchSidebarStage, y: CGFloat?) {
+    /// `title` is the row's as the menu opened.
+    static func perform(_ action: LiveTouchSidebarMenu, on section: LiveSection, titled title: String, stage: LiveTouchSidebarStage, y: CGFloat?) {
         let model = stage.model
+        guard model.isStill(section, title) else { return }
         switch action {
         case .pin: stage.glide { model.pin(section) }
         case .unpin: stage.glide { model.unpin(section) }

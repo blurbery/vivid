@@ -342,7 +342,7 @@ final class TVLiveSidebarEditing {
     func toggle(_ row: Row) {
         switch row.id {
         case .note: return
-        case .playlist(let id): sidebar.toggleAll(in: id)
+        case .playlist(let id): sidebar.toggleAll(in: id, showsAll: row.showsAll)
         case .category(let playlistID, let id):
             // One that has gone from the playlist isn't for want of room.
             if !sidebar.setHidden(!row.isHidden, id, in: playlistID),

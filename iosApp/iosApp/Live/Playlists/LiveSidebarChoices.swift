@@ -294,8 +294,9 @@ struct LiveSidebarChoices: Equatable, Sendable {
         trim(&playlists, \.categories, to: categoryLimit, bytes: categoryBytes, size: { size(of: $0) + 40 }) { $2.value != nil }
         trim(&playlists, \.pins, to: pinLimit, bytes: pinBytes, size: { size(of: $0) + 40 }) { $2.value != nil }
         // The ones taken out are remembered for far longer, or a copy that
-        // hasn't heard would put them back. One that's all that shows its
-        // category stays, and there are never more of those than were hidden.
+        // hasn't heard would put them back. Those that are all that shows a
+        // category have room of their own, and `isTooMuch` refuses one more.
+        trim(&playlists, \.pins, to: categoryLimit, bytes: categoryBytes, size: { size(of: $0) + 40 }) { $2.value == nil && $0.isShownByItsPin($1) }
         trim(&playlists, \.pins, to: categoryLimit, bytes: categoryBytes, size: { size(of: $0) + 40 }) { $2.value == nil && !$0.isShownByItsPin($1) }
         trim(&playlists, \.categories, to: categoryLimit, bytes: categoryBytes, size: { size(of: $0) + 40 }) { $2.value == nil }
         for (id, choices) in playlists where !choices.pinPlaces.isEmpty { playlists[id]?.pinPlaces = choices.pinPlaces.filter { choices.isPinned($0.key) } }
@@ -348,6 +349,7 @@ struct LiveSidebarChoices: Equatable, Sendable {
             return kept.order != choices.order || kept.pins.values.count { $0.value != nil } != choices.pins.values.count { $0.value != nil }
                 || kept.hiddenChannels.count != choices.hiddenChannels.count
                 || kept.categories.values.count { $0.value != nil } != choices.categories.values.count { $0.value != nil }
+                || kept.pins.keys.count(where: kept.isShownByItsPin) != choices.pins.keys.count(where: choices.isShownByItsPin)
         }
     }
 }
