@@ -106,7 +106,7 @@ Where a service gives no number there's nothing to keep to, and the device's lim
 
 - **Replacing one.** A removed channel's place is free at once.
   The next one on that account is asked for only once the old stream has closed.
-- **HLS** is used only with two streams to spare, as a service goes on counting an HLS viewer for about ten seconds after they've gone.
+- **HLS** is used only where the endless stream kept running dry, as on any channel, and a service goes on counting an HLS viewer for about ten seconds after they've gone.
   Where that would put an account over, the next channel waits it out.
 - **A refusal** is the new picture's alone.
   It asks twice more, then says so in its place.
@@ -136,15 +136,14 @@ Until a channel has opened, Vivid goes by 4K or UHD in its name.
 What it closes is always the small one added last, and never the large one.
 Its place stays and says why.
 
-- **Decoded in software** in its first ten seconds, at 720 lines or more: the new one goes.
-- **Dropping more than 2% of its pictures**, any of them: the new one goes if it has only just opened.
-  Later, it takes two looks in a row.
+- **Dropping more than 15% of its pictures**, any of them, for three looks in a row: the newest goes.
+  A channel drops some as it opens, as the sound moves to another and when its service stutters, so less than that closes nothing.
 - **Seriously hot**: nothing can be added, and after 30 seconds one goes, then another every 30.
   At critical heat every small one goes at once.
-- **A memory warning**: one goes at each, and the other small ones hold 16 MiB.
+- **A memory warning**: the small ones hold 16 MiB, and one goes at another warning within 30 seconds.
 
-How many a device managed, by all but heat, is the most it's offered again until Vivid closes.
-Simulators decode everything in software, so the first two don't run there.
+Nothing of this is remembered: one that was closed can be tried again, and as many can be added as the table says.
+Drops aren't counted on a simulator, which decodes everything in software.
 
 ## Always at live
 

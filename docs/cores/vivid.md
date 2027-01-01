@@ -91,8 +91,9 @@ Why a channel failed goes from the preview when another plays there or the page 
   Where it allows more there's no wait.
   Of several quick presses only the last opens anything.
 - **Two kinds of address.** A service offers a channel as one endless stream (`.ts`), as HLS (`.m3u8`), or both, and Lucid plays both itself.
-  HLS goes first where the account allows three streams or more, because it holds far more in hand.
-  Where it allows fewer, or doesn't say, the endless stream goes first: a service goes on counting an HLS viewer for about ten seconds, so every change of channel would wait for the one before.
+  The endless stream goes first, because it opens sooner and the service stops counting it as it closes, where it goes on counting an HLS viewer for about ten seconds.
+  On a real service on 1 January 2027, channels opened in about 7 seconds as HLS and 3 as one stream.
+  HLS holds far more in hand, so a channel that keeps running dry moves to it.
   When a service turns away an HLS channel that's opening because the account is busy, the playlist's next channels start as endless streams, until the other kind proves better or Vivid closes.
   A channel that's missing or a fault on the server doesn't count.
 - **HLS.** Lucid reads a playlist's address twice, which a strict service counts as two streams, so `LiveBroadcastAddress` follows the service's redirect first and hands Lucid the address it leads to.

@@ -7,10 +7,13 @@ import UIKit
 extension LiveMultiview {
     struct Care {
         var guarding = LiveMultiviewGuard()
-        /// Simulators decode everything on the processor, which says nothing.
+        /// Simulators decode everything on the processor, and their drops say
+        /// nothing.
         var readsDecoders = !AppleDecodeCapabilities.isSimulator
         var heat: @MainActor () -> ProcessInfo.ThermalState = { ProcessInfo.processInfo.thermalState }
         var looking: Task<Void, Never>?
+        /// The last memory warning.
+        var warnedAt: TimeInterval?
         /// Opens the small ones again, one after another.
         var opening: Task<Void, Never>?
         var observers: [NSObjectProtocol] = []
@@ -125,11 +128,16 @@ extension LiveMultiview {
     private func lookAfter(_ player: LiveBroadcastPlayer, in tile: LiveMultiviewTile) {
         let id = tile.id, account = tile.account
         player.waitsForRoom = { [weak self, weak player] channel in
-            guard let self, let player else { return }
-            // Full screen's own Retry comes only here, and has a stream again.
-            if !memory.ledger.isOpen(id), self.tile(id)?.player === player { memory.ledger.opens(id, on: account, isNew: true, at: now) }
+            guard let self, let player else { return false }
+            // Full screen's own Retry comes only here, and has a stream again,
+            // unless another channel has taken its place on the account.
+            if !memory.ledger.isOpen(id), self.tile(id)?.player === player {
+                guard memory.ledger.hasRoom(for: id, on: account, saying: playback?.feed.allowance(channel)) else { return false }
+                memory.ledger.opens(id, on: account, isNew: true, at: now)
+            }
             await waitForRoom(for: id, on: account, channel, player)
             memory.ledger.asks(id, at: now)
+            return true
         }
         player.controller.engine.audioOutputOpened = { [weak self] in
             guard let self, let heardID else { return }
@@ -313,8 +321,7 @@ extension LiveMultiview {
         let pictures = open.map { tile in
             let engine = tile.player?.controller.engine, reading = tile.player?.reading
             return LiveMultiviewGuard.Picture(
-                id: tile.id, height: reading?.height ?? 0, rate: reading.flatMap { $0.rate ?? $0.measuredRate },
-                isDecodedInSoftware: care.readsDecoders ? PlaybackHeatPolicy.decodesInSoftware(videoDecoder: engine?.activeVideoDecoder) : nil,
+                id: tile.id, rate: reading.flatMap { $0.rate ?? $0.measuredRate },
                 dropped: care.readsDecoders ? engine?.liveTelemetry?.droppedFrameCount : nil,
                 isPlaying: tile.state == .playing && tile.player?.isWaiting == false)
         }
@@ -323,16 +330,18 @@ extension LiveMultiview {
         if care.heat() == .critical { newest.compactMap(tile).forEach { close($0, because: .eased) } }
     }
 
-    /// One goes at each warning. What the others hold is cut by their players.
+    /// The first is answered by the players, which cut what they hold. One goes
+    /// at another soon after.
     func memoryIsShort() {
-        guard let last = newest.first else { return }
+        let isAnother = care.warnedAt.map { now - $0 < 30 } ?? false
+        care.warnedAt = now
+        guard isAnother, let last = newest.first else { return }
         follow(.init(close: last, why: .memory))
     }
 
     private func follow(_ order: LiveMultiviewGuard.Order) {
         guard let tile = tile(order.close), tile !== large else { return }
         LiveBroadcastPlayer.logger.warning("Multiview: closed one of \(self.open.count, privacy: .public) why=\(String(describing: order.why), privacy: .public)")
-        if order.isLasting { memory.managed = max(1, open.count - 1) }
         close(tile, because: .eased)
     }
 

@@ -146,7 +146,10 @@ final class LiveMultiviewTile: Identifiable {
 
     var isClosed: Bool { if case .closed = state { true } else { false } }
     var is4K: Bool {
-        guard let reading = player?.reading else { return false }
+        guard let player else { return false }
+        // Until it has opened there's only its name to go by.
+        let reading = player.reading
+        guard reading.width > 0 else { return LiveMultiviewGuard.saysFourK(channel.name) }
         return LiveMultiviewGuard.isFourK(width: reading.width, height: reading.height)
     }
 }

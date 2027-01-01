@@ -127,6 +127,8 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var hasNoOutput = false
     /// Whether interlaced pictures are deinterlaced (`setDeinterlacing(_:)`).
     var deinterlaces = true
+    /// Turned on before the file's tracks were known, which decide how.
+    var deinterlacesOnceKnown = false
     /// An audio output has opened, or changed what it plays.
     var audioOutputOpened: (() -> Void)?
 

@@ -163,6 +163,7 @@ final class TVLiveMultiviewModel {
             // Down before the cards had followed: they do now, and the remote
             // is on the first of them.
             show(kind)
+            isWaitingForCards = channels.cards.isEmpty
             if let first = channels.cards.first { claim(.card(first.id)) } else { claim(.category(kind)) }
         case (_, .category(let kind)) where kind != channels.chosen:
             browsing = Task { [weak self] in

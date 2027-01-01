@@ -250,8 +250,9 @@ final class LiveBroadcastPlayer {
     @ObservationIgnored let now: @MainActor () -> TimeInterval
     @ObservationIgnored let nowPlaying = LiveBroadcastNowPlaying()
     /// Waits until the channel's account has room for another stream, where
-    /// several are open. Nil waits for every stream that's closing.
-    @ObservationIgnored var waitsForRoom: (@MainActor (LiveBroadcast) async -> Void)?
+    /// several are open. False when they have taken it all, which counts as
+    /// the service being busy. Nil waits for every stream that's closing.
+    @ObservationIgnored var waitsForRoom: (@MainActor (LiveBroadcast) async -> Bool)?
     /// Why it gave up.
     private(set) var lastLoss: Loss?
     /// How many are open, which the health record counts as one.
@@ -545,7 +546,10 @@ final class LiveBroadcastPlayer {
         let isAlone = (allowance(channel) ?? 1) < 2
         run = Task { [weak self, patience, waitsForRoom] in
             if let waitsForRoom {
-                await waitsForRoom(channel)
+                guard await waitsForRoom(channel) else {
+                    guard let self, self.isCurrent(number) else { return }
+                    return self.lost(.refused(458))
+                }
             } else if isAlone {
                 await VividMPVPlayer.retiredStreamsClosed(within: patience.closing)
             }
@@ -583,7 +587,7 @@ final class LiveBroadcastPlayer {
         }
         place = 0
         refusedForGood = []
-        let first = movedTo ?? better.kind(in: channel.playlistID, allowance: allowance(channel))
+        let first = movedTo ?? better.kind(in: channel.playlistID)
         addresses = new.filter { kind($0) == first } + new.filter { kind($0) != first }
     }
 
@@ -1336,26 +1340,22 @@ final class LiveBroadcastPlayer {
 /// Which of a playlist's two kinds of address its channels start with, `.ts`
 /// or `.m3u8`.
 ///
-/// HLS holds a quarter of a minute in hand from the start, where an endless
-/// stream has only what the server sends at once. But a service counts an HLS
-/// viewer for about ten seconds after they've gone. So HLS goes first where
-/// the account has streams to spare, and not where every change of channel
-/// would wait for the one before.
+/// The endless stream goes first, as the playlist's own order has it. It opens
+/// in less than half the time HLS takes, which has a playlist and whole pieces
+/// to fetch first, and the service stops counting it as it closes, where an HLS
+/// viewer is counted for ten seconds more. HLS holds more in hand, so it's
+/// where a channel goes that keeps running dry.
 ///
-/// What has played better, or been turned away, comes before that rule, until
-/// Vivid closes. It was the line's trouble, and tomorrow's is another.
+/// What has played better, or been turned away, is remembered until Vivid
+/// closes. It was the line's trouble, and tomorrow's is another.
 @MainActor
 final class LiveBroadcastBetter {
-    /// Enough to look at two channels in ten seconds and still open a third.
-    private static let toSpare = 3
     private var kinds: [String: String] = [:]
 
     func remember(_ address: URL, in playlistID: String) { kinds[playlistID] = address.pathExtension.lowercased() }
 
     /// Nil leaves the playlist's own order.
-    func kind(in playlistID: String, allowance: Int?) -> String? {
-        kinds[playlistID] ?? ((allowance ?? 1) >= Self.toSpare ? "m3u8" : nil)
-    }
+    func kind(in playlistID: String) -> String? { kinds[playlistID] }
 }
 
 /// Settings > Subtitles, or the device's caption settings when Vivid follows

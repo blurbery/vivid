@@ -138,9 +138,11 @@ final class LiveBroadcastRefusals {
 
     /// The first since a load began that no other has taken. One from a while
     /// ago was for a piece of a channel that has played on.
+    /// Nor one that says an address is wrong for good: it may have been
+    /// another channel's, and this one is asked for again.
     func take(after number: Int) -> Int? {
         let recent = ProcessInfo.processInfo.systemUptime - 3
-        guard let place = noted.firstIndex(where: { $0.number > number && $0.at > recent }) else { return nil }
+        guard let place = noted.firstIndex(where: { $0.number > number && $0.at > recent && ![400, 404, 410].contains($0.status) }) else { return nil }
         return noted.remove(at: place).status
     }
 

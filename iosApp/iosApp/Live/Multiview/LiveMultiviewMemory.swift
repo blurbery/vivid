@@ -18,9 +18,6 @@ final class LiveMultiviewMemory {
     }
 
     var ledger = LiveStreamLedger()
-    /// How many pictures the device turned out to manage, where that's fewer
-    /// than it was thought to.
-    var managed: Int?
     private var last: LastSet?
     private var leavers: [Leaver] = []
 
