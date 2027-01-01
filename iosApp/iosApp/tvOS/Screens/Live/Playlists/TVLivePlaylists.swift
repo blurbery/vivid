@@ -246,6 +246,8 @@ final class TVLivePlaylists {
     /// category has gone from it.
     func sectionChanged() {
         guard zone != .own, zone != .sidebar else { return }
+        // A first press of Back was for the guide that was here.
+        page.dropFirstBack()
         menu = nil
         if isEditingOrder { leaveEditOrder(animated: false) }
         if section == .library {
@@ -281,7 +283,7 @@ final class TVLivePlaylists {
         case .guide:
             guard voiceOver else { return .guide }
             if let focus { return .list(focus.channelID) }
-            if hasLeftForTopBar, let leftChannel, list.index(of: leftChannel, near: nil) != nil { return .list(leftChannel) }
+            if hasLeftForTopBar, let leftChannel, let row = list.index(of: leftChannel, near: nil), !list.isHeading(row) { return .list(leftChannel) }
             return list.playable(from: 0).map { .list(list[$0].id) } ?? (canRetry ? .list(Self.retryRow) : .sidebarButton)
         }
     }

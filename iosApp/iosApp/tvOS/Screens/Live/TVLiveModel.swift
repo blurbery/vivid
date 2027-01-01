@@ -511,7 +511,7 @@ final class TVLiveModel {
         }
     }
 
-    private func dropFirstBack() {
+    func dropFirstBack() {
         firstBack?.cancel()
         firstBack = nil
     }
