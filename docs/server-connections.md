@@ -1314,12 +1314,13 @@ Syncing between two real devices hasn't been tested.
 [Live TV playlists](#live-tv-playlists) and Live's favourites follow a server and profile to the viewer's other devices through private iCloud.
 They're in an encrypted record of their own, `live-playlists-v1`, with the record type the saved accounts use.
 [LivePlaylistCloudSync](../iosApp/iosApp/Live/Playlists/LivePlaylistCloudSync.swift) never reads or writes the saved accounts' records, the playback choices' or Live's own channels, and none of them wait for it or fail with it.
-Earlier Vivid versions don't read the record.
+Vivid before 1.50 doesn't read the record, and 1.50 reads everything in it but what's hidden, pinned or moved (see Earlier versions below).
 
 | Syncs | Stays on each device |
 |---|---|
 | Each playlist's name, address, username and password | Channel lists |
 | Its category sort, Auto Refresh and External EPG address | The EPG and any External EPG |
+| Its hidden and pinned categories, its hidden channels, the viewer's own category order, and the order of the playlists | Which category is open |
 | Favourites of both kinds, with their order, chosen sort, when each was added, and the names of a playlist's channels | Logos, and when each playlist was refreshed |
 
 - **When.** After each sync of the saved accounts, unless it has read the record within 15 seconds and there's nothing new, two seconds after a change, and when Live is turned on.
@@ -1329,6 +1330,17 @@ Earlier Vivid versions don't read the record.
 - **Merging.** Each part of a playlist and each favourite carries the time it was changed, and the later change wins.
   Playlists added on two devices are both kept.
   Two with the same address and username become one, with both sets of favourites.
+- **Hidden categories and channels.** Hiding or showing every category is one choice, and each category or channel changed by itself has its own.
+  After every category is hidden at once, ones the service adds later stay hidden too.
+  The later choice wins, so what two devices hide apart is all kept, up to the limits below, and the later category order wins whole.
+  A category hidden on another device while it's open here stays until the viewer leaves it.
+  Each pinned category carries its place among them all, so what two devices pin apart is kept in the same way, and a pinned category is never hidden.
+  Hidden channels stay in Favourites, and hiding goes by the service's IDs, so a channel that's renamed stays hidden.
+  When a playlist is signed in to another account, only choices whose ID still has the same name are kept.
+  Hide All is kept too, unless every category that had been shown or pinned is gone.
+  What another device hides or pins on the old account before it hears of the new one isn't taken.
+- **Earlier versions.** Vivid 1.50 and earlier would drop these choices from a playlist as they save it, so they're in an entry of their own in the same record, which those versions keep as it came.
+  Those versions show every category and channel, and Playlist Order in place of the viewer's own order.
 - **Passwords.** One that arrives goes into the device's own Keychain.
   If the Keychain refuses it, it's tried again, and a password that can't be read just now is never taken for a removal.
 - **Removals.** A removal wins over anything older and is remembered for a year, with nothing left but its ID and when it went.
@@ -1340,10 +1352,19 @@ Earlier Vivid versions don't read the record.
 - **iCloud accounts.** Signing out of iCloud or switching to another account never takes a playlist off the device.
   Another account gets what this device has, logins included, and gives it that account's playlists.
 - **Limits.** A record over 700 KB isn't sent, so changes stay on the device that made them.
+  Hidden and pinned categories, hidden channels and orders are left out first, so they never hold up a login or a favourite.
+  Up to 1,000 channels can be hidden one by one for each server and profile, over all its playlists.
+  The same goes for 1,000 categories chosen one by one, and for how much room their IDs and order take up; Hide All takes none.
+  Up to 100 categories can be pinned, over all its playlists, and then Pin Category isn't offered.
+  One more than there's room for isn't hidden, rather than showing something hidden before, and Vivid says there's no room.
+  A playlist's own order holds up to 2,000 categories, and all the orders together 96 KB; any past that follow in the playlist's order, and a move that can't be kept isn't made.
+  When two devices' choices come to more than a limit together, the latest ones stay.
+  What's hidden is only sent while the record has 200 KB to spare, because Vivid 1.50 and earlier can't leave it out to make room for a favourite or a login.
   A record this version can't read is never written over, and an entry a later version wrote is kept as it came.
 
 A simulator never uses iCloud for this.
 `LivePlaylistCloudSyncTests` cover two devices syncing through one record kept in memory, the merging in both orders, removals, a refusing Keychain, another iCloud account, a damaged record and a deleted profile.
+`LiveSidebarChoicesTests` cover what's hidden and its order: how earlier versions keep it, merging, the limits, another account, and that each list and its row lookup agree.
 blurbery has used it between an iPhone Duo and an Apple TV, where it works.
 
 ### Choose for me
@@ -1578,6 +1599,8 @@ The page is described in [Apple TV Browsing](apple-tv-browsing.md#playlists-on-l
 
 Films and series are never asked for, and neither is `get.php`, whose list holds them too.
 A pasted `get.php` link is only read for its address, username and password, and is never opened.
+That's how the M3U link a service gives out works on Add Playlist: Vivid fills in the three boxes from it and signs in to Xtream.
+Plain M3U lists, with no username and password in the link, aren't supported, and the page says so when one is pasted.
 A redirect is followed only to the same request, and never from https to http.
 Playing a channel is the exception: the player goes where the service sends it.
 These requests keep no cookies and use none of the media server's sign-in.
@@ -1586,24 +1609,23 @@ These requests keep no cookies and use none of the media server's sign-in.
   Plain http isn't tried once https has taken the login, or when its certificate isn't trusted.
   An External EPG address typed without either works the same way, and isn't sent on over http after an untrusted certificate.
   Xtream puts the username and password in every address, so over http they aren't encrypted.
+- **When the account ends.** Settings > Live shows the date the service gives, or Never when it says there's no end.
+  With no date, or one that can't be read, there's no row for it until the service says the account is over, which shows Expired.
+  A playlist saved before this was kept says Never until it's refreshed.
 - **Streams.** The account says how many streams it allows at once, which Settings > Live shows, and the player keeps to it (see [Vivid core](cores/vivid.md#live-tvs-own-player)).
 - **Busy services.** The categories and channels are asked for together.
   A service that turns the second request away gets one at a time.
 
 #### Channels and events
 
-Categories and channels keep the playlist's own names and order.
-Sort shows the categories A to Z instead, for each playlist, without changing its order.
+Categories and channels keep the playlist's own names, and its order while Sort is Playlist Order.
+Sort also has A to Z and, once there is one, the viewer's Custom Order, and neither changes what the service sent.
+Hidden categories and channels are left out, and pinned categories are listed apart.
 An empty list from a service that had channels before counts as a failed refresh, and the channels from before stay.
 
 Some playlists keep channels for single events and put the event in the channel's name.
-[LiveChannelEvent](../iosApp/iosApp/Live/Playlists/LiveChannelEvent.swift) reads a name only when it's plainly written that way: a channel with its number, a colon or a bar, then the event, with or without a time.
-A dash counts too after a channel named for events, games, matches or pay-per-view, because radio stations are written with a dash as well.
-The time is shown as the playlist wrote it, because its time zone can't always be known.
-It's shown for a channel with nothing in its guide for the next 24 hours.
-An event with a time also takes the place of a guide that only says nothing is on, or that gives three or more programmes the same title; a guide with different programmes always wins.
-An event counts as over four hours after its start, or later when its time zone isn't clear.
-A name that says "No Event" shows No Event, and any other name is left alone.
+Vivid reads the event and its time from the name and puts it in the guide, as [Live Events](live-events.md) describes.
+Nothing is looked up online for it.
 
 #### The EPG
 
@@ -1617,6 +1639,11 @@ A name that says "No Event" shows No Event, and any other name is left alone.
   Failed channels are tried again after 10 minutes and a failed EPG after an hour.
 - **Low Data Mode.** Vivid doesn't fetch a whole EPG or an External EPG by itself there, and Refresh EPG still does.
 - **Refreshing by hand.** Refresh Playlist and Refresh EPG are in the playlist's settings, and the round button in Live's sidebar refreshes every playlist.
+- **Hiding and ordering.** The viewer can leave categories and channels out of the sidebar and the guide, pin categories under Favourites, and put the rest in their own order.
+  Vivid still reads the whole playlist, and nothing about it is sent to the service.
+  Categories come back in Edit Sidebar in Live, channels in Hidden Channels in the playlist's settings, and Reset Sidebar there undoes all of it for that playlist.
+  It tidies the lists and isn't a restriction: anyone using the profile can show everything again.
+  [Playlists that sync](#playlists-that-sync) says how the choices are kept, and [the app design guide](app-design.md#playlists-on-iphone-ipad-and-iphone-duo) what's on screen on iPhone, iPad and iPhone Duo.
 - **External EPG** is an XMLTV address the viewer adds to one playlist, plain, `.gz` or `.xz`.
   It fills in channels and times the playlist's own EPG leaves out, matched by the channel's guide ID and then its name.
   An address for a playlist rather than a guide is refused, Vivid never adds one by itself, and the one from before is kept when a refresh fails.

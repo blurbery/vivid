@@ -135,6 +135,34 @@ final class LiveRefreshTests: XCTestCase {
         store.pageDisappeared()
     }
 
+    /// Yesterday's event that's still in the list isn't today's, even when the
+    /// list is read again before anyone has opened it, or signed in to again.
+    func testYesterdaysEventIsntTodaysAfterARefresh() async throws {
+        service.channels.append(["stream_id": 80, "name": "LIVE EVENT 02 - 8pm Harbour Slam", "category_id": "1", "epg_channel_id": ""])
+        let first = makeStore(), id = try await add(first), event = "broadcast.\(id).80"
+        XCTAssertNotNil(first.guide.event(event)?.start, "Its day is the one it's first read on")
+        now += 25 * 3600
+        let store = makeStore()
+        store.pageAppeared()
+        try await wait("the list") { store.refreshState(of: id)?.channelsReadAt == self.now && store.broadcast(event) != nil }
+        func shown() throws -> [String?] {
+            let shown = try XCTUnwrap(store.guide.event(event))
+            XCTAssertEqual(shown.stage(at: now), .unplaced)
+            return [shown.title, shown.when]
+        }
+        XCTAssertEqual(try shown(), ["Harbour Slam", "8pm"])
+        try await store.signIn(id, LivePlaylistForm(address: "http://tv.example", username: "harbour", password: "tide-4417"))
+        XCTAssertEqual(try shown(), ["Harbour Slam", "8pm"])
+        // Nor is it once it has gone from the list and is still a favourite.
+        store.setFavourite(event, true)
+        service.channels.removeAll { $0["stream_id"] as? Int == 80 }
+        await store.refresh(id)
+        XCTAssertNotNil(store.broadcast(event))
+        XCTAssertNil(store.guide.event(event)?.start)
+        XCTAssertTrue(store.guide.programmes(event, from: now - 86_400, to: now + 86_400).allSatisfy { $0.eventChannel == nil })
+        store.pageDisappeared()
+    }
+
     func testAFailedRefreshWaitsBeforeAnother() async throws {
         let store = makeStore(), id = try await add(store), readAt = now
         now += 25 * 3600
@@ -148,6 +176,8 @@ final class LiveRefreshTests: XCTestCase {
         service.clear()
         now += 9 * 60
         store.open(id)
+        // One begun too early has had its chance to ask.
+        try await Task.sleep(for: .milliseconds(80))
         XCTAssertTrue(service.requests.isEmpty)
         now += 60
         service.isDown = false
@@ -558,14 +588,20 @@ final class LiveRefreshTests: XCTestCase {
         let store = makeStore(), id = try await add(store)
         service.clear()
         service.takesOne = true
-        service.beforeAnswer = { Thread.sleep(forTimeInterval: 0.03) }
+        // The first is still being answered when the second comes.
+        service.beforeAnswer = { [service] in
+            for _ in 0..<200 where service.turnedAway == 0 && !service.isCrowded { Thread.sleep(forTimeInterval: 0.002) }
+        }
         service.channels.append(["stream_id": 70, "name": "New"])
         await store.refresh(id)
+        XCTAssertGreaterThan(service.turnedAway, 0)
         XCTAssertNil(store.problem(with: id))
         XCTAssertEqual(store.broadcasts(in: .playlist(id: id)).last?.name, "New")
         // It isn't asked for two at once again.
         service.clear()
+        let turnedAway = service.turnedAway
         await store.refresh(id)
+        XCTAssertEqual(service.turnedAway, turnedAway)
         XCTAssertEqual(actions(service).prefix(2), ["get_live_categories", "get_live_streams"])
         XCTAssertNil(store.problem(with: id))
     }

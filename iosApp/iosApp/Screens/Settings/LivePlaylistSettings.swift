@@ -47,6 +47,35 @@ enum LiveSettingsCopy {
                comment: "Settings > Live: asked before a playlist is removed. The playlist's name comes first")
     }
 
+    /// Under Reset Sidebar, which is about this one playlist.
+    static func reset(of name: String) -> String {
+        String(localized: "Reset Sidebar shows every category and channel in \(name) again and goes back to Playlist Order.",
+               comment: "Settings > Live: what Reset Sidebar does. The placeholder is the playlist's name")
+    }
+
+    static func resetQuestion(of name: String) -> String {
+        String(localized: "Every hidden category and channel in \(name) shows again, its pins are removed and your own order is cleared. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own.",
+               comment: "Settings > Live: asked before Reset Sidebar. The placeholder is the playlist's name")
+    }
+
+    /// Under the hidden channels: where they've gone from, and where they
+    /// haven't.
+    static func hiddenChannels(of name: String) -> String {
+        String(localized: "Hidden channels stay out of \(name) and its categories. One in Favourites still shows there.",
+               comment: "Settings > Live: under the hidden channels. The placeholder is the playlist's name")
+    }
+
+    /// Why no hidden channel is listed, when there are some. Nil once the
+    /// playlist has been read.
+    @MainActor
+    static func hiddenWaits(_ status: LivePlaylistStore.Status) -> String? {
+        switch status {
+        case .ready: nil
+        case .loading: String(localized: "Loading…")
+        case .failed(let problem): refreshFailure(problem)
+        }
+    }
+
     static var refreshingNow: String { String(localized: "Refreshing…") }
 
     static func title(_ interval: LiveRefreshInterval) -> String {
@@ -147,6 +176,15 @@ enum LiveSettingsCopy {
         String(localized: "Still waiting for the playlist to answer. Go back to stop.")
     }
 
+    /// Under the boxes on Add Playlist and Sign In Again.
+    static var m3uLink: String {
+        String(localized: "Have an M3U link? Paste it into Server and Vivid will fill in your login. The link needs a username and password in it.")
+    }
+
+    static var listWithoutLogin: String {
+        String(localized: "This link doesn’t have a login in it. Vivid needs an Xtream username and password.")
+    }
+
     static var notALink: String {
         String(localized: "The clipboard doesn’t hold a playlist link.")
     }
@@ -238,22 +276,40 @@ enum LiveSettingsCopy {
     }
 }
 
+/// The channels Hidden Channels lists. One that's shown again stays, so a press
+/// by mistake is put right by another.
+enum LiveHiddenRows {
+    /// `listed` and whatever has been hidden since, as the playlist has them
+    /// now. One that isn't hidden goes once its number means another channel,
+    /// as it can when the playlist is signed in to another account.
+    static func current(_ listed: [LiveBroadcast], hidden: [LiveBroadcast], in channel: (String) -> LiveBroadcast?) -> [LiveBroadcast] {
+        let isHidden = Set(hidden.map(\.id)), known = Set(listed.map(\.id))
+        let kept = listed.compactMap { old in
+            channel(old.id).flatMap { isHidden.contains(old.id) || $0.name == old.name ? $0 : nil }
+        }
+        return kept + hidden.filter { !known.contains($0.id) }
+    }
+}
+
 /// When a playlist's account ends, as its own page shows it.
 enum LiveAccountEnd: Equatable {
-    /// The service gives no date, which is how it says there isn't one.
+    /// The service says there's no end.
     case never
     case on(Date)
     /// Ended, or turned off by its provider. The date is there once it has
     /// passed.
     case expired(Date?)
 
-    init(expires: Date?, problem: LivePlaylistError? = nil, now: Date = Date()) {
+    /// Nil when there's no telling, and then there's no row for it.
+    init?(expires: Date?, isUnknown: Bool = false, problem: LivePlaylistError? = nil, now: Date = Date()) {
         if let expires, expires <= now {
             self = .expired(expires)
         } else if problem == .expired {
             self = .expired(nil)
         } else if let expires {
             self = .on(expires)
+        } else if isUnknown {
+            return nil
         } else {
             self = .never
         }
@@ -312,6 +368,8 @@ final class LiveAddPlaylistModel {
     @ObservationIgnored private var slow: Task<Void, Never>?
     /// Moves on with every check, so one that was left can't report back.
     @ObservationIgnored private var run = 0
+    /// What Server says once a link's own login has been taken out of it.
+    @ObservationIgnored private var cleaned: String?
 
     init(purpose: Purpose = .add, store: LivePlaylistStore = .shared, scope: @escaping @MainActor () -> LiveScope? = { LiveScope.current },
          patience: Duration = LiveAddPlaylistModel.patience) {
@@ -365,13 +423,50 @@ final class LiveAddPlaylistModel {
     /// or the whole field at once from Apple TV's keyboard. A link typed a
     /// letter at a time is left alone until it's submitted.
     func addressChanged(from old: String, to new: String) {
-        if abs(new.count - old.count) > 1 { takeLink(new) }
+        // The address left by a link with part of a login, which has its say.
+        if new == cleaned { return }
+        cleaned = nil
+        if failure == LiveSettingsCopy.listWithoutLogin { failure = nil }
+        guard !Self.isOneLetter(from: old, to: new), !takeLink(new) else { return }
+        takePartOfALogin(new)
+        refuseListWithoutLogin(new)
     }
 
-    func addressSubmitted() { takeLink(form.address) }
+    func addressSubmitted() {
+        let address = form.address
+        guard !takeLink(address) else { return }
+        takePartOfALogin(address)
+        refuseListWithoutLogin(address)
+    }
+
+    /// A link that names a login and has only part of one says all there is:
+    /// what was typed before may be another service's, and never goes to this
+    /// one's server.
+    private func takePartOfALogin(_ text: String) {
+        guard let partial = XtreamLogin.partialFields(in: text) else { return }
+        cleaned = partial.address
+        form = partial
+    }
+
+    /// Whether a letter was typed or taken out, and nothing more.
+    private static func isOneLetter(from old: String, to new: String) -> Bool {
+        let short = old.count < new.count ? old : new, long = old.count < new.count ? new : old
+        guard long.count - short.count <= 1 else { return false }
+        let start = zip(short, long).prefix { $0 == $1 }.count, end = zip(short.reversed(), long.reversed()).prefix { $0 == $1 }.count
+        return start + end >= long.count - 1
+    }
+
+    /// Says why a list with no login in its link can't be added, unless the
+    /// login has been typed.
+    private func refuseListWithoutLogin(_ text: String) {
+        if !canSignIn, XtreamLogin.isListWithoutLogin(text) { failure = LiveSettingsCopy.listWithoutLogin }
+    }
 
     /// For Paste Link, which has nothing useful on the clipboard.
-    func refuseLink() { failure = LiveSettingsCopy.notALink }
+    func refuseLink(_ text: String) {
+        takePartOfALogin(text)
+        failure = XtreamLogin.isListWithoutLogin(text) ? LiveSettingsCopy.listWithoutLogin : LiveSettingsCopy.notALink
+    }
 
     // MARK: Signing in
 
@@ -379,7 +474,7 @@ final class LiveAddPlaylistModel {
     /// saves the new login as soon as it works.
     func signIn() {
         guard phase == .entering, !isOrphaned else { return }
-        takeLink(form.address)
+        if !takeLink(form.address) { takePartOfALogin(form.address) }
         let form = form
         guard (try? XtreamLogin.logins(from: form)) != nil else {
             failure = LiveSettingsCopy.failure(LivePlaylistError.notALogin)

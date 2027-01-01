@@ -87,6 +87,13 @@ struct LivePlaylistGuideList: Sendable {
         }
     }
 
+    /// Whether a playlist's is the very list that was here before, told by
+    /// where it's held and not by going through it.
+    func isSameReading(as other: Self) -> Bool {
+        guard case .broadcasts(let list, _) = storage, case .broadcasts(let old, _) = other.storage, list.count == old.count else { return false }
+        return list.withUnsafeBufferPointer { list in old.withUnsafeBufferPointer { list.baseAddress == $0.baseAddress } }
+    }
+
     /// Nil past either end.
     func item(at row: Int) -> LivePlaylistGuideItem? { indices.contains(row) ? self[row] : nil }
 
@@ -145,6 +152,16 @@ struct LivePlaylistGuideRow: Equatable, Sendable {
         case message(String)
     }
 
+    /// How bright what the row says is.
+    enum Tone: Sendable {
+        /// Something that's on.
+        case programme
+        /// Why there's no title, or how long until there is.
+        case words
+        /// An event that's over.
+        case over
+    }
+
     var state = State.reading
     /// Real programmes only, in order. The blocks a playlist's timetable
     /// fills its gaps with are left out, as the guide draws a gap as a line.
@@ -155,11 +172,11 @@ struct LivePlaylistGuideRow: Equatable, Sendable {
     /// Vivid's own channels have something on at every moment, and the next
     /// title can lead its row a few seconds early.
     var isContinuous = false
-    /// The event in the channel's name, for a channel with no guide to speak
-    /// of. `programmes` is empty then.
-    var event: LiveChannelEvent?
+    /// The event in the channel's name, for a channel that has one. Once it's
+    /// placed it's in `programmes` too, by itself.
+    var event: LiveEvent?
 
-    init(state: State = .reading, programmes: [LiveProgramme] = [], revision: Int = 0, isContinuous: Bool = false, event: LiveChannelEvent? = nil) {
+    init(state: State = .reading, programmes: [LiveProgramme] = [], revision: Int = 0, isContinuous: Bool = false, event: LiveEvent? = nil) {
         self.event = event
         self.state = state
         self.programmes = programmes.contains(where: \.isFiller) ? programmes.filter { !$0.isFiller } : programmes
@@ -185,9 +202,24 @@ struct LivePlaylistGuideRow: Equatable, Sendable {
     var words: String {
         switch state {
         case .reading: ""
-        case .listed where event != nil && event?.title == nil: LiveChannelEvent.none
         case .listed: String(localized: "No Guide", comment: "A live channel whose playlist doesn't say what's on")
         case .message(let words): words
+        }
+    }
+
+    /// The same at a moment, with the event in the channel's name: how long
+    /// until it starts, or its name.
+    func words(at now: Date) -> (text: String, tone: Tone) {
+        guard state == .listed, let event else { return (words, .words) }
+        switch event.stage(at: now) {
+        case .none: return (LiveEventText.none, .words)
+        // It could be on, as far as anyone can tell.
+        case .unplaced, .live: return (event.title ?? "", .programme)
+        case .over: return (event.title ?? "", .over)
+        case .upcoming:
+            // Further off than the guide goes, it's named here instead.
+            guard let start = event.start, programmes.contains(where: { $0.eventChannel != nil }) else { return (event.title ?? "", .words) }
+            return (LiveEventText.wait(until: start, at: now), .words)
         }
     }
 }

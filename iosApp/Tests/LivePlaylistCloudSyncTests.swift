@@ -65,6 +65,8 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         var scope: LiveScope?
         var accounts: [TVSavedAccount]
         var isBusy = false, isLiveOn = true
+        /// How long a change waits to be sent. Used from the next launch.
+        var settle = Duration.seconds(600)
         var playing: String?
         /// Runs as the store looks up whose playlists it has.
         var asked: (() -> Void)?
@@ -94,7 +96,7 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
                 cloud: cloud.cloud, defaults: defaults, store: { [weak self] in self!.store }, accounts: { [weak self] in self?.accounts ?? [] },
                 isBusy: { [weak self] in self?.isBusy ?? true }, isLiveOn: { [weak self] in self?.isLiveOn ?? false },
                 hasPlaylists: { [defaults] in defaults.object(forKey: LivePlaylistEnvironment.key($0)) != nil }, now: { [weak self] in self?.now ?? Date() },
-                settle: .seconds(600), spacing: .zero, idleSpacing: .zero, retry: 0.03, longestWait: 0.1
+                settle: settle, spacing: .zero, idleSpacing: .zero, retry: 0.03, longestWait: 0.1
             )
         }
 
@@ -755,11 +757,27 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         await inStep(phone, tv)
         XCTAssertEqual(tv.store.playlist(there)?.server.host(), "tv.example")
         XCTAssertEqual(tv.names, ["Moved"], "The rest doesn't wait")
+        // What's hidden on the new account isn't about this one's channels.
+        let channel = try XCTUnwrap(phone.store.broadcasts(in: .playlist(id: id)).first { !$0.isHeading })
+        phone.now += 60
+        XCTAssertNotNil(phone.store.hideChannel(channel.id))
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.store.hiddenChannelCount(in: there), 0)
         let scope = try XCTUnwrap(tv.scope), record = try cloud.record
         let synced = try XCTUnwrap(record.playlists(LivePlaylistsRecord.name(server: scope.server, profile: scope.profile)))
         XCTAssertEqual(synced.playlists.values.first?.login?.value?.server, "http://other.example", "And it isn't put back")
+        // Nor is what's hidden here about the new account's.
+        tv.store.open(there)
+        try await until { tv.store.status(of: there) == .ready }
+        let last = try XCTUnwrap(tv.store.broadcasts(in: .playlist(id: there)).last { !$0.isHeading && $0.streamID != channel.streamID })
+        tv.now = phone.now + 60
+        XCTAssertNotNil(tv.store.hideChannel(last.id))
+        await inStep(phone, tv)
+        XCTAssertTrue(tv.store.isHidden(last.id))
+        XCTAssertFalse(phone.store.isHidden("\(LiveBroadcast.prefix)\(id).\(last.streamID)"))
         tv.playing = nil
         try await until { tv.store.playlist(there)?.server.host() == "other.example" }
+        try await until { tv.store.isHidden("\(LiveBroadcast.prefix)\(there).\(channel.streamID)") }
     }
 
     /// A playlist that has moved to another account keeps its name between the
@@ -1001,6 +1019,136 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertEqual(tv.names, ["Mine"])
     }
 
+    // MARK: Hiding and order
+
+    /// The categories and the channels in the playlist's own list.
+    private func shown(_ device: Device, line: UInt = #line) async throws -> [String] {
+        let id = try XCTUnwrap(device.id(), line: line)
+        if device.store.status(of: id) != .ready { await device.store.refresh(id) }
+        return device.store.groups(in: id).map(\.id) + device.store.broadcasts(in: .playlist(id: id)).map(\.name)
+    }
+
+    func testWhatsHiddenAndItsOrderReachTheOtherDevice() async throws {
+        let (phone, tv, cloud) = try devices(), id = try await phone.add(), second = try await phone.add("other.example", name: "Other")
+        await inStep(phone, tv)
+        XCTAssertEqual(try cloud.record.entries.count, 1, "Nothing is hidden yet, so there's no entry for it")
+        _ = try await shown(tv)
+        phone.store.hideCategory("2", in: id)
+        phone.store.hideChannel("broadcast.\(id).5")
+        phone.store.moveCategoryToTop("4", in: id)
+        phone.store.movePlaylist(second, by: -1)
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id()), wanted = ["4", "1", "3", "Lantern", "Gull"]
+        for device in [phone, tv] {
+            let shown = try await shown(device)
+            XCTAssertEqual(shown, wanted, device.name)
+            XCTAssertEqual(device.names.first, "Other", device.name)
+            XCTAssertEqual(device.store.sort(of: try XCTUnwrap(device.id())), .custom, device.name)
+        }
+        XCTAssertEqual(try cloud.record.entries.count, 2)
+        let saves = cloud.saves
+        await inStep(phone, tv, times: 3)
+        XCTAssertEqual(cloud.saves, saves, "nothing changed, so nothing is sent")
+
+        // Both change something before they meet, and both are kept.
+        phone.store.hideCategory("3", in: id)
+        phone.store.showChannel("broadcast.\(id).5")
+        tv.now += 5
+        tv.store.hideChannel("broadcast.\(there).6")
+        tv.store.setCategory("2", in: there, isHidden: false)
+        await inStep(phone, tv)
+        for device in [phone, tv] {
+            let shown = try await shown(device)
+            XCTAssertEqual(shown, ["4", "1", "2", "Harbour One", "Harbour Two", "## X ##", "Tide"], device.name)
+        }
+        // Hide All on one, and then a reset on the other.
+        tv.store.setAllCategories(in: there, areHidden: true)
+        await inStep(tv, phone)
+        XCTAssertEqual(phone.store.groups(in: id), [])
+        XCTAssertTrue(phone.store.hidesNewCategories(in: id))
+        phone.store.resetSidebar(id)
+        await inStep(phone, tv)
+        for device in [phone, tv] {
+            let shown = try await shown(device)
+            XCTAssertEqual(shown.count, 10, device.name)
+            XCTAssertEqual(device.store.sort(of: try XCTUnwrap(device.id())), .playlist, device.name)
+        }
+        // It's all still here after a restart.
+        phone.store.hideCategory("3", in: id)
+        await inStep(phone, tv)
+        tv.relaunch()
+        let kept = try await shown(tv)
+        XCTAssertFalse(kept.contains("3"))
+    }
+
+    /// Nothing moves under someone who has the category open.
+    func testACategoryHiddenElsewhereStaysWhileItsOpen() async throws {
+        let (phone, tv, _) = try devices(), id = try await phone.add()
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id()), open = LiveSection.group(playlistID: there, groupID: "3")
+        _ = try await shown(tv)
+        tv.store.choose(open)
+        phone.store.setAllCategories(in: id, areHidden: true)
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.store.section, open)
+        XCTAssertEqual(tv.store.groups(in: there).map(\.id), ["3"])
+        XCTAssertEqual(tv.store.broadcasts(in: open).map(\.name), ["Lantern"])
+        XCTAssertEqual(tv.store.broadcasts(in: .playlist(id: there)), [])
+        await tv.store.refresh(there)
+        XCTAssertEqual(tv.store.section, open, "Nor when the list is read again")
+        tv.store.choose(.favourites)
+        XCTAssertEqual(tv.store.groups(in: there), [])
+    }
+
+    /// An earlier version puts back a playlist without its choices, and shows
+    /// the playlist's order for the viewer's own. Neither is a change.
+    func testAnEarlierVersionOnOneDeviceLosesNothing() async throws {
+        let (phone, tv, cloud) = try devices(), id = try await phone.add(), scope = try XCTUnwrap(tv.scope)
+        phone.store.moveCategoryToTop("4", in: id)
+        phone.store.hideCategory("2", in: id)
+        await inStep(phone, tv)
+        // What it saves on the device is without what it doesn't know.
+        let key = LivePlaylistEnvironment.key(scope)
+        var saved = try XCTUnwrap(try JSONSerialization.jsonObject(with: try XCTUnwrap(tv.defaults.data(forKey: key))) as? [String: Any])
+        saved["entries"] = try XCTUnwrap(saved["entries"] as? [[String: Any]]).map { $0.filter { !["sidebar", "isCustomOrder"].contains($0.key) } }
+        tv.defaults.set(try JSONSerialization.data(withJSONObject: saved), forKey: key)
+        tv.relaunch()
+        XCTAssertEqual(tv.store.sort(of: try XCTUnwrap(tv.id())), .playlist)
+        let saves = cloud.saves
+        await inStep(tv, phone)
+        XCTAssertEqual(cloud.saves, saves)
+        for device in [phone, tv] {
+            let shown = try await shown(device)
+            XCTAssertEqual(shown, ["4", "1", "3", "Lantern", "Tide", "Gull"], device.name)
+        }
+    }
+
+    func testChoicesGoWithTheirPlaylistAndProfile() async throws {
+        let (phone, tv, cloud) = try devices(), id = try await phone.add(), removedAt = phone.now + 600
+        phone.store.hideCategory("2", in: id)
+        await inStep(phone, tv)
+        phone.now += 5
+        phone.store.remove(id)
+        await inStep(phone, tv)
+        XCTAssertEqual(try cloud.record.entries.count, 1)
+        // Added again, nothing is hidden on it.
+        phone.now += 5
+        let again = try await phone.add()
+        await inStep(phone, tv)
+        XCTAssertEqual(phone.store.groups(in: again).count, 4)
+        phone.store.hideCategory("3", in: again)
+        await inStep(phone, tv)
+        XCTAssertEqual(try cloud.record.entries.count, 2)
+        // The profile is deleted.
+        let identity = identity(phone), scope = try XCTUnwrap(phone.scope)
+        LivePlaylistStore.removeAll(server: scope.server, profile: scope.profile, environment: phone.environment)
+        phone.relaunch()
+        phone.accounts = []
+        await phone.synchronize(own: [identity: removedAt])
+        XCTAssertEqual(try cloud.record.entries.count, 1)
+        XCTAssertFalse(String(decoding: try XCTUnwrap(cloud.payload), as: UTF8.self).contains("sidebar"))
+    }
+
     // MARK: What it leaves alone
 
     func testARecordItCantReadIsNeverWrittenOver() async throws {
@@ -1051,9 +1199,17 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
     func testNothingIsAskedForWithoutAReason() async throws {
         let (phone, tv, cloud) = try devices()
         tv.isLiveOn = false
+        tv.settle = .milliseconds(5)
+        tv.relaunch()
         await tv.synchronize()
         tv.sync.playlistsChanged()
+        // The check that waits a moment has been made, and then whatever it
+        // started.
+        await tv.sync.pending?.value
+        await tv.sync.running?.value
         XCTAssertEqual(cloud.reads, 0)
+        tv.settle = .seconds(600)
+        tv.relaunch()
         XCTAssertTrue(tv.defaults.dictionaryRepresentation().keys.filter { $0.contains("livePlaylists") }.isEmpty)
         // With Live on it looks, and leaves no record behind.
         tv.isLiveOn = true

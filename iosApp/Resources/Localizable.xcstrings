@@ -1619,6 +1619,132 @@
         }
       }
     },
+    "%@ hidden" : {
+      "comment" : "Live: a short note, beside Undo, after a category or channel is hidden. The placeholder is its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ausgeblendet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha ocultado %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ masquée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を非表示にしました"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verborgen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隐藏%@"
+          }
+        }
+      }
+    },
+    "%@ hidden. Show it again in Edit Sidebar." : {
+      "comment" : "Live on Apple TV: a short note after a category is hidden. The placeholder is its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ausgeblendet. Unter „Seitenleiste bearbeiten“ wieder einblenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha ocultado %@. Puedes volver a mostrarla en Editar barra lateral."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ masquée. Réaffichez-la dans Modifier la barre latérale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を非表示にしました。「サイドバーを編集」で再表示できます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verborgen. Toon het weer via Bewerk navigatiekolom."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隐藏%@。可在“编辑边栏”中重新显示。"
+          }
+        }
+      }
+    },
+    "%@ hidden. Show it again in Settings, under Live." : {
+      "comment" : "Live on Apple TV: a short note after a channel is hidden. The placeholder is its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ausgeblendet. In den Einstellungen unter „Live“ wieder einblenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha ocultado %@. Puedes volver a mostrarlo en Ajustes, en En directo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ masquée. Réaffichez-la dans Réglages, sous En direct."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を非表示にしました。「設定」の「ライブ」で再表示できます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verborgen. Toon het weer via Instellingen, onder Live."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隐藏%@。可在“设置”的“直播”中重新显示。"
+          }
+        }
+      }
+    },
     "%@ is ready to watch offline" : {
       "comment" : "Notification when a download finishes. The title, e.g. Exodus (S2E8)",
       "extractionState" : "manual",
@@ -2369,6 +2495,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@至%2$@"
+          }
+        }
+      }
+    },
+    "%@ vs. %@" : {
+      "comment" : "Live guide: the two teams in a match, for example Albion vs. Wanderers",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ – %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ vs. %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ – %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 対 %2$@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ – %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 对 %2$@"
           }
         }
       }
@@ -13807,43 +13975,43 @@
         }
       }
     },
-    "Address or link" : {
+    "Address or M3U link" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adresse oder Link"
+            "value" : "Adresse oder M3U-Link"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dirección o enlace"
+            "value" : "Dirección o enlace M3U"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adresse ou lien"
+            "value" : "Adresse ou lien M3U"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アドレスまたはリンク"
+            "value" : "アドレスまたはM3Uリンク"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adres of link"
+            "value" : "Adres of M3U-link"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "地址或链接"
+            "value" : "地址或 M3U 链接"
           }
         }
       }
@@ -16541,6 +16709,48 @@
         }
       }
     },
+    "Every hidden category and channel in %@ shows again, its pins are removed and your own order is cleared. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own." : {
+      "comment" : "Settings > Live: asked before Reset Sidebar. The placeholder is the playlist's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle ausgeblendeten Kategorien und Kanäle in %@ werden wieder angezeigt, die angehefteten gelöst und deine eigene Reihenfolge gelöscht. Auch deine anderen Playlists werden wieder nach der Reihenfolge der Playlist sortiert, sofern keine eine eigene Reihenfolge hat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se volverán a mostrar todas las categorías y canales ocultos de %@, se quitarán sus categorías fijadas y se borrará tu propio orden. Tus otras listas también volverán al orden de la lista, a menos que alguna tenga un orden propio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes les catégories et chaînes masquées de %@ réapparaîtront, ses catégories ne seront plus épinglées et votre ordre personnalisé sera effacé. Vos autres playlists reviendront aussi à l’ordre de la playlist, sauf si l’une d’elles a son propre ordre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@の非表示のカテゴリとチャンネルがすべて再表示され、ピン留めが解除され、設定した順序は消去されます。独自の順序を持つプレイリストがない限り、ほかのプレイリストの並べ替えもプレイリスト順に戻ります。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle verborgen categorieën en kanalen van %@ worden weer getoond, vastgezette categorieën worden losgemaakt en je eigen volgorde wordt gewist. Ook je andere afspeellijsten gaan terug naar de volgorde van de afspeellijst, tenzij er een zijn eigen volgorde heeft."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@中所有隐藏的分类和频道都会重新显示，其置顶会被移除，你设置的顺序也会清除。其他播放列表也会恢复为播放列表顺序，除非其中有播放列表设置了自己的顺序。"
+          }
+        }
+      }
+    },
     "Everything in that guide is over. Try again once it’s been updated." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16868,6 +17078,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "节目表时间"
+          }
+        }
+      }
+    },
+    "Have an M3U link? Paste it into Server and Vivid will fill in your login. The link needs a username and password in it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast einen M3U-Link? Setze ihn bei „Server“ ein, und Vivid übernimmt deine Anmeldedaten. Der Link muss einen Benutzernamen und ein Passwort enthalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Tienes un enlace M3U? Pégalo en Servidor y Vivid rellenará tus datos de acceso. El enlace debe incluir un nombre de usuario y una contraseña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez un lien M3U ? Collez-le dans Serveur et Vivid remplira vos identifiants. Le lien doit contenir un nom d’utilisateur et un mot de passe."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "M3Uリンクをお持ちですか？「サーバ」にペーストすると、Vividがログイン情報を入力します。リンクにはユーザ名とパスワードが含まれている必要があります。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heb je een M3U-link? Plak die bij Server, dan vult Vivid je inloggegevens in. De link moet een gebruikersnaam en wachtwoord bevatten."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 M3U 链接？将其粘贴到“服务器”中，Vivid 会自动填写您的登录信息。链接中需要包含用户名和密码。"
           }
         }
       }
@@ -17461,6 +17712,54 @@
         }
       }
     },
+    "live.category.pinned" : {
+      "comment" : "Live with VoiceOver: one category that's pinned under Favourites",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pinned"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angeheftet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fijada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épinglée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ピン留め済み"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vastgezet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已置顶"
+          }
+        }
+      }
+    },
     "My Channels" : {
       "comment" : "Live's sidebar: the channels made from the viewer's own library",
       "extractionState" : "manual",
@@ -17761,6 +18060,48 @@
         }
       }
     },
+    "No room for more sidebar changes. Use Hide All, or Reset Sidebar in Settings." : {
+      "comment" : "Live: a short note when a category can't be hidden or moved because the viewer has changed as many as Vivid keeps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Platz für weitere Änderungen an der Seitenleiste. Verwende „Alle ausblenden“ oder in den Einstellungen „Seitenleiste zurücksetzen“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No caben más cambios en la barra lateral. Usa Ocultar todo, o Restablecer barra lateral en Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de modifier davantage la barre latérale. Utilisez Tout masquer, ou Réinitialiser la barre latérale dans Réglages."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドバーをこれ以上変更できません。「すべて非表示」か、設定の「サイドバーをリセット」を使ってください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er is geen ruimte voor meer wijzigingen in de navigatiekolom. Gebruik Verberg alles, of Herstel navigatiekolom in Instellingen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法再更改边栏。请使用“全部隐藏”，或在设置中使用“还原边栏”。"
+          }
+        }
+      }
+    },
     "Only live channels are added. The playlist’s films and series aren’t." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17839,6 +18180,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可选。将 Xtream 播放列表中的电视直播频道添加到你自己的频道旁。其中的电影和剧集不会添加。"
+          }
+        }
+      }
+    },
+    "Pin Category" : {
+      "comment" : "Live's sidebar: puts a playlist's category under Favourites, where it stays",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kategorie anheften"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fijar categoría"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épingler la catégorie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カテゴリをピン留め"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zet categorie vast"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置顶分类"
+          }
+        }
+      }
+    },
+    "Pinned" : {
+      "comment" : "Live, Edit Sidebar: above the categories pinned under Favourites",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angeheftet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fijadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épinglées"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ピン留め"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vastgezet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已置顶"
           }
         }
       }
@@ -18089,6 +18514,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按住频道即可将其添加到个人收藏。"
+          }
+        }
+      }
+    },
+    "Press to hide every category that isn’t pinned" : {
+      "comment" : "Live on Apple TV, Edit Sidebar: what the remote does on a playlist",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücken: alle nicht angehefteten Kategorien ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa para ocultar todas las categorías que no están fijadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez pour masquer toutes les catégories non épinglées"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押すとピン留めしていないカテゴリをすべて非表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk om alle categorieën te verbergen die niet zijn vastgezet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下可隐藏所有未置顶的分类"
+          }
+        }
+      }
+    },
+    "Press to unpin · Hold to move" : {
+      "comment" : "Live on Apple TV, Edit Sidebar: what the remote does on a pinned category",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücken: loslösen · Halten: bewegen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa para desfijar · Mantén pulsado para mover"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez pour désépingler · Maintenez pour déplacer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押してピン留めを解除 · 長押しで移動"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk om los te maken · Houd vast om te verplaatsen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下可取消置顶 · 按住可移动"
           }
         }
       }
@@ -19576,6 +20085,47 @@
         }
       }
     },
+    "This link doesn’t have a login in it. Vivid needs an Xtream username and password." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Link enthält keine Anmeldedaten. Vivid braucht einen Xtream-Benutzernamen und ein Passwort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este enlace no incluye datos de acceso. Vivid necesita un nombre de usuario y una contraseña de Xtream."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce lien ne contient pas d’identifiants. Vivid a besoin d’un nom d’utilisateur et d’un mot de passe Xtream."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリンクにはログイン情報が含まれていません。VividにはXtreamのユーザ名とパスワードが必要です。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze link bevat geen inloggegevens. Vivid heeft een Xtream-gebruikersnaam en -wachtwoord nodig."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此链接不包含登录信息。Vivid 需要 Xtream 用户名和密码。"
+          }
+        }
+      }
+    },
     "This playlist has no live channels, so there’s nothing to add." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19613,6 +20163,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此播放列表没有直播频道，因此没有可添加的内容。"
+          }
+        }
+      }
+    },
+    "Unpin Category" : {
+      "comment" : "Live's sidebar: puts a pinned category back in its playlist",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kategorie loslösen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desfijar categoría"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désépingler la catégorie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カテゴリのピン留めを解除"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maak categorie los"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消置顶分类"
           }
         }
       }
@@ -21314,6 +21906,54 @@
         }
       }
     },
+    "live.event.ended" : {
+      "comment" : "Live: a match or other event in a channel's name is over",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beendet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ended"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finalizado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afgelopen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已结束"
+          }
+        }
+      }
+    },
     "live.playlist.channels" : {
       "comment" : "Settings > Live: how many live TV channels a playlist has, such as 3,874 channels",
       "extractionState" : "manual",
@@ -21719,7 +22359,7 @@
       }
     },
     "Undo" : {
-      "comment" : "Button on the brief note after Remove from Continue Watching or Mark as Watched",
+      "comment" : "Button on the brief note after Remove from Continue Watching or Mark as Watched\nButton on the brief note after a Live category or channel is hidden",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -25708,6 +26348,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 错误"
+          }
+        }
+      }
+    },
+    "App privacy information · Updated 1 January 2027" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 1. Januar 2027"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información de privacidad de la app · Actualizada el 1 de enero de 2027"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confidentialité de l’app · Mise à jour le 1er janvier 2027"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appのプライバシー情報 · 2027年1月1日更新"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy-informatie van de app · Bijgewerkt op 1 januari 2027"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 隐私信息 · 更新于 2027 年 1 月 1 日"
           }
         }
       }
@@ -32515,6 +33196,48 @@
         }
       }
     },
+    "Changes are saved" : {
+      "comment" : "Live on Apple TV, Edit Sidebar: under the title while Done has the focus",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Änderungen werden gesichert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los cambios se guardan"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les modifications sont enregistrées"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更は保存されます"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijzigingen worden bewaard"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改已保存"
+          }
+        }
+      }
+    },
     "Changes save automatically. Home and Library stay visible; press Back to return." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -32670,6 +33393,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "声道"
+          }
+        }
+      }
+    },
+    "Channels you’ve hidden from this playlist. Open the list to show them again." : {
+      "comment" : "Settings > Live on Apple TV: about Hidden Channels",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanäle, die du in dieser Playlist ausgeblendet hast. Öffne die Liste, um sie wieder einzublenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canales de esta lista que has ocultado. Abre la lista para volver a mostrarlos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les chaînes que vous avez masquées dans cette playlist. Ouvrez la liste pour les réafficher."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプレイリストで非表示にしたチャンネルです。一覧を開くと再表示できます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanalen die je in deze afspeellijst hebt verborgen. Open de lijst om ze weer te tonen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在此播放列表中隐藏的频道。打开列表即可重新显示。"
           }
         }
       }
@@ -48790,6 +49555,48 @@
         }
       }
     },
+    "Edit Sidebar" : {
+      "comment" : "Live: lets the viewer hide, show and move the sidebar's categories",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seitenleiste bearbeiten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editar barra lateral"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier la barre latérale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドバーを編集"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewerk navigatiekolom"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑边栏"
+          }
+        }
+      }
+    },
     "Edition" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -50471,6 +51278,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "错误：%@"
+          }
+        }
+      }
+    },
+    "Every channel here is hidden." : {
+      "comment" : "Live: a playlist or category whose channels are all hidden",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier sind alle Kanäle ausgeblendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos los canales de aquí están ocultos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes les chaînes sont masquées ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここのチャンネルはすべて非表示です。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle kanalen hier zijn verborgen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里的频道均已隐藏。"
           }
         }
       }
@@ -54652,6 +55501,132 @@
         }
       }
     },
+    "Hidden" : {
+      "comment" : "VoiceOver, Live: a category or channel that's hidden",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgeblendet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oculto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verborgen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隐藏"
+          }
+        }
+      }
+    },
+    "Hidden Channels" : {
+      "comment" : "Settings > Live: the channels hidden from a playlist",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgeblendete Kanäle"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canales ocultos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaînes masquées"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非表示のチャンネル"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verborgen kanalen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏的频道"
+          }
+        }
+      }
+    },
+    "Hidden channels stay out of %@ and its categories. One in Favourites still shows there." : {
+      "comment" : "Settings > Live: under the hidden channels. The placeholder is the playlist's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgeblendete Kanäle erscheinen nicht in %@ und den zugehörigen Kategorien. Ein Kanal in den Favoriten wird dort weiterhin angezeigt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los canales ocultos no aparecen en %@ ni en sus categorías. Los que estén en Favoritos se siguen mostrando allí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les chaînes masquées n’apparaissent plus dans %@ ni dans ses catégories. Une chaîne en favori y reste visible."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非表示のチャンネルは%@とそのカテゴリに表示されません。お気に入りにあるものは、お気に入りに引き続き表示されます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verborgen kanalen staan niet in %@ en de bijbehorende categorieën. Een kanaal in Favorieten blijft daar zichtbaar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏的频道不会出现在%@及其分类中。已加入个人收藏的频道仍会显示在个人收藏里。"
+          }
+        }
+      }
+    },
     "HIDDEN DESTINATIONS" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -55075,6 +56050,48 @@
         }
       }
     },
+    "Hide All" : {
+      "comment" : "Live, Edit Sidebar: hides every category of a playlist",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar todo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout masquer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて非表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verberg alles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部隐藏"
+          }
+        }
+      }
+    },
     "Hide Calendar" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -55153,6 +56170,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏“日历”标签"
+          }
+        }
+      }
+    },
+    "Hide Category" : {
+      "comment" : "Live's sidebar: leaves a playlist's category out of the lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kategorie ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar categoría"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer la catégorie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カテゴリを非表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verberg categorie"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏分类"
+          }
+        }
+      }
+    },
+    "Hide Channel" : {
+      "comment" : "Live: leaves a playlist's channel out of the lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanal ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar canal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer la chaîne"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャンネルを非表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verberg kanaal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏频道"
           }
         }
       }
@@ -65138,6 +66239,48 @@
         }
       }
     },
+    "Move to Top" : {
+      "comment" : "Live's sidebar: puts a category first in its playlist",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ganz nach oben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover al principio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Placer en haut"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先頭に移動"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verplaats naar boven"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到顶部"
+          }
+        }
+      }
+    },
     "Move “%@” to" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -66608,6 +67751,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从不显示字幕。"
+          }
+        }
+      }
+    },
+    "New categories stay hidden." : {
+      "comment" : "Live, Edit Sidebar: under a playlist after Hide All, about categories its service adds later",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Kategorien bleiben ausgeblendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las categorías nuevas quedan ocultas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les nouvelles catégories restent masquées."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいカテゴリは非表示のままです。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nieuwe categorieën blijven verborgen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新分类会保持隐藏。"
           }
         }
       }
@@ -79797,6 +80982,48 @@
         }
       }
     },
+    "Press a channel to show it again." : {
+      "comment" : "Settings > Live on Apple TV: under Hidden Channels",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücke auf einen Kanal, um ihn wieder einzublenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa un canal para volver a mostrarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez sur une chaîne pour la réafficher."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャンネルを押すと再表示されます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk op een kanaal om het weer te tonen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下频道即可重新显示。"
+          }
+        }
+      }
+    },
     "Press and hold a pending request to cancel it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -79961,6 +81188,48 @@
         }
       }
     },
+    "Press to hide · Hold to move" : {
+      "comment" : "Live on Apple TV, Edit Sidebar: what the remote does on a category that's shown",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücken: ausblenden · Halten: bewegen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa para ocultar · Mantén pulsado para mover"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez pour masquer · Maintenez pour déplacer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押して非表示 · 長押しで移動"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk om te verbergen · Houd vast om te verplaatsen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下可隐藏 · 按住可移动"
+          }
+        }
+      }
+    },
     "Press to open settings" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -80039,6 +81308,174 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按下以打开。向左或向右轻扫以切换聚光灯内容。"
+          }
+        }
+      }
+    },
+    "Press to place · Back to cancel" : {
+      "comment" : "Live on Apple TV, Edit Sidebar: what the remote does while a category is picked up. Back is the remote's button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücken: ablegen · Zurück: abbrechen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa para colocar · Atrás para cancelar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez pour placer · Retour pour annuler"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押して配置 · 戻るでキャンセル"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk om te plaatsen · Terug om te annuleren"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下可放置 · 按返回键取消"
+          }
+        }
+      }
+    },
+    "Press to show every category" : {
+      "comment" : "Live on Apple TV, Edit Sidebar: what the remote does on a playlist with something hidden",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücken: alle Kategorien einblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa para mostrar todas las categorías"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez pour afficher toutes les catégories"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押すとすべてのカテゴリを表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk om alle categorieën te tonen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下可显示所有分类"
+          }
+        }
+      }
+    },
+    "Press to show this channel again." : {
+      "comment" : "Settings > Live on Apple TV: about one hidden channel",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücken, um diesen Kanal wieder einzublenden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa para volver a mostrar este canal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez pour réafficher cette chaîne."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押すとこのチャンネルを再表示します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk om dit kanaal weer te tonen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下可重新显示此频道。"
+          }
+        }
+      }
+    },
+    "Press to show · Hold to move" : {
+      "comment" : "Live on Apple TV, Edit Sidebar: what the remote does on a category that's hidden",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drücken: einblenden · Halten: bewegen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa para mostrar · Mantén pulsado para mover"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appuyez pour afficher · Maintenez pour déplacer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押して表示 · 長押しで移動"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Druk om te tonen · Houd vast om te verplaatsen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下可显示 · 按住可移动"
           }
         }
       }
@@ -85265,6 +86702,131 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重置已隐藏的作品"
+          }
+        }
+      }
+    },
+    "Reset Sidebar" : {
+      "comment" : "Settings > Live: shows everything on a playlist again, in the playlist's own order",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seitenleiste zurücksetzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer barra lateral"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser la barre latérale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドバーをリセット"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herstel navigatiekolom"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原边栏"
+          }
+        }
+      }
+    },
+    "Reset Sidebar shows every category and channel in %@ again and goes back to Playlist Order." : {
+      "comment" : "Settings > Live: what Reset Sidebar does. The placeholder is the playlist's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Seitenleiste zurücksetzen“ blendet alle Kategorien und Kanäle in %@ wieder ein und stellt die Reihenfolge der Playlist wieder her."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer barra lateral vuelve a mostrar todas las categorías y canales de %@ y recupera el orden de la lista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser la barre latérale réaffiche toutes les catégories et chaînes de %@ et rétablit l’ordre de la playlist."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「サイドバーをリセット」は、%@のすべてのカテゴリとチャンネルを再表示し、プレイリスト順に戻します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herstel navigatiekolom toont alle categorieën en kanalen van %@ weer en zet de volgorde van de afspeellijst terug."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“还原边栏”会重新显示%@的所有分类和频道，并恢复播放列表顺序。"
+          }
+        }
+      }
+    },
+    "Reset Sidebar?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seitenleiste zurücksetzen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Restablecer barra lateral?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser la barre latérale ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドバーをリセットしますか？"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigatiekolom herstellen?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原边栏？"
           }
         }
       }
@@ -94607,6 +96169,48 @@
         }
       }
     },
+    "Show All" : {
+      "comment" : "Live: shows every hidden category or channel of a playlist again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle einblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar todo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout afficher"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon alles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部显示"
+          }
+        }
+      }
+    },
     "Show Calendar" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -95605,6 +97209,48 @@
         }
       }
     },
+    "Shown" : {
+      "comment" : "VoiceOver, Live: a category or channel that isn't hidden",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eingeblendet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visible"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zichtbaar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已显示"
+          }
+        }
+      }
+    },
     "Shown %lld times" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -95755,6 +97401,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示了 %1$lld 次，最短 %2$lld ms"
+          }
+        }
+      }
+    },
+    "Shown again in %@ and in %@." : {
+      "comment" : "Settings > Live on Apple TV: about a channel that's no longer hidden. A playlist's name, then a category's",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird in %1$@ und in %2$@ wieder angezeigt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Shown again in %1$@ and in %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se vuelve a mostrar en %1$@ y en %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De nouveau visible dans %1$@ et dans %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@と%2$@に再び表示されます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt weer getoond in %1$@ en in %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在%1$@和%2$@中重新显示。"
           }
         }
       }
@@ -96066,6 +97760,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示此行中的所有作品"
+          }
+        }
+      }
+    },
+    "Shows every hidden channel again." : {
+      "comment" : "Settings > Live on Apple TV: about Show All",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blendet alle ausgeblendeten Kanäle wieder ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a mostrar todos los canales ocultos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réaffiche toutes les chaînes masquées."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非表示のチャンネルをすべて再表示します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toont alle verborgen kanalen weer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新显示所有隐藏的频道。"
           }
         }
       }
@@ -100330,6 +102066,48 @@
         }
       }
     },
+    "Started %@" : {
+      "comment" : "Live: when the match or other event that's on started, for example Started 7:30 pm",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begonnen um %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezó: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commencé à %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@に開始"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begonnen om %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@已开始"
+          }
+        }
+      }
+    },
     "Starting…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -100367,6 +102145,138 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在开始…"
+          }
+        }
+      }
+    },
+    "Starts %@" : {
+      "comment" : "Live: the day and time a match or other event starts, for example Starts Saturday 8:30 pm",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beginnt: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empieza: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commence : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@開始"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begint: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@开始"
+          }
+        }
+      }
+    },
+    "Starts %@ · in %@" : {
+      "comment" : "Live: when a match or other event starts and how long that is, for example Starts 8:30 pm · in 48m",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beginnt um %1$@ · in %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Starts %1$@ · in %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empieza: %1$@ · en %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commence à %1$@ · dans %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@開始 · %2$@後"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begint om %1$@ · over %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@开始 · %2$@后"
+          }
+        }
+      }
+    },
+    "Starts in %@" : {
+      "comment" : "Live guide: how long until a match or other event starts, for example Starts in 1h 48m",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beginnt in %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empieza en %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commence dans %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@後に開始"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begint over %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@后开始"
           }
         }
       }
@@ -113098,6 +115008,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尝试次数过多。请等待一分钟后重试。"
+          }
+        }
+      }
+    },
+    "Too many channels are hidden one by one. Hide their category instead." : {
+      "comment" : "Live: a short note when a channel can't be hidden because the viewer has hidden as many as Vivid keeps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Kanäle sind einzeln ausgeblendet. Blende stattdessen ihre Kategorie aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay demasiados canales ocultos uno a uno. Oculta su categoría."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de chaînes sont masquées une par une. Masquez plutôt leur catégorie."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "個別に非表示にしたチャンネルが多すぎます。代わりにカテゴリを非表示にしてください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er zijn te veel kanalen los verborgen. Verberg in plaats daarvan de categorie."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "逐个隐藏的频道过多。请改为隐藏其分类。"
           }
         }
       }

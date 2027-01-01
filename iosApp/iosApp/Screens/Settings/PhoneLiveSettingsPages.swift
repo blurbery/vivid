@@ -69,8 +69,8 @@ private struct LivePlaylistsGroup: View {
 
 // MARK: - One playlist
 
-/// A playlist's own settings: refresh, its external guide, its name, signing
-/// in again and removing it.
+/// A playlist's own settings: refresh, its external guide, what's hidden from
+/// it, its name, signing in again and removing it.
 struct LivePlaylistPage: View {
     let playlistID: String
     @State private var store = LivePlaylistStore.shared
@@ -81,6 +81,7 @@ struct LivePlaylistPage: View {
     @State private var nameDraft = ""
     @State private var signsIn = false
     @State private var asksToRemove = false
+    @State private var asksToReset = false
     @State private var guideHost: String?
     @Environment(\.dismiss) private var dismiss
 
@@ -120,6 +121,7 @@ struct LivePlaylistPage: View {
                     SettingsPanelRow(title: Text("External EPG"), value: guideValue(guide), separatorInset: 16) { EmptyView() }
                 }
             }
+            sidebarGroup(name: name)
             HomeSettingsGroup {
                 Button {
                     nameDraft = name
@@ -169,6 +171,35 @@ struct LivePlaylistPage: View {
         .liveSettingsOwner(of: playlistID) { dismiss() }
     }
 
+    /// What's hidden from this playlist's lists, and the way back to how it
+    /// came. Categories are shown again in Live, in Edit Sidebar.
+    private func sidebarGroup(name: String) -> some View {
+        let hidden = store.hiddenChannelCount(in: playlistID), isChanged = store.isSidebarChanged(playlistID)
+        return HomeSettingsGroup(footer: LiveSettingsCopy.reset(of: name)) {
+            NavigationLink { LiveHiddenChannelsPage(playlistID: playlistID) } label: {
+                SettingsPanelRow(title: Text("Hidden Channels", comment: "Settings > Live: the channels hidden from a playlist"),
+                                 value: hidden == 0 ? Text("None") : Text(verbatim: hidden.formatted()), separatorInset: nil) { EmptyView() }
+            }
+            .disabled(hidden == 0)
+            Button { asksToReset = true } label: {
+                Text("Reset Sidebar", comment: "Settings > Live: shows everything on a playlist again, in the playlist's own order")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(SettingsStagePalette.ink)
+                    .homeSettingsRow(divided: true)
+            }
+            .disabled(!isChanged)
+            .opacity(isChanged ? 1 : 0.45)
+            // On the row itself, so where the question opens from a button
+            // it points at this one.
+            .confirmationDialog("Reset Sidebar?", isPresented: $asksToReset, titleVisibility: .visible) {
+                Button("Reset Sidebar", role: .destructive) { store.resetSidebar(playlistID) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(verbatim: LiveSettingsCopy.resetQuestion(of: name))
+            }
+        }
+    }
+
     private func refreshGuide() {
         guideAsked = true
         Task {
@@ -205,29 +236,32 @@ struct LivePlaylistPage: View {
 
     /// When the account ends and how many streams it plays, as of the last
     /// refresh. Before the list has been read there's only an account that
-    /// has ended to tell of.
+    /// has ended to tell of. An end that isn't known has no row.
     @ViewBuilder
     private var accountGroup: some View {
         let summary = store.summary(of: playlistID), problem = store.problem(with: playlistID)
-        if summary != nil || problem == .expired {
-            let end = LiveAccountEnd(expires: summary?.expires, problem: problem)
+        let end = LiveAccountEnd(expires: summary?.expires, isUnknown: summary?.isEndUnknown ?? true, problem: problem)
+        let streams = summary?.maxConnections.flatMap { $0 > 0 ? $0 : nil }
+        if end != nil || streams != nil {
             HomeSettingsGroup {
-                LabeledContent("Account Ends") {
-                    HStack(spacing: 6) {
-                        // A problem, as Requests marks one.
-                        if end.isExpired {
-                            Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
+                if let end {
+                    LabeledContent("Account Ends") {
+                        HStack(spacing: 6) {
+                            // A problem, as Requests marks one.
+                            if end.isExpired {
+                                Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
+                            }
+                            Text(verbatim: LiveSettingsCopy.accountEnds(end))
                         }
-                        Text(verbatim: LiveSettingsCopy.accountEnds(end))
+                        .foregroundStyle(SettingsStagePalette.secondary)
                     }
-                    .foregroundStyle(SettingsStagePalette.secondary)
+                    .homeSettingsRow()
                 }
-                .homeSettingsRow()
-                if let streams = summary?.maxConnections, streams > 0 {
+                if let streams {
                     LabeledContent("Streams at Once") {
                         Text(verbatim: streams.formatted()).foregroundStyle(SettingsStagePalette.secondary)
                     }
-                    .homeSettingsRow(divided: true)
+                    .homeSettingsRow(divided: end != nil)
                 }
             }
         }
@@ -238,6 +272,82 @@ struct LivePlaylistPage: View {
         guard guide != nil else { return Text("None") }
         if let guideHost { return Text(verbatim: guideHost) }
         return Text("On")
+    }
+}
+
+// MARK: - Hidden Channels
+
+/// The channels hidden one by one from a playlist. A press on one shows it
+/// again, and it stays listed with its eye open until the page is left, so a
+/// press by mistake is put right by another.
+private struct LiveHiddenChannelsPage: View {
+    let playlistID: String
+    @State private var store = LivePlaylistStore.shared
+    @State private var listed: [LiveBroadcast] = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let hidden = store.hiddenChannels(in: playlistID)
+        let rows = LiveHiddenRows.current(listed, hidden: hidden, in: store.listed)
+        let categories = Dictionary(store.categories(in: playlistID, withPinned: true).map { ($0.id, $0.name) }) { first, _ in first }
+        HomeSettingsContent(header: SettingsPageHeader(title: Text("Hidden Channels", comment: "Settings > Live: the channels hidden from a playlist"),
+                                                        subtitle: Text(verbatim: ""), systemImage: LiveSettingsCopy.symbol)) {
+            if !rows.isEmpty {
+                HomeSettingsGroup(footer: LiveSettingsCopy.hiddenChannels(of: store.playlist(playlistID)?.name ?? "")) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, channel in
+                            row(channel, category: channel.groupID.flatMap { categories[$0] }, divided: index > 0)
+                        }
+                    }
+                }
+            }
+            HomeSettingsGroup(footer: store.hiddenChannelCount(in: playlistID) > 0 ? LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) : nil) {
+                Button { store.showAllChannels(in: playlistID) } label: {
+                    Text("Show All", comment: "Live: shows every hidden category or channel of a playlist again")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(SettingsStagePalette.ink)
+                        .homeSettingsRow()
+                }
+                // Known before the list has been read.
+                .disabled(store.hiddenChannelCount(in: playlistID) == 0)
+                .opacity(store.hiddenChannelCount(in: playlistID) == 0 ? 0.45 : 1)
+            }
+        }
+        .buttonStyle(SettingsPanelRowStyle())
+        .onAppear { store.open(playlistID) }
+        // One that's hidden on another device meanwhile joins them.
+        .onChange(of: rows, initial: true) { _, rows in listed = rows }
+        .liveSettingsOwner(of: playlistID) { dismiss() }
+    }
+
+    private func row(_ channel: LiveBroadcast, category: String?, divided: Bool) -> some View {
+        let isHidden = store.isHidden(channel.id)
+        return Button {
+            if isHidden {
+                store.showChannel(channel.id)
+            } else if store.hideChannel(channel.id) == nil, !store.canHideChannels {
+                LiveToast.show(LiveSidebarModel.tooManyHidden, low: true)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: isHidden ? "eye.slash" : "eye")
+                    .font(.system(size: 20))
+                    .frame(width: 34)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: channel.name).font(.system(size: 17, weight: .medium))
+                    if let category {
+                        Text(verbatim: category).font(.system(size: 13)).foregroundStyle(SettingsStagePalette.secondary)
+                    }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(SettingsStagePalette.ink)
+            .homeSettingsRow(divided: divided)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(Text(verbatim: LiveTouchSidebarWords.state(isHidden: isHidden)))
     }
 }
 
@@ -374,9 +484,9 @@ struct LiveAddPlaylistPage: View {
         @Bindable var model = model
         let checking = model.phase == .checking
         HomeSettingsContent(header: SettingsPageHeader(title: title, subtitle: Text(verbatim: ""), systemImage: LiveSettingsCopy.symbol)) {
-            HomeSettingsGroup(footer: LiveSettingsCopy.onlyLive) {
+            HomeSettingsGroup(footer: HomeSettingsCopy.footer(LiveSettingsCopy.m3uLink, LiveSettingsCopy.onlyLive)) {
                 LabeledContent("Server") {
-                    TextField("Server", text: $model.form.address, prompt: Text("Address or link"))
+                    TextField("Server", text: $model.form.address, prompt: Text("Address or M3U link"))
                         .keyboardType(.URL)
                         .submitLabel(.next)
                         .multilineTextAlignment(.trailing)
@@ -455,8 +565,8 @@ struct LiveAddPlaylistPage: View {
 
     /// Only ever read when Paste Link is pressed, and only for a link.
     private func pasteLink() {
-        if let text = UIPasteboard.general.string, model.takeLink(text) { return }
-        model.refuseLink()
+        let text = UIPasteboard.general.string ?? ""
+        if !model.takeLink(text) { model.refuseLink(text) }
     }
 }
 
@@ -487,7 +597,9 @@ private struct LiveFoundPlaylistPage: View {
                 HomeSettingsGroup(footer: LiveSettingsCopy.onlyLive) {
                     fact("Live Channels", summary.channelCount.formatted())
                     fact("Categories", summary.groupCount.formatted(), divided: true)
-                    fact("Account Ends", LiveSettingsCopy.accountEnds(LiveAccountEnd(expires: summary.expires)), divided: true)
+                    if let end = LiveAccountEnd(expires: summary.expires, isUnknown: summary.isEndUnknown) {
+                        fact("Account Ends", LiveSettingsCopy.accountEnds(end), divided: true)
+                    }
                     if let streams = summary.maxConnections, streams > 0 {
                         fact("Streams at Once", streams.formatted(), divided: true)
                     }

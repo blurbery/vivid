@@ -8,6 +8,9 @@ struct LivePlaylistDocument: Codable, Equatable {
         var playlist: LivePlaylist
         var formats: [String] = []
         var expires: Date?
+        /// `expires` is nil because nobody has said, not because it never
+        /// ends. Nil once they have, and for playlists saved before this.
+        var isEndUnknown: Bool?
         var maxConnections: Int?
         /// Nil for the playlist's own order.
         var sort: LiveGroupSort?
@@ -28,10 +31,30 @@ struct LivePlaylistDocument: Codable, Equatable {
         var isShared: Bool?
         /// When each part was last changed.
         var edits: [String: Int64]?
+        /// The categories are in the viewer's own order, which `sidebar` has.
+        /// Not another `sort`, which an earlier version couldn't open.
+        var isCustomOrder: Bool?
+        /// What's hidden, and that order. Nil until something is.
+        var sidebar: LiveSidebarChoices?
+        /// Signed in to another account whose categories haven't been seen,
+        /// so what was chosen for the last one's hasn't been checked.
+        var isUnchecked: Bool?
+
+        /// What the other devices call the viewer's own order as a sort.
+        /// Earlier versions keep the word and show the playlist's order.
+        static let customSort = "custom"
+
+        mutating func set(_ order: LiveSidebarSort) {
+            // One without an order yet stays in the A to Z it's in until its
+            // list is here to take one from.
+            sort = order == .name || order == .custom && sort == .name && sidebar?.hasOrder != true ? .name : nil
+            isCustomOrder = order == .custom ? true : nil
+        }
 
         mutating func take(_ account: XtreamAccount) {
             formats = account.formats
             expires = account.expires
+            isEndUnknown = account.isEndUnknown ? true : nil
             maxConnections = account.maxConnections
         }
 
@@ -43,6 +66,7 @@ struct LivePlaylistDocument: Codable, Equatable {
         mutating func forgetAccount() {
             formats = []
             expires = nil
+            isEndUnknown = true
             maxConnections = nil
             whole = nil
             channelsReadAt = .distantPast
@@ -77,6 +101,8 @@ struct LivePlaylistDocument: Codable, Equatable {
         var orderEditedAt: Int64?
         var sortEditedAt: Int64?
         var resetAt: Int64?
+        /// When a playlist was last moved among the others.
+        var playlistOrderEditedAt: Int64?
     }
 
     var entries: [Entry] = []
@@ -127,6 +153,7 @@ struct LivePlaylistDocument: Codable, Equatable {
         let id = sharedID(at: place)
         let times = Part.allCases.compactMap { entries[place].editedAt($0) }
             + favourites.filter { LiveBroadcast.parts(of: $0.id)?.playlistID == playlistID }.compactMap(\.editedAt)
+            + [entries[place].sidebar?.latest].compactMap { $0 }
         var shared = shared ?? Shared()
         shared.removed[id] = stamp(after: times.max(), shared.removed[id], now: now)
         self.shared = shared
@@ -167,6 +194,30 @@ struct LivePlaylistDocument: Codable, Equatable {
     mutating func sortEdited(now: Date) {
         var shared = shared ?? Shared()
         shared.sortEditedAt = stamp(after: shared.sortEditedAt, now: now)
+        self.shared = shared
+    }
+
+    /// Something hidden, shown or moved. `change` is given a time later than
+    /// anything chosen before it. False, with nothing changed, when there's no
+    /// room for it: making some would take back what was chosen elsewhere.
+    @discardableResult
+    mutating func editSidebar(_ playlistID: String, now: Date, _ change: (inout LiveSidebarChoices, Int64) -> Void) -> Bool {
+        guard let place = place(of: playlistID) else { return false }
+        let id = sharedID(at: place)
+        var sidebar = entries[place].sidebar ?? LiveSidebarChoices()
+        change(&sidebar, stamp(after: sidebar.latest, shared?.removed[id], now: now))
+        guard sidebar != entries[place].sidebar ?? LiveSidebarChoices() else { return true }
+        var sidebars = Dictionary(entries.compactMap { entry in entry.sidebar.map { (entry.playlist.id, $0) } }) { first, _ in first }
+        sidebars[playlistID] = sidebar.isEmpty ? nil : sidebar
+        guard !LiveSidebarChoices.isTooMuch(sidebars) else { return false }
+        LiveSidebarChoices.trim(&sidebars)
+        for place in entries.indices { entries[place].sidebar = sidebars[entries[place].playlist.id] }
+        return true
+    }
+
+    mutating func playlistOrderEdited(now: Date) {
+        var shared = shared ?? Shared()
+        shared.playlistOrderEditedAt = stamp(after: shared.playlistOrderEditedAt, now: now)
         self.shared = shared
     }
 
@@ -230,8 +281,13 @@ struct LivePlaylistDocument: Codable, Equatable {
                                        theirs?.login)
             }
             playlist.name = dated(.name, entry.playlist.name, theirs?.name)
-            playlist.sort = dated(.sort, entry.sort?.rawValue ?? (entry.editedAt(.sort) == nil ? nil : LiveGroupSort.playlist.rawValue), theirs?.sort,
-                                  read: { (LiveGroupSort(rawValue: $0) ?? .playlist).rawValue })
+            let custom = Entry.customSort, sort = entry.isCustomOrder == true ? custom : entry.sort?.rawValue
+                ?? (entry.editedAt(.sort) == nil ? nil : LiveGroupSort.playlist.rawValue)
+            // An earlier version on this device reads the viewer's own order
+            // as the playlist's, and `update` puts that right.
+            playlist.sort = dated(.sort, sort, theirs?.sort, read: { word in
+                word == custom && sort == custom ? custom : (LiveGroupSort(rawValue: word) ?? .playlist).rawValue
+            })
             playlist.interval = dated(.interval, entry.interval?.rawValue ?? (entry.editedAt(.interval) == nil ? nil : LiveRefreshInterval.day.rawValue),
                                       theirs?.interval, read: { (LiveRefreshInterval(rawValue: $0) ?? .day).rawValue })
             if entry.guide == nil {
@@ -240,6 +296,13 @@ struct LivePlaylistDocument: Codable, Equatable {
                 playlist.guide = dated(.guide, address, theirs?.guide)
             }
             playlist.removedAt = shared?.removed[id]
+            // Signed in to another account elsewhere, and not here yet: what's
+            // chosen here is for the old one's channels, whose numbers can
+            // mean others there. Nor is it for theirs when this one's is the
+            // newer, and its password can't be read to say so.
+            let isAnother = theirs?.login?.value.map { $0.server != entry.playlist.server.absoluteString || $0.username != entry.playlist.username } == true
+            let hasMovedOn = isAnother && (playlist.login == nil || theirs?.login?.at ?? 0 > entry.editedAt(.login) ?? SyncedPlaylists.undated)
+            playlist.sidebar = hasMovedOn ? theirs?.sidebar : entry.sidebar
             // Nothing to give until its password can be read.
             if playlist.login != nil || theirs?.isHere == true {
                 // Two waiting to be joined can already be called the same.
@@ -266,6 +329,14 @@ struct LivePlaylistDocument: Codable, Equatable {
         } else if !order.isEmpty || shared?.orderEditedAt != nil {
             synced.order = .init(value: order, at: shared?.orderEditedAt ?? SyncedPlaylists.undated)
         }
+        if let at = shared?.playlistOrderEditedAt, !entries.isEmpty {
+            let order = entries.indices.map { sharedID(at: $0) }
+            if let record, let known = record.playlistOrder, known.at == at, Self.isSame(known.value ?? [], order.map(record.home(of:))) {
+                synced.playlistOrder = known
+            } else {
+                synced.playlistOrder = .init(value: order, at: at)
+            }
+        }
         if let sort = favouriteSort?.rawValue ?? (shared?.sortEditedAt == nil ? nil : LiveFavouriteSort.custom.rawValue) {
             synced.favouriteSort = .init(value: sort, at: shared?.sortEditedAt ?? SyncedPlaylists.undated)
         }
@@ -287,12 +358,14 @@ struct LivePlaylistDocument: Codable, Equatable {
         shared?.joined = [:]
         shared?.resetAt = nil
         guard let record else { return }
+        if let at = shared?.playlistOrderEditedAt, let reset = record.resetAt, at <= reset { shared?.playlistOrderEditedAt = reset + 1 }
         for place in entries.indices {
             let removed = max(record.playlists[record.home(of: sharedID(at: place))]?.removedAt ?? 0, record.resetAt ?? 0)
             guard removed > 0 else { continue }
             for part in Part.allCases where part == .login || part == .name || entries[place].editedAt(part) != nil || part == .guide && entries[place].guide != nil {
                 if entries[place].editedAt(part) ?? SyncedPlaylists.undated <= removed { entries[place].setEdited(part, removed + 1) }
             }
+            entries[place].sidebar?.outlive(removed)
         }
         for place in favourites.indices {
             guard let id = sharedFavourite(favourites[place].id) else { continue }
@@ -314,6 +387,8 @@ struct LivePlaylistDocument: Codable, Equatable {
         var sorted: [String] = []
         /// Another external guide's address, or none.
         var guides: [String] = []
+        /// Something was hidden, shown or moved elsewhere.
+        var arranged: [String] = []
         /// The Keychain refused something, or a playlist that went or is for
         /// another account now is still playing: it's
         /// tried again, and says nothing to the other devices.
@@ -416,6 +491,12 @@ struct LivePlaylistDocument: Codable, Equatable {
             if favourite.value != nil, let id = LiveBroadcast.parts(of: name)?.playlistID, waiting.contains(id) { kept.favourites[name] = favourite }
         }
         takeFavourites(kept, local)
+        if let order = synced.playlistOrder?.value {
+            // Those that aren't in it follow, as they were.
+            let places = Dictionary(order.enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
+            func place(_ entry: Entry) -> Int { entry.sharedID.flatMap { places[$0] } ?? .max }
+            entries = entries.enumerated().sorted { (place($0.element), $0.offset) < (place($1.element), $1.offset) }.map(\.element)
+        }
         var shared = Shared()
         shared.removed = synced.playlists.compactMapValues(\.removedAt)
         shared.removedFavourites = synced.favourites.filter { $0.value.value == nil }.mapValues(\.at)
@@ -423,6 +504,7 @@ struct LivePlaylistDocument: Codable, Equatable {
         shared.orderEditedAt = synced.order?.at
         shared.sortEditedAt = synced.favouriteSort?.at
         shared.resetAt = synced.resetAt
+        shared.playlistOrderEditedAt = synced.playlistOrder?.at
         favouriteSort = synced.favouriteSort?.value.flatMap(LiveFavouriteSort.init).flatMap { $0 == .custom ? nil : $0 }
         self.shared = shared == Shared() ? nil : shared
         return arrival
@@ -442,8 +524,9 @@ struct LivePlaylistDocument: Codable, Equatable {
         let edits = entries[place].edits
         func isGone(_ part: Part) -> Bool { edits?[part.rawValue] ?? SyncedPlaylists.undated <= gone }
         if theirs.sort == nil, isGone(.sort) {
-            if entries[place].sort != nil { arrival.sorted.append(playlistID) }
+            if entries[place].sort != nil || entries[place].isCustomOrder != nil { arrival.sorted.append(playlistID) }
             entries[place].sort = nil
+            entries[place].isCustomOrder = nil
             entries[place].edits?[Part.sort.rawValue] = nil
         }
         if theirs.interval == nil, isGone(.interval) {
@@ -455,6 +538,9 @@ struct LivePlaylistDocument: Codable, Equatable {
             entries[place].guide = nil
             entries[place].edits?[Part.guide.rawValue] = nil
         }
+        // Until this device has moved to another account, what's hidden on
+        // that one says nothing about the channels here.
+        let isMoving = theirs.login?.value.map { $0.server != entries[place].playlist.server.absoluteString || $0.username != entries[place].playlist.username } == true
         if theirs.login != nil, mine != nil, mine?.login == nil, isUnread(playlistID) {
             arrival.isOwed = true
         } else if let login = theirs.login, let value = login.value, let server = URL(string: value.server), login != mine?.login,
@@ -481,8 +567,20 @@ struct LivePlaylistDocument: Codable, Equatable {
             entries[place].playlist.name = value
             entries[place].setEdited(.name, name.at)
         }
-        if let sort = theirs.sort, sort != mine?.sort {
-            entries[place].sort = sort.value.flatMap(LiveGroupSort.init).flatMap { $0 == .playlist ? nil : $0 }
+        let hasMoved = theirs.login?.value.map { $0.server == entries[place].playlist.server.absoluteString && $0.username == entries[place].playlist.username } == true
+        if theirs.sidebar != entries[place].sidebar, !isMoving || hasMoved {
+            entries[place].sidebar = theirs.sidebar
+            arrival.arranged.append(playlistID)
+        }
+        if let sort = theirs.sort, sort != mine?.sort || (sort.value == Entry.customSort) != (entries[place].isCustomOrder == true) {
+            if sort.value == Entry.customSort {
+                // With no order of its own it stays in the A to Z it's in, as
+                // it does where the change was made.
+                entries[place].set(.custom)
+            } else {
+                entries[place].isCustomOrder = nil
+                entries[place].sort = sort.value.flatMap(LiveGroupSort.init).flatMap { $0 == .playlist ? nil : $0 }
+            }
             entries[place].setEdited(.sort, sort.at)
             arrival.sorted.append(playlistID)
         }

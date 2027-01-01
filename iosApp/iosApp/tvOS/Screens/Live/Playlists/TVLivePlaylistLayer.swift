@@ -128,6 +128,8 @@ struct TVLivePlaylistLayer: View {
         }
         .frame(width: 52, height: TVLiveModel.canvasFrame.height)
         .focusSection()
+        // As Back does in the list beside it, so it isn't left to the app.
+        .onExitCommand { side.zone == .own ? page.back() : side.back() }
         .padding(.leading, 4)
         .padding(.top, TVLiveModel.canvasFrame.minY)
         .disabled(side.zone == .sidebar || side.zone == .menu || isGrabberHidden || page.zone == .menu)

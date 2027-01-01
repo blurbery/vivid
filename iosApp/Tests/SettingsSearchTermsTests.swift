@@ -33,6 +33,22 @@ final class SettingsSearchTermsTests: XCTestCase {
         }
     }
 
+    /// With Live off its page has only the switch, so that's what the words
+    /// for a playlist lead to.
+    func testPlaylistsAreOnlyFoundWhereThereIsSomethingToAdd() {
+        let key = MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab")
+        let before = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(before, forKey: key) }
+        for isOn in [true, false] {
+            UserDefaults.standard.set(isOn, forKey: key)
+            let hits = SettingsSearchIndex.matches("iptv").filter { $0.page == .live }
+            XCTAssertEqual(hits.map(\.title), [isOn ? String(localized: "Add Playlist") : LiveSettingsCopy.title])
+            // Each hit is one row of a list, so none is there twice.
+            let named = SettingsSearchIndex.matches(LiveSettingsCopy.title).map(\.id)
+            XCTAssertEqual(Set(named).count, named.count)
+        }
+    }
+
     /// "titles" is an extra word for more rows than the list holds, and part
     /// of OpenSubtitles' own name near the end of it.
     func testExtraWordsNeverPushOutASettingFoundByName() {

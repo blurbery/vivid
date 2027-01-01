@@ -24,12 +24,32 @@ struct TVLiveSidebar: View {
     var body: some View {
         let isOpen = side.isSidebarOpen
         // With Reduce Motion nothing grows: the panel fades at its full size.
-        TVLiveSidebarGlass(progress: reduceMotion || isOpen ? 1 : 0, presence: reduceMotion && !isOpen ? 0 : 1,
+        let glass = TVLiveSidebarGlass(progress: reduceMotion || isOpen ? 1 : 0, presence: reduceMotion && !isOpen ? 0 : 1,
                            grabberTone: isHidden ? 0 : isNear ? TVLiveSidebarLayout.grabberNear : TVLiveSidebarLayout.grabberRest,
                            pageTop: pageTop, isStill: reduceMotion, isMirrored: direction == .rightToLeft) {
             if side.isSidebarMounted {
-                TVLiveSidebarList(side: side, focus: focus)
-                    .disabled(!isOpen)
+                ZStack(alignment: .topLeading) {
+                    if let editing = side.editing {
+                        TVLiveSidebarEditPanel(side: side, editing: editing, focus: focus)
+                            .disabled(!isOpen)
+                            .transition(.opacity)
+                    } else {
+                        TVLiveSidebarList(side: side, focus: focus)
+                            // Under its own menu too, so that owns focus.
+                            .disabled(!isOpen || side.sidebarMenu != nil)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: side.editing != nil)
+            }
+        }
+        return ZStack(alignment: .topLeading) {
+            glass
+            if let menu = side.sidebarMenu {
+                let view = TVLiveSidebarMenu(side: side, menu: menu, focus: focus)
+                view
+                    .padding(.leading, TVLiveSidebarMenu.leading)
+                    .padding(.top, TVLiveSidebarMenu.top(row: menu.rowTop, height: view.height) - pageTop)
             }
         }
         .animation(Self.motion(opening: isOpen, reduced: reduceMotion), value: isOpen)
@@ -112,7 +132,8 @@ private struct TVLiveSidebarGlass<Content: View>: View, Animatable {
 }
 
 /// What the panel holds: Sort, then My Channels, Favourites, each playlist
-/// with its categories exactly as it names them, and Add Playlist.
+/// with its categories exactly as it names them, Add Playlist and Edit
+/// Sidebar.
 private struct TVLiveSidebarList: View {
     let side: TVLivePlaylists
     var focus: FocusState<TVLivePage.Target?>.Binding
@@ -123,6 +144,7 @@ private struct TVLiveSidebarList: View {
     @State private var isTurning = false
     @Environment(\.layoutDirection) private var direction
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     private static let rowHeight: CGFloat = 68
 
@@ -157,20 +179,36 @@ private struct TVLiveSidebarList: View {
                                             .frame(width: 30)
                                             .accessibilityHidden(true)
                                     }
-                                    Text(verbatim: row.title)
-                                    Spacer(minLength: 0)
+                                    Text(verbatim: row.title).frame(maxWidth: .infinity, alignment: .leading)
+                                    // Beside another pinned one with its name.
+                                    if let playlist = row.playlist {
+                                        Text(verbatim: playlist).font(.system(size: 22, weight: .medium)).opacity(0.6)
+                                    }
                                 }
-                                .padding(.leading, row.isCategory ? 70 : 22)
+                                .padding(.leading, 22)
                                 .padding(.trailing, 24)
                             }
-                            .buttonStyle(RowStyle(isCurrent: row.section == current, isQuiet: row.id == .addPlaylist))
+                            .buttonStyle(RowStyle(isCurrent: row.section == current, isQuiet: row.id == .addPlaylist,
+                                                  isHeld: side.sidebarMenu?.row.id == row.id) { side.sidebarRowTop = $0 })
                             .focused(focus, equals: .playlists(.row(row.id)))
                             // Right is the way back to the guide, as Back is.
                             .onMoveCommand { if $0 == trailing { side.closeSidebar() } }
+                            // A press chooses and a hold shows the row's
+                            // menu, as a channel's does.
+                            .highPriorityGesture(LongPressGesture(minimumDuration: TVLiveGuide.holdDuration).onEnded { _ in side.holdSidebar(row) })
+                            .accessibilityActions {
+                                if voiceOver {
+                                    ForEach(TVLiveSidebarMenu.spokenActions(for: row, in: side.sidebar)) { action in
+                                        Button(action.title) { side.perform(action, on: row) }
+                                    }
+                                }
+                            }
+                            .accessibilityValue(Text(verbatim: row.isPinned ? LiveSidebarModel.pinnedState : ""))
                             .accessibilityAddTraits(row.section == current ? .isSelected : [])
                             .padding(.top, row.hasGapAbove ? 16 : 0)
                             .id(row.id)
                         }
+                        editRow
                     }
                     // Room for the last row to clear the fade.
                     .padding(.bottom, 30)
@@ -179,10 +217,13 @@ private struct TVLiveSidebarList: View {
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 2 } action: { _, scrolled in
                     isScrolled = scrolled
                 }
-                .mask { fade }
+                .mask { TVLiveSidebarFade(isScrolled: isScrolled) }
                 // The current section is in view as it opens, and in the
                 // middle of a long list, next to where the viewer was.
                 .onAppear { proxy.scrollTo(side.sidebarRow, anchor: .center) }
+                // A row that was moved to the top may not even exist where it
+                // is now, and focus is about to go to it.
+                .onChange(of: side.reveals) { proxy.scrollTo(side.sidebarRow) }
             }
             TVLiveFocusWall().frame(height: 2)
         }
@@ -190,7 +231,29 @@ private struct TVLiveSidebarList: View {
         .padding(.bottom, 10)
         .focusSection()
         .onExitCommand { side.closeSidebar() }
+        // A row can go from another device, with focus on it.
+        .onChange(of: rows) { old, new in side.sidebarChanged(from: old, to: new) }
         .accessibilityAddTraits(.isModal)
+    }
+
+    /// The last row, quiet as Add Playlist is: the way back to what's hidden
+    /// for someone who hasn't found that a row can be held.
+    private var editRow: some View {
+        Button { side.startEditing() } label: {
+            HStack(spacing: 18) {
+                Image(systemName: TVLiveSidebarMenu.Action.edit.symbol)
+                    .font(.system(size: 30, weight: .medium))
+                    .frame(width: 30)
+                    .accessibilityHidden(true)
+                Text(verbatim: TVLiveSidebarMenu.Action.edit.title)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 22)
+            .padding(.trailing, 24)
+        }
+        .buttonStyle(RowStyle(isCurrent: false, isQuiet: true))
+        .focused(focus, equals: .playlists(.editSidebar))
+        .onMoveCommand { if $0 == trailing { side.closeSidebar() } }
     }
 
     /// Towards the guide.
@@ -247,18 +310,6 @@ private struct TVLiveSidebarList: View {
                     .background { Circle().fill(Color(white: 236 / 255).opacity(isFocused ? 1 : 0)) }
                     .glassEffect(.regular, in: Circle())
             }
-        }
-    }
-
-    /// The list fades out over its last stretch, and over its first once
-    /// it has scrolled.
-    private var fade: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [.black.opacity(isScrolled ? 0 : 1), .black], startPoint: .top, endPoint: .bottom)
-                .frame(height: 22)
-            Color.black
-            LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 44)
         }
     }
 
@@ -320,18 +371,25 @@ private struct TVLiveSidebarList: View {
     private struct RowStyle: ButtonStyle {
         let isCurrent: Bool
         let isQuiet: Bool
+        /// Its menu is open.
+        var isHeld = false
+        /// Where the row that has focus is on the screen, for its menu.
+        var onTop: (CGFloat) -> Void = { _ in }
 
         func makeBody(configuration: Configuration) -> some View {
-            Label(label: configuration.label, isCurrent: isCurrent, isQuiet: isQuiet)
+            Label(label: configuration.label, isCurrent: isCurrent, isQuiet: isQuiet, isHeld: isHeld, onTop: onTop)
         }
 
         private struct Label<Content: View>: View {
             let label: Content
             let isCurrent: Bool
             let isQuiet: Bool
+            let isHeld: Bool
+            let onTop: (CGFloat) -> Void
             @Environment(\.isFocused) private var isFocused
 
             var body: some View {
+                let isFocused = isFocused
                 label
                     .font(.system(size: 28, weight: .medium))
                     .symbolRenderingMode(.monochrome)
@@ -344,9 +402,28 @@ private struct TVLiveSidebarList: View {
                         // The current section keeps a quiet fill once focus
                         // has moved off it.
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(isFocused ? Color(white: 236 / 255) : Color.white.opacity(isCurrent ? 0.13 : 0))
+                            .fill(isFocused ? Color(white: 236 / 255) : Color.white.opacity(isHeld ? 0.2 : isCurrent ? 0.13 : 0))
+                    }
+                    .onGeometryChange(for: CGFloat?.self) { isFocused ? $0.frame(in: .global).minY : nil } action: { top in
+                        if let top { onTop(top) }
                     }
             }
+        }
+    }
+}
+
+/// The list fades out over its last stretch, and over its first once it has
+/// scrolled.
+struct TVLiveSidebarFade: View {
+    let isScrolled: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(isScrolled ? 0 : 1), .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: 22)
+            Color.black
+            LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 44)
         }
     }
 }

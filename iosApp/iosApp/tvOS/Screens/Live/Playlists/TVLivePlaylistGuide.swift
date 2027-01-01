@@ -78,8 +78,9 @@ private struct TVLivePlaylistCanvasHost: UIViewRepresentable {
 /// which is what lets a channel be held, moved and let go.
 ///
 /// Both are watched from the window with recognisers that never recognise,
-/// so they take nothing from the focused button.
-private struct TVLivePlaylistPresses: UIViewRepresentable {
+/// so they take nothing from the focused button. Edit Sidebar's list hears the
+/// remote the same way.
+struct TVLivePlaylistPresses: UIViewRepresentable {
     var isActive: Bool
     var watchesSelect: Bool
     let remote: TVLiveRemote

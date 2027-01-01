@@ -511,6 +511,8 @@ enum SettingsSearchIndex {
         for page in SettingsDestination.allCases {
             for row in rows(on: page) where matchesWords(row.title + " " + row.keywords) {
                 let hit = Hit(title: row.title, page: page, isPage: false)
+                // A switch named as its page is, found by that name already.
+                guard !hits.contains(where: { $0.id == hit.id }) else { continue }
                 hits.append(hit)
                 if matchesWords(row.title) { named.insert(hit) }
             }
@@ -570,8 +572,10 @@ enum SettingsSearchIndex {
             return rows
         case .live:
             // The page is found by its own name. A playlist is found by what
-            // people call one.
-            return [Row(String(localized: "Add Playlist"), "Xtream IPTV", String(localized: "live tv channels playlists"))]
+            // people call one, which leads to Live's switch while it's off, as
+            // the page has nothing about playlists until it's on.
+            let isOn = UserDefaults.standard.bool(forKey: MobileProfilePreferenceKeys.key("vivid.mobile.showLiveTab"))
+            return [Row(isOn ? String(localized: "Add Playlist") : LiveSettingsCopy.title, "Xtream IPTV", String(localized: "live tv channels playlists"))]
         case .playback:
             let streaming = String(localized: "buffering buffer ahead streaming")
             let autoSkip = String(localized: "autoskip auto skip")

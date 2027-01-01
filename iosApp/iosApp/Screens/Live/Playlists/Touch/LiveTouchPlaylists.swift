@@ -253,8 +253,11 @@ private struct LiveTouchSections<Library: View>: View {
             // chosen before isn't chosen still.
             if stage.sawNoPlaylists {
                 stage.sawNoPlaylists = false
-                if store.section != .library { stage.model.choose(.library) }
+                store.forgetChoice()
             }
+            // A playlist can arrive while a channel is being added, which
+            // My Channels then shows.
+            if desk.sheet == nil { store.openOnPlaylist() }
         }
         .onChange(of: isPlayingBroadcast) { _, playing in
             if playing, section == .library { isMixed = true }
@@ -265,7 +268,10 @@ private struct LiveTouchSections<Library: View>: View {
             if sort != .custom { isEditingOrder = false }
         }
         // At full screen the sidebar isn't there to be opened by anything.
-        .onChange(of: broadcasts.fillsScreen || own.fillsScreen, initial: true) { _, covered in stage.isCovered = covered }
+        .onChange(of: broadcasts.fillsScreen || own.fillsScreen, initial: true) { _, covered in
+            stage.isCovered = covered
+            if covered { LiveTouchUndoNote.hide() }
+        }
         .onAppear { store.pageAppeared() }
         .onDisappear {
             store.pageDisappeared()

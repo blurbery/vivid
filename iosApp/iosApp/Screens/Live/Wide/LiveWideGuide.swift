@@ -706,7 +706,8 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         nowElement.accessibilityTraits = .button
         nowElement.frame = { [weak self] in
             guard let self else { return nil }
-            return CGRect(x: 0, y: 0, width: canvas.metrics.pinnedWidth, height: canvas.metrics.headerHeight)
+            let width = canvas.metrics.pinnedWidth
+            return CGRect(x: isMirrored ? bounds.width - width : 0, y: 0, width: width, height: canvas.metrics.headerHeight)
         }
         nowElement.activate = { [weak self] in self?.returnToNow() }
         addElement.accessibilityLabel = String(localized: "Add Channel")

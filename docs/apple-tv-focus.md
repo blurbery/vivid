@@ -487,12 +487,14 @@ Rows of native buttons can do neither: the focus engine picks the nearest frame,
   Up and Down land on whatever the next channel shows at the moment Right or Left last chose, so going down and back up returns to the same title; a title that is what's on now gives the channel's stop.
   Add Channel is the last row, and Up from it returns to the last channel.
 - Up from the first row hands off to the top menu, the only boundary hand-up, as on Calendar.
-  The box goes while the menu has focus, the words stay as they were, and Down lands on the first channel.
+  The box goes while the menu has focus, the words stay as they were, and Down lands on the channel the menu was reached from.
   Opening the tab lands on the channel that's playing, or the first.
 - Select plays the focused title in the preview, and a second Select on it opens full screen.
   Holding Select for 0.45 seconds opens the channel's menu instead, from the channel's stop or any of its later titles.
   The hold is a high-priority long press on the button, as on library cards, so it wins while the button is still down and its release never also opens.
 - Menu reopens full screen while something plays, and goes to the top menu when nothing does.
+  Two quick presses go to the top menu from any channel, whatever is playing, so a long list always has a way out.
+  One press waits 0.3 seconds for another before it acts, so the second is never left to the top menu, where it would leave Live or the app (`TVLiveModel.pressBack`).
   Play/Pause pauses and resumes what's playing.
 - An arrow press steps as its button goes down and repeats while it is held.
   `TVLiveArrowPresses` watches the arrows' press and release from the window with a recogniser that never recognises, so it takes nothing from the focused button; it steps at once, then after 0.45 seconds steps every 0.13 seconds until the arrow comes up.
@@ -521,7 +523,7 @@ With the guide back at now it drifts the last stretch to the line, and its title
 Coming back from full screen, the page claims focus for the guide again.
 
 With VoiceOver running the drawn guide gives way to `TVLiveAccessibleList`: one ordinary button for each channel, which says what's on and how long is left and carries the menu's rows as named actions, followed by the channel's next three titles and Add Channel.
-Back does what it does in the drawn guide: whatever is playing in the preview opens full screen again, a playlist's channel included, and with nothing playing it goes to the top bar.
+Back does what it does in the drawn guide: whatever is playing in the preview opens full screen again, a playlist's channel included, and with nothing playing, or pressed twice, it goes to the top bar.
 A guide with two axes doesn't fit one adjustable element, which is why this path is a separate list.
 
 These were checked in the tvOS 27.2 simulator on 28 December 2026 with real remote button presses, sent by a UI test to the app running on a stand-in library with no player behind the preview.
@@ -540,11 +542,11 @@ With a playlist added in Settings > Live, the Live tab gains a sidebar and a sec
 With no playlist none of this exists: there is no grabber, Left from a channel does nothing, and the page's views, focus and remote are the ones described above.
 
 - The page keeps its one focus state.
-  `TVLivePage.Target` has one more case, `playlists`, for everything `TVLivePlaylists` owns: the sidebar's Sort and rows, a playlist's guide, and its menu's rows.
+  `TVLivePage.Target` has one more case, `playlists`, for everything `TVLivePlaylists` owns: the sidebar's Sort and rows, the sidebar's own menu, Edit Sidebar's list and Done, a playlist's guide, and its menu's rows.
 - Left from a row's first stop (a channel and what's on, or Add Channel) opens the sidebar.
   Left from a later title still steps back along the row.
   `TVLiveModel` only reports the press; while the sidebar is open or another section shows, the page's own guide is stood down (`standDown`), which disables it and takes its box away, and it returns to the same stop when it stands up again.
-- The sidebar is a native focus zone of ordinary buttons, like the channel's menu: Sort, then My Channels, Favourites, each playlist and its categories, and Add Playlist.
+- The sidebar is a native focus zone of ordinary buttons, like the channel's menu: Sort, then My Channels, Favourites, any pinned categories, each playlist and its categories, Add Playlist and Edit Sidebar.
   It opens on the current section, which is scrolled to the middle of a long list first.
   Its rows are made as it opens, so the row is offered focus again for a moment until it has it.
   The rows are revealed through a mask while the glass grows, because a fully clear view can't take focus.
@@ -557,23 +559,56 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
   Back closes the panel, and so does Right; both leave the guide as it was.
   Select on Add Playlist opens the form Settings > Live opens, as a full-screen cover over the page.
   A playlist added there is shown as if it had been chosen; closing the form without adding returns focus to Add Playlist.
+- Holding Select for 0.45 seconds on a category or a playlist opens a menu beside the panel (`TVLiveSidebarMenu`), a zone of its own with the sidebar's list disabled while it's open.
+  The hold is a high-priority long press on the row's button, as on the guide.
+  Back and Left close only the menu, back onto its row.
+- After a category is hidden, focus goes to the category that took its place, or to the one before when it was its playlist's last, or to the playlist's own row when none are left (`TVLiveSidebarEditing.heir`).
+  After Move to Top, Pin Category or Unpin Category it stays on the category, which is scrolled to first, because a row a long way off doesn't exist until then.
+  When another device takes away the row that has focus, the same rule finds the next one, and a menu whose row has gone closes.
+  Sort and the refresh button keep focus through any of it.
+- If the category that's hidden is the one that's open, the store chooses its playlist and the guide under the panel changes to it at once, with its box still away.
 - The open panel keeps 40 points from the screen's own edges.
   The grabber it grows out of belongs to the guide's rows and is placed with the page.
 - A playlist's or Favourites' guide is a composite focus target of its own, `TVLivePlaylistGuide`, over `LivePlaylistGuideCanvas`.
   Its box is plain state in `TVLivePlaylists` and its rules are `LivePlaylistGuideNavigation`'s: the page's own rules, with headings passed over and a held Up or Down gathering speed through a long list.
   `TVLivePlaylistPressView` watches the arrows as the page's own guide does, counting the repeats.
-- Up from the first channel hands off to the top menu, and Down from it lands on the first channel.
+- Up from the first channel hands off to the top menu, and Down from it lands on the channel the menu was reached from.
   A section with nothing in it still answers Left and Up.
 - Select plays the channel in the preview and a second Select opens it full screen, through the live player (`LiveBroadcastPlayback`), or through the normal player for one of Vivid's own channels among the favourites.
-  Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites, and in Favourites Edit Order and Sort By, which steps in place with the menu open.
+  Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites, then Hide Channel in a playlist or category, and in Favourites Edit Order and Sort By, which steps in place with the menu open.
+  After a channel is hidden the box is on the channel that took its place, or the one before; with none left the page says why, and Left and Up still work.
 - In Edit Order the guide stays one focus target.
   While it's open the press watcher also follows Select going down and coming up, with a recogniser that never recognises, so one rule (`LiveEditOrderRemote`) covers both ways of moving a channel: hold, move and let go, or press, move and press again.
   Back takes a picked-up channel home, and leaves Edit Order when nothing is picked up.
   Outside Edit Order Select is not watched, so the button's own press and hold are all there is.
+- Edit Sidebar takes the place of the sidebar's rows in the same panel (`TVLiveSidebarEditPanel`).
+  Its list is a composite focus target, because rows that change places under native focus lose it, and there can be hundreds.
+  Its box is plain state in `TVLiveSidebarEditing`, and `TVLiveSidebarEditCanvas` draws only the rows on screen and on the way there, so a held Up or Down lays out nothing else.
+- Done is the only other zone there.
+  Whichever of the list and Done doesn't have the remote is disabled, so the focus engine can't move between them by itself: Up from the first row hands over to Done, and Down comes back to that row.
+  A held Up stops at the first row.
+- In that list a press hides or shows and a hold picks a category up.
+  From there it's `LiveEditOrderRemote` again, told `selectDown` as the hold lands: moved while the button is still down, the category is put down as it comes up; let go without moving, it stays up until a press puts it down or Back takes it home.
+  A press on a pinned category unpins it, and the box goes to the next one as if it had gone.
+  "Pinned", over them, never takes the box.
+  A press only counts for the row it began on, in case the list changes before the button comes up.
+  The press that puts a category down, and the release of a hold, never also hide it.
+  A category stays within its playlist, and the order is saved once, as it's put down.
+- Back takes a picked-up category home, then leaves Edit Sidebar for the sidebar's rows, then closes the panel.
+  Leaving lands on the row the box was on if it still shows, otherwise on the current section.
+- If another device changes the order of the picked-up category's playlist, or takes a category away, the lift ends and the box stays on its category or goes to the one that took its place.
+  A change that only hides or shows one leaves it picked up.
 - With VoiceOver running the drawn guide gives way to `TVLivePlaylistAccessibleList`, one button for each channel with the menu's rows as named actions, and Move Up and Move Down in Favourites in place of picking a row up.
   The way into the sidebar is a button where the grabber is, in a focus section as tall as the guide so Left from any row reaches it.
   A playlist that couldn't be read and has no channels to list has a Try Again button in their place, which takes the default focus.
   This list has no picking up, so turning VoiceOver on ends Edit Order and closes an open menu, and the remote goes to the channel the box was on.
+- With VoiceOver the sidebar's rows carry their menu as named actions, with Move Up and Move Down for a category as well.
+  Edit Sidebar's drawn list gives way to a list of buttons: each says Shown, Hidden or Pinned, a press switches it, and Move Up and Move Down take the place of picking it up.
+  Turning VoiceOver on puts a picked-up category down where it is.
+
+The menus, Edit Sidebar and their rules have tests in `iosApp/Tests/TVLiveSidebarEditingTests.swift`.
+They were used in the tvOS 27.2 simulator on 1 January 2027 with real remote button presses, sent by a UI test to the app on a stand-in playlist.
+They haven't been tried on a physical Apple TV or with VoiceOver.
 
 
 ## References

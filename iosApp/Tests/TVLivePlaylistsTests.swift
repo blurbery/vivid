@@ -56,6 +56,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         let model = TVLiveModel(isRightToLeft: rightToLeft, store: standIn.store, catalogue: standIn.catalogue)
         model.canvas.frame = CGRect(origin: .zero, size: TVLiveModel.canvasFrame.size)
         model.onTopBar = { [unowned self] in self.topBar += 1 }
+        model.secondBackWait = nil
         addTeardownBlock { @MainActor in model.disappeared() }
         model.appeared()
         model.canvas.layoutIfNeeded()
@@ -407,6 +408,95 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(side.feed.canvas.focus, side.focus)
     }
 
+    /// Two quick presses of Back get out of a list of any length, and Down
+    /// returns to the channel that was left.
+    func testTwoQuickBacksGoUpOnceAndDownReturnsToTheChannel() async throws {
+        try await addPlaylist()
+        let page = page()
+        page.secondBackWait = .milliseconds(120)
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.move(Direction.down)
+        let left = side.focus
+        XCTAssertNotNil(left)
+        side.back()
+        XCTAssertEqual(topBar, 0, "One press waits for another")
+        side.back()
+        XCTAssertEqual(topBar, 1)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(topBar, 1, "The first press does nothing more")
+        side.leftForTopBar()
+        XCTAssertNil(side.focus)
+        side.focusChanged(to: .playlists(.guide))
+        XCTAssertEqual(side.focus, left)
+        // One press alone still does what it did: with nothing playing, up.
+        side.back()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(topBar, 2)
+    }
+
+    /// Left straight after Back opens the sidebar, and Back is forgotten.
+    func testBackIsForgottenOnceTheSidebarOpens() async throws {
+        try await standIn.add(["c1"])
+        try await addPlaylist()
+        let page = page()
+        page.secondBackWait = .milliseconds(60)
+        let side = side(on: page)
+        page.back()
+        page.move(TVLiveGuideNavigation.Direction.left)
+        XCTAssertEqual(side.zone, .sidebar)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(topBar, 0)
+        XCTAssertEqual(side.zone, .sidebar)
+    }
+
+    /// The same from a playlist's guide, with the sidebar closed again before
+    /// the wait was over.
+    func testBackIsForgottenThroughAPlaylistsSidebarToo() async throws {
+        try await addPlaylist()
+        let page = page()
+        page.secondBackWait = .milliseconds(60)
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.back()
+        side.openSidebar()
+        side.closeSidebar()
+        XCTAssertEqual(side.zone, .guide)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(topBar, 0)
+    }
+
+    /// Back and then a press, with nothing playing: the channel plays, and the
+    /// Back before it does nothing more.
+    func testBackIsForgottenOnceAChannelIsPressed() async throws {
+        try await addPlaylist()
+        let page = page()
+        page.secondBackWait = .milliseconds(60)
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.back()
+        side.select()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(pressed, ["Harbour One"])
+        XCTAssertEqual(topBar, 0)
+    }
+
+    /// Nor does it act on a guide that has taken the place of the one it was
+    /// pressed on, as when a refresh drops the category that's open.
+    func testBackIsForgottenWhenAnotherGuideComes() async throws {
+        try await addPlaylist()
+        let page = page()
+        page.secondBackWait = .milliseconds(60)
+        let side = side(on: page)
+        try choose(.playlist(id: playlist.id), in: side)
+        side.back()
+        playlists.choose(.favourites)
+        side.sectionChanged()
+        XCTAssertEqual(side.zone, .guide)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(topBar, 0)
+    }
+
     func testAPressPlaysAPlaylistsChannel() async throws {
         try await addPlaylist()
         let page = page()
@@ -467,7 +557,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(side.zone, .menu)
         let menu = try XCTUnwrap(side.menu)
         XCTAssertEqual(menu.item.name, "Harbour Two")
-        XCTAssertEqual(TVLivePlaylistMenu.actions(for: menu.item, in: side.section, store: playlists), [[.addToFavourites]])
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: menu.item, in: side.section, store: playlists), [[.addToFavourites, .hideChannel]])
         XCTAssertEqual(side.defaultTarget(voiceOver: false), .menu(.addToFavourites))
         // The guide hears nothing under the menu.
         side.move(Direction.down)
@@ -481,7 +571,7 @@ final class TVLivePlaylistsTests: XCTestCase {
 
         side.hold()
         let again = try XCTUnwrap(side.menu)
-        XCTAssertEqual(TVLivePlaylistMenu.actions(for: again.item, in: side.section, store: playlists), [[.removeFromFavourites]])
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: again.item, in: side.section, store: playlists), [[.removeFromFavourites, .hideChannel]])
         side.closeMenu()
         XCTAssertEqual(side.zone, .guide)
         XCTAssertEqual(side.focus, box)
