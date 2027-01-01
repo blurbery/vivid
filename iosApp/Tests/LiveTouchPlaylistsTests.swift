@@ -760,6 +760,42 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         XCTAssertNil(guide.chosen)
     }
 
+    /// The only channel with a guide is hidden on another device once its row
+    /// has been scrolled past: its times go with it.
+    func testTheTimeBarForgetsAHiddenChannelThatWasScrolledPast() async throws {
+        LiveTouchPhoneGuideView.forgetGuides()
+        var channels = broadcasts(200)
+        let first = channels[0].id
+        var source = standIn()
+        source.clock = { [now] in now }
+        source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
+        source.read = { [self] item, _, _ in (item.id == first ? [programme(item.id, -10, 170, "On Now")] : [], "", 1) }
+        source.showing = { _, _ in }
+        source.revision = { _ in 1 }
+        source.isKnown = { _ in true }
+        source.isReading = { false }
+        let model = LiveTouchPhoneGuideModel()
+        let guide = LiveTouchPhoneGuideView(model: model, source: source)
+        let host = UIViewController()
+        host.view.addSubview(guide)
+        guide.frame = CGRect(x: 0, y: 0, width: 402, height: 560)
+        _ = try await window(CGSize(width: 402, height: 874), root: host)
+        guide.apply(phoneInput("1"))
+        guide.layoutIfNeeded()
+        XCTAssertFalse(model.slots.isEmpty)
+        guide.channelScroller.contentOffset.y = 78 * 60
+        guide.scrollViewDidScroll(guide.channelScroller)
+        XCTAssertFalse(guide.rows.values.contains { $0.item.id == first })
+        // Another one that's hidden takes nothing with it.
+        channels.remove(at: 100)
+        guide.apply(phoneInput("2"))
+        XCTAssertFalse(model.slots.isEmpty)
+        channels.removeFirst()
+        guide.apply(phoneInput("3"))
+        XCTAssertTrue(model.slots.isEmpty)
+        LiveTouchPhoneGuideView.forgetGuides()
+    }
+
     func testASectionWithNoGuideHasNoTimeBar() async throws {
         LiveTouchPhoneGuideView.forgetGuides()
         let channels = broadcasts(20)

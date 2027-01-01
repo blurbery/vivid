@@ -728,7 +728,7 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   The note can't take focus, so there's no Undo on Apple TV.
 - Settings > Live > a playlist has Hidden Channels, with how many there are, and Reset Sidebar.
   In Hidden Channels a press shows a channel again, its row stays with an open eye until the page closes, and Show All shows every one.
-  Reset Sidebar asks first, then shows everything, unpins what's pinned and goes back to Playlist Order, which is every playlist's unless another has an order of its own; it dims when there's nothing to reset.
+  Reset Sidebar asks first, then shows everything, unpins what's pinned and goes back to Playlist Order, for every playlist unless Sort is Custom Order and another has an order of its own; it dims when there's nothing to reset.
   In Favourites the menu also has Edit Order and Sort By, which steps through Custom Order, A to Z and Recently Added behind the open menu without losing the viewer's own order.
   While there is a playlist, the menu of one of Vivid's own channels in My Channels has Add to Favourites after Shuffle Again.
 - In Edit Order the evening steps back and each row gets a grip.

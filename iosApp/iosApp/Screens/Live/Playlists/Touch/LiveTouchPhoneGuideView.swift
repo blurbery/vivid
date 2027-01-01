@@ -65,6 +65,8 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     private(set) var times: LiveTouchTimes
     /// How far the guide has been seen to go, in this section.
     private var reach: Date?
+    /// The channels it was seen in, with a row now or not.
+    private var guided: Set<String> = []
     /// Goes up with each choice of time, so a row knows it's out of date.
     private var stamp = 0
     private var timer: Timer?
@@ -309,6 +311,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             // its own guide.
             chosen = nil
             reach = nil
+            guided = []
             stamp += 1
         }
         if isResized { fonts = LiveTouchPhoneFonts(next.metrics) }
@@ -431,13 +434,13 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         }
         // So may a channel that was hidden. With every one that's left in a
         // row it's worked out from those, and in a longer list once none of
-        // the rows there are has one.
+        // the channels it was seen in is left.
         if input.section.playlistID != nil, items.count < old.count {
-            let guided = rows.values.filter { $0.content.reach != nil }
-            lostOne = items.count <= rows.count || (!guided.isEmpty && !guided.contains { items.index(of: $0.item.id, near: $0.index) != nil })
+            lostOne = items.count <= rows.count || (!guided.isEmpty && !(0..<items.count).contains { guided.contains(items[$0].id) })
         }
         if lostOne, let key = guideKey {
             reach = nil
+            guided = []
             Self.guides[key] = nil
         }
         if keepsBarRoom != hadRoom { layoutList() }
@@ -595,7 +598,10 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         row.show(content, message: row.item.kind == .own ? result.words : "", isWaiting: !isKnown,
                  chosen: chosen.map { timeText($0) }, event: event, isEventOver: isEventOver, animated: animated)
         if row.item.kind == .own { setArt(on: row, for: content.on?.title, animated: animated) }
-        if let end = content.reach { saw(guideTo: end) }
+        if let end = content.reach {
+            guided.insert(row.item.id)
+            saw(guideTo: end)
+        }
     }
 
     /// A programme was found, so the section has a guide, and it goes at
