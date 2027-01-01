@@ -284,7 +284,8 @@ private struct LiveTouchPastList: View {
         let among = list.days.flatMap(\.programmes), channel = list.channel
         let play = { LiveBroadcastPlayback.shared.press(programme, among: among, on: channel) }
         if isPopover { return play() }
-        guard !isPlaying else { return past.close(then: play) }
+        // Something else may have covered the page and stopped it meanwhile.
+        guard !isPlaying else { return past.close { if LiveBroadcastPlayback.shared.channelID == channel.id { play() } } }
         past.close()
         play()
     }
