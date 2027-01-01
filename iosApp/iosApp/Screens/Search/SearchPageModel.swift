@@ -1,11 +1,14 @@
 import Foundation
 import Observation
 
-/// The kinds of title Search can be limited to.
+/// The kinds of title Search can be limited to, and live channels, which are
+/// never among the titles.
 enum SearchMediaType: String, CaseIterable, Identifiable {
     case all
     case movie
     case series
+    /// Only offered with a playlist in Live.
+    case live
 
     var id: Self { self }
 
@@ -14,13 +17,14 @@ enum SearchMediaType: String, CaseIterable, Identifiable {
         case .all: String(localized: "All")
         case .movie: String(localized: "Movies")
         case .series: String(localized: "Series")
+        case .live: String(localized: "Live")
         }
     }
 
     /// The catalogue's `type` value.
     var queryValue: String {
         switch self {
-        case .all: "video"
+        case .all, .live: "video"
         case .movie: "movie"
         case .series: "series"
         }
@@ -155,6 +159,9 @@ final class SearchViewModel {
             reset()
             return
         }
+        // Channels are found on the device, so the server isn't asked. It is
+        // once a kind of title is chosen.
+        guard mediaType != .live else { return }
         debounce = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
@@ -166,7 +173,7 @@ final class SearchViewModel {
         debounce?.cancel()
         otherProfileSearch?.cancel()
         generation += 1
-        guard !isQueryBlank else { return }
+        guard !isQueryBlank, mediaType != .live else { return }
         await search(reset: true)
     }
 

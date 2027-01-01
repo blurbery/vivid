@@ -1083,6 +1083,57 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
 
     /// A name given on one is seen on the other, its own row drawn again, and
     /// going back to the playlist's stays gone back.
+    /// Groups are in an entry of their own, which versions before them leave as
+    /// it is.
+    func testGroupsReachTheOtherDevice() async throws {
+        let (phone, tv, cloud) = try devices(), id = try await phone.add(), other = try await phone.add("other.example")
+        phone.store.addGroup(named: "Footy Night", with: "broadcast.\(id).1")
+        phone.now += 1
+        phone.store.addGroup(named: "Sunday", with: "broadcast.\(other).4")
+        let footy = phone.store.channelGroups[0].id, sunday = phone.store.channelGroups[1].id
+        phone.now += 1
+        phone.store.setInGroup(footy, "broadcast.\(other).5", true)
+        func lists(_ device: Device) -> [String] {
+            device.store.channelGroups.map { group in group.name + ": " + device.store.channels(in: .channelGroup(id: group.id)).map(\.name).joined(separator: ", ") }
+        }
+        await inStep(phone, tv)
+        XCTAssertEqual(lists(tv), ["Footy Night: Harbour One, Tide", "Sunday: Lantern"])
+        XCTAssertEqual(Set(try cloud.record.entries.keys.map { $0.hasSuffix(".groups") }), [true, false])
+        let main = try XCTUnwrap(cloud.record.entries.first { !$0.key.hasSuffix(".groups") })
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(main.value), as: UTF8.self).contains("Footy"), "A version before them sees what it always did")
+        let saves = cloud.saves
+        await inStep(phone, tv, times: 3)
+        XCTAssertEqual(cloud.saves, saves, "Nothing changed, so nothing is sent")
+
+        // Both change one before they meet, and nothing is lost.
+        tv.now += 60
+        tv.store.setInGroup(footy, "broadcast.\(tv.id() ?? "").2", true)
+        tv.store.moveGroup(sunday, by: -1)
+        phone.now += 30
+        phone.store.renameGroup(footy, to: "Match Night")
+        phone.store.setInGroup(footy, "broadcast.\(id).1", false)
+        await inStep(phone, tv)
+        XCTAssertEqual(lists(phone), ["Sunday: Lantern", "Match Night: Tide, Harbour Two"])
+        XCTAssertEqual(lists(tv), lists(phone))
+
+        // Deleted while it's open there.
+        tv.store.choose(.channelGroup(id: sunday))
+        phone.now += 120
+        phone.store.deleteGroup(sunday)
+        await inStep(phone, tv)
+        XCTAssertEqual(lists(tv), ["Match Night: Tide, Harbour Two"])
+        XCTAssertEqual(tv.store.section, .favourites)
+        // A playlist that's removed takes its channels out everywhere, and
+        // what's left is still there after a launch.
+        phone.now += 10
+        phone.store.remove(other)
+        await inStep(phone, tv)
+        tv.relaunch()
+        await inStep(phone, tv)
+        XCTAssertEqual(lists(tv), ["Match Night: Harbour Two"])
+        XCTAssertEqual(lists(phone), lists(tv))
+    }
+
     func testNamesReachTheOtherDevice() async throws {
         let (phone, tv, cloud) = try devices(), id = try await phone.add()
         await inStep(phone, tv)

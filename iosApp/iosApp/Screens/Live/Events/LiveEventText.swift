@@ -39,7 +39,7 @@ enum LiveEventText {
         String(localized: "Started \(LiveGuideText.time(start))", comment: "Live: when the match or other event that's on started, for example Started 7:30 pm")
     }
 
-    private static func starts(_ start: Date, at now: Date) -> String {
+    static func starts(_ start: Date, at now: Date) -> String {
         if start.timeIntervalSince(now) < 24 * 3600 {
             return String(localized: "Starts \(LiveGuideText.time(start)) · in \(length(until: start, at: now))",
                           comment: "Live: when a match or other event starts and how long that is, for example Starts 8:30 pm · in 48m")

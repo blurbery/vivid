@@ -91,6 +91,8 @@ final class LiveGuideLibrary {
         /// The reading of the list it's matched to.
         @ObservationIgnored var matched: UUID?
         @ObservationIgnored var readings = 0
+        /// The file's titles, while Search is open.
+        @ObservationIgnored var titles: (version: Int, titles: LiveGuideFile.Titles)?
         @ObservationIgnored var isOpened = false
         @ObservationIgnored var reading: Task<Result, Error>?
         /// A check took its turn, so it starts over afterwards.
@@ -461,6 +463,28 @@ final class LiveGuideLibrary {
         guard let shelf = shelves[Key(playlistID: channel.playlistID, kind: kind)], let slot = shelf.map.slots[channel.streamID] else { return [] }
         return shelf.file?.brief(slot, from: Int(moment.timeIntervalSince1970)) ?? []
     }
+
+    /// A guide as Search looks through it.
+    struct Searchable: Sendable {
+        let file: LiveGuideFile
+        let map: LiveGuideMap
+        let titles: LiveGuideFile.Titles
+    }
+
+    /// Nil when there's no guide of that kind here.
+    func searchable(_ playlistID: String, _ kind: LiveGuideKind) async -> Searchable? {
+        guard let shelf = shelves[Key(playlistID: playlistID, kind: kind)], let file = shelf.file else { return nil }
+        let map = shelf.map, version = shelf.version
+        if let known = shelf.titles, known.version == version { return Searchable(file: file, map: map, titles: known.titles) }
+        let titles = await Self.titles(file)
+        if shelf.version == version { shelf.titles = (version, titles) }
+        return Searchable(file: file, map: map, titles: titles)
+    }
+
+    private nonisolated static func titles(_ file: LiveGuideFile) async -> LiveGuideFile.Titles { file.titles() }
+
+    /// Search has closed. They take a few megabytes.
+    func forgetTitles() { for shelf in shelves.values { shelf.titles = nil } }
 
     /// The same with descriptions, for a row that's at rest.
     func listings(_ channel: LiveBroadcast, _ kind: LiveGuideKind) async -> [XtreamListing] {

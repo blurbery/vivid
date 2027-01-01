@@ -319,7 +319,8 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         let isResized = previous?.metrics != next.metrics
         let isAnotherSection = previous?.section != next.section
         // A guide that's new to the page opens where the last layout's was.
-        let kept = previous == nil ? place.rows(in: next.section) : nil
+        let wanted = place.takeWanted(in: next.section)
+        let kept = wanted ?? (previous == nil ? place.rows(in: next.section) : nil)
         if isAnotherSection, previous != nil { place.reset(to: next.section) }
         if isAnotherSection {
             // Vivid's own channels ask nothing of a playlist's guide, so the
@@ -348,6 +349,10 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
             } else {
                 relist(animated: lifted == nil && next.section.isPicked && previous?.listKey != next.listKey)
             }
+        }
+        // A channel of the section that's here already, chosen in Search.
+        if !startsAgain, let wanted {
+            list.contentOffset.y = min(wanted * next.metrics.rowHeight, max(restY, list.contentSize.height - list.bounds.height))
         }
         if previous?.isEditing != next.isEditing { applyEditing(next.isEditing) }
         if isResized || previous?.playing != next.playing || previous?.listKey != next.listKey || isAnotherSection {

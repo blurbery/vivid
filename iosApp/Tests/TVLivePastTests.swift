@@ -137,7 +137,7 @@ final class TVLivePastTests: XCTestCase {
         let side = try side(on: page())
         XCTAssertEqual(name(side), "Harbour One")
         side.hold()
-        XCTAssertEqual(side.menu?.actions, [[.pastProgrammes], [.addToFavourites, .rename, .hideChannel]], "Nobody knows when what's on began")
+        XCTAssertEqual(side.menu?.actions, [[.pastProgrammes], [.addToFavourites, .addToGroup, .rename, .hideChannel]], "Nobody knows when what's on began")
         XCTAssertEqual(side.defaultTarget(voiceOver: false), .menu(.pastProgrammes))
         side.back()
         XCTAssertEqual(side.zone, .menu, "The guide's Back does nothing under it")
@@ -153,7 +153,7 @@ final class TVLivePastTests: XCTestCase {
         side.move(Direction.down)
         XCTAssertEqual(name(side), "Lantern")
         side.hold()
-        XCTAssertEqual(side.menu?.actions, [[.addToFavourites, .rename, .hideChannel]], "A channel with no past is as it was")
+        XCTAssertEqual(side.menu?.actions, [[.addToFavourites, .addToGroup, .rename, .hideChannel]], "A channel with no past is as it was")
         side.closeMenu()
     }
 

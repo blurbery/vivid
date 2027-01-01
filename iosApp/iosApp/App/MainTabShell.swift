@@ -511,8 +511,9 @@ struct MainTabView: View {
         if tab == .recommendations { tab = .libraries }
         let destination = resolvedRequestedMainTabDestination(tab, visibleDestinations: visibleDestinations)
         // Downloads is asked for from outside the app, whatever is open. With
-        // its tab hidden there is nothing to uncover.
-        if destination == .app(.downloads) { uncoverTabs() }
+        // its tab hidden there is nothing to uncover. Live is asked for from
+        // Search, which is over it.
+        if destination == .app(.downloads) || destination == .app(.live) { uncoverTabs() }
         selectedID = destination
         router.requestedTab = nil
     }

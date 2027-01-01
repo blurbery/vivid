@@ -269,12 +269,15 @@ struct LiveNameIndex: Sendable {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
 
-    /// The places of the names with every word in them: those that begin with
-    /// what was typed, then those with words that do, then the rest, each in
-    /// the list's order. Stops early, with nothing, once its task is cancelled.
-    func matches(_ text: String, limit: Int) -> [Int] {
+    /// The places of the names with every word in them, best first.
+    func matches(_ text: String, limit: Int) -> [Int] { Array(ranks(of: text).joined().prefix(limit)) }
+
+    /// The same apart: those that begin with what was typed, then those with
+    /// words that do, then the rest, each in the list's order. Stops early,
+    /// with nothing, once its task is cancelled.
+    func ranks(of text: String) -> [[Int]] {
         let words = Self.folded(text).split(whereSeparator: \.isWhitespace).map { Array($0.utf8) }
-        guard let first = words.first else { return [] }
+        guard let first = words.first else { return [[], [], []] }
         var ranks: [[Int]] = [[], [], []]
         bytes.withUnsafeBytes { bytes in
             guard let base = bytes.baseAddress else { return }
@@ -298,7 +301,7 @@ struct LiveNameIndex: Sendable {
                 ranks[name.starts(with: first) ? 0 : isAtStarts ? 1 : 2].append(place)
             }
         }
-        return Array(ranks.joined().prefix(limit))
+        return ranks
     }
 
     /// Whether the word is there, and whether any of its places starts a word.

@@ -167,6 +167,13 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
     }
 
     func show(_ next: LiveSection, arrival: LiveTouchArrival, from library: LiveNowLineMove.Place) {
+        let wanted = place.takeWanted(in: next)
+        defer {
+            if let wanted {
+                keptRows = wanted
+                setNeedsLayout()
+            }
+        }
         if next != section {
             // A guide that's new to the page opens where the last layout's
             // was. Another section starts at its first row.

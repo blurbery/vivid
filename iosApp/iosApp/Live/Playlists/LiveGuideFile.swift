@@ -262,6 +262,73 @@ final class LiveGuideFile: @unchecked Sendable {
         packed(slot).reduce(into: [UInt8]()) { all, piece in all += LiveGuideRecord.unpacked(piece) }
     }
 
+    // MARK: Searching
+
+    /// Every title in the guide, folded for search, and where each is. A title
+    /// is kept once however often it's on, so there are far fewer of them than
+    /// programmes.
+    struct Titles: Sendable {
+        fileprivate let index: LiveNameIndex
+        fileprivate let places: [Int]
+    }
+
+    /// A programme a search found. Its title is read only for the ones shown.
+    struct Found: Sendable {
+        let start: Int, end: Int
+        fileprivate let title: Int
+        /// 0 for the best.
+        let rank: Int
+    }
+
+    func titles() -> Titles {
+        var names: [String] = [], places: [Int] = [], place = 0
+        while place + 2 <= layout.titleBytes {
+            let size = Int(base.loadUnaligned(fromByteOffset: layout.titles + place, as: UInt16.self))
+            guard place + 2 + size <= layout.titleBytes else { break }
+            names.append(title(place))
+            places.append(place)
+            place += 2 + size
+        }
+        return Titles(index: LiveNameIndex(names), places: places)
+    }
+
+    /// How good each title is, by its place: 0 for one that wasn't found. Nil
+    /// when none was.
+    func marks(for text: String, in titles: Titles) -> [UInt8]? {
+        let ranks = titles.index.ranks(of: text)
+        guard ranks.contains(where: { !$0.isEmpty }) else { return nil }
+        var marks = [UInt8](repeating: 0, count: layout.titleBytes)
+        for (rank, rows) in ranks.enumerated() {
+            for row in rows where titles.places.indices.contains(row) { marks[titles.places[row]] = UInt8(rank + 1) }
+        }
+        return marks
+    }
+
+    /// What's on a channel from a moment on, of what was marked.
+    func found(_ slot: Int, _ marks: [UInt8], from moment: Int, _ body: (Found) -> Void) {
+        guard let channel = channel(slot) else { return }
+        let first = layout.brief + channel.firstBrief * 12
+        for place in 0..<channel.briefCount {
+            let entry = first + place * 12, title = short(entry + 8), end = short(entry + 4)
+            guard end > moment, marks.indices.contains(title), marks[title] > 0 else { continue }
+            body(Found(start: short(entry), end: end, title: title, rank: Int(marks[title]) - 1))
+        }
+    }
+
+    func title(of found: Found) -> String { title(found.title) }
+
+    /// Whether a channel has anything between two moments.
+    func hasAnything(_ slot: Int, from start: Int, to end: Int) -> Bool {
+        guard let channel = channel(slot) else { return false }
+        let first = layout.brief + channel.firstBrief * 12
+        var low = 0, high = channel.briefCount
+        while low < high {
+            let middle = (low + high) / 2
+            if short(first + middle * 12 + 4) > start { high = middle } else { low = middle + 1 }
+        }
+        return low < channel.briefCount && short(first + low * 12) < end
+    }
+
     // MARK: Writing
 
     /// Writes a guide as it's found. A channel's programmes wait in memory

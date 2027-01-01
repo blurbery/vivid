@@ -214,6 +214,19 @@ final class LiveTouchGuidePlace {
         part = rows - rows.rounded(.down)
     }
 
+    /// A channel chosen in Search, which its section's guide opens at, whether
+    /// that's on the page already or not.
+    private var wanted: (section: LiveSection, rows: CGFloat)?
+
+    /// With the row before it over it, which says there's more.
+    func bring(_ row: Int, in section: LiveSection) { wanted = (section, CGFloat(max(0, row - 1))) }
+
+    func takeWanted(in section: LiveSection) -> CGFloat? {
+        guard let wanted, wanted.section == section else { return nil }
+        self.wanted = nil
+        return wanted.rows
+    }
+
     /// Another section starts at its first row.
     func reset(to section: LiveSection) {
         self.section = section

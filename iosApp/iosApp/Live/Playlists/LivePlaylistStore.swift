@@ -2158,31 +2158,160 @@ final class LivePlaylistStore {
     /// doesn't say.
     func maxConnections(of playlistID: String) -> Int? { entry(playlistID)?.maxConnections }
 
+    /// What a search finds: the best of it, and how many there are in all.
+    struct Finds: Equatable, Sendable {
+        var channels: [LiveBroadcast] = []
+        var channelCount = 0
+        var onNow: [LiveShowing] = []
+        var onNowCount = 0
+        /// The soonest first.
+        var upcoming: [LiveShowing] = []
+        var upcomingCount = 0
+
+        var isEmpty: Bool { channels.isEmpty && onNow.isEmpty && upcoming.isEmpty }
+    }
+
+    private struct Searched: Sendable {
+        let contents: LivePlaylistContents
+        let names: LiveNameIndex
+        let shown: LivePlaylistShown?
+        /// Rows the viewer has given a name, and those names. A channel is
+        /// found by either of its two.
+        let renamed: (rows: [Int], names: [String])
+        var own: LiveGuideLibrary.Searchable?
+        var external: LiveGuideLibrary.Searchable?
+    }
+
     /// Channels with every word typed in their name, best first. In one
-    /// playlist, or in all that have been opened.
+    /// playlist, or in all that have been opened. Hidden ones are left out.
     func search(_ text: String, in playlistID: String? = nil, limit: Int = 200) async -> [LiveBroadcast] {
-        var lists: [(LivePlaylistContents, LiveNameIndex, LivePlaylistShown?)] = []
+        await find(text, in: playlistID, limit: limit, hasGuide: false).channels
+    }
+
+    /// The same with what's on and to come in the guides that are here, and
+    /// the events in channels' names, which are among those and not the
+    /// channels. Nobody is asked for anything.
+    func find(_ text: String, in playlistID: String? = nil, limit: Int = 200, hasGuide: Bool = true) async -> Finds {
+        var lists: [Searched] = []
         for playlist in playlists where playlistID == nil || playlist.id == playlistID {
             guard let shelf = shelf(playlist.id), let contents = shelf.contents else { continue }
             let version = shelf.version
             let names: LiveNameIndex
             if let known = shelf.names { names = known } else { names = await Self.names(contents) }
             if shelf.version == version { shelf.names = names }
-            lists.append((contents, names, shelf.contents?.id == contents.id ? shelf.filter?.shown(in: nil) : nil))
+            let renamed = (entry(playlist.id)?.sidebar?.channelNames ?? [:]).compactMap { stream, name in
+                name.value.flatMap { name in contents.place(of: stream, in: nil).map { ($0, name.text) } }
+            }
+            lists.append(Searched(contents: contents, names: names, shown: shelf.contents?.id == contents.id ? shelf.filter?.shown(in: nil) : nil,
+                                  renamed: (renamed.map(\.0), renamed.map(\.1))))
+            // One letter is in everything.
+            guard hasGuide, text.trimmingCharacters(in: .whitespacesAndNewlines).count > 1 else { continue }
+            lists[lists.count - 1].own = await libraryStore?.searchable(playlist.id, .own)
+            lists[lists.count - 1].external = await libraryStore?.searchable(playlist.id, .external)
         }
-        return await Self.search(text, lists, limit)
+        let now = environment.now()
+        var finds = await Self.find(text, lists, limit, now: now)
+        guard hasGuide, !Task.isCancelled else { return finds }
+        await sortOutEvents(text, &finds, limit, now: now)
+        return finds
+    }
+
+    /// Search has closed.
+    func searchEnded() { libraryStore?.forgetTitles() }
+
+    /// A channel found by the event in its name goes with what's on or to
+    /// come. Its guide, if it has one, says nothing better.
+    private func sortOutEvents(_ text: String, _ finds: inout Finds, _ limit: Int, now: Date) async {
+        var events: [LiveShowing] = [], clock = ContinuousClock.now
+        for channel in finds.channels {
+            // Reading a name is quick, and a few hundred still aren't read at
+            // once.
+            if ContinuousClock.now - clock > .milliseconds(6) {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                clock = .now
+            }
+            guard let event = guide.named(channel), let title = event.title, let start = event.start, [.live, .upcoming].contains(event.stage(at: now)),
+                  LiveNameIndex([title]).ranks(of: text).contains(where: { !$0.isEmpty }) else { continue }
+            events.append(LiveShowing(channel: channel, title: title, start: start, isEvent: true, channelName: event.channel))
+        }
+        guard !events.isEmpty else { return }
+        let moved = Set(events.map(\.channel.id))
+        finds.channels.removeAll { moved.contains($0.id) }
+        finds.channelCount -= moved.count
+        for (path, count, isOn) in [(\Finds.onNow, \Finds.onNowCount, true), (\Finds.upcoming, \Finds.upcomingCount, false)] {
+            let mine = events.filter { $0.isOn(at: now) == isOn }, before = finds[keyPath: path]
+            let kept = before.filter { !moved.contains($0.channel.id) }
+            finds[keyPath: count] += mine.count - (before.count - kept.count)
+            finds[keyPath: path] = Array((isOn ? mine + kept : (mine + kept).sorted { $0.start < $1.start }).prefix(limit))
+        }
     }
 
     private nonisolated static func names(_ contents: LivePlaylistContents) async -> LiveNameIndex { contents.makeNames() }
 
-    private nonisolated static func search(_ text: String, _ lists: [(LivePlaylistContents, LiveNameIndex, LivePlaylistShown?)], _ limit: Int) async -> [LiveBroadcast] {
-        var found: [LiveBroadcast] = []
-        for (list, names, shown) in lists where found.count < limit {
-            // Hidden ones are left out, so more have to be looked at.
-            let places = names.matches(text, limit: shown == nil ? limit : .max).filter { row in shown.map { $0.place(ofRow: row) != nil } ?? true }
-            found += places.lazy.map { list.channels[$0] }.filter { !$0.isHeading }.prefix(limit - found.count)
+    private nonisolated static func find(_ text: String, _ lists: [Searched], _ limit: Int, now: Date) async -> Finds {
+        var ranked: [[LiveBroadcast]] = [[], [], []]
+        for list in lists {
+            let own = list.names.ranks(of: text)
+            let given = LiveNameIndex(list.renamed.names).ranks(of: text).map { rows in rows.map { list.renamed.rows[$0] } }
+            var seen = Set<Int>()
+            for rank in ranked.indices {
+                let rows = given[rank].isEmpty ? own[rank] : (own[rank] + given[rank]).sorted()
+                for row in rows where seen.insert(row).inserted {
+                    guard list.shown.map({ $0.place(ofRow: row) != nil }) ?? true else { continue }
+                    let channel = list.contents.channels[row]
+                    if !channel.isHeading { ranked[rank].append(channel) }
+                }
+            }
         }
-        return Task.isCancelled ? [] : found
+        guard !Task.isCancelled else { return Finds() }
+        let all = ranked.joined()
+        var finds = Finds(channels: Array(all.prefix(limit)), channelCount: all.count)
+        addShowings(text, lists, limit, now: now, to: &finds)
+        return Task.isCancelled ? Finds() : finds
+    }
+
+    /// A programme in one of the guides, before its words are made.
+    private struct Listed {
+        let list: Int, row: Int, isExternal: Bool
+        let found: LiveGuideFile.Found
+    }
+
+    private nonisolated static func addShowings(_ text: String, _ lists: [Searched], _ limit: Int, now: Date, to finds: inout Finds) {
+        let moment = Int(now.timeIntervalSince1970)
+        var onNow: [Listed] = [], upcoming: [Listed] = []
+        for (place, list) in lists.enumerated() {
+            for (guide, isExternal) in [(list.own, false), (list.external, true)] {
+                guard let guide, let marks = guide.file.marks(for: text, in: guide.titles) else { continue }
+                for (row, channel) in list.contents.channels.enumerated() {
+                    if row % 2048 == 0, Task.isCancelled { return }
+                    guard let slot = guide.map.slots[channel.streamID], list.shown.map({ $0.place(ofRow: row) != nil }) ?? true, !channel.isHeading else { continue }
+                    guide.file.found(slot, marks, from: moment) { found in
+                        // The playlist's own guide comes first where it says
+                        // anything, as it does in Live.
+                        if isExternal, let own = list.own, let slot = own.map.slots[channel.streamID],
+                           own.file.hasAnything(slot, from: found.start, to: found.end) { return }
+                        let listed = Listed(list: place, row: row, isExternal: isExternal, found: found)
+                        if found.start <= moment { onNow.append(listed) } else { upcoming.append(listed) }
+                    }
+                }
+            }
+        }
+        func made(_ listed: Listed) -> LiveShowing? {
+            let list = lists[listed.list]
+            guard let guide = listed.isExternal ? list.external : list.own else { return nil }
+            return LiveShowing(channel: list.contents.channels[listed.row], title: guide.file.title(of: listed.found),
+                               start: Date(timeIntervalSince1970: TimeInterval(listed.found.start)), end: Date(timeIntervalSince1970: TimeInterval(listed.found.end)))
+        }
+        finds.onNowCount = onNow.count
+        finds.upcomingCount = upcoming.count
+        finds.onNow = onNow.sorted { ($0.found.rank, $0.list, $0.row) < ($1.found.rank, $1.list, $1.row) }.prefix(limit).compactMap(made)
+        finds.upcoming = upcoming.sorted { ($0.found.start, $0.found.rank, $0.list, $0.row) < ($1.found.start, $1.found.rank, $1.list, $1.row) }.prefix(limit).compactMap(made)
+    }
+
+    /// The category a channel is in, by the name it goes by.
+    func categoryName(of channel: LiveBroadcast) -> String? {
+        channel.groupID.flatMap { group($0, channel.playlistID) }.map { name(of: $0, in: channel.playlistID) }
     }
 
     // MARK: Following the account

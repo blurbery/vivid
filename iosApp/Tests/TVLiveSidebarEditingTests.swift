@@ -346,7 +346,7 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         func hide() throws {
             side.hold()
             let item = try XCTUnwrap(side.menu).item
-            XCTAssertEqual(TVLivePlaylistMenu.actions(for: item, in: side.section, store: store), [[.addToFavourites, .rename, .hideChannel]])
+            XCTAssertEqual(TVLivePlaylistMenu.actions(for: item, in: side.section, store: store), [[.addToFavourites, .addToGroup, .rename, .hideChannel]])
             side.perform(.hideChannel, on: item)
             XCTAssertNil(side.menu)
             XCTAssertEqual(side.zone, .guide)
@@ -400,8 +400,8 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         try await add()
         let channel = try XCTUnwrap(store.broadcasts(in: category("4")).first)
         store.setFavourite(channel.id, true)
-        XCTAssertEqual(TVLivePlaylistMenu.actions(for: .init(channel), in: .favourites, store: store), [[.removeFromFavourites, .rename], [.editOrder, .sortBy]])
-        XCTAssertEqual(TVLivePlaylistMenu.actions(for: .init(channel), in: .playlist(id: playlist.id), store: store), [[.removeFromFavourites, .rename, .hideChannel]])
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: .init(channel), in: .favourites, store: store), [[.removeFromFavourites, .addToGroup, .rename], [.editOrder, .sortBy]])
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: .init(channel), in: .playlist(id: playlist.id), store: store), [[.removeFromFavourites, .addToGroup, .rename, .hideChannel]])
     }
 
     // MARK: Edit Sidebar

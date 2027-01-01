@@ -598,6 +598,47 @@ final class TVLivePlaylistsTests: XCTestCase {
 
     // MARK: Press and hold
 
+    /// Add to Group opens the groups in the menu's place, ticked where the
+    /// channel already is.
+    func testAddToGroupIsTheMenusSecondStep() async throws {
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        try choose(whole, in: side)
+        let one = "broadcast.\(playlist.id).1"
+        playlists.addGroup(named: "Footy Night", with: "broadcast.\(playlist.id).4")
+        playlists.addGroup(named: "Sunday", with: one)
+        let groups = playlists.channelGroups
+        side.hold()
+        side.perform(.addToGroup, on: try XCTUnwrap(side.menu).item)
+        XCTAssertEqual(side.zone, .menu)
+        XCTAssertEqual(side.menu?.isGroups, true)
+        XCTAssertEqual(side.menu?.actions, [[.group(groups[0], isIn: false), .group(groups[1], isIn: true)], [.newGroup]])
+        XCTAssertEqual(side.defaultTarget(voiceOver: false), .menu(.group(groups[0], isIn: false)))
+        side.perform(.group(groups[0], isIn: false), on: try XCTUnwrap(side.menu).item)
+        XCTAssertEqual(side.zone, .guide)
+        XCTAssertEqual(name(side.focus, in: side), "Harbour One")
+        XCTAssertTrue(playlists.isInGroup(groups[0].id, one))
+
+        // In the group itself a channel can be taken out, and the box goes to
+        // the one before it.
+        try choose(.channelGroup(id: groups[0].id), in: side)
+        XCTAssertEqual(side.feed.list.indices.map { side.feed.list[$0].name }, ["Lantern", "Harbour One"])
+        side.move(Direction.down)
+        side.hold()
+        XCTAssertEqual(side.menu?.actions, [[.addToFavourites, .addToGroup, .removeFromGroup, .rename]])
+        side.perform(.removeFromGroup, on: try XCTUnwrap(side.menu).item)
+        XCTAssertEqual(name(side.focus, in: side), "Lantern")
+        side.hold()
+        side.perform(.removeFromGroup, on: try XCTUnwrap(side.menu).item)
+        XCTAssertNil(side.focus)
+        XCTAssertEqual(side.subject, .message(title: LiveGroups.emptyTitle, words: LiveGroups.emptyWords))
+        // VoiceOver has the groups themselves in place of the step.
+        try choose(whole, in: side)
+        let item = try XCTUnwrap(side.feed.list.item(at: 0))
+        XCTAssertEqual(side.spokenActions(for: item), [.addToFavourites, .group(groups[0], isIn: false), .group(groups[1], isIn: true), .newGroup, .rename, .hideChannel])
+    }
+
     func testHoldingAPlaylistsChannelAddsItToFavourites() async throws {
         try await addPlaylist()
         let page = page()
@@ -609,7 +650,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(side.zone, .menu)
         let menu = try XCTUnwrap(side.menu)
         XCTAssertEqual(menu.item.name, "Harbour Two")
-        XCTAssertEqual(TVLivePlaylistMenu.actions(for: menu.item, in: side.section, store: playlists), [[.addToFavourites, .rename, .hideChannel]])
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: menu.item, in: side.section, store: playlists), [[.addToFavourites, .addToGroup, .rename, .hideChannel]])
         XCTAssertEqual(side.defaultTarget(voiceOver: false), .menu(.addToFavourites))
         // The guide hears nothing under the menu.
         side.move(Direction.down)
@@ -623,7 +664,7 @@ final class TVLivePlaylistsTests: XCTestCase {
 
         side.hold()
         let again = try XCTUnwrap(side.menu)
-        XCTAssertEqual(TVLivePlaylistMenu.actions(for: again.item, in: side.section, store: playlists), [[.removeFromFavourites, .rename, .hideChannel]])
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: again.item, in: side.section, store: playlists), [[.removeFromFavourites, .addToGroup, .rename, .hideChannel]])
         side.closeMenu()
         XCTAssertEqual(side.zone, .guide)
         XCTAssertEqual(side.focus, box)
@@ -641,7 +682,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         side.hold()
         let menu = try XCTUnwrap(side.menu)
         XCTAssertEqual(TVLivePlaylistMenu.actions(for: menu.item, in: side.section, store: playlists),
-                       [[.removeFromFavourites, .rename], [.editOrder, .sortBy]])
+                       [[.removeFromFavourites, .addToGroup, .rename], [.editOrder, .sortBy]])
         side.perform(.removeFromFavourites, on: menu.item)
         XCTAssertEqual(favouriteNames, ["Harbour One", "Tide"])
         XCTAssertEqual(side.zone, .guide)
