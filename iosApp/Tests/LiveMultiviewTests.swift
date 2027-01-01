@@ -555,12 +555,23 @@ final class LiveMultiviewTests: XCTestCase {
         try await settle("paused") { room.players[0].isPaused }
     }
 
+    /// The page says why, as it does of a channel on its own.
+    func testTheLargeOneThatFailsOnItsWayBackSaysWhy() async throws {
+        let room = try await Room(self)
+        try await show([channel(1), channel(2)], in: room)
+        room.playback.leaveMultiview()
+        XCTAssertEqual(room.playback.phase, .returning)
+        room.players[0].listener.gaveUp("It stopped")
+        XCTAssertEqual(room.playback.failure, "It stopped")
+        XCTAssertNil(room.playback.player)
+    }
+
     /// A small one that was still trying gives up while it fades out.
     func testOneThatFailsOnItsWayOutLeavesTheLargeOnePlaying() async throws {
         let room = try await Room(self)
         try await show([channel(1), channel(2)], in: room)
         room.playback.leaveMultiview()
-        XCTAssertNil(room.playback.multiview)
+        try await settle("on its way out") { room.playback.multiview == nil }
         room.players[1].listener.gaveUp("It didn't answer")
         try await settle("the page") { room.playback.phase == .preview }
         XCTAssertNil(room.playback.failure)

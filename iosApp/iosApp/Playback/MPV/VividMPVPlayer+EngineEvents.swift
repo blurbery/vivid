@@ -295,6 +295,7 @@ extension VividMPVPlayer {
             try? await Task.sleep(for: .milliseconds(80))
             guard let self, generation == token, errorInfo == nil else { return }
             var status = refusal ?? broadcastRefusal
+            if let status { LiveBroadcastRefusals.shared.used(status) }
             // Beside other channels the line goes to one of their players,
             // which can have a picture to see to first.
             for wait in [0, 80, 160] where status == nil && isBesideOthers {

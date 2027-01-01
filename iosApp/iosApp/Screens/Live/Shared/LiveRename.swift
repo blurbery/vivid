@@ -26,6 +26,11 @@ enum LiveRename {
     }
 
     /// Said when there's no room for another name.
+    static var tooManyCategories: String {
+        String(localized: "Too many categories are renamed. Give one its own name back first.",
+               comment: "Live: a short note when a category can't be renamed because the viewer has renamed as many as Vivid keeps")
+    }
+
     static var tooMany: String {
         String(localized: "Too many channels are renamed. Give one its own name back first.",
                comment: "Live: a short note when a channel can't be renamed because the viewer has renamed as many as Vivid keeps")
@@ -52,7 +57,7 @@ enum LiveRename {
     }
 
     private static func sayFull(_ renaming: LiveRenaming) {
-        LiveToast.show(renaming.isCategory ? LiveSidebarModel.noRoom : tooMany, low: true)
+        LiveToast.show(renaming.isCategory ? tooManyCategories : tooMany, low: true)
     }
 }
 

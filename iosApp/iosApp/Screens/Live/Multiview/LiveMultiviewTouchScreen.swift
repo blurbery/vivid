@@ -368,14 +368,16 @@ struct LiveMultiviewTouchScreen: View {
     }
 
     /// Limits go by account, so one channel of each playlist listed is asked
-    /// about. Nothing is said while any of them has room.
+    /// about, and another where that one is only too much by being 4K. Nothing
+    /// is said while any of them has room.
     private func accountLimit(_ channels: LiveMultiviewChannels) -> LiveMultiview.Limit? {
         var asked = Set<String>(), found: LiveMultiview.Limit?
         let all = LivePlaylistStore.shared.playlists.count
         for card in channels.cards {
             guard asked.count < all else { break }
-            guard !multiview.isOn(card.id), asked.insert(card.channel.playlistID).inserted else { continue }
+            guard !multiview.isOn(card.id), !asked.contains(card.channel.playlistID) else { continue }
             guard let limit = multiview.limit(adding: card.channel) else { return nil }
+            if limit != .fourK { asked.insert(card.channel.playlistID) }
             if found == nil { found = limit }
         }
         return found
@@ -412,16 +414,16 @@ struct LiveMultiviewTouchScreen: View {
             return hand
         }
         hand.onTap = { press(card, from: CGRect(origin: $0.origin, size: tray.tile), radius: tray.tileRadius) }
-        // There's nothing to drag at a limit, or of one that's on.
-        guard !mark.isOn, mark.limit == nil else { return hand }
-        hand.drag = .up
+        // There's nothing to drag at a limit, or of one that's on. One that's
+        // under way as that changes still ends.
+        if !mark.isOn, mark.limit == nil { hand.drag = .up }
         hand.onDrag = { move in
             let frame = CGRect(origin: move.from.origin, size: tray.tile).offsetBy(dx: move.by.width - origin.x, dy: move.by.height - origin.y)
             desk.ghost = .init(card: card, frame: frame, radius: tray.tileRadius)
         }
         hand.onDrop = { move, isCancelled in
             guard let ghost = desk.ghost else { return }
-            if !isCancelled, move.finger.y - origin.y < self.tray(layout).top {
+            if !isCancelled, !multiview.isOn(card.id), move.finger.y - origin.y < self.tray(layout).top {
                 desk.ghost = nil
                 return press(card, from: ghost.frame.offsetBy(dx: origin.x, dy: origin.y), radius: ghost.radius)
             }

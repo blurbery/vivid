@@ -816,7 +816,7 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   Folding or unfolding an iPhone Duo keeps the box and what's been typed.
 - **Pinned categories:** Pin Category moves a category out of its playlist's list to just under Favourites, with a pin for its symbol and after any pinned before it (approved by blurbery, 1 January 2027).
   It stays there whatever Sort, Hide All or a refresh does, and its channels are still in the playlist's own list.
-  Its menu is Unpin Category, which puts it back where it was in its playlist, and Edit Sidebar.
+  Its menu is Unpin Category, which puts it back where it was in its playlist, Rename Category and Edit Sidebar.
   Two pinned categories with the same name each show their playlist's name at the end of the row.
   One the service drops isn't listed, and is back in its place if it returns.
   In Edit Sidebar they come first, under Pinned, with a filled pin in place of the eye: a press there unpins one, and the grip moves it among them.
@@ -927,6 +927,7 @@ My Channels have no multiview, and a device that shows fewer than four says so.
   - **Upright,** under 700 points wide: the large one runs from edge to edge, with the small ones 6 points under it and square corners, and the channels are a list below.
     The list is always there, as putting it away wouldn't make any picture bigger.
   - **On its side,** or from 700 points wide: the large one is at the left with a column of small ones beside it, exactly as tall as it is.
+    With two channels the one small picture stands halfway up it.
     The large one's corners are 14 points and the small ones' 10.
     The channels are a row of cards along the bottom that comes and goes, and the pictures grow when it has gone.
   - **The Duo half folded:** the pictures are over the crease, laid out as on its side, and the list is under it.

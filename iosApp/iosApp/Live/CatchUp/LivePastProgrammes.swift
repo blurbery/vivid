@@ -30,6 +30,8 @@ final class LivePastProgrammes {
     @ObservationIgnored private let store: LivePlaylistStore
     @ObservationIgnored private let calendar: Calendar
     @ObservationIgnored private var reading: Task<Void, Never>?
+    /// Until what's on now is over, and joins the list.
+    @ObservationIgnored private var following: Task<Void, Never>?
 
     init(_ channel: LiveBroadcast, store: LivePlaylistStore = .shared, calendar: Calendar = .autoupdatingCurrent) {
         self.channel = channel
@@ -38,21 +40,36 @@ final class LivePastProgrammes {
     }
 
     /// Does nothing while it's already being read.
-    func open() {
+    func open() { read(quietly: false) }
+
+    /// `quietly` for a list that's being looked at, which stays as it is until
+    /// there's more of it.
+    private func read(quietly: Bool) {
         guard reading == nil else { return }
-        state = .loading
+        following?.cancel()
+        if !quietly { state = .loading }
         reading = Task { [weak self, store, channel, calendar] in
             let result: Result<LivePlaylistStore.Past, Error>
             do { result = .success(try await store.past(of: channel)) } catch { result = .failure(error) }
             let days = await Self.days((try? result.get())?.programmes ?? [], calendar)
             guard let self, !Task.isCancelled else { return }
             reading = nil
+            defer { follow() }
+            if quietly, (try? result.get())?.problem != nil { return }
             self.days = days
             switch result {
             case .success(let past): state = past.problem.map(State.failed) ?? (days.isEmpty ? .empty : .listed)
             // Another profile's turn, or the playlist has gone.
             case .failure: state = .empty
             }
+        }
+    }
+
+    private func follow() {
+        guard state == .listed, let end = store.guide.programme(channel.id, at: .now)?.end, end > .now else { return }
+        following = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow + 1))
+            if !Task.isCancelled { self?.read(quietly: true) }
         }
     }
 
@@ -65,6 +82,7 @@ final class LivePastProgrammes {
     func close() {
         reading?.cancel()
         reading = nil
+        following?.cancel()
     }
 
     /// Off the main actor.

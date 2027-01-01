@@ -84,6 +84,8 @@ struct LiveBroadcastTVControls: View {
             panel = nil
             state.isHeld = false
         }
+        // The channel keeps no past any more, so the list goes.
+        .onChange(of: player.hasPast) { _, has in if !has, panel == .past { close(.past) } }
         // It says what's on, and goes again by itself.
         .onAppear {
             if TVLiveMultiviewReturn.take() || playback.multiview != nil { lastCircle = .multiview }

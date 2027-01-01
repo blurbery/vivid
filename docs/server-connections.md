@@ -1365,7 +1365,7 @@ Vivid before 1.50 doesn't read the record, and 1.50 reads everything in it but w
   The same goes for 1,000 categories chosen one by one, and for how much room their IDs and order take up; Hide All takes none.
   Up to 100 categories can be pinned, over all its playlists, and then Pin Category isn't offered.
   Up to 500 categories and 500 channels can be renamed, each kind within 48 KB, over all its playlists.
-  With no more room, choosing Rename Channel or Rename Category says so before anything is typed, and one that's already renamed can still be changed.
+  With no more room, choosing Rename Channel or Rename Category says so before anything is typed, and one that's already renamed can still be changed, to anything that fits.
   One more than there's room for isn't hidden, rather than showing something hidden before, and Vivid says there's no room.
   A playlist's own order holds up to 2,000 categories, and all the orders together 96 KB; any past that follow in the playlist's order, and a move that can't be kept isn't made.
   When two devices' choices come to more than a limit together, the latest ones stay.

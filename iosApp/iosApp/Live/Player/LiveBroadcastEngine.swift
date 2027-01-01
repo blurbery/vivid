@@ -143,6 +143,11 @@ final class LiveBroadcastRefusals {
         guard let place = noted.firstIndex(where: { $0.number > number && $0.at > recent }) else { return nil }
         return noted.remove(at: place).status
     }
+
+    /// One that the player it came to has used itself.
+    func used(_ status: Int) {
+        if let place = noted.lastIndex(where: { $0.status == status }) { noted.remove(at: place) }
+    }
 }
 
 /// The shape of a channel's HLS playlist, which its service decides.

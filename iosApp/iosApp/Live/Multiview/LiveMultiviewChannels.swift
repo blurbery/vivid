@@ -64,7 +64,11 @@ final class LiveMultiviewChannels {
     @ObservationIgnored private var shown: Set<String> = []
     @ObservationIgnored private var reading: Task<Void, Never>?
     /// The lists the cards were made from, by playlist.
-    @ObservationIgnored private var versions: [Int] = []
+    @ObservationIgnored private var versions: [String] = []
+    /// What could be live, while Live Now is shown, and the minute it was last
+    /// looked through.
+    @ObservationIgnored private var timed: [LiveBroadcast] = []
+    @ObservationIgnored private var minute = 0
 
     /// Opens on the category the viewer is in, or on Live Now when that isn't
     /// one that can be here.
@@ -118,7 +122,19 @@ final class LiveMultiviewChannels {
             return events[card.id]?.event == nil ? card : self.card(card.channel, at: now, asks: false)
         }
         if new != cards { cards = new }
+        addWhatHasBegun(at: now)
     }
+
+    /// An event that has begun since Live Now was shown goes last. They begin
+    /// as a minute does.
+    private func addWhatHasBegun(at now: Date) {
+        guard chosen == .liveNow, Self.minute(now) != minute else { return }
+        minute = Self.minute(now)
+        let here = Set(cards.map(\.id)), begun = timed.filter { !here.contains($0.id) && rank($0, at: now) == 0 }
+        if !begun.isEmpty { cards += begun.prefix(max(0, Self.most - cards.count)).map { card($0, at: now, asks: false) } }
+    }
+
+    private static func minute(_ date: Date) -> Int { Int(date.timeIntervalSince1970 / 60) }
 
     /// The cards on screen, which are the ones that ask what's on.
     func show(_ ids: [String], at now: Date = .now) {
@@ -162,9 +178,9 @@ final class LiveMultiviewChannels {
 
     /// Goes up with every list there is, and with a favourite that's marked or
     /// taken off.
-    private var currentVersions: [Int] {
-        let lists = store.playlists.map { store.listVersion(of: $0.id) }
-        return chosen == .section(.favourites) ? lists + [store.favourites.map(\.id).hashValue] : lists
+    private var currentVersions: [String] {
+        let lists = store.playlists.map { "\($0.id) \(store.listVersion(of: $0.id))" }
+        return chosen == .section(.favourites) ? lists + store.favourites.map(\.id) : lists
     }
 
     private func follow(at now: Date) {
@@ -174,6 +190,7 @@ final class LiveMultiviewChannels {
         // A long list takes a few of these, with the cards as they were.
         guard unread.isEmpty else { return }
         versions = currentVersions
+        keep(listed, at: now)
         let known = Dictionary(listed.map { ($0.id, $0) }) { first, _ in first }, here = Set(cards.map(\.id))
         let kept = cards.compactMap { known[$0.id] }
         let added = listed.filter { !here.contains($0.id) && (chosen != .liveNow || rank($0, at: now) == 0) }
@@ -182,8 +199,14 @@ final class LiveMultiviewChannels {
 
     /// Lays the row out, in its order.
     private func deal(_ listed: [LiveBroadcast], at now: Date) {
+        keep(listed, at: now)
         let wanted = chosen == .liveNow ? listed.filter { rank($0, at: now) == 0 } : listed
         cards = inOrder(wanted, at: now).prefix(Self.most).enumerated().map { card($1, at: now, asks: $0 < Self.atOnce) }
+    }
+
+    private func keep(_ listed: [LiveBroadcast], at now: Date) {
+        timed = chosen == .liveNow ? listed : []
+        minute = Self.minute(now)
     }
 
     private func inOrder(_ channels: [LiveBroadcast], at now: Date) -> [LiveBroadcast] {

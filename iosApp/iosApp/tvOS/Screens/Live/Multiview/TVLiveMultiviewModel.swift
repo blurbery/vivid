@@ -341,7 +341,11 @@ final class TVLiveMultiviewModel {
     }
 
     /// A picture closed by itself.
-    func closed(_ tile: LiveMultiviewTile, _ reason: LiveMultiviewTile.Reason) { say(LiveMultiviewText.closed(tile.name, reason)) }
+    func closed(_ tile: LiveMultiviewTile, _ reason: LiveMultiviewTile.Reason) {
+        // Its menu may have nothing left in it.
+        if let menu = navigation.menu, actions(on: menu).isEmpty { closeMenu() }
+        say(LiveMultiviewText.closed(tile.name, reason))
+    }
 
     // MARK: What the screen shows
 
@@ -350,7 +354,7 @@ final class TVLiveMultiviewModel {
     var limit: LiveMultiview.Limit? {
         if multiview.tiles.contains(where: { $0.state == .closed(.refused) }) { return .inUse }
         if let limit = multiview.limit { return limit }
-        if case .card(let id) = navigation.current, let card = channels.cards.first(where: { $0.id == id }), let limit = multiview.limit(adding: card.channel) { return limit }
+        if case .card(let id) = navigation.current, let card = channels.cards.first(where: { $0.id == id }) { return multiview.limit(adding: card.channel) }
         // The start of the row is what can be seen of it as it opens.
         return channels.cards.prefix(8).lazy.compactMap { [multiview] in multiview.limit(adding: $0.channel) }.first
     }

@@ -67,7 +67,10 @@ extension VividMPVPlayer {
 
     /// Lucid's audio output opened, closed or changed.
     func audioOutputChanged() {
-        if isSilenced { outputChannels == nil ? holdVolumeDown(true) : muteOutput() }
+        if isSilenced {
+            holdVolumeDown(true)
+            if outputChannels != nil { muteOutput() }
+        }
         if outputChannels != nil { audioOutputOpened?() }
     }
 

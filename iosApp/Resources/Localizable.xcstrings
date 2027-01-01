@@ -116787,6 +116787,48 @@
         }
       }
     },
+    "Too many categories are renamed. Give one its own name back first." : {
+      "comment" : "Live: a short note when a category can't be renamed because the viewer has renamed as many as Vivid keeps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Kategorien sind umbenannt. Gib zuerst einer ihren eigenen Namen zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay demasiadas categorías renombradas. Devuelve antes a una su propio nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de catégories sont renommées. Rendez d’abord son propre nom à l’une d’elles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前を変更したカテゴリが多すぎます。先にどれかを元の名前に戻してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er zijn te veel categorieën hernoemd. Geef er eerst een zijn eigen naam terug."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名的分类过多。请先将其中一个恢复为原名。"
+          }
+        }
+      }
+    },
     "Too many channels are hidden one by one. Hide their category instead." : {
       "comment" : "Live: a short note when a channel can't be hidden because the viewer has hidden as many as Vivid keeps",
       "extractionState" : "manual",
