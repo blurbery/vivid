@@ -1314,7 +1314,7 @@ Syncing between two real devices hasn't been tested.
 [Live TV playlists](#live-tv-playlists) and Live's favourites follow a server and profile to the viewer's other devices through private iCloud.
 They're in an encrypted record of their own, `live-playlists-v1`, with the record type the saved accounts use.
 [LivePlaylistCloudSync](../iosApp/iosApp/Live/Playlists/LivePlaylistCloudSync.swift) never reads or writes the saved accounts' records, the playback choices' or Live's own channels, and none of them wait for it or fail with it.
-Earlier Vivid versions don't read the record.
+Vivid before 1.50 doesn't read the record, and 1.50 reads everything in it but what's hidden, pinned or moved (see Earlier versions below).
 
 | Syncs | Stays on each device |
 |---|---|
