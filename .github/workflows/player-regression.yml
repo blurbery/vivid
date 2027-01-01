@@ -468,6 +468,26 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: '26.3'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.baseline_ref || github.sha }}
+      # A baseline can be older than the script that shares out the tests.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ inputs.baseline_ref }}
+        with:
+          persist-credentials: false
+          path: .workflow-source
+          sparse-checkout: scripts/ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simulator-tests-Vivid-${{ matrix.build }}
+          path: ${{ runner.temp }}/tests
+      - name: Unpack the tests
+        run: |
+          mkdir -p /tmp/vivid-derived/Build/Products
+          aa extract -i "$RUNNER_TEMP/tests/simulator-tests.aar" -d /tmp/vivid-derived/Build/Products
+      # After the download, which a starting simulator slows by minutes.
       - name: Prepare iOS simulator
         timeout-minutes: 10
         shell: bash
@@ -492,30 +512,9 @@ jobs:
           fi
           simulator_id=$(xcrun simctl create Vivid-Player-Regression \
             com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime_id")
-          # It starts up while the tests download.
-          xcrun simctl boot "$simulator_id"
           echo "VIVID_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
           echo "VIVID_TEST_DESTINATION=platform=iOS Simulator,id=$simulator_id" >> "$GITHUB_ENV"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.baseline_ref || github.sha }}
-      # A baseline can be older than the script that shares out the tests.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ inputs.baseline_ref }}
-        with:
-          persist-credentials: false
-          path: .workflow-source
-          sparse-checkout: scripts/ci
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: simulator-tests-Vivid-${{ matrix.build }}
-          path: ${{ runner.temp }}/tests
-      - name: Unpack the tests
-        run: |
-          mkdir -p /tmp/vivid-derived/Build/Products
-          aa extract -i "$RUNNER_TEMP/tests/simulator-tests.aar" -d /tmp/vivid-derived/Build/Products
-      - name: Wait for the simulator
+      - name: Boot the simulator
         id: boot
         timeout-minutes: 10
         # -b boots the device unless something already has.
@@ -795,6 +794,26 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: '26.3'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.baseline_ref || github.sha }}
+      # A baseline can be older than the script that shares out the tests.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ inputs.baseline_ref }}
+        with:
+          persist-credentials: false
+          path: .workflow-source
+          sparse-checkout: scripts/ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simulator-tests-VividTV
+          path: ${{ runner.temp }}/tests
+      - name: Unpack the tests
+        run: |
+          mkdir -p /tmp/vivid-derived/Build/Products
+          aa extract -i "$RUNNER_TEMP/tests/simulator-tests.aar" -d /tmp/vivid-derived/Build/Products
+      # After the download, which a starting simulator slows by minutes.
       - name: Prepare tvOS simulator
         timeout-minutes: 10
         shell: bash
@@ -819,30 +838,9 @@ jobs:
           fi
           simulator_id=$(xcrun simctl create Vivid-TV-Regression \
             com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-4K "$runtime_id")
-          # It starts up while the tests download.
-          xcrun simctl boot "$simulator_id"
           echo "VIVID_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
           echo "VIVID_TEST_DESTINATION=platform=tvOS Simulator,id=$simulator_id" >> "$GITHUB_ENV"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.baseline_ref || github.sha }}
-      # A baseline can be older than the script that shares out the tests.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ inputs.baseline_ref }}
-        with:
-          persist-credentials: false
-          path: .workflow-source
-          sparse-checkout: scripts/ci
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: simulator-tests-VividTV
-          path: ${{ runner.temp }}/tests
-      - name: Unpack the tests
-        run: |
-          mkdir -p /tmp/vivid-derived/Build/Products
-          aa extract -i "$RUNNER_TEMP/tests/simulator-tests.aar" -d /tmp/vivid-derived/Build/Products
-      - name: Wait for the simulator
+      - name: Boot the simulator
         id: boot
         timeout-minutes: 10
         # -b boots the device unless something already has.
