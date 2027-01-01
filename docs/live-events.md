@@ -13,7 +13,8 @@ Those channels seldom have a guide, and one they do have is often another channe
 Vivid reads the name instead, so the event takes its place in the guide at its own time, in the viewer's time zone, and is marked LIVE while it's on.
 
 It all happens on the device.
-Nothing is looked up online, and no name, team or time is sent anywhere.
+Nothing is looked up online, and reading a name sends nothing anywhere.
+A favourite still syncs with its channel's name through the viewer's private iCloud, as every favourite does.
 
 ## What a name becomes
 
@@ -36,7 +37,7 @@ A dash counts too after a channel named for events, games, matches or pay-per-vi
 | --- | --- |
 | "@ 31 Dec 07:00 PM ET", "@ 31 Dec 08:30 PM Oslo", "NOV 28 04:00PM ET" | That zone's time |
 | "@ Dec 31 08:15 PM ET - Second Feed" | The same, with the feed kept in the title |
-| "LIVE EVENT 02 - 8pm Harbour Slam", "PPV 08: Final @ 06:30 pm" | New York's time unless it names another zone, on the day the playlist first had that name |
+| "LIVE EVENT 02 - 8pm Harbour Slam", "PPV 08: Final @ 06:30 pm" | New York's time unless it names another zone, on the day the playlist first had that name, or the night before's while that's still on |
 | "EPL02: Albion 19:30 Wanderers 30/12" | London's time, for the leagues and cups of England and Scotland |
 | "(2026-12-31 13:30:00)", "15 February 2025 15:00", a zone that isn't known, or none | A time that can't be placed |
 
@@ -44,11 +45,12 @@ A dash counts too after a channel named for events, games, matches or pay-per-vi
 
 - **Zones.** EST, CET and the like mean that place's clock, summer and winter, as playlists use them loosely.
   AEST is always Brisbane's, which is how playlists use it in summer.
-- **Years.** None is written, so it's the one that puts the event nearest, and never more than 30 days ahead.
+- **Years.** A day without one is in the year that puts the event nearest, and never more than 30 days ahead.
 - **Starts.** One up to three minutes before a quarter hour is that quarter hour, because some playlists give the time the picture starts.
 - **Ends.** No name says when its event ends, so Vivid guesses by the sport and never shows the guess: 2 hours 15 minutes for football, 3 hours for basketball and ice hockey, and 4 hours for the rest.
 - **No day.** Only channels for events and pay-per-view, and for games and matches written with a dash, are taken to mean today, as they change their names daily.
-  If the same name is still there the next day, or it names another day of the week, nobody can tell whether it's on again, so it's shown as it's written.
+  A name that's still there once its day and the event are both over, or that names another day of the week, may be on again or only left behind, so it's shown as it's written.
+  So is a favourite that has left its playlist, and a name with a place after the time, which could be its zone or its title: "8pm London Derby".
   Vivid keeps the day each such name first appeared with the saved channel list.
 - **Clocks going forward.** A time the clock skips that night can't be placed.
 - **Times that can't be placed** count as over once they must be, wherever they were.

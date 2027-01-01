@@ -9,7 +9,11 @@ enum LiveEventClock {
     /// The hour and minutes, from "7:30" and "pm".
     static func time(_ hour: Substring, _ minute: Substring?, _ half: Substring?) -> (hour: Int, minute: Int)? {
         guard var hour = Int(hour), hour < 24, let minute = Int(minute ?? "0"), minute < 60 else { return nil }
-        if let half = half?.lowercased(), hour <= 12 { hour = hour % 12 + (half == "pm" ? 12 : 0) }
+        if let half = half?.lowercased() {
+            // "13:30 AM" and "0 pm" are no time at all.
+            guard (1...12).contains(hour) else { return nil }
+            hour = hour % 12 + (half == "pm" ? 12 : 0)
+        }
         return (hour, minute)
     }
 
@@ -34,12 +38,12 @@ enum LiveEventClock {
     /// Playlists leave old names in place, and name nothing far ahead.
     static func nearest(to now: Date, month: Int, day: Int, _ time: (hour: Int, minute: Int), in zone: TimeZone) -> Date? {
         let year = calendar(zone).component(.year, from: now)
-        // By noon, which every day has: a time that isn't on that year's clock
-        // isn't taken for another year's.
+        // By noon where the time isn't on that year's clock, which every day
+        // has: it isn't taken for another year's.
         var nearest: (year: Int, away: TimeInterval)?
         for year in year - 1...year + 1 {
             guard let noon = date(year: year, month: month, day: day, (12, 0), in: zone) else { continue }
-            let away = noon.timeIntervalSince(now)
+            let away = (date(year: year, month: month, day: day, time, in: zone) ?? noon).timeIntervalSince(now)
             if away < 30 * 24 * 3600, abs(away) < nearest?.away ?? .infinity { nearest = (year, abs(away)) }
         }
         return nearest.flatMap { date(year: $0.year, month: month, day: day, time, in: zone) }
@@ -87,6 +91,17 @@ enum LiveEventClock {
         if let place = places[name] { return TimeZone(identifier: place) }
         return offsets[name].flatMap { TimeZone(secondsFromGMT: $0 * 3600) }
     }
+
+    /// Whether a word right after a time may be its zone: a place, or a zone
+    /// that's known by name and not by its clock. "UFC" and "AEW" aren't.
+    static func mayBeZone(_ word: Substring) -> Bool {
+        let name = word.uppercased()
+        return places[name] != nil || (word == Substring(name) && others.contains(name))
+    }
+
+    /// Zones that are only told from a title, as their letters can mean two
+    /// places or aren't kept above.
+    private static let others: Set<String> = ["IST", "SGT", "HKT", "JST", "KST", "PKT", "GST", "MSK", "EET", "EEST", "WET", "WEST", "SAST", "BRT", "ART", "PHT", "WIB", "AKST", "AKDT", "HST"]
 
     private static func calendar(_ zone: TimeZone) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)

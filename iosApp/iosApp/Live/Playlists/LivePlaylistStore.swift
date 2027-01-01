@@ -1184,7 +1184,11 @@ final class LivePlaylistStore {
                 return contents.guideless.contains($0.streamID) ? "\u{0}" : guideIDs[$0.streamID] ?? ""
             },
             listedAt: { [weak self] in
-                guard let self, let named = shelf($0.playlistID)?.contents?.namedAt($0.streamID) else { return nil }
+                guard let self, shelf($0.playlistID) != nil else { return nil }
+                // A favourite that isn't in the list, or has another name in
+                // it, has its name from some day nobody knows, and not today.
+                guard let contents = shelf($0.playlistID)?.contents, contents.channel($0.streamID)?.name == $0.name else { return .distantPast ... .distantFuture }
+                let named = contents.namedAt($0.streamID)
                 return named...max(named, readAt($0.playlistID) ?? named)
             },
             read: { [weak self] channel in

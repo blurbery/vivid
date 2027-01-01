@@ -13,6 +13,10 @@ final class LiveEventTests: XCTestCase {
 
     private func event(_ name: String) -> LiveEvent? { LiveEventReader(now: Self.evening).read(name) }
 
+    /// As Vivid names a match whose teams stand either side of its time, in
+    /// whichever language the tests run.
+    private func versus(_ home: String, _ away: String) -> String { String(localized: "\(home) vs. \(away)") }
+
     func testEventsInChannelNames() {
         // The channel, the event, its time as written, and whether it's over.
         let read: [(String, String, String?, String?, Bool)] = [
@@ -66,9 +70,9 @@ final class LiveEventTests: XCTestCase {
             // "EST" in summer is still New York's clock.
             ("Tide 06: Reds vs. Blues @ 1 Jul 06:00 PM EST", "Reds vs. Blues", "2026-07-01T22:00:00Z", 4),
             // A time between two teams is Britain's, and the day comes first.
-            ("EPL02: Albion 19:30 Wanderers 30/12", "Albion vs. Wanderers", "2026-12-30T19:30:00Z", 2.25),
-            ("FA Cup 01 | Albion 15:00 Harbour City 16/05", "Albion vs. Harbour City", "2026-05-16T14:00:00Z", 2.25),
-            ("EFL04\u{24E7}| Albion 15:00 Harbour United (CH) 19/09", "Albion vs. Harbour United", "2026-09-19T14:00:00Z", 2.25),
+            ("EPL02: Albion 19:30 Wanderers 30/12", versus("Albion", "Wanderers"), "2026-12-30T19:30:00Z", 2.25),
+            ("FA Cup 01 | Albion 15:00 Harbour City 16/05", versus("Albion", "Harbour City"), "2026-05-16T14:00:00Z", 2.25),
+            ("EFL04\u{24E7}| Albion 15:00 Harbour United (CH) 19/09", versus("Albion", "Harbour United"), "2026-09-19T14:00:00Z", 2.25),
             ("Tide 01: Game @ 31 Dec 19:30 Amsterdam", "Game", "2026-12-31T18:30:00Z", 4),
             ("Tide 01: Basketball Champions League Albion FC vs Harbour @ 31 Dec 19:30 UTC", "Basketball Champions League Albion FC vs Harbour", "2026-12-31T19:30:00Z", 3),
             ("Tide 01: Ice Hockey Champions League Reds vs Blues @ 31 Dec 19:30 UTC", "Ice Hockey Champions League Reds vs Blues", "2026-12-31T19:30:00Z", 3),
@@ -102,7 +106,8 @@ final class LiveEventTests: XCTestCase {
         // can't be placed, and are shown as they're written.
         for name in ["Tide 02: Reds v Blues @ 31 Dec 10:40 PM Atlantis", "Tide 02: Reds v Blues @ 31 Dec 10:40 PM", "Tide 03: Reds v Blues @ 31 Dec 12:40 PM GMT-1",
                      "TIDE BE 01 : Reds - Blues (2026-12-31 13:30:00)", "Dock 02 | 14:00 Reds vs Blues", "Gridiron 04: 1pm Reds at Blues", "UFC 06: Prelims",
-                     "Court Men's Basketball 01: Men's Basketball (Semifinals) @ 06:30 pm", "LIVE EVENT 28 - 7PM Saturday Brawl"] {
+                     "Court Men's Basketball 01: Men's Basketball (Semifinals) @ 06:30 pm", "LIVE EVENT 28 - 7PM Saturday Brawl",
+                     "LIVE EVENT 02 - 8pm London Harbour Slam", "LIVE EVENT 02 - 8pm IST Harbour Slam", "PPV 08: Final @ 13:30 AM", "PPV 08: Final @ 0:30 PM"] {
             XCTAssertEqual(event(name)?.stage(at: Self.evening), .unplaced, name)
         }
         // Still in the list a day after it was first there, nobody knows.
@@ -123,6 +128,16 @@ final class LiveEventTests: XCTestCase {
         let east = try XCTUnwrap(format.date(from: "2027-01-01T00:00:00Z"))
         XCTAssertEqual(LiveEventReader(now: east, listed: east).read("LIVE EVENT 01 - 8am AEST Friday Slam")?.stage(at: east), .live)
         XCTAssertEqual(LiveEventReader(now: east, listed: east).read("LIVE EVENT 01 - 8am AEST Thursday Slam")?.stage(at: east), .unplaced)
+        // What only looks like a zone is the event's own name.
+        for name in ["LIVE EVENT 02 - 8pm UFC 300", "LIVE EVENT 02 - 8pm AEW Slam", "LIVE EVENT 02 - 8pm Ist Slam"] { XCTAssertNotNil(event(name)?.start, name) }
+        // Less than 30 days ahead by its own time, and not by noon's.
+        let january = try XCTUnwrap(format.date(from: "2027-01-01T10:00:00Z"))
+        XCTAssertEqual(LiveEventReader(now: january).read("Tide 01: Game @ 31 Jan 09:00 UTC")?.start, format.date(from: "2027-01-31T09:00:00Z"))
+        XCTAssertEqual(LiveEventReader(now: january).read("Tide 01: Game @ 31 Jan 11:00 UTC")?.start, format.date(from: "2026-01-31T11:00:00Z"))
+        // From a day nobody knows, as a favourite that has left its list is.
+        let unknown = LiveEventReader(now: Self.evening, listed: .distantPast, again: .distantFuture).read("LIVE EVENT 02 - 8pm Harbour Slam")
+        XCTAssertEqual(unknown?.stage(at: Self.evening), .unplaced)
+        XCTAssertEqual(unknown?.when, "8pm")
         let dated = event("Cup 02: Reds FC vs. Blues FC | Saturday, 15 February 2025 15:00")
         XCTAssertEqual(dated?.title, "Reds FC vs. Blues FC")
         XCTAssertEqual(dated?.stage(at: Self.evening), .over)
@@ -140,8 +155,8 @@ final class LiveEventTests: XCTestCase {
 
     /// A name is only said to have no event by what's surely that.
     func testATitleThatBeginsWithNoIsATitle() {
-        for name in ["Tide 01: No Game No Life", "Tide 01: No Match For Me", "Tide 01: No Games Night"] { XCTAssertNotNil(event(name)?.title, name) }
-        for name in ["Tide 01: NO EVENT", "Tide 01: No Scheduled Event", "Tide 01: No Game Today", "Tide 01: no matches"] { XCTAssertEqual(event(name)?.stage(at: Self.evening), LiveEvent.Stage.none, name) }
+        for name in ["Tide 01: No Game No Life", "Tide 01: No Match For Me", "Tide 01: No Games Night", "Tide 01: No Event Is Too Big"] { XCTAssertNotNil(event(name)?.title, name) }
+        for name in ["Tide 01: NO EVENT", "Tide 01: NO EVENT - CHECK BACK SOON", "Tide 01: No Events Scheduled Today", "Tide 01: No Scheduled Event", "Tide 01: No Game Today", "Tide 01: no matches"] { XCTAssertEqual(event(name)?.stage(at: Self.evening), LiveEvent.Stage.none, name) }
     }
 
     /// Whatever a service sends, a name is read at once: this is done for the
@@ -162,6 +177,8 @@ final class LiveEventTests: XCTestCase {
         let game = try XCTUnwrap(event("Tide 01: UEFA Champions League Albion vs Harbour @ 31 Dec 19:30 UTC")), start = Int(try XCTUnwrap(game.start).timeIntervalSince1970)
         func entry(_ title: String) -> XtreamListing { XtreamListing(start: start, end: start + 7200, title: title, overview: title) }
         XCTAssertNil(game.entry(in: [entry("UEFA Champions League Reds vs Blues")]))
+        let versus = try XCTUnwrap(event("Tide 01: Reds versus Blues @ 31 Dec 19:30 UTC"))
+        XCTAssertNil(versus.entry(in: [entry("Greens versus Golds")]))
         XCTAssertEqual(game.entry(in: [entry("UEFA Champions League Reds vs Blues"), entry("UCL: Harbour at Albion")])?.title, "UCL: Harbour at Albion")
     }
 

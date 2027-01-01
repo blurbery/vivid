@@ -794,7 +794,7 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   Before then those say "Starts 8:30 pm · in 48m", or the day when it's more than 24 hours off, and the minutes count down.
   iPad and the open Duo say "Starts in 48m" in the channel's place and have the event at its time on the timeline, as on [Apple TV](apple-tv-browsing.md).
   Times are in the viewer's own time zone.
-  When an event ends is never said, because nothing says so: its bright line fades out instead, and the time Vivid guesses only decides when LIVE goes.
+  When an event ends is never said, because nothing says so: its bright line fades out instead, and the time Vivid guesses only decides when LIVE goes, the row dims and that line has faded.
   One that's over stays in its row, at 42% white with Ended under it on iPhone and at 39% white on iPad and the open iPhone Duo, and a channel with none says No Event.
   One with no time, or a time whose zone isn't known, is named in its row just as brightly but never marked LIVE, with the time as the playlist wrote it under it on iPhone and at the top of the page elsewhere.
   [Live Events](live-events.md) says which names are read and how.

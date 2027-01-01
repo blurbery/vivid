@@ -138,16 +138,28 @@ final class LiveRefreshTests: XCTestCase {
     /// Yesterday's event that's still in the list isn't today's, even when the
     /// list is read again before anyone has opened it, or signed in to again.
     func testYesterdaysEventIsntTodaysAfterARefresh() async throws {
-        service.channels.append(["stream_id": 80, "name": "LIVE EVENT 02 - 8pm Harbour Slam", "category_id": "1"])
+        service.channels.append(["stream_id": 80, "name": "LIVE EVENT 02 - 8pm Harbour Slam", "category_id": "1", "epg_channel_id": ""])
         let first = makeStore(), id = try await add(first), event = "broadcast.\(id).80"
         XCTAssertNotNil(first.guide.event(event)?.start, "Its day is the one it's first read on")
         now += 25 * 3600
         let store = makeStore()
         store.pageAppeared()
         try await wait("the list") { store.refreshState(of: id)?.channelsReadAt == self.now && store.broadcast(event) != nil }
-        XCTAssertNil(store.guide.event(event)?.start)
+        func shown() throws -> [String?] {
+            let shown = try XCTUnwrap(store.guide.event(event))
+            XCTAssertEqual(shown.stage(at: now), .unplaced)
+            return [shown.title, shown.when]
+        }
+        XCTAssertEqual(try shown(), ["Harbour Slam", "8pm"])
         try await store.signIn(id, LivePlaylistForm(address: "http://tv.example", username: "harbour", password: "tide-4417"))
+        XCTAssertEqual(try shown(), ["Harbour Slam", "8pm"])
+        // Nor is it once it has gone from the list and is still a favourite.
+        store.setFavourite(event, true)
+        service.channels.removeAll { $0["stream_id"] as? Int == 80 }
+        await store.refresh(id)
+        XCTAssertNotNil(store.broadcast(event))
         XCTAssertNil(store.guide.event(event)?.start)
+        XCTAssertTrue(store.guide.programmes(event, from: now - 86_400, to: now + 86_400).allSatisfy { $0.eventChannel == nil })
         store.pageDisappeared()
     }
 

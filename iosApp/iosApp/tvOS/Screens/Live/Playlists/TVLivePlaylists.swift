@@ -663,13 +663,14 @@ final class TVLivePlaylists {
             // The same event, or the one the channel has since.
             next = subject
             if let row = list.index(of: item.id), let data = feed.canvas.data(at: row), data.state == .listed {
-                next = words(for: item, data: data, showing: data.current(at: feed.canvas.now))
+                // As the list has it now, with the logo it has now.
+                next = words(for: list.item(at: row) ?? item, data: data, showing: data.current(at: feed.canvas.now))
             }
         }
         if case .programme(let item, let programme) = next, item.kind == .broadcast {
             next = .programme(item, described(programme))
-        } else if case .event(let item, var event) = next, event.overview == nil, let start = event.start, event.stage(at: Date()) == .live,
-                  let programme = store.guide.programme(item.id, at: start), programme.eventChannel != nil {
+        } else if case .event(let item, var event) = next, event.overview == nil, let start = event.start, [.live, .upcoming].contains(event.stage(at: Date())),
+                  let programme = store.guide.programme(item.id, at: start), programme.eventChannel != nil, programme.title.title == event.title {
             event.overview = described(programme).title.overview
             next = .event(item, event)
         } else {

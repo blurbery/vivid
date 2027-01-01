@@ -12,7 +12,8 @@ import Foundation
 struct LiveEventReader {
     var now = Date()
     /// When the playlist was first read with this name, which is the day a
-    /// time with no date is on, and when it was last.
+    /// time with no date is on, and when it was last. Never for both when
+    /// that isn't known.
     var listed: Date?
     var again: Date?
 
@@ -91,7 +92,7 @@ struct LiveEventReader {
     /// "NO EVENT".
     private func noEvent(_ parts: Parts) -> Answer { parts.rest.firstMatch(of: Self.nothing) == nil ? .another : .event(.nothing(on: parts.channel)) }
 
-    private static let nothing = #/^(?i:no (?:live |scheduled )?(?:events?\b|(?:match(?:es)?|games?)(?: (?:today|tonight|scheduled|available|now))*\W*$))/#
+    private static let nothing = #/^(?i:no (?:live |scheduled )?(?:events?|match(?:es)?|games?)(?: (?:today|tonight|scheduled|available|streaming|now|at this time|at the moment))*(?:\W*|\s*[-:|(].*)$)/#
 
     /// "(2026-12-31 13:30:00)", which has its year and never its zone.
     private func datedInBrackets(_ parts: Parts) -> Answer {
@@ -148,6 +149,7 @@ struct LiveEventReader {
     /// written so for a whole week, or are left from months ago.
     private func timeAlone(_ parts: Parts) -> Answer {
         guard parts.isForEvents else { return .another }
+        let isUndated = again == .distantFuture
         let first = parts.rest.wholeMatch(of: Self.hourFirst), last = first == nil ? parts.rest.firstMatch(of: Self.hourLast) : nil
         guard let hour = first?.hour ?? last?.hour, let words = first?.words ?? last?.words, let title = first?.title ?? last.map({ parts.rest[..<$0.range.lowerBound] }),
               let time = LiveEventClock.time(hour, first?.minute ?? last?.minute, first?.half ?? last?.half) else { return .another }
@@ -156,7 +158,9 @@ struct LiveEventReader {
             // None is New York's, and one that isn't known is nowhere's.
             let zone: TimeZone? = written == nil ? LiveEventClock.newYork : LiveEventClock.zone(written)
             let unplaced = LiveEvent.written(title, on: parts.channel, when: when)
-            guard let zone, let start = LiveEventClock.onTheDay(of: listed ?? now, time, in: zone, length: parts.sport.length),
+            // "8pm London Derby" may be London's time, or only a match there.
+            if first != nil, written == nil, let word = title.split(separator: " ").first, LiveEventClock.mayBeZone(word) { return unplaced }
+            guard !isUndated, let zone, let start = LiveEventClock.onTheDay(of: listed ?? now, time, in: zone, length: parts.sport.length),
                   LiveEventClock.isOn(start, title, in: zone) else { return unplaced }
             // Still there the next day, it may be on again or only left
             // behind, so it's shown as it's written.

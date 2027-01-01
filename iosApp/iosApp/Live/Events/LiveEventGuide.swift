@@ -43,7 +43,7 @@ extension LiveEvent {
     }
 
     private static let common: Set<String> = [
-        "the", "and", "for", "from", "with", "live", "event", "game", "match", "race", "final", "finals", "round", "day", "part", "feed", "team",
+        "the", "and", "versus", "for", "from", "with", "live", "event", "game", "match", "race", "final", "finals", "round", "day", "part", "feed", "team",
         "league", "cup", "championship", "championships", "series", "tour", "open", "sport", "sports", "football", "soccer", "basketball", "hockey",
         "cricket", "baseball", "tennis", "golf", "boxing", "rugby", "racing", "wrestling", "premier", "national", "international", "world", "american",
         "champions", "europa", "conference", "uefa", "fifa", "liga", "laliga", "bundesliga", "serie", "ligue", "eredivisie", "playoff", "playoffs", "bowl", "big",
