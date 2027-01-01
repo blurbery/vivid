@@ -181,7 +181,7 @@ extension LiveArchiveSpan {
         let start = Date(timeIntervalSince1970: minutes(place).rounded(.down) * 60)
         let wanted = (end.flatMap { $0 > place ? $0 : nil } ?? place + 3_600) + 300
         let whole = Date(timeIntervalSince1970: minutes(wanted).rounded(.up) * 60)
-        return LiveArchiveSpan(start: start, end: min(whole, start + 12 * 3_600))
+        return LiveArchiveSpan(start: start, end: min(whole, start + 12 * 3_600), from: place > start ? place : nil)
     }
 }
 

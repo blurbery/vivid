@@ -1920,6 +1920,8 @@ final class LivePlaylistStore {
         /// Why the service couldn't be asked. What's here is then only what's
         /// known without it.
         var problem: LivePlaylistError?
+        /// When what's on now is over.
+        var nextEnd: Date?
     }
 
     /// How far back a channel's past can be played. Nil when the service keeps
@@ -1955,9 +1957,9 @@ final class LivePlaylistStore {
             change(broadcast.playlistID) { $0.take(account) }
         }
         guard let entry = entry(broadcast.playlistID), let clock = entry.clock, let (start, _) = XtreamArchive.stretch(span) else { return [] }
-        // By the end of that minute: a programme can begin part-way through the
-        // whole one it's asked for from, and its own time says the most.
-        let offset = clock.offset(at: start + 59, in: pastTables.listings(broadcast.id))
+        // By the moment wanted: a programme can begin part-way through the
+        // minute it's asked for from.
+        let offset = clock.offset(at: span.from.map { Int($0.timeIntervalSince1970) } ?? start, in: pastTables.listings(broadcast.id))
         return XtreamArchive.addresses(login, streamID: broadcast.streamID, span, offset: offset, formats: entry.formats)
     }
 
@@ -1998,16 +2000,16 @@ final class LivePlaylistStore {
             .filter { !$0.isFiller && $0.eventChannel == nil }
             .map { XtreamListing(start: Int($0.start.timeIntervalSince1970), end: Int($0.end.timeIntervalSince1970), title: $0.title.title,
                                  overview: $0.title.overview) }
-        past.programmes = await Self.past(table, own, external, rows, reach, now)
+        (past.programmes, past.nextEnd) = await Self.past(table, own, external, rows, reach, now)
         try check()
         return past
     }
 
     /// Off the main actor.
     private nonisolated static func past(_ table: [XtreamPastListing], _ own: [XtreamListing], _ external: [XtreamListing], _ rows: [XtreamListing],
-                                         _ reach: TimeInterval, _ now: Date) async -> [LivePastProgramme] {
+                                         _ reach: TimeInterval, _ now: Date) async -> ([LivePastProgramme], nextEnd: Date?) {
         let guide = LivePlaylistTimeline.filled(LivePlaylistTimeline.filled(own, with: external), with: rows)
-        return LivePast.programmes(table, guide: guide, reach: reach, now: now)
+        return (LivePast.programmes(table, guide: guide, reach: reach, now: now), LivePast.nextEnd(table, guide: guide, now: now))
     }
 
     /// How many streams the account may have open at once. Nil when it

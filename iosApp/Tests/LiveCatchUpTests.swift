@@ -258,7 +258,17 @@ final class LiveCatchUpTests: XCTestCase {
     }
 
     private func text(_ programmes: [LivePastProgramme]) -> [String] {
-        programmes.map { XtreamClock.text(Int($0.start.timeIntervalSince1970), offset: 0).suffix(5) + " " + ($0.title ?? "-") + ($0.isKept ? "" : " x") }
+        programmes.map { programme in
+            let time = String(XtreamClock.text(Int(programme.start.timeIntervalSince1970), offset: 0).suffix(5))
+            return "\(time) \(programme.title ?? "-")\(programme.isKept ? "" : " x")"
+        }
+    }
+
+    /// When an open list has more to say: by the table, whatever the guide has.
+    func testWhenWhatsOnNowEnds() {
+        let table = LivePlaylistTimeline.tidy([listing("2026-12-31 20:00:00", "2026-12-31 20:30:00"), listing("2026-12-31 20:30:00", "2026-12-31 21:30:00")])
+        XCTAssertEqual(LivePast.nextEnd(table, guide: [], now: date("2026-12-31 20:10:00")), date("2026-12-31 20:30:00"))
+        XCTAssertEqual(LivePast.nextEnd(table, guide: [], now: date("2026-12-31 22:10:00"), hourOffset: 0), date("2026-12-31 23:00:00"))
     }
 
     /// The table, then the guide kept here, then hours. What's on now isn't
