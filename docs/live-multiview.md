@@ -86,6 +86,9 @@ It's off for every film, episode and single channel, and `LiveBroadcastPlayerTes
 - **Silence.** Every picture goes on decoding its sound, which keeps its clock, and all but one are muted at their output (`ao-mute`).
   mpv's own volume is applied before a queue of several seconds, so it can't be used to change what's heard.
   A new output opens unmuted, so each one is told again, and until it has taken the mute it's given silence.
+- **One output on Apple TV.** HomePods and other AirPlay speakers play whichever output opened last, muted or not, so an added channel took the sound from the large one.
+  On Apple TV, and on iPhone and iPad while they play over AirPlay, a silent picture has no output: Lucid's `ao` is `null`, which still keeps its clock.
+  Changing what's heard opens an output there, so the sound takes a moment to follow, where a mute changes at once.
 - **Speakers.** Every output that opens asks the session for its own number of channels.
   The heard one asks again after any other opens.
 - **The TV's mode.** Match Content is never asked while several pictures show.

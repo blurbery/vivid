@@ -123,6 +123,8 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var isSilenced = false
     /// Nothing is played until the output has taken that.
     var holdsVolumeDown = false
+    /// Silenced by having no output at all (`hasOneOutput`).
+    var hasNoOutput = false
     /// Whether interlaced pictures are deinterlaced (`setDeinterlacing(_:)`).
     var deinterlaces = true
     /// An audio output has opened, or changed what it plays.
@@ -457,6 +459,8 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     /// Two channels and nothing passed through, for a sound beside others. It
     /// keeps one output, which a mute stays on.
     var soundStaysStereo = false
+    /// The sound is decoded, keeps the picture's time and goes nowhere.
+    var hasNoOutput = false
     var cacheBudget = VividDemuxerCacheBudget.floor
     /// Empty for everything but a playlist's channel.
     var broadcastOptions: [LiveBroadcastEngine.Option] = []
@@ -472,7 +476,7 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
 
     /// The options every load sets, each reported by name if Lucid refuses it.
     private var loadOptions: [(name: String, value: String)] {
-        [("ao", "avfoundation"),
+        [("ao", hasNoOutput ? VividMPVPlayer.noOutput : VividMPVPlayer.output),
          ("audio-spdif", soundStaysStereo ? "" : VividMPVAudio.spdifCodecs(rate: initialRate, enhancement: audioEnhancement)),
          ("ao-avfoundation-manage-audio-session", "no"),
          ("audio-exclusive", "yes"),

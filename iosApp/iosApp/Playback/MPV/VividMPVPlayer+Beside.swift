@@ -35,6 +35,21 @@ extension VividMPVPlayer {
 
     // MARK: Silence
 
+    nonisolated static let output = "avfoundation", noOutput = "null"
+
+    /// Whether only one of the app's outputs is heard at a time. HomePods and
+    /// other AirPlay speakers play the one that opened last, and a mute on it
+    /// makes no difference, so the silent ones have none. Apple TV always does
+    /// this, as its sound can move to them at any time. Anywhere else a mute
+    /// is enough, and changes what's heard at once.
+    static var hasOneOutput: Bool {
+        #if os(tvOS)
+        true
+        #else
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+        #endif
+    }
+
     /// What Lucid is given for its volume.
     var volumeForEngine: Float { holdsVolumeDown ? 0 : volume }
 
@@ -53,6 +68,12 @@ extension VividMPVPlayer {
         guard let core else { return holdsVolumeDown = isSilenced }
         let token = generation, silenced = isSilenced
         if !silenced { holdVolumeDown(false) }
+        let none = silenced && (hasNoOutput || Self.hasOneOutput)
+        if none != hasNoOutput {
+            hasNoOutput = none
+            core.setProperty("ao", value: none ? Self.noOutput : Self.output)
+        }
+        guard !none else { return }
         core.setPropertyAsync("ao-mute", value: silenced ? "yes" : "no") { [weak self] result in
             guard let self, generation == token, silenced, isSilenced else { return }
             if case .success = result { holdVolumeDown(false) } else { holdVolumeDown(true) }
