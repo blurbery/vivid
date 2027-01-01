@@ -65,6 +65,7 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
     let feed: LivePlaylistGuideFeed
     var canvas: LivePlaylistGuideCanvas { feed.canvas }
     let scrollView = UIScrollView()
+    private let loop = LiveTouchLoop()
     var onRequest: ((LiveTouchGuideRequest) -> Void)?
 
     private var section = LiveSection.library
@@ -351,8 +352,13 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         }
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        loop.dragBegan(in: scrollView, room: canvas.guide.rowsBottomInset, isAllowed: !isEditing)
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !isAdjustingOffset else { return }
+        loop.scrolled()
         let raw = scrollView.contentOffset
         let limit = furthest
         let held = CGPoint(x: min(max(0, raw.x), limit.x), y: min(max(0, raw.y), limit.y))
@@ -365,7 +371,27 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         placeFocusColumn()
     }
 
+    /// Pulled past its end: the first channel, at now.
+    private func goRound() {
+        LiveTouchLoop.goRound(self) { [self] in
+            // Stops the spring back from the end.
+            scrollView.setContentOffset(scrollView.contentOffset, animated: false)
+            isAdjustingOffset = true
+            position = .zero
+            scrollView.contentOffset = scrollOffset(for: .zero)
+            canvas.transform = .identity
+            isAdjustingOffset = false
+            canvas.setOffset(.zero, animated: false, isMoving: false)
+            remember()
+            placeFocusColumn()
+            loop.reset()
+        }
+        scrollSettled()
+    }
+
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        // Once the scroll view is done with this touch.
+        if loop.dragEnds(velocity: velocity) { DispatchQueue.main.async { [weak self] in self?.goRound() } }
         canvas.willLand(at: targetContentOffset.pointee.y)
     }
 

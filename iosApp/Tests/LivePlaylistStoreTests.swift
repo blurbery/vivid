@@ -140,7 +140,7 @@ final class LivePlaylistStoreTests: XCTestCase {
         scope = nil
         XCTAssertEqual(store.section, .library)
         scope = mine
-        XCTAssertEqual(store.section, .playlist(id: playlist.id))
+        XCTAssertEqual(store.section, .group(playlistID: playlist.id, groupID: "2"))
         scope = LiveScope(server: "server-a", profile: "two")
         XCTAssertEqual(store.section, .library)
         scope = mine
@@ -159,7 +159,7 @@ final class LivePlaylistStoreTests: XCTestCase {
         let playlist = try await store.add(Self.form)
         store.setFavourite(try XCTUnwrap(store.broadcasts(in: .playlist(id: playlist.id)).first).id, true)
         store.choose(.playlist(id: playlist.id))
-        XCTAssertEqual(store.section, .playlist(id: playlist.id))
+        XCTAssertEqual(store.section, .group(playlistID: playlist.id, groupID: "2"))
 
         scope = LiveScope(server: "server-a", profile: "two")
         XCTAssertEqual(store.section, .library)

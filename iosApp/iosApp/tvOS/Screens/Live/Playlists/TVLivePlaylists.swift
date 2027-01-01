@@ -118,6 +118,9 @@ final class TVLivePlaylists {
     private(set) var isEditingOrder = false
     /// The box is on a channel, where Left opens the sidebar.
     private(set) var isOnFirstStop = false
+    /// The box is at the end of a list too long for the screen, where another
+    /// press of Down goes round to the top.
+    private(set) var isAtEnd = false
     /// Goes up once a minute, for words that count minutes.
     private(set) var minute = 0
     /// Goes up as a channel moves on to its next title, for the VoiceOver
@@ -146,6 +149,7 @@ final class TVLivePlaylists {
     }()
     @ObservationIgnored private(set) var focus: Focus?
     @ObservationIgnored private var anchor: Date?
+    @ObservationIgnored private var loop = TVLiveLoop()
     @ObservationIgnored private var edit = LiveEditOrderRemote()
     /// The favourites' order as this device last left it, while one is picked
     /// up. Any other order came from somewhere else.
@@ -359,7 +363,7 @@ final class TVLivePlaylists {
         unmounting?.cancel()
         endSidebarLayers()
         sidebar.opened()
-        sidebarRow = .section(section)
+        sidebarRow = sidebar.currentRow
         pendingRow = sidebarRow
         if zone == .guide { feed.canvas.setFocus(nil) }
         zone = .sidebar
@@ -403,6 +407,13 @@ final class TVLivePlaylists {
             onAddPlaylist()
             return
         }
+        // A playlist's name opens and closes it, and keeps the remote.
+        if case .playlist(let id) = wanted { return Self.sliding { sidebar.toggle(id) } }
+        show(wanted)
+    }
+
+    /// Shows a section and closes the panel.
+    private func show(_ wanted: LiveSection) {
         let was = section
         // Said again, it's still what the viewer chose, for the next time the
         // page opens.
@@ -434,13 +445,13 @@ final class TVLivePlaylists {
     /// Add Playlist's form added one: it's shown, as if it had been chosen.
     func added(_ playlist: LivePlaylist) {
         let wanted = LiveSection.playlist(id: playlist.id)
-        guard let row = sidebar.rows.first(where: { $0.section == wanted }) else { return }
-        if zone == .sidebar { return choose(row) }
+        if zone == .sidebar { return show(wanted) }
         // The form's cover took the page away, and the open sidebar with it:
         // the new playlist is shown all the same.
-        guard zone == .own || zone == .guide, section != wanted else { return }
+        guard zone == .own || zone == .guide else { return }
+        let was = section
         sidebar.choose(wanted)
-        guard section == wanted else { return }
+        guard section != was else { return }
         if isEditingOrder { leaveEditOrder(animated: false) }
         if zone == .own { page.standDown() }
         zone = .guide
@@ -639,7 +650,7 @@ final class TVLivePlaylists {
         editing.finish()
         self.editing = nil
         let rows = sidebar.rows
-        land(on: rows.first { $0.section != nil && $0.section == box }?.id ?? .section(section))
+        land(on: rows.first { $0.section != nil && $0.section == box }?.id ?? sidebar.currentRow)
     }
 
     /// The panel is closing or gone, so nothing in it is left open. A category
@@ -662,11 +673,11 @@ final class TVLivePlaylists {
         let ids = Set(new.map(\.id))
         if ids.contains(row) { return row }
         return old.firstIndex { $0.id == row }.flatMap { TVLiveSidebarEditing.heir(of: $0, in: old.map { ($0.id, $0.isCategory || $0.isPinned) }, among: ids) }
-            ?? .section(section)
+            ?? sidebar.currentRow
     }
 
-    /// The category that was open has been hidden, so the store shows its
-    /// playlist instead: the guide under the panel does too.
+    /// The category that was open has been hidden, so the store shows another
+    /// instead: the guide under the panel does too.
     private func showOpenSection() {
         guard zone == .sidebar, hasFeed, section != .library, feed.section != section else { return }
         showSection(from: nil)
@@ -908,6 +919,8 @@ final class TVLivePlaylists {
         if next != subject { subject = next }
         let onFirst = first && !isBoxAway
         if onFirst != isOnFirstStop { isOnFirstStop = onFirst }
+        let atEnd = !isBoxAway && !isEditingOrder && focus.map { Navigation.isAtEnd($0, in: list, metrics: feed.canvas.guide, viewport: viewport) } == true
+        if atEnd != isAtEnd { isAtEnd = atEnd }
     }
 
     /// A playlist's programme as its guide has it now. A whole guide brings
@@ -1135,7 +1148,7 @@ final class TVLivePlaylists {
         move(heading, repeats: repeats)
     }
 
-    func move(_ direction: Navigation.Direction, repeats: Int = 0) {
+    func move(_ direction: Navigation.Direction, repeats: Int = 0, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard zone == .guide, hasFeed else { return }
         if isEditingOrder {
             switch direction {
@@ -1159,7 +1172,8 @@ final class TVLivePlaylists {
             show(present, animated: false)
             focus = present
         }
-        let step = Navigation.move(direction, from: focus, anchor: anchor, repeats: repeats, in: guide)
+        let loops = direction == .down && loop.takes(isHeld: repeats > 0, at: time)
+        let step = Navigation.move(direction, from: focus, anchor: anchor, repeats: repeats, loops: loops, in: guide)
         anchor = step.anchor
         switch step.result {
         case .stay: break

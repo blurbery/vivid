@@ -34,6 +34,9 @@ struct LivePlaylistDocument: Codable, Equatable {
         /// The categories are in the viewer's own order, which `sidebar` has.
         /// Not another `sort`, which an earlier version couldn't open.
         var isCustomOrder: Bool?
+        /// Its categories are put away in the sidebar, on this device. Nil
+        /// while they show.
+        var isClosed: Bool?
         /// What's hidden, and that order. Nil until something is.
         var sidebar: LiveSidebarChoices?
         /// Signed in to another account whose categories haven't been seen,

@@ -110,6 +110,16 @@ final class TVLiveGuideNavigationTests: XCTestCase {
         XCTAssertEqual(Navigation.move(.up, from: .programme(later("a", 1).id), anchor: nil, in: guide).result, .topBar)
     }
 
+    func testDownFromTheLastRowGoesRoundToTheFirst() {
+        XCTAssertEqual(Navigation.move(.down, from: .add, anchor: nil, loops: true, in: guide), .init(result: .focus(.channel("a")), anchor: nil))
+        XCTAssertEqual(Navigation.move(.down, from: .channel("a"), anchor: nil, loops: true, in: guide).result, .focus(.channel("b")))
+        var full = guide
+        full.canAdd = false
+        XCTAssertEqual(Navigation.move(.down, from: .channel("c"), anchor: nil, loops: true, in: full).result, .focus(.channel("a")))
+        XCTAssertEqual(Navigation.move(.down, from: .channel("c"), anchor: nil, loops: true, in: guide).result, .focus(.add))
+        XCTAssertEqual(Navigation.move(.down, from: .channel("c"), anchor: nil, in: full).result, .stay)
+    }
+
     func testAddChannelIsTheLastRow() {
         var guide = guide
         XCTAssertEqual(Navigation.move(.down, from: .channel("c"), anchor: nil, in: guide).result, .focus(.add))
@@ -277,8 +287,8 @@ final class TVLiveGuideNavigationTests: XCTestCase {
         XCTAssertEqual(offset(5, from: 0), 84)
         XCTAssertEqual(offset(7, from: 84), 3 * 84)
         // The last row stops at the guide's own end, 353 points down, with
-        // its bottom margin showing.
-        XCTAssertEqual(offset(9, from: 84), 353)
+        // its bottom margin showing, and a little further for the words under it.
+        XCTAssertEqual(offset(9, from: 84), 353 + TVLiveLoop.room)
         XCTAssertEqual(offset(6, from: 353), 353)
         // Going up, the row comes to the top.
         XCTAssertEqual(offset(2, from: 353), 2 * 84)

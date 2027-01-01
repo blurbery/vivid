@@ -27,6 +27,11 @@ struct LivePlaylistGroup: Codable, Identifiable, Hashable, Sendable {
     let name: String
     /// How many live channels are in it.
     var count: Int
+
+    /// Where the channels go that the playlist has in no category. Only
+    /// categories are listed, so without it nobody could get to them.
+    static let otherID = "vivid.other"
+    static var otherName: String { String(localized: "Other") }
 }
 
 /// A real channel on a playlist, broadcasting whether anyone watches or not.

@@ -196,7 +196,7 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         XCTAssertFalse(side.isSidebarOpen, "And the way out still works")
     }
 
-    func testHidingTheOpenCategoryShowsItsPlaylistUnderThePanel() async throws {
+    func testHidingTheOpenCategoryShowsAnotherUnderThePanel() async throws {
         try await add()
         let side = side()
         side.openSidebar()
@@ -204,9 +204,9 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         XCTAssertEqual(side.feed.list.count, 2)
         side.openSidebar()
         try perform(.hide, on: category("4"), in: side)
-        XCTAssertEqual(side.section, .playlist(id: playlist.id))
-        XCTAssertEqual(side.feed.section, .playlist(id: playlist.id))
-        XCTAssertEqual(side.feed.list.count, 4, "Its channels are left out of the playlist's list")
+        XCTAssertEqual(side.section, category("3"), "The one before it, as it was the last")
+        XCTAssertEqual(side.feed.section, category("3"))
+        XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(.section(category("3"))), "Where the focus is too")
         XCTAssertNil(side.feed.canvas.focus, "The box stays away under the panel")
         side.closeSidebar()
         XCTAssertEqual(side.zone, .guide)
@@ -327,9 +327,9 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         service.channels[1]["name"] = "##### SPORT #####"
         try await add()
         store.setCategory("1", in: playlist.id, isHidden: true)
+        store.choose(.playlist(id: playlist.id))
         let side = side()
-        side.openSidebar()
-        side.choose(try row(.playlist(id: playlist.id), in: side))
+        XCTAssertEqual(side.section, .playlist(id: playlist.id))
         XCTAssertEqual(side.feed.list.count, 1)
         guard case .message(_, let words) = side.subject else { return XCTFail("It has something to say") }
         XCTAssertEqual(words, String(localized: "Every channel here is hidden."))
@@ -373,7 +373,7 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         try await add()
         let side = side()
         side.openSidebar()
-        side.choose(try row(.playlist(id: playlist.id), in: side))
+        side.choose(try row(category("4"), in: side))
         for _ in 0..<8 { side.move(LivePlaylistGuideNavigation.Direction.down) }
         XCTAssertEqual(side.focus.flatMap { side.feed.list.item(at: $0.row)?.name }, "Gull")
         side.hold()
@@ -556,7 +556,7 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         editing.move(.up)
         side.endEditing()
         XCTAssertNil(side.editing)
-        XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(.section(.playlist(id: playlist.id))), "From Done, on the current section")
+        XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(.section(category("2"))), "From Done, on the current section")
     }
 
     /// Leaving from a category that's now hidden, which was the open one.
@@ -567,10 +567,10 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         side.choose(try row(category("4"), in: side))
         let editing = try edit(side, on: "4")
         press(editing)
-        XCTAssertEqual(side.section, .playlist(id: playlist.id))
-        XCTAssertEqual(side.feed.section, .playlist(id: playlist.id))
+        XCTAssertEqual(side.section, category("3"))
+        XCTAssertEqual(side.feed.section, category("3"))
         editing.back()
-        XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(.section(.playlist(id: playlist.id))))
+        XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(.section(category("3"))))
     }
 
     // MARK: Changes from elsewhere
@@ -609,18 +609,19 @@ final class TVLiveSidebarEditingTests: XCTestCase {
     /// The category under the box goes between Select going down and up. What
     /// took its place, its playlist here, isn't what was pressed.
     func testAPressIsOnlyForTheRowItBeganOn() async throws {
-        fill(1)
+        fill(2)
         try await add()
-        let editing = try edit(side(), on: "1")
+        let editing = try edit(side(), on: "2")
         editing.select(isDown: true)
-        service.groups = "[]"
+        service.groups = #"[{"category_id":"1","category_name":"Group 1"}]"#
+        service.channels[1]["category_id"] = "1"
         await store.refresh(playlist.id)
-        try await wait("the category to go") { !editing.rows.contains { $0.isCategory } }
-        XCTAssertEqual(editing.boxID, .playlist(playlist.id))
+        try await wait("the category to go") { !editing.rows.contains { $0.id == rowID("2") } }
+        XCTAssertEqual(editing.boxID, rowID("1"))
         editing.hold()
         editing.select(isDown: false)
         editing.press()
-        XCTAssertFalse(store.hidesNewCategories(in: playlist.id))
+        XCTAssertEqual(hidden, [])
         XCTAssertFalse(editing.isCarrying)
     }
 

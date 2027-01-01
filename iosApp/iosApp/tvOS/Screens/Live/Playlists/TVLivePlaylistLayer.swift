@@ -101,6 +101,7 @@ struct TVLivePlaylistLayer: View {
         ZStack(alignment: .topLeading) {
             // It stays where it is under Past Programmes, for the way back.
             guide
+                .overlay(alignment: .bottom) { TVLiveLoopHint(isShown: side.isAtEnd && !voiceOver) }
                 .opacity(side.zone == .past ? 0 : 1)
                 .accessibilityHidden(side.zone == .past)
             if side.zone == .past, let past = side.past {

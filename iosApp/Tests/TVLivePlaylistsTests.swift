@@ -47,7 +47,11 @@ final class TVLivePlaylistsTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func addPlaylist() async throws {
+    /// The category every channel is in, which is what the playlist shows.
+    private var whole: LiveSection { .group(playlistID: playlist.id, groupID: "2") }
+
+    private func addPlaylist(inOneCategory: Bool = true) async throws {
+        for place in service.channels.indices where inOneCategory { service.channels[place]["category_id"] = "2" }
         playlist = try await playlists.add(LivePlaylistForm(address: "http://tv.example:8080", username: "harbour", password: "tide-4417"))
     }
 
@@ -178,6 +182,54 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertFalse(page.isStoodDown)
     }
 
+    /// A press on a playlist's name puts its categories away and keeps the
+    /// remote, and nothing under the panel changes.
+    func testAPressOnAPlaylistClosesItAndKeepsTheFocus() async throws {
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        try choose(whole, in: side)
+        side.move(Direction.down)
+        let box = side.focus
+        side.openSidebar()
+        let name = try row(.playlist(id: playlist.id), in: side)
+        side.focusChanged(to: .playlists(.row(.section(whole))))
+        side.focusChanged(to: .playlists(.row(name.id)))
+        side.choose(name)
+        XCTAssertTrue(playlists.isClosed(playlist.id))
+        XCTAssertTrue(side.isSidebarOpen)
+        XCTAssertEqual(side.zone, .sidebar)
+        XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(name.id))
+        XCTAssertEqual(side.section, whole)
+        // It opens again on the name, in its category's place.
+        side.closeSidebar()
+        XCTAssertEqual(side.focus, box)
+        side.openSidebar()
+        XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(name.id))
+        side.choose(name)
+        XCTAssertFalse(playlists.isClosed(playlist.id))
+        XCTAssertEqual(side.sidebar.rows.filter(\.isCategory).count, 4)
+    }
+
+    /// Held, Down stops at the last channel. Another press goes round.
+    func testDownFromTheEndGoesRoundToTheTop() async throws {
+        service.channels = (1...30).map { ["stream_id": $0, "name": "Channel \($0)", "category_id": "2"] }
+        try await addPlaylist()
+        let page = page()
+        let side = side(on: page)
+        try choose(whole, in: side)
+        side.move(Direction.down, repeats: 0, at: 100)
+        for repeats in 1...60 { side.move(Direction.down, repeats: repeats, at: 100.4 + Double(repeats) * 0.1) }
+        XCTAssertEqual(name(side.focus, in: side), "Channel 30")
+        XCTAssertTrue(side.isAtEnd)
+        side.move(Direction.down, at: 106.5)
+        XCTAssertEqual(name(side.focus, in: side), "Channel 30", "Too soon after")
+        side.move(Direction.down, at: 107)
+        XCTAssertEqual(name(side.focus, in: side), "Channel 1")
+        XCTAssertFalse(side.isAtEnd)
+        XCTAssertEqual(side.feed.canvas.offset, .zero)
+    }
+
     func testAPlaylistAddedFromTheSidebarIsShown() async throws {
         try await standIn.add(["c1"])
         try await addPlaylist()
@@ -192,7 +244,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         // The form added one.
         side.added(playlist)
         XCTAssertEqual(side.zone, .guide)
-        XCTAssertEqual(side.section, .playlist(id: playlist.id))
+        XCTAssertEqual(side.section, whole)
         XCTAssertFalse(side.isSidebarOpen)
         XCTAssertEqual(name(side.focus, in: side), "Harbour One")
     }
@@ -201,7 +253,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         try await addPlaylist()
         let page = page()
         let side = side(on: page)
-        try choose(.playlist(id: playlist.id), in: side)
+        try choose(whole, in: side)
         side.move(Direction.down)
         let box = side.focus
         side.openSidebar()
@@ -217,7 +269,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertFalse(asked.contains { $0.contains("vod") || $0.contains("series") }, "Never the films or series")
         XCTAssertEqual(side.zone, .sidebar, "The panel stays open")
         XCTAssertEqual(side.focus, box, "Nothing on screen moves")
-        XCTAssertEqual(side.section, .playlist(id: playlist.id))
+        XCTAssertEqual(side.section, whole)
     }
 
     /// The page that pressed Refresh can go before it's done, as Apple TV's
@@ -273,9 +325,9 @@ final class TVLivePlaylistsTests: XCTestCase {
         side.added(playlist)
         side.formClosed()
         side.appeared()
-        XCTAssertEqual(side.section, .playlist(id: playlist.id))
+        XCTAssertEqual(side.section, whole)
         XCTAssertEqual(side.zone, .guide)
-        XCTAssertEqual(side.feed.section, .playlist(id: playlist.id))
+        XCTAssertEqual(side.feed.section, whole)
         XCTAssertTrue(page.isStoodDown, "The playlist's guide has the remote, not the page's own")
         XCTAssertEqual(name(side.focus, in: side), "Harbour One")
     }
@@ -287,7 +339,7 @@ final class TVLivePlaylistsTests: XCTestCase {
     func testLiveComesBackToTheChannelItWasLeftOn() async throws {
         try await addPlaylist()
         let first = page(), before = side(on: first)
-        try choose(.playlist(id: playlist.id), in: before)
+        try choose(whole, in: before)
         before.move(Direction.down)
         let left = try XCTUnwrap(before.focus)
         XCTAssertNotEqual(name(left, in: before), before.feed.list.playable(from: 0).map { before.feed.list[$0].name })
@@ -298,7 +350,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         first.disappeared()
 
         let after = side(on: page())
-        XCTAssertEqual(after.section, .playlist(id: playlist.id))
+        XCTAssertEqual(after.section, whole)
         XCTAssertEqual(after.zone, .guide)
         XCTAssertEqual(after.focus?.channelID, left.channelID)
     }
@@ -343,9 +395,9 @@ final class TVLivePlaylistsTests: XCTestCase {
         let page = page()
         let side = side(on: page)
         page.move(TVLiveGuideNavigation.Direction.down)
-        try choose(.playlist(id: playlist.id), in: side)
+        try choose(whole, in: side)
         XCTAssertEqual(side.zone, .guide)
-        XCTAssertEqual(side.section, .playlist(id: playlist.id))
+        XCTAssertEqual(side.section, whole)
         XCTAssertFalse(side.isSidebarOpen)
         XCTAssertTrue(page.isStoodDown, "The page's own guide stays stood down under a playlist")
         XCTAssertEqual(side.feed.list.count, 6)
@@ -372,7 +424,7 @@ final class TVLivePlaylistsTests: XCTestCase {
     }
 
     func testACategoryListsOnlyItsOwnChannels() async throws {
-        try await addPlaylist()
+        try await addPlaylist(inOneCategory: false)
         let page = page()
         let side = side(on: page)
         try choose(.group(playlistID: playlist.id, groupID: "4"), in: side)
@@ -393,7 +445,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         try await addPlaylist()
         let page = page()
         let side = side(on: page)
-        try choose(.playlist(id: playlist.id), in: side)
+        try choose(whole, in: side)
         side.move(Direction.down)
         side.move(Direction.up)
         XCTAssertEqual(topBar, 0)
@@ -415,7 +467,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         let page = page()
         page.secondBackWait = .milliseconds(120)
         let side = side(on: page)
-        try choose(.playlist(id: playlist.id), in: side)
+        try choose(whole, in: side)
         side.move(Direction.down)
         let left = side.focus
         XCTAssertNotNil(left)
@@ -457,7 +509,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         let page = page()
         page.secondBackWait = .milliseconds(60)
         let side = side(on: page)
-        try choose(.playlist(id: playlist.id), in: side)
+        try choose(whole, in: side)
         side.back()
         side.openSidebar()
         side.closeSidebar()
@@ -473,7 +525,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         let page = page()
         page.secondBackWait = .milliseconds(60)
         let side = side(on: page)
-        try choose(.playlist(id: playlist.id), in: side)
+        try choose(whole, in: side)
         side.back()
         side.select()
         try await Task.sleep(for: .milliseconds(200))
@@ -488,7 +540,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         let page = page()
         page.secondBackWait = .milliseconds(60)
         let side = side(on: page)
-        try choose(.playlist(id: playlist.id), in: side)
+        try choose(whole, in: side)
         side.back()
         playlists.choose(.favourites)
         side.sectionChanged()
@@ -501,7 +553,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         try await addPlaylist()
         let page = page()
         let side = side(on: page)
-        try choose(.playlist(id: playlist.id), in: side)
+        try choose(whole, in: side)
         side.move(Direction.down)
         side.select()
         XCTAssertEqual(pressed, ["Harbour Two"])
@@ -534,7 +586,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         try await addPlaylist()
         let first = page()
         let earlier = side(on: first)
-        try choose(.playlist(id: playlist.id), in: earlier)
+        try choose(whole, in: earlier)
         earlier.disappeared()
         // Another visit to the tab makes the page again.
         let page = page()
@@ -550,7 +602,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         try await addPlaylist()
         let page = page()
         let side = side(on: page)
-        try choose(.playlist(id: playlist.id), in: side)
+        try choose(whole, in: side)
         side.move(Direction.down)
         let box = side.focus
         side.hold()

@@ -105,6 +105,7 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
     /// was.
     private var sidebarDrag: CGFloat?
     private let click = UISelectionFeedbackGenerator()
+    private let loop = LiveTouchLoop()
 
     /// Whether each section's guide has anything in it, as far as anyone
     /// has seen. A playlist with no guide has no time bar, and isn't left
@@ -1055,8 +1056,24 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         }
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        guard scrollView === list, let input else { return }
+        loop.dragBegan(in: list, room: input.bottomRoom, isAllowed: !input.isEditing)
+    }
+
+    /// Pulled past its end: the first channel, at the time that's chosen.
+    private func goRound() {
+        LiveTouchLoop.goRound(listHost) { [self] in
+            // Stops the spring back from the end.
+            list.setContentOffset(CGPoint(x: 0, y: restY), animated: false)
+            loop.reset()
+        }
+        settled()
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard scrollView === list, !isFollowing else { return }
+        loop.scrolled()
         materialise()
         catchUp()
         if list.isDragging || list.isDecelerating {
@@ -1077,6 +1094,8 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
 
     /// Where a fling will come to rest is known as the finger lets go.
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        // Once the list is done with this touch.
+        if scrollView === list, loop.dragEnds(velocity: velocity) { DispatchQueue.main.async { [weak self] in self?.goRound() } }
         guard let rowHeight = input?.metrics.rowHeight, rowHeight > 0 else { return }
         let y = max(0, targetContentOffset.pointee.y), first = Int(y / rowHeight)
         logoReach.landing = first..<max(first, Int(((y + list.bounds.height) / rowHeight).rounded(.up)))

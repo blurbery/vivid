@@ -79,6 +79,7 @@ struct TVLivePage: View {
                 .padding(.top, 80)
             guide
                 .frame(width: TVLiveModel.canvasFrame.width, height: TVLiveModel.canvasFrame.height)
+                .overlay(alignment: .bottom) { TVLiveLoopHint(isShown: model.isAtEnd && !voiceOver) }
                 .padding(.leading, TVLiveModel.canvasFrame.minX)
                 .padding(.top, TVLiveModel.canvasFrame.minY)
                 .opacity(onDesk ? 0 : 1)

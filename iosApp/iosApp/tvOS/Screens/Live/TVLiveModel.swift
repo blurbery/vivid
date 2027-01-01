@@ -74,6 +74,9 @@ final class TVLiveModel {
     private(set) var handovers = 0
     /// Goes up when the page should hand focus to what the zone owns.
     private(set) var focusClaim = 0
+    /// The box is at the end of a guide too long for the screen, where another
+    /// press of Down goes round to the top.
+    private(set) var isAtEnd = false
     /// True while a new channel's titles fly onto the guide.
     private(set) var isLanding = false
     var kind: LiveSource.Kind = .collection
@@ -97,8 +100,9 @@ final class TVLiveModel {
         return flight
     }()
     @ObservationIgnored let catalogue: LiveCatalogue
-    @ObservationIgnored private(set) var focus: Focus?
+    @ObservationIgnored private(set) var focus: Focus? { didSet { lookForEnd() } }
     @ObservationIgnored private var anchor: Date?
+    @ObservationIgnored private var loop = TVLiveLoop()
     @ObservationIgnored private var guide = Navigation.Guide(rows: [], canAdd: true, now: .now)
     @ObservationIgnored private var clock: Timer?
     /// The posters of what's on now, kept ready so moving between channels
@@ -318,6 +322,11 @@ final class TVLiveModel {
         refreshSubject()
     }
 
+    private func lookForEnd() {
+        let atEnd = focus.map { Navigation.isAtEnd($0, in: guide, metrics: canvas.metrics, viewport: viewport) } ?? false
+        if atEnd != isAtEnd { isAtEnd = atEnd }
+    }
+
     /// Keeps the box on screen while nobody presses anything. A later title
     /// comes closer as time passes; once it's as near the now line as titles
     /// come to rest, the guide moves back with the clock, so on screen the
@@ -435,7 +444,7 @@ final class TVLiveModel {
         canvas.setFocus(nil)
     }
 
-    func move(_ direction: MoveCommandDirection) {
+    func move(_ direction: MoveCommandDirection, isHeld: Bool = false) {
         let heading: Navigation.Direction
         switch direction {
         case .up: heading = .up
@@ -444,10 +453,10 @@ final class TVLiveModel {
         case .right: heading = isRightToLeft ? .left : .right
         @unknown default: return
         }
-        move(heading)
+        move(heading, isHeld: isHeld)
     }
 
-    func move(_ direction: Navigation.Direction) {
+    func move(_ direction: Navigation.Direction, isHeld: Bool = false, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard zone == .guide, !isLanding, var focus else { return }
         dropReading()
         // Never step from something the clock has since taken away.
@@ -456,7 +465,8 @@ final class TVLiveModel {
             show(present, animated: false)
             focus = present
         }
-        let step = Navigation.move(direction, from: focus, anchor: anchor, in: guide)
+        let loops = direction == .down && loop.takes(isHeld: isHeld, at: time)
+        let step = Navigation.move(direction, from: focus, anchor: anchor, loops: loops, in: guide)
         anchor = step.anchor
         switch step.result {
         case .stay:

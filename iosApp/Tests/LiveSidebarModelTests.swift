@@ -118,10 +118,98 @@ final class LiveSidebarModelTests: XCTestCase {
         let first = try await add()
         _ = try await add("harbour2", name: "Sunset")
         store.openOnPlaylist()
-        XCTAssertEqual(model.section, .playlist(id: first.id))
+        XCTAssertEqual(model.section, .group(playlistID: first.id, groupID: "2"), "Its first category with something to play")
         model.choose(.library)
         store.openOnPlaylist()
         XCTAssertEqual(model.section, .library)
+    }
+
+    /// A press on a playlist's name puts its categories away. Whatever is
+    /// showing stays, and the name is lit in its category's place.
+    func testAPlaylistOpensAndCloses() async throws {
+        let first = try await add(), second = try await add("harbour2", name: "Sunset")
+        let docks = LiveSection.group(playlistID: first.id, groupID: "3"), name = LiveSidebarModel.Row.ID.section(.playlist(id: first.id))
+        model.choose(docks)
+        XCTAssertEqual(model.currentRow, .section(docks))
+        XCTAssertEqual(model.rows.compactMap(\.isClosed), [false, false])
+        let rows = model.rows
+        model.toggle(first.id)
+        XCTAssertEqual(model.rows.compactMap(\.isClosed), [true, false])
+        XCTAssertEqual(model.rows.filter(\.isCategory).compactMap(\.section?.playlistID), Array(repeating: second.id, count: 4))
+        XCTAssertEqual(model.section, docks)
+        XCTAssertEqual(model.currentRow, name)
+        XCTAssertEqual(model.title(of: docks), "Docks", "The page still says what it's showing")
+        XCTAssertTrue(model.isStill(docks, "Docks"))
+        XCTAssertEqual(model.editing.map(\.categories.count), [4, 4], "Edit Sidebar has them all")
+        // A pinned one is out of it, and has its own row.
+        model.pin(docks)
+        XCTAssertEqual(model.currentRow, .section(docks))
+        model.unpin(docks)
+        XCTAssertEqual(model.currentRow, name)
+        model.toggle(first.id)
+        XCTAssertEqual(model.rows, rows)
+    }
+
+    /// Nothing lists a whole playlist, so choosing one shows a category.
+    func testAPlaylistShowsACategory() async throws {
+        let playlist = try await add()
+        func category(_ id: String) -> LiveSection { .group(playlistID: playlist.id, groupID: id) }
+        model.choose(.playlist(id: playlist.id))
+        XCTAssertEqual(model.section, category("2"), "The first is only a heading")
+        // Hidden, it gives way to the next, and comes back with Undo.
+        let undo = try XCTUnwrap(model.hide(category("2")))
+        XCTAssertEqual(model.section, category("3"))
+        model.undo(undo)
+        XCTAssertEqual(model.section, category("2"))
+        // The last gives way to the one before it.
+        model.choose(category("4"))
+        model.hide(category("4"))
+        XCTAssertEqual(model.section, category("3"))
+        // With everything hidden the page can only say so, until something
+        // shows again.
+        store.setAllCategories(in: playlist.id, areHidden: true)
+        XCTAssertEqual(model.section, .playlist(id: playlist.id))
+        XCTAssertEqual(model.currentRow, .section(.playlist(id: playlist.id)))
+        XCTAssertTrue(store.isEverythingHidden(in: model.section))
+        store.setCategory("3", in: playlist.id, isHidden: false)
+        XCTAssertEqual(model.section, category("3"))
+        // Hidden by itself, the last one that shows leaves nothing too.
+        model.hide(category("3"))
+        XCTAssertEqual(model.section, .playlist(id: playlist.id))
+        XCTAssertFalse(model.isListed(category("3")))
+    }
+
+    /// Channels with no category are listed last, under one of Vivid's own.
+    func testChannelsWithNoCategory() async throws {
+        service.channels[3]["category_id"] = NSNull()
+        service.channels[4]["category_id"] = "99"
+        let playlist = try await add(), other = LiveSection.group(playlistID: playlist.id, groupID: LivePlaylistGroup.otherID)
+        XCTAssertEqual(model.rows.filter(\.isCategory).map(\.title), ["### NEWS ###", "UK| Sport", "Docks", "UK| Sport", LivePlaylistGroup.otherName])
+        XCTAssertEqual(store.broadcasts(in: other).map(\.name), ["Lantern", "Tide"])
+        XCTAssertEqual(store.summary(of: playlist.id)?.groupCount, 4, "It isn't the playlist's")
+        // It's a category like the rest.
+        model.choose(other)
+        model.hide(other)
+        XCTAssertEqual(model.section, .group(playlistID: playlist.id, groupID: "4"))
+        XCTAssertFalse(model.isListed(other))
+        // And gone once every channel has a category.
+        service.channels[3]["category_id"] = "3"
+        service.channels[4]["category_id"] = "4"
+        await store.refresh(playlist.id)
+        XCTAssertEqual(store.categories(in: playlist.id).map(\.id), ["1", "2", "3", "4"])
+    }
+
+    /// A list with no categories at all, which some services send first.
+    func testAPlaylistWithNoCategories() async throws {
+        service.groups = "[]"
+        let playlist = try await add(), contents = store.broadcasts(in: .playlist(id: playlist.id))
+        model.choose(.playlist(id: playlist.id))
+        XCTAssertEqual(model.section, .group(playlistID: playlist.id, groupID: LivePlaylistGroup.otherID))
+        XCTAssertEqual(store.broadcasts(in: model.section), contents)
+        service.groups = nil
+        await store.refresh(playlist.id)
+        XCTAssertEqual(model.section, .group(playlistID: playlist.id, groupID: "2"))
+        XCTAssertEqual(store.groups(in: playlist.id).map(\.id), ["1", "2", "3", "4"])
     }
 
     func testTheGuideShowsTheSectionAndItsGuide() async throws {

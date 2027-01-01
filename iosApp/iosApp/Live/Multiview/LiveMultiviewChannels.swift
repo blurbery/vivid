@@ -160,7 +160,7 @@ final class LiveMultiviewChannels {
     // MARK: What's listed
 
     private func readCategories() {
-        let sections = sidebar.rows.compactMap { row -> Category? in
+        let sections = sidebar.everyRow.compactMap { row -> Category? in
             // A category with nothing that plays is only a heading.
             guard let section = row.section, section != .library, !row.isEmpty else { return nil }
             return Category(kind: .section(section), title: row.title)

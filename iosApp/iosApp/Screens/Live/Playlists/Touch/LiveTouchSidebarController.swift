@@ -338,6 +338,8 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
 
     private func choose(_ row: LiveSidebarModel.Row) {
         guard !isMenuOpen else { return }
+        // A playlist's name opens and closes it, and the panel stays.
+        if case .playlist(let id)? = row.section { return stage.glide { stage.model.toggle(id) } }
         // The guide changes under the panel as it goes.
         if let section = row.section {
             stage.model.choose(section)

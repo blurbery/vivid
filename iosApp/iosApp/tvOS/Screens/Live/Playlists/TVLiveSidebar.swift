@@ -149,7 +149,7 @@ private struct TVLiveSidebarList: View {
 
     var body: some View {
         let rows = side.sidebar.rows
-        let current = side.sidebar.section
+        let current = side.sidebar.currentRow
         VStack(alignment: .leading, spacing: 0) {
             // Up from Sort stops here, and never reaches the top bar.
             TVLiveFocusWall().frame(height: 2)
@@ -183,11 +183,19 @@ private struct TVLiveSidebarList: View {
                                     if let playlist = row.playlist {
                                         Text(verbatim: playlist).font(.system(size: 22, weight: .medium)).opacity(0.6)
                                     }
+                                    if let isClosed = row.isClosed {
+                                        Image(systemName: "chevron.down")
+                                            .font(.system(size: 22, weight: .medium))
+                                            .opacity(0.6)
+                                            .rotationEffect(.degrees(isClosed ? (direction == .rightToLeft ? 90 : -90) : 0))
+                                            .frame(width: 30)
+                                            .accessibilityHidden(true)
+                                    }
                                 }
                                 .padding(.leading, 22)
                                 .padding(.trailing, 24)
                             }
-                            .buttonStyle(RowStyle(isCurrent: row.section == current, isQuiet: row.id == .addPlaylist,
+                            .buttonStyle(RowStyle(isCurrent: row.id == current, isQuiet: row.id == .addPlaylist,
                                                   isHeld: side.sidebarMenu?.row.id == row.id) { side.sidebarRowTop = $0 })
                             .focused(focus, equals: .playlists(.row(row.id)))
                             // Right is the way back to the guide, as Back is.
@@ -202,8 +210,8 @@ private struct TVLiveSidebarList: View {
                                     }
                                 }
                             }
-                            .accessibilityValue(Text(verbatim: row.isPinned ? LiveSidebarModel.pinnedState : ""))
-                            .accessibilityAddTraits(row.section == current ? .isSelected : [])
+                            .accessibilityValue(Text(verbatim: row.isClosed.map(LiveSidebarModel.state) ?? (row.isPinned ? LiveSidebarModel.pinnedState : "")))
+                            .accessibilityAddTraits(row.id == current ? .isSelected : [])
                             .padding(.top, row.hasGapAbove ? 16 : 0)
                             .id(row.id)
                         }

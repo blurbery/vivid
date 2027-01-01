@@ -183,8 +183,8 @@ struct LiveSidebarUndo: Equatable, Sendable {
     fileprivate let scope: LiveScope
     /// Whose numbers they are. Another account's can mean anything.
     fileprivate let account: String
-    /// It was the category that was open.
-    fileprivate var wasOpen = false
+    /// It was the category that was open, and this was shown in its place.
+    fileprivate var shownInstead: LiveSection?
 }
 
 /// A category as Edit Sidebar lists it, hidden or not.
@@ -384,6 +384,10 @@ final class LivePlaylistStore {
         followScope()
         guard isKnown(section) else { return }
         hasChosen = true
+        show(landing(for: section))
+    }
+
+    private func show(_ section: LiveSection) {
         if chosen != section {
             let old = chosen
             chosen = section
@@ -408,6 +412,44 @@ final class LivePlaylistStore {
         followScope()
         hasChosen = false
         if chosen != .library { chosen = .library }
+    }
+
+    /// A playlist lists its categories and never all its channels, so one
+    /// that's chosen by itself shows its first category with something to
+    /// play, as the sidebar has them. It stays as it is while its list isn't
+    /// here yet or everything in it is hidden, which the page then says.
+    private func landing(for section: LiveSection, besides hidden: String? = nil) -> LiveSection {
+        guard case .playlist(let id) = section, let shelf = shelf(id) else { return section }
+        let groups = shelf.groups.filter { $0.id != hidden }
+        let pinned = pins.filter { $0.playlistID == id }.map(\.group)
+        guard let group = groups.first(where: { $0.count > 0 }) ?? pinned.first(where: { $0.count > 0 }) else { return section }
+        return .group(playlistID: id, groupID: group.id)
+    }
+
+    /// What takes an open category's place as it's hidden: the one after it,
+    /// or before it at the end, which is where the sidebar's focus goes too.
+    private func successor(of groupID: String, in playlistID: String) -> LiveSection {
+        let groups = groups(in: playlistID), place = groups.firstIndex { $0.id == groupID }
+        let next = place.flatMap { place in (groups[(place + 1)...] + groups[..<place].reversed()).first { $0.count > 0 } }
+        return next.map { .group(playlistID: playlistID, groupID: $0.id) } ?? landing(for: .playlist(id: playlistID), besides: groupID)
+    }
+
+    /// Nothing was listed for a playlist until now. Its list has arrived, or
+    /// something in it shows again.
+    private func landIfWaiting(_ playlistID: String) {
+        guard chosen == .playlist(id: playlistID) else { return }
+        let landing = landing(for: chosen)
+        if chosen != landing { chosen = landing }
+    }
+
+    /// Whether a playlist's categories are put away in the sidebar.
+    func isClosed(_ playlistID: String) -> Bool { entry(playlistID)?.isClosed == true }
+
+    /// Puts them away, or brings them back. Only on this device, and the guide
+    /// stays as it is.
+    func setClosed(_ isClosed: Bool, _ playlistID: String) {
+        guard self.isClosed(playlistID) != isClosed else { return }
+        change(playlistID) { $0.isClosed = isClosed ? true : nil }
     }
 
     private func isKnown(_ section: LiveSection) -> Bool {
@@ -498,7 +540,7 @@ final class LivePlaylistStore {
     /// What's known of the account. Nil until its list has been read.
     func summary(of playlistID: String) -> LivePlaylistSummary? {
         guard let entry = entry(playlistID), let contents = shelf(playlistID)?.contents else { return nil }
-        return LivePlaylistSummary(channelCount: contents.count, groupCount: contents.groups.count, expires: entry.expires,
+        return LivePlaylistSummary(channelCount: contents.count, groupCount: contents.ownGroupCount, expires: entry.expires,
                                    maxConnections: entry.maxConnections, isEndUnknown: entry.isEndUnknown == true)
     }
 
@@ -508,6 +550,7 @@ final class LivePlaylistStore {
     /// choice or an order has changed. `sorts` when the order may have.
     private func arrange(_ playlistID: String, _ shelf: Shelf, sorts: Bool = false) {
         guard let contents = shelf.contents else { return }
+        defer { landIfWaiting(playlistID) }
         let entry = entry(playlistID), choices = entry?.sidebar
         if sorts {
             shelf.ordered = switch sort(of: playlistID) {
@@ -544,15 +587,14 @@ final class LivePlaylistStore {
         shelf(playlistID)?.contents?.groups.first { $0.id == groupID }
     }
 
-    /// Hides a category. If it's open, its playlist's own list is shown
-    /// instead. Nil for one that isn't in the playlist, or one too many.
+    /// Hides a category. If it's open, the one after it is shown instead. Nil for one that isn't in the playlist, or one too many.
     @discardableResult
     func hideCategory(_ groupID: String, in playlistID: String) -> LiveSidebarUndo? {
         guard let group = group(groupID, playlistID), let scope, !isPinned(groupID, in: playlistID) else { return nil }
-        let wasOpen = chosen == .group(playlistID: playlistID, groupID: groupID)
+        let old = chosen
         guard setCategory(groupID, in: playlistID, isHidden: true) else { return nil }
         return LiveSidebarUndo(name: name(of: group, in: playlistID), hidden: .category(playlistID: playlistID, groupID: groupID), scope: scope,
-                               account: account(of: playlistID), wasOpen: wasOpen)
+                               account: account(of: playlistID), shownInstead: chosen == old ? nil : chosen)
     }
 
     /// Edit Sidebar's eye. False when there's no room for another choice:
@@ -560,10 +602,11 @@ final class LivePlaylistStore {
     @discardableResult
     func setCategory(_ groupID: String, in playlistID: String, isHidden: Bool) -> Bool {
         guard let group = group(groupID, playlistID) else { return false }
+        let successor = successor(of: groupID, in: playlistID)
         if entry(playlistID)?.sidebar?.isHidden(category: groupID) ?? false != isHidden {
             guard editSidebar(playlistID, { $0.set(category: groupID, group.name, isHidden: isHidden, at: $1) }) else { return false }
         }
-        if isHidden, !isPinned(groupID, in: playlistID), chosen == .group(playlistID: playlistID, groupID: groupID) { choose(.playlist(id: playlistID)) }
+        if isHidden, !isPinned(groupID, in: playlistID), chosen == .group(playlistID: playlistID, groupID: groupID) { show(successor) }
         return true
     }
 
@@ -571,8 +614,10 @@ final class LivePlaylistStore {
     /// follow: after Hide All they stay hidden.
     func setAllCategories(in playlistID: String, areHidden: Bool) {
         guard let entry = entry(playlistID) else { return }
-        // A pinned one still shows.
-        if areHidden, case .group(playlistID, let open) = chosen, !isPinned(open, in: playlistID) { choose(.playlist(id: playlistID)) }
+        // A pinned one still shows, and otherwise there's nothing to.
+        if areHidden, case .group(playlistID, let open) = chosen, !isPinned(open, in: playlistID) {
+            chosen = pins.first { $0.playlistID == playlistID }.map { .group(playlistID: playlistID, groupID: $0.group.id) } ?? .playlist(id: playlistID)
+        }
         // Shown already, there's nothing to say.
         guard areHidden || entry.sidebar.map({ $0.hidesNew || $0.categories.values.contains { $0.value?.isHidden == true } }) == true else { return }
         editSidebar(playlistID) { $0.setAll(isHidden: areHidden, at: $1) }
@@ -916,7 +961,7 @@ final class LivePlaylistStore {
         case .category(let playlistID, let groupID):
             guard account(of: playlistID) == undo.account else { return }
             setCategory(groupID, in: playlistID, isHidden: false)
-            if undo.wasOpen, chosen == .playlist(id: playlistID), group(groupID, playlistID) != nil {
+            if let shown = undo.shownInstead, chosen == shown || chosen == landing(for: shown), group(groupID, playlistID) != nil {
                 choose(.group(playlistID: playlistID, groupID: groupID))
             }
         case .channel(let id):
@@ -1380,7 +1425,7 @@ final class LivePlaylistStore {
                 known = await savedList(playlistID, scope)
                 guard isWanted() else { return false }
             }
-            let lists = try await client.lists(login, takesOne: shelf.takesOne, needsGroups: known?.groups.isEmpty == false)
+            let lists = try await client.lists(login, takesOne: shelf.takesOne, needsGroups: known.map { $0.ownGroupCount > 0 } == true)
             guard isWanted() else { return false }
             shelf.takesOne = lists.takesOne
             let (contents, isSame) = await Self.contents(lists, playlistID, login, environment.now(), known, isShown: before != nil)
@@ -1628,9 +1673,11 @@ final class LivePlaylistStore {
                 $0.check(channels: contents.channel, at: $1)
                 $0.check(channelNames: { contents.channel($0).map { Self.ownName($0, now) } }, at: $1)
             }
-            $0.check(contents.groups, at: $1)
+            // Until its categories come there's only Vivid's own, which says
+            // nothing of them.
+            if contents.ownGroupCount > 0 { $0.check(contents.groups, at: $1) }
         }
-        change(playlistID) { $0.isUnchecked = contents.groups.isEmpty ? true : nil }
+        change(playlistID) { $0.isUnchecked = contents.ownGroupCount == 0 ? true : nil }
         if document != before { saveEdit() }
     }
 
@@ -1645,6 +1692,7 @@ final class LivePlaylistStore {
         if case .group(playlistID, let group) = chosen, contents.byGroup[group] == nil, !contents.groups.contains(where: { $0.id == group }) {
             chosen = .playlist(id: playlistID)
         }
+        landIfWaiting(playlistID)
         guideStore?.channelsChanged()
         // Letting go of 50,000 channels takes a moment, which isn't spent here.
         if let old { Task.detached(priority: .utility) { withExtendedLifetime(old) {} } }
@@ -1653,7 +1701,7 @@ final class LivePlaylistStore {
     /// Another playlist was put in the viewer's own order before this one was
     /// here: it keeps the A to Z it was in, as an order of its own.
     private func keepOrder(_ playlistID: String, _ contents: LivePlaylistContents) {
-        guard let entry = entry(playlistID), entry.isCustomOrder == true, entry.sort == .name, entry.sidebar?.hasOrder != true, !contents.groups.isEmpty else { return }
+        guard let entry = entry(playlistID), entry.isCustomOrder == true, entry.sort == .name, entry.sidebar?.hasOrder != true, contents.ownGroupCount > 0 else { return }
         let groups = contents.groupsByName(entry.sidebar)
         var document = document
         // With more than an order can hold it stays in the A to Z it's in.
