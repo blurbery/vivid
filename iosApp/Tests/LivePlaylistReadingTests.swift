@@ -265,7 +265,8 @@ final class LivePlaylistReadingTests: XCTestCase {
          {"stream_id":"2","name":1234,"category_id":3,"stream_icon":null,"epg_channel_id":null},
          {"stream_id":3.0,"name":"  UK| Three  &amp; Co ","category_id":null,"category_ids":[5,6],"stream_icon":false},
          {"stream_id":4,"name":"##### SPORT #####","category_id":{},"stream_icon":[]},
-         {"stream_id":5,"name":"A film","stream_type":"movie"}]
+         {"stream_id":5,"name":"A film","stream_type":"movie"}, {"stream_id":6,"name":"Another","stream_type":" Movie\n"},
+         {"stream_id":true,"name":"Yes"}]
         """##
         let channels = try XtreamReply.list(XtreamChannel.self, Data(json.utf8))
         XCTAssertEqual(channels, [

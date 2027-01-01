@@ -65,6 +65,8 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         var scope: LiveScope?
         var accounts: [TVSavedAccount]
         var isBusy = false, isLiveOn = true
+        /// How long a change waits to be sent. Used from the next launch.
+        var settle = Duration.seconds(600)
         var playing: String?
         /// Runs as the store looks up whose playlists it has.
         var asked: (() -> Void)?
@@ -94,7 +96,7 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
                 cloud: cloud.cloud, defaults: defaults, store: { [weak self] in self!.store }, accounts: { [weak self] in self?.accounts ?? [] },
                 isBusy: { [weak self] in self?.isBusy ?? true }, isLiveOn: { [weak self] in self?.isLiveOn ?? false },
                 hasPlaylists: { [defaults] in defaults.object(forKey: LivePlaylistEnvironment.key($0)) != nil }, now: { [weak self] in self?.now ?? Date() },
-                settle: .seconds(600), spacing: .zero, idleSpacing: .zero, retry: 0.03, longestWait: 0.1
+                settle: settle, spacing: .zero, idleSpacing: .zero, retry: 0.03, longestWait: 0.1
             )
         }
 
@@ -1051,9 +1053,15 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
     func testNothingIsAskedForWithoutAReason() async throws {
         let (phone, tv, cloud) = try devices()
         tv.isLiveOn = false
+        tv.settle = .milliseconds(5)
+        tv.relaunch()
         await tv.synchronize()
         tv.sync.playlistsChanged()
+        try await Task.sleep(for: .milliseconds(120))
+        await tv.sync.running?.value
         XCTAssertEqual(cloud.reads, 0)
+        tv.settle = .seconds(600)
+        tv.relaunch()
         XCTAssertTrue(tv.defaults.dictionaryRepresentation().keys.filter { $0.contains("livePlaylists") }.isEmpty)
         // With Live on it looks, and leaves no record behind.
         tv.isLiveOn = true

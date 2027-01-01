@@ -280,6 +280,10 @@ final class LiveExternalGuideTests: XCTestCase {
             Entry(channel: "two", start: 60, title: "B"), Entry(channel: "two", start: 0, title: "A"), Entry(channel: "two", start: 90, title: "C"),
             Entry(channel: "two", start: 90 + 7 * 60, title: "After hours of nothing"),
         ]
+        // Without ends, up to where what's kept stops: the next one's start
+        // ends the last.
+        let hourly = (70..<75).map { Entry(channel: "two", start: $0 * 60, title: "Hour \($0)") }
+        XCTAssertEqual(try read(Self.guide([], hourly), list).1.listings(2).map(\.title), ["Hour 70", "Hour 71"])
         let (summary, file) = try read(Self.guide([], entries), list)
         XCTAssertEqual(words(file, 1), ["-90--30 Earlier"])
         XCTAssertEqual(words(file, 2), ["0-60 A", "60-90 B"])
@@ -664,6 +668,22 @@ final class LiveExternalGuideTests: XCTestCase {
 
     private func refreshed(_ store: LivePlaylistStore, _ id: String) async { await store.refreshGuide(id) }
 
+    /// The channels change and the guide doesn't: what it has for them is
+    /// counted again, and it's as old as it was.
+    func testAnotherListIsCountedAgain() async throws {
+        let (store, id) = try await added()
+        let before = try XCTUnwrap(store.externalGuide(of: id))
+        XCTAssertGreaterThan(before.summary.matched, 0)
+        service.channels = [["stream_id": 90, "name": "Nobody Knows It", "category_id": "2"], ["stream_id": 91, "name": "Nor This", "category_id": "2"]]
+        now += 60
+        await store.refresh(id)
+        try await wait("the count") { store.externalGuide(of: id)?.summary.channelCount == 2 }
+        let after = try XCTUnwrap(store.externalGuide(of: id))
+        XCTAssertEqual(after.summary.matched, 0)
+        XCTAssertNil(after.summary.until)
+        XCTAssertEqual(after.readAt, before.readAt)
+    }
+
     /// The service says its guide is the same one, and all of that is over:
     /// it's no more of a refresh than reading it again would have been.
     func testAnUnchangedGuideThatIsOverIsNotARefresh() async throws {
@@ -832,7 +852,17 @@ final class LiveExternalGuideTests: XCTestCase {
                      "\(String(describing: store.externalGuide(of: id)))"]
         let files = keptFiles()
         XCTAssertTrue(files.contains { $0.lastPathComponent == guideFile(id).lastPathComponent }, "The external guide's own file is among them")
-        for file in files { texts.append(String(decoding: try Data(contentsOf: file), as: UTF8.self)) }
+        var lists = 0
+        for file in files {
+            let data = try Data(contentsOf: file)
+            texts.append(String(decoding: data, as: UTF8.self))
+            // The lists are kept packed, so nothing would be found in them.
+            if let list = try? LiveDiskCache.unpack(LivePlaylistContents.Saved.self, data) {
+                lists += 1
+                texts.append(String(decoding: try JSONEncoder().encode(list), as: UTF8.self))
+            }
+        }
+        XCTAssertGreaterThan(lists, 0)
         XCTAssertGreaterThan(texts.count, 3)
         for text in texts { XCTAssertFalse(text.contains("tide-") || text.contains("epg.example"), String(text.prefix(200))) }
 

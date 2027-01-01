@@ -710,6 +710,10 @@ final class StandInXtream: @unchecked Sendable {
     /// Turns away a request that comes while it's answering another.
     var takesOne = false
     private var answering = 0
+    private var crowded = 0
+    /// How many it has turned away for that.
+    var turnedAway: Int { lock.withLock { crowded } }
+    var isCrowded: Bool { lock.withLock { answering > 1 } }
     private var sent = Set<String>()
     var password: String
     /// Its sign-in reply, when it isn't the usual one.
@@ -749,6 +753,7 @@ final class StandInXtream: @unchecked Sendable {
         guard let url = request.url else { throw URLError(.badURL) }
         let isCrowded = lock.withLock {
             answering += 1
+            if takesOne, answering > 1 { crowded += 1 }
             return takesOne && answering > 1
         }
         defer { lock.withLock { answering -= 1 } }

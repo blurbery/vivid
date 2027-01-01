@@ -226,7 +226,7 @@ extension XtreamChannel: XtreamEntry {
         guard let id = values.loose("stream_id").whole, id > 0 else { return nil }
         // The live list has only live channels in it. This is for a service
         // that slips something else in.
-        if let kind = values.loose("stream_type").text?.lowercased(), ["movie", "series", "vod"].contains(kind) { return nil }
+        if let kind = values.loose("stream_type").text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), ["movie", "series", "vod"].contains(kind) { return nil }
         guard let name = values.loose("name").text, !name.allSatisfy(\.isWhitespace) else { return nil }
         var group = values.loose("category_id").text ?? ""
         if group.isEmpty || group == "0" {
@@ -273,7 +273,8 @@ extension XtreamReply {
         var text: String?
         private(set) var isFalse = false
         private var number: Int?
-        /// It came as a number with a fraction, which `number` has rounded.
+        /// It came as a number with a fraction, which `number` has rounded,
+        /// or as `true`, which is no number at all.
         private var isRounded = false
 
         init() {}
@@ -292,6 +293,7 @@ extension XtreamReply {
             } else if let isOn = try? value.decode(Bool.self) {
                 // `false` is how some say there's nothing.
                 text = isOn ? "1" : nil
+                isRounded = isOn
                 isFalse = !isOn
             }
         }
@@ -303,7 +305,8 @@ extension XtreamReply {
         }
 
         /// The number when it's a whole one, as 3 and "3.0" are and 1.6
-        /// isn't. For what names something, where nearly isn't the same.
+        /// and `true` aren't. For what names something, where nearly isn't the
+        /// same.
         var whole: Int? {
             if isRounded { return nil }
             if let number { return number }

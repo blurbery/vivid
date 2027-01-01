@@ -224,7 +224,9 @@ final class LivePlaylistCloudSync {
         pending?.cancel()
         pending = Task { [weak self, settle] in
             do { try await Task.sleep(for: settle) } catch { return }
-            self?.synchronize()
+            // Live can be off again by now, with nothing here to send.
+            guard let self, isUsed || owesRemovals else { return }
+            synchronize()
         }
     }
 

@@ -148,6 +148,8 @@ final class LiveRefreshTests: XCTestCase {
         service.clear()
         now += 9 * 60
         store.open(id)
+        // One begun too early has had its chance to ask.
+        try await Task.sleep(for: .milliseconds(80))
         XCTAssertTrue(service.requests.isEmpty)
         now += 60
         service.isDown = false
@@ -558,14 +560,20 @@ final class LiveRefreshTests: XCTestCase {
         let store = makeStore(), id = try await add(store)
         service.clear()
         service.takesOne = true
-        service.beforeAnswer = { Thread.sleep(forTimeInterval: 0.03) }
+        // The first is still being answered when the second comes.
+        service.beforeAnswer = { [service] in
+            for _ in 0..<200 where service.turnedAway == 0 && !service.isCrowded { Thread.sleep(forTimeInterval: 0.002) }
+        }
         service.channels.append(["stream_id": 70, "name": "New"])
         await store.refresh(id)
+        XCTAssertGreaterThan(service.turnedAway, 0)
         XCTAssertNil(store.problem(with: id))
         XCTAssertEqual(store.broadcasts(in: .playlist(id: id)).last?.name, "New")
         // It isn't asked for two at once again.
         service.clear()
+        let turnedAway = service.turnedAway
         await store.refresh(id)
+        XCTAssertEqual(service.turnedAway, turnedAway)
         XCTAssertEqual(actions(service).prefix(2), ["get_live_categories", "get_live_streams"])
         XCTAssertNil(store.problem(with: id))
     }
