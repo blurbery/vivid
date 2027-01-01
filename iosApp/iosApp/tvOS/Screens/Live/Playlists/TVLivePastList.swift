@@ -148,7 +148,8 @@ final class TVLivePastList {
         String(localized: "Nothing to Play", comment: "A Live channel with no titles that can play")
     }
 
-    /// The box stays on what it was on, or goes to what was on before that. A
+    /// The box stays on what it was on, or goes to what was on before that.
+    /// From Try Again, once that has gone, it's the newest. A
     /// list that had nothing to put it on opens on what's playing, or on its
     /// first row.
     private func settled(_ old: Row.ID?) -> Int? {
@@ -157,7 +158,7 @@ final class TVLivePastList {
         if case .programme(let start)? = old {
             return rows.firstIndex { $0.programme.map { $0.start <= start } ?? false } ?? rows.count - 1
         }
-        return playing ?? 0
+        return old == nil ? playing ?? 0 : 0
     }
 
     private func playingRow() -> Int? {
@@ -201,8 +202,9 @@ final class TVLivePastList {
     /// The viewer's clock reads another way now.
     func redraw() {
         canvas.forget()
-        draw(animated: false)
-        changes &+= 1
+        today = calendar.startOfDay(for: now())
+        past.regroup()
+        read()
     }
 
     // MARK: The remote

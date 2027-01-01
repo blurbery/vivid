@@ -236,7 +236,10 @@ struct TVLivePlaylistInfo: View {
             // events that has none says so.
             let _ = side.minute
             let now = Date()
-            if let title = event.title {
+            if let place = place(on: item), let past = place.programme, past.eventChannel == nil {
+                // Something else that has been on is playing there.
+                broadcastWords(past.isFiller ? nil : event.channel, past, titled: past.isFiller ? event.channel : nil, when: place.words)
+            } else if let title = event.title {
                 eyebrow(event.channel, lines: 2, isLive: event.stage(at: now) == .live)
                 big(title)
                 if let when = place(on: item)?.words ?? LiveEventText.line(event, at: now, isWhole: true) { line(when, topGap: 10) }

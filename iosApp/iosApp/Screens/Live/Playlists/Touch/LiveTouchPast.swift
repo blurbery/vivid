@@ -76,6 +76,10 @@ final class LiveTouchPast {
     private(set) var row: CGRect?
     @ObservationIgnored private weak var guide: (any LiveTouchPastRows)?
     @ObservationIgnored private let store: LivePlaylistStore
+    /// The rows on the screen, and the first of them as the list changes
+    /// between a popover and a sheet.
+    @ObservationIgnored weak var seen: LiveTouchPastSeen?
+    @ObservationIgnored private(set) var browsed: Date?
     /// What to do once the sheet has finished going.
     @ObservationIgnored private var afterwards: (() -> Void)?
 
@@ -97,7 +101,11 @@ final class LiveTouchPast {
         afterwards = next
         list.close()
         self.list = nil
+        browsed = nil
     }
+
+    /// The list is about to be made again, in its other shape.
+    func keepPlace() { browsed = seen?.topmost ?? browsed }
 
     /// The list is off the screen.
     func closed() {
@@ -202,7 +210,7 @@ struct LiveTouchPastPresenter: View {
         .onChange(of: fitting, initial: true) { _, fitting in
             wanted = fitting
             // The one on the screen says when it has gone.
-            if !isOnScreen { shape = fitting }
+            if isOnScreen { past.keepPlace() } else { shape = fitting }
         }
         // A second press on what's playing opens it full screen, and a channel
         // can be opened from elsewhere too. The list doesn't go with it.
@@ -217,6 +225,14 @@ struct LiveTouchPastPresenter: View {
 }
 
 extension LivePastProgrammes: Identifiable {}
+
+/// Which programmes' rows a list has on the screen.
+@MainActor
+final class LiveTouchPastSeen {
+    var rows: Set<Date> = []
+    /// The newest is the first.
+    var topmost: Date? { rows.max() }
+}
 
 /// Past Programmes for one channel: whose it is, then what has been on.
 private struct LiveTouchPastList: View {
@@ -251,7 +267,7 @@ private struct LiveTouchPastList: View {
             .padding(.top, isPopover ? 16 : 20)
             .padding(.bottom, isPopover ? 10 : 8)
             if isPopover { Divider() }
-            LiveTouchPastRowList(list: list, playback: .shared, onPress: press)
+            LiveTouchPastRowList(list: list, playback: .shared, past: past, onPress: press)
         }
         .frame(width: isPopover ? 350 : nil, height: isPopover ? height : nil)
         .accessibilityAction(.escape) { past.close() }
@@ -274,11 +290,22 @@ private struct LiveTouchPastList: View {
     }
 }
 
+private struct LiveTouchPastPlaying: View {
+    @Binding var playing: Date?
+    let find: () -> Date?
+
+    var body: some View {
+        Color.clear.onChange(of: find(), initial: true) { _, now in playing = now }
+    }
+}
+
 /// What has been on a channel, newest first under each day, on the page and
 /// over the picture alike.
 struct LiveTouchPastRowList: View {
     let list: LivePastProgrammes
     let playback: LiveBroadcastPlayback
+    /// On the page, where the list can change its shape. Nil over the picture.
+    var past: LiveTouchPast?
     /// Over the picture, where there's less room.
     var isOverPicture = false
     /// One was pressed, and whether it's what's playing already.
@@ -287,6 +314,9 @@ struct LiveTouchPastRowList: View {
     static let inset: CGFloat = 24
     private static let space = "live.past"
     @State private var hasOpened = false
+    @State private var seen = LiveTouchPastSeen()
+    /// The row that's playing.
+    @State private var playing: Date?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The times' column, which grows with them so the titles stay in line.
@@ -294,10 +324,17 @@ struct LiveTouchPastRowList: View {
         82 * VividTextStyle(size: 15, weight: .medium).scaledSize(for: typeSize) / 15
     }
 
-    /// The programme that's on, when it's one of these.
-    private func isPlaying(_ programme: LivePastProgramme) -> Bool {
-        guard playback.channelID == list.channel.id, playback.player?.isInPast == true, let on = playback.programme else { return false }
-        return programme.start <= on.start && on.start < programme.end
+    /// The programme that's on, when it's one of these. By the moment on the
+    /// screen, as a press goes: an hour nothing is known about can begin and
+    /// end at other times than the guide says.
+    static func playing(in days: [LivePastDay], at moment: Date?) -> Date? {
+        guard let moment else { return nil }
+        return days.lazy.flatMap(\.programmes).first { $0.start <= moment && moment < $0.end }?.id
+    }
+
+    private var moment: Date? {
+        guard playback.channelID == list.channel.id, let player = playback.player, player.isInPast else { return nil }
+        return player.standing?.moment ?? player.moment
     }
 
     var body: some View {
@@ -308,7 +345,11 @@ struct LiveTouchPastRowList: View {
                     message
                     ForEach(days) { day in
                         Section {
-                            ForEach(day.programmes) { row($0) }
+                            ForEach(day.programmes) { programme in
+                                row(programme)
+                                    .onAppear { seen.rows.insert(programme.id) }
+                                    .onDisappear { seen.rows.remove(programme.id) }
+                            }
                         } header: {
                             LiveTouchPastHeading(title: LiveTouchPastText.heading(day.date, now: .now), space: Self.space)
                         }
@@ -324,9 +365,15 @@ struct LiveTouchPastRowList: View {
                 // At the most recent, or at what's playing.
                 guard !isEmpty, !hasOpened else { return }
                 hasOpened = true
-                guard let playing = days.lazy.flatMap(\.programmes).first(where: isPlaying) else { return }
-                scroller.scrollTo(playing.id, anchor: UnitPoint(x: 0.5, y: 0.35))
+                past?.seen = seen
+                // Or where the viewer was, in its other shape.
+                if let browsed = past?.browsed { return scroller.scrollTo(browsed, anchor: UnitPoint(x: 0.5, y: 0.08)) }
+                guard let playing = Self.playing(in: days, at: moment) else { return }
+                scroller.scrollTo(playing, anchor: UnitPoint(x: 0.5, y: 0.35))
             }
+            // Read apart from the rows, as the moment changes every second.
+            .background { LiveTouchPastPlaying(playing: $playing) { Self.playing(in: list.days, at: moment) } }
+            .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange).receive(on: RunLoop.main)) { _ in list.regroup() }
         }
     }
 
@@ -375,7 +422,7 @@ struct LiveTouchPastRowList: View {
     }
 
     private func row(_ programme: LivePastProgramme) -> some View {
-        let isPlaying = isPlaying(programme)
+        let isPlaying = programme.id == playing
         let title = programme.title ?? LivePlaylistGuideRow(state: .listed).words
         return Button { onPress(programme, isPlaying) } label: {
             HStack(spacing: 0) {
