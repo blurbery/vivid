@@ -43,7 +43,9 @@ struct SyncedPlaylists: Equatable, Sendable {
         /// Each copy's `sidebar` by its account, only while two are merged:
         /// what's hidden goes by an account's own numbers, which mean other
         /// things on another.
-        fileprivate var sidebars: [String: LiveSidebarChoices] = [:]
+        /// It isn't private, as an older Xcode would then keep making a playlist to
+        /// this file.
+        var sidebars: [String: LiveSidebarChoices] = [:]
 
         fileprivate mutating func setSidebarApart() {
             sidebars = sidebar.map { [login?.value?.account ?? "": $0] } ?? [:]
