@@ -285,7 +285,7 @@ private struct LiveHiddenChannelsPage: View {
 
     var body: some View {
         let hidden = store.hiddenChannels(in: playlistID)
-        let rows = LiveHiddenRows.current(listed, hidden: hidden, in: store.broadcast)
+        let rows = LiveHiddenRows.current(listed, hidden: hidden, in: store.listed)
         let categories = Dictionary(store.categories(in: playlistID, withPinned: true).map { ($0.id, $0.name) }) { first, _ in first }
         HomeSettingsContent(header: SettingsPageHeader(title: Text("Hidden Channels", comment: "Settings > Live: the channels hidden from a playlist"),
                                                         subtitle: Text(verbatim: ""), systemImage: LiveSettingsCopy.symbol)) {
@@ -305,8 +305,9 @@ private struct LiveHiddenChannelsPage: View {
                         .foregroundStyle(SettingsStagePalette.ink)
                         .homeSettingsRow()
                 }
-                .disabled(hidden.isEmpty)
-                .opacity(hidden.isEmpty ? 0.45 : 1)
+                // Known before the list has been read.
+                .disabled(store.hiddenChannelCount(in: playlistID) == 0)
+                .opacity(store.hiddenChannelCount(in: playlistID) == 0 ? 0.45 : 1)
             }
         }
         .buttonStyle(SettingsPanelRowStyle())

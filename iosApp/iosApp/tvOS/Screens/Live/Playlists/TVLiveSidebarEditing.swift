@@ -313,6 +313,10 @@ final class TVLiveSidebarEditing {
         putDown()
         isCarrying = false
         reload()
+        // Put down where it was, there's nothing new to read, and it still
+        // looks picked up.
+        refreshHint()
+        draw(animated: true)
     }
 
     /// The panel has gone. Nothing more is followed.

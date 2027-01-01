@@ -954,6 +954,7 @@ Settings > Live has the Live switch and, once it's on, a Playlists group: each p
 A playlist's page shows when its account ends and Streams at Once, then Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Hidden Channels, Reset Sidebar, Name, Sign In Again and Remove Playlist.
 Hidden Channels shows how many there are, and its page lists each with its category; a press shows one again and leaves it listed with its eye open until the page is left, and Show All shows them all.
 Reset Sidebar is about that one playlist and asks first: it shows every category and channel again, unpins what is pinned and goes back to Playlist Order.
+Sort is one setting for every playlist, so the others go back to Playlist Order too, unless one of them has an order of its own.
 The miniature and the film frame use the Home rows Vivid already holds; when a sign-in, profile switch or watched change has dropped them, opening either one joins Home's own request for them.
 On iPad, the stage extends under a floating glass sidebar and the detail column opens on General.
 Below 700 points wide, the window uses the iPhone overview.

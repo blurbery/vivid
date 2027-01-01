@@ -394,7 +394,7 @@ private struct TVLiveHiddenChannelsPage: View {
     var body: some View {
         let name = store.playlist(playlistID)?.name ?? ""
         let hidden = store.hiddenChannels(in: playlistID)
-        let rows = LiveHiddenRows.current(listed, hidden: hidden, in: store.broadcast)
+        let rows = LiveHiddenRows.current(listed, hidden: hidden, in: store.listed)
         let categories = Dictionary(store.categories(in: playlistID, withPinned: true).map { ($0.id, $0) }) { first, _ in first }
         TVLiveSettingsPanePage(title: Text("Hidden Channels"), picture: .live(.playlist(id: playlistID))) {
             if !rows.isEmpty {
@@ -410,12 +410,12 @@ private struct TVLiveHiddenChannelsPage: View {
                 TVSettingsFooter(LiveSettingsCopy.hiddenChannels(of: name))
             }
             TVSettingsGroup {
-                // Dims with nothing left to show, or a list that's still to be
-                // read, and then a press does nothing. It isn't disabled, which
-                // would take its focus away under the press.
-                Button { if !hidden.isEmpty { store.showAllChannels(in: playlistID) } } label: {
+                // Dims with nothing left to show, and then a press does nothing.
+                // It isn't disabled, which would take its focus away under the
+                // press. How many there are is known before the list is read.
+                Button { store.showAllChannels(in: playlistID) } label: {
                     TVSettingsValueLabel(title: Text(verbatim: TVLiveSidebarEditing.allTitle(showsAll: true)))
-                        .opacity(hidden.isEmpty ? 0.45 : 1)
+                        .opacity(store.hiddenChannelCount(in: playlistID) == 0 ? 0.45 : 1)
                         .tvLiveSettingsInfo(info("all", detail: Text("Shows every hidden channel again.")))
                 }
                 .buttonStyle(TVSettingsPaneRowStyle())
@@ -440,7 +440,7 @@ private struct TVLiveHiddenChannelsPage: View {
                     .font(.system(size: 30, weight: .medium))
                     .accessibilityHidden(true)
             }
-            .tvLiveSettingsInfo(info(isHidden ? "hidden" : "shown." + (channel.groupID ?? ""), detail: detail(isHidden, category, playlist)))
+            .tvLiveSettingsInfo(info(isHidden ? "hidden" : "shown.\(category?.isHidden == true).\(category?.name ?? "").\(playlist)", detail: detail(isHidden, category, playlist)))
         }
         .buttonStyle(TVSettingsPaneRowStyle())
         .accessibilityLabel(Text(verbatim: channel.name))

@@ -307,6 +307,30 @@ final class LiveSidebarChoicesTests: XCTestCase {
 
     /// Every list against the plain way of making it, and every channel's
     /// looked-up row against its real one.
+    /// Dated again after a removal, what was chosen last still is.
+    func testWhatCameLastStaysLastPastARemoval() {
+        var unpinned = Choices()
+        unpinned.set(category: "1", "Docks", isHidden: true, at: 100)
+        unpinned.unpin("1", at: 200)
+        var hidden = Choices()
+        hidden.unpin("1", at: 100)
+        hidden.setAll(isHidden: true, at: 200)
+        for (name, choices, isHidden) in [("unpinned last", unpinned, false), ("hidden last", hidden, true)] {
+            var choices = choices
+            XCTAssertEqual(choices.isHidden(category: "1"), isHidden, name)
+            choices.outlive(300)
+            XCTAssertEqual(choices.isHidden(category: "1"), isHidden, name)
+            choices.drop(upTo: 300)
+            XCTAssertEqual(choices.isHidden(category: "1"), isHidden, name)
+        }
+        var later = unpinned
+        later.outlive(50)
+        XCTAssertEqual(later, unpinned, "Nothing to date again")
+        // Nor does a year: taking it out is all that shows it.
+        unpinned.forget(upTo: 1_000)
+        XCTAssertFalse(unpinned.isHidden(category: "1"))
+    }
+
     func testTheListAndItsLookupStayTogether() {
         var random = Random(state: 3)
         let groups = (0..<20).map { XtreamGroup(id: String($0), name: "Group \($0)") }
@@ -575,6 +599,40 @@ final class LiveSidebarChoicesTests: XCTestCase {
         XCTAssertEqual(store.playlists.map(\.id), [other, id])
         XCTAssertFalse(model.canMove(.playlist(id: other), by: -1))
         XCTAssertEqual(makeStore().playlists.map(\.id), [other, id])
+    }
+
+    /// A playlist that isn't here yet as another is put in the viewer's own
+    /// order keeps the A to Z it was in, once it is.
+    func testAPlaylistStillLoadingKeepsItsAToZ() async throws {
+        let first = makeStore(), id = try await add(first), other = try await add(first, "harbour2")
+        for playlist in [id, other] { first.setSort(.name, of: playlist) }
+        let store = makeStore()
+        store.open(id)
+        while store.status(of: id) != .ready { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNotEqual(store.status(of: other), .ready)
+        store.moveCategoryToTop("4", in: id)
+        XCTAssertEqual(store.groups(in: id).map(\.id), ["4", "1", "3", "2"])
+        store.open(other)
+        while store.status(of: other) != .ready { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(store.sort(of: other), .custom)
+        XCTAssertEqual(store.groups(in: other).map(\.id), ["1", "3", "2", "4"])
+        // It's an order of its own now, which the other devices get too.
+        let saved = try JSONDecoder().decode(LivePlaylistDocument.self, from: try XCTUnwrap(saved.data[saved.scope]))
+        XCTAssertEqual(saved.entries.first { $0.playlist.id == other }?.sidebar?.order?.value?.ids, ["1", "3", "2", "4"])
+    }
+
+    /// Meeting another iCloud account that was reset, the order the playlists
+    /// are in goes with them.
+    func testTheOrderOfPlaylistsOutlivesAReset() async throws {
+        let store = makeStore(), id = try await add(store), other = try await add(store, "harbour2")
+        store.placePlaylist(other, at: 0)
+        var document = try JSONDecoder().decode(LivePlaylistDocument.self, from: try XCTUnwrap(saved.data[saved.scope]))
+        let reset = Synced.milliseconds(Date(timeIntervalSince1970: 1_900_000_000)), record = Synced(resetAt: reset)
+        let synced = document.synced(with: record, keepsEverything: true) { [saved] in saved.passwords[$0] }
+        let met = Synced.merged(record, synced, now: Date(timeIntervalSince1970: 1_900_000_100))
+        XCTAssertEqual(met.playlists.values.count { $0.isHere }, 2)
+        XCTAssertEqual(met.playlistOrder?.value, document.entries.map { $0.sharedID ?? $0.playlist.id })
+        XCTAssertEqual(document.entries.map(\.playlist.id), [other, id])
     }
 
     // MARK: Pinned

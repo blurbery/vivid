@@ -11,6 +11,8 @@ import UIKit
 enum LiveTouchUndoNote {
     private static var showing: (view: UIView, host: UIViewController)?
     private static var leaving: Task<Void, Never>?
+    /// From its bottom edge to the window's.
+    private static var rise: NSLayoutConstraint?
     private static let fade: TimeInterval = 0.26
 
     static func show(_ undo: LiveSidebarUndo, take: @escaping () -> Void) {
@@ -27,10 +29,13 @@ enum LiveTouchUndoNote {
         view.backgroundColor = .clear
         view.translatesAutoresizingMaskIntoConstraints = false
         window.addSubview(view)
+        LiveToast.settle(in: window)
+        let rise = view.bottomAnchor.constraint(equalTo: window.bottomAnchor, constant: -LiveToast.lowRoom(in: window, above: LiveToast.lowTop(in: window)))
+        self.rise = rise
         NSLayoutConstraint.activate([
             view.centerXAnchor.constraint(equalTo: window.centerXAnchor),
             view.widthAnchor.constraint(lessThanOrEqualTo: window.widthAnchor, constant: -32),
-            view.bottomAnchor.constraint(equalTo: window.bottomAnchor, constant: -LiveToast.lowRoom(in: window, above: LiveToast.lowTop(in: window)))
+            rise
         ])
         window.layoutIfNeeded()
         showing = (view, host)
@@ -75,6 +80,13 @@ enum LiveTouchUndoNote {
         } completion: { _ in
             view.removeFromSuperview()
         }
+    }
+
+    /// Puts it back where it stands with no other note under it.
+    static func settle(in window: UIWindow) {
+        guard showing?.view.window === window else { return }
+        rise?.constant = -LiveToast.lowInset
+        window.layoutIfNeeded()
     }
 
     /// Its top edge on `window`, for a refresh's note to stand above. Not its

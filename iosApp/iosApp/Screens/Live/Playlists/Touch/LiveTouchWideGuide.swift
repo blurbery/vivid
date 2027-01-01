@@ -685,7 +685,9 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
             // On to the channel that has taken its place.
             let rows = canvas.rowsOnScreen
             _ = accessibilityElements
-            UIAccessibility.post(notification: .layoutChanged, argument: rows.isEmpty ? nil : elements[min(index, rows.upperBound - 1)])
+            // A heading can be in its place, which isn't one to land on.
+            let here = elements, next = rows.first { $0 >= index && here[$0] != nil } ?? rows.last { here[$0] != nil }
+            UIAccessibility.post(notification: .layoutChanged, argument: next.flatMap { here[$0] })
         }) { [weak self] in self?.onRequest?(.editOrder) }
     }
 

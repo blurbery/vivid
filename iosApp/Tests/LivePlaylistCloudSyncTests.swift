@@ -764,6 +764,15 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         let scope = try XCTUnwrap(tv.scope), record = try cloud.record
         let synced = try XCTUnwrap(record.playlists(LivePlaylistsRecord.name(server: scope.server, profile: scope.profile)))
         XCTAssertEqual(synced.playlists.values.first?.login?.value?.server, "http://other.example", "And it isn't put back")
+        // Nor is what's hidden here about the new account's.
+        tv.store.open(there)
+        try await until { tv.store.status(of: there) == .ready }
+        let last = try XCTUnwrap(tv.store.broadcasts(in: .playlist(id: there)).last { !$0.isHeading && $0.streamID != channel.streamID })
+        tv.now = phone.now + 60
+        XCTAssertNotNil(tv.store.hideChannel(last.id))
+        await inStep(phone, tv)
+        XCTAssertTrue(tv.store.isHidden(last.id))
+        XCTAssertFalse(phone.store.isHidden("\(LiveBroadcast.prefix)\(id).\(last.streamID)"))
         tv.playing = nil
         try await until { tv.store.playlist(there)?.server.host() == "other.example" }
         try await until { tv.store.isHidden("\(LiveBroadcast.prefix)\(there).\(channel.streamID)") }

@@ -235,8 +235,11 @@ struct LiveSidebarChoices: Equatable, Sendable {
         settle()
         if let all, all.value != true, all.at <= oldest { self.all = nil }
         let hidesNew = hidesNew
-        // One that was taken out may be all that shows its category.
-        pins = pins.filter { id, pin in pin.at > oldest || pin.value != nil || (hidesNew && !isHidden(category: id)) }
+        // One that was taken out may be all that shows its category, over Hide
+        // All or a hide from another device.
+        pins = pins.filter { id, pin in
+            pin.at > oldest || pin.value != nil || (!isHidden(category: id) && categories[id]?.value?.isHidden ?? hidesNew)
+        }
         if let at = pinsClearedAt, at <= oldest { pinsClearedAt = nil }
         categories = categories.filter { $0.value.at > oldest || $0.value.value.map { $0.isHidden || hidesNew } ?? false }
         channels = channels.filter { $0.value.at > oldest || $0.value.value != nil }
@@ -244,17 +247,27 @@ struct LiveSidebarChoices: Equatable, Sendable {
         if let order, order.value == nil, order.at <= oldest { self.order = nil }
     }
 
-    /// Dates all of it after a removal that isn't this device's, in the order
-    /// it was chosen.
+    /// Dates all of it after a removal that isn't this device's. What was
+    /// chosen later stays later, as which of two came last can be what shows a
+    /// category.
     mutating func outlive(_ removed: Int64) {
-        if let at = all?.at { all?.at = max(at, removed + 1) }
-        channelsShownAt = channelsShownAt.map { max($0, removed + 1) }
-        categories = categories.mapValues { .init(value: $0.value, at: max($0.at, removed + 2)) }
-        pinsClearedAt = pinsClearedAt.map { max($0, removed + 1) }
-        pins = pins.mapValues { .init(value: $0.value, at: max($0.at, removed + 2)) }
-        pinPlaces = pinPlaces.mapValues { .init(value: $0.value, at: max($0.at, removed + 2)) }
-        channels = channels.mapValues { .init(value: $0.value, at: max($0.at, removed + 2)) }
-        if let at = order?.at { order?.at = max(at, removed + 2) }
+        let own = [all?.at, channelsShownAt, order?.at, pinsClearedAt].compactMap { $0 }
+        let dates = Set(own + categories.values.map(\.at) + channels.values.map(\.at) + pins.values.map(\.at) + pinPlaces.values.map(\.at)).sorted()
+        guard let first = dates.first, first <= removed else { return }
+        var last = removed, moved: [Int64: Int64] = [:]
+        for date in dates {
+            last = max(date, last + 1)
+            moved[date] = last
+        }
+        func after<Value>(_ choice: Dated<Value>) -> Dated<Value> { .init(value: choice.value, at: moved[choice.at] ?? choice.at) }
+        all = all.map(after)
+        order = order.map(after)
+        categories = categories.mapValues(after)
+        pins = pins.mapValues(after)
+        pinPlaces = pinPlaces.mapValues(after)
+        channels = channels.mapValues(after)
+        channelsShownAt = channelsShownAt.flatMap { moved[$0] }
+        pinsClearedAt = pinsClearedAt.flatMap { moved[$0] }
     }
 
     /// Keeps a server and profile's choices within their limits, as two

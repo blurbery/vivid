@@ -447,6 +447,11 @@ final class LivePlaylistStore {
         return shelf.contents?.channel(streamID) ?? document.favourites.first { $0.id == id }?.broadcast
     }
 
+    /// Only from its playlist's list, and not a favourite that has left it.
+    func listed(_ id: String) -> LiveBroadcast? {
+        LiveBroadcast.parts(of: id).flatMap { shelf($0.playlistID)?.contents?.channel($0.streamID) }
+    }
+
     func status(of playlistID: String) -> Status {
         guard let shelf = shelf(playlistID) else { return .failed(.unreachable) }
         if shelf.contents != nil { return .ready }
@@ -498,7 +503,7 @@ final class LivePlaylistStore {
             shelf.ordered = switch sort(of: playlistID) {
             case .playlist: contents.groups
             case .name: contents.groups(by: .name)
-            case .custom: contents.groups(in: choices?.order?.value?.ids ?? [])
+            case .custom: entry?.sort == .name && choices?.hasOrder != true ? contents.groups(by: .name) : contents.groups(in: choices?.order?.value?.ids ?? [])
             }
         }
         let filter = choices.flatMap { LiveSidebarFilter(contents, $0) }
@@ -1507,6 +1512,7 @@ final class LivePlaylistStore {
         shelf.contents = contents
         shelf.version += 1
         shelf.names = nil
+        keepOrder(playlistID, contents)
         arrange(playlistID, shelf, sorts: true)
         // The category has gone from the list, but the playlist hasn't.
         if case .group(playlistID, let group) = chosen, contents.byGroup[group] == nil, !contents.groups.contains(where: { $0.id == group }) {
@@ -1515,6 +1521,15 @@ final class LivePlaylistStore {
         guideStore?.channelsChanged()
         // Letting go of 50,000 channels takes a moment, which isn't spent here.
         if let old { Task.detached(priority: .utility) { withExtendedLifetime(old) {} } }
+    }
+
+    /// Another playlist was put in the viewer's own order before this one was
+    /// here: it keeps the A to Z it was in, as an order of its own.
+    private func keepOrder(_ playlistID: String, _ contents: LivePlaylistContents) {
+        guard let entry = entry(playlistID), entry.isCustomOrder == true, entry.sort == .name, entry.sidebar?.hasOrder != true, !contents.groups.isEmpty,
+              document.editSidebar(playlistID, now: environment.now(), { $0.setOrder(contents.groups(by: .name), at: $1) }) else { return }
+        change(playlistID) { $0.sort = nil }
+        saveEdit()
     }
 
     // MARK: Favourites

@@ -1337,6 +1337,7 @@ Earlier Vivid versions don't read the record.
   Each pinned category carries its place among them all, so what two devices pin apart is all kept, and a pinned category is never hidden.
   Hidden channels stay in Favourites, and hiding goes by the service's IDs, so a channel that's renamed stays hidden.
   When a playlist is signed in to another account, only choices whose ID still has the same name are kept.
+  Hide All is kept too, unless every category that had been shown or pinned is gone.
 - **Earlier versions.** Vivid 1.50 and earlier would drop these choices from a playlist as they save it, so they're in an entry of their own in the same record, which those versions keep as it came.
   Those versions show every category and channel, and Playlist Order in place of the viewer's own order.
 - **Passwords.** One that arrives goes into the device's own Keychain.

@@ -429,9 +429,13 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             let stays = Set((0..<items.count).map { items[$0].id })
             lostOne = (0..<old.count).contains { !stays.contains(old[$0].id) }
         }
-        // So may a channel that was hidden, where every one that's left has
-        // a row to work it out from.
-        if input.section.playlistID != nil, items.count < old.count, items.count <= rows.count { lostOne = true }
+        // So may a channel that was hidden. With every one that's left in a
+        // row it's worked out from those, and in a longer list once none of
+        // the rows there are has one.
+        if input.section.playlistID != nil, items.count < old.count {
+            let guided = rows.values.filter { $0.content.reach != nil }
+            lostOne = items.count <= rows.count || (!guided.isEmpty && !guided.contains { items.index(of: $0.item.id, near: $0.index) != nil })
+        }
         if lostOne, let key = guideKey {
             reach = nil
             Self.guides[key] = nil

@@ -42,7 +42,9 @@ struct LivePlaylistDocument: Codable, Equatable {
         static let customSort = "custom"
 
         mutating func set(_ order: LiveSidebarSort) {
-            sort = order == .name ? .name : nil
+            // One without an order yet stays in the A to Z it's in until its
+            // list is here to take one from.
+            sort = order == .name || order == .custom && sort == .name && sidebar?.hasOrder != true ? .name : nil
             isCustomOrder = order == .custom ? true : nil
         }
 
@@ -289,7 +291,14 @@ struct LivePlaylistDocument: Codable, Equatable {
                 playlist.guide = dated(.guide, address, theirs?.guide)
             }
             playlist.removedAt = shared?.removed[id]
-            playlist.sidebar = entry.sidebar
+            // Signed in to another account elsewhere, and not here yet: what's
+            // chosen here is for the old one's channels, whose numbers can
+            // mean others there.
+            let hasMovedOn = theirs?.login.map { login in
+                login.at > entry.editedAt(.login) ?? SyncedPlaylists.undated
+                    && login.value.map { $0.server != entry.playlist.server.absoluteString || $0.username != entry.playlist.username } == true
+            } == true
+            playlist.sidebar = hasMovedOn ? theirs?.sidebar : entry.sidebar
             // Nothing to give until its password can be read.
             if playlist.login != nil || theirs?.isHere == true {
                 // Two waiting to be joined can already be called the same.
@@ -345,6 +354,7 @@ struct LivePlaylistDocument: Codable, Equatable {
         shared?.joined = [:]
         shared?.resetAt = nil
         guard let record else { return }
+        if let at = shared?.playlistOrderEditedAt, let reset = record.resetAt, at <= reset { shared?.playlistOrderEditedAt = reset + 1 }
         for place in entries.indices {
             let removed = max(record.playlists[record.home(of: sharedID(at: place))]?.removedAt ?? 0, record.resetAt ?? 0)
             guard removed > 0 else { continue }

@@ -46,6 +46,9 @@ enum LiveToast {
         let top = window.bounds.height - 70 - size.height
         let rises = false
         #else
+        // Down to where it stands by itself, as what it stood on may be this
+        // note's last one.
+        if low { LiveTouchUndoNote.settle(in: window) }
         let top = low ? window.bounds.height - lowRoom(in: window, above: LiveTouchUndoNote.top(in: window)) - size.height : top(in: window, below: CardUndo.bottom(in: window))
         let rises = low
         #endif
@@ -99,13 +102,19 @@ enum LiveToast {
     }
 
     /// From the window's bottom edge to a low note, which clears the tab bar.
-    private static let lowInset: CGFloat = 84
+    static let lowInset: CGFloat = 84
 
     /// The room under a low note, above the other one when that's already
     /// there: this message and the Undo after something in Live is hidden
     /// share the place.
     static func lowRoom(in window: UIWindow, above other: CGFloat?) -> CGFloat {
         other.map { window.bounds.height - $0 + 8 } ?? lowInset
+    }
+
+    /// Puts a low note back where it stands with no other under it.
+    static func settle(in window: UIWindow) {
+        guard let showing, showing.window === window, isLow else { return }
+        showing.center.y = window.bounds.height - lowInset - showing.bounds.height / 2
     }
 
     /// The top edge of a low note.
