@@ -78,6 +78,12 @@ struct LiveTouchPhonePage: View {
                     .padding(.trailing, 16)
                     .offset(y: layout.guideTop - rise + layout.metrics.headerHeight + 12)
                     .animation(reduceMotion ? nil : LivePhoneMotion.animation, value: rise)
+                LiveTouchEverythingHidden(section: section, room: 90)
+                    .padding(.leading, insets.leading + 16)
+                    .padding(.trailing, insets.trailing + 16)
+                    .frame(width: size.width)
+                    .offset(y: layout.guideTop - rise + layout.metrics.headerHeight)
+                    .animation(reduceMotion ? nil : LivePhoneMotion.animation, value: rise)
             }
 
             Color.clear

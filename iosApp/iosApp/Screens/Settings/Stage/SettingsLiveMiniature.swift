@@ -28,7 +28,7 @@ struct SettingsLiveSketch {
         var playlist: String?
         var categories: [String?]
         /// The order they're in, as Live's own Sort names it.
-        var sort = LiveGroupSort.playlist
+        var sort = LiveSidebarSort.playlist
     }
 
     var rows: [Row]
@@ -75,7 +75,7 @@ struct SettingsLiveSketch {
             }
         case .playlist(let id):
             var names: [String] = [], categories: [String?] = Array(repeating: nil, count: 12), playlist: String?
-            var sort = LiveGroupSort.playlist
+            var sort = LiveSidebarSort.playlist
             if let id {
                 let store = LivePlaylistStore.shared
                 playlist = store.playlist(id)?.name
@@ -516,8 +516,6 @@ struct SettingsLiveMiniature: View {
             HStack(spacing: row * 0.2) {
                 if let icon {
                     Image(systemName: icon).font(.system(size: symbol * 0.8, weight: .medium)).frame(width: symbol * 1.2)
-                } else {
-                    Color.clear.frame(width: symbol * 1.2, height: 1)
                 }
                 if let name {
                     Text(verbatim: name).font(.system(size: type, weight: isTelevision ? .medium : .regular)).lineLimit(1)

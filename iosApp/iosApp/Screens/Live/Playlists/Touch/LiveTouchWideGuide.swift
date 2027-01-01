@@ -507,7 +507,7 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
         touchOpenedMenu = true
         let section = section
         return UIContextMenuConfiguration(identifier: NSNumber(value: index), previewProvider: nil) { [weak self] _ in
-            LiveTouchChannels.menu(for: item, in: section) { self?.editOrderAfterMenu = true }
+            LiveTouchChannels.menu(for: item, in: section, onHidden: { self?.feed.reload(animated: true) }) { self?.editOrderAfterMenu = true }
         }
     }
 
@@ -633,7 +633,7 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
                         LiveTouchChannels.press(item)
                     }
                 }
-                element.actions = { [weak self] in self?.spokenActions(item) ?? [] }
+                element.actions = { [weak self] in self?.spokenActions(item, at: index) ?? [] }
                 kept[index] = element
                 all.append(element)
             }
@@ -675,11 +675,18 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
         return [LiveGuideText.title(programme), when].formatted(.list(type: .and, width: .narrow))
     }
 
-    private func spokenActions(_ item: LivePlaylistGuideItem) -> [UIAccessibilityCustomAction] {
+    private func spokenActions(_ item: LivePlaylistGuideItem, at index: Int) -> [UIAccessibilityCustomAction] {
         if isEditing {
             return LiveTouchChannels.moveActions(for: item.id) { [weak self] in self?.feed.reload(animated: true) }
         }
-        return LiveTouchChannels.actions(for: item, in: section) { [weak self] in self?.onRequest?(.editOrder) }
+        return LiveTouchChannels.actions(for: item, in: section, onHidden: { [weak self] in
+            guard let self else { return }
+            feed.reload(animated: false)
+            // On to the channel that has taken its place.
+            let rows = canvas.rowsOnScreen
+            _ = accessibilityElements
+            UIAccessibility.post(notification: .layoutChanged, argument: rows.isEmpty ? nil : elements[min(index, rows.upperBound - 1)])
+        }) { [weak self] in self?.onRequest?(.editOrder) }
     }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {

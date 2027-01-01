@@ -180,8 +180,8 @@ private struct TVLiveSettingsFormPage<Content: View>: View {
 
 // MARK: - One playlist
 
-/// A playlist's own settings: refresh, its external guide, its name, signing
-/// in again and removing it.
+/// A playlist's own settings: refresh, its external guide, what's hidden from
+/// it, its name, signing in again and removing it.
 struct TVLivePlaylistPage: View {
     let playlistID: String
     @State private var store = LivePlaylistStore.shared
@@ -192,6 +192,8 @@ struct TVLivePlaylistPage: View {
     @State private var renames = false
     @State private var signsIn = false
     @State private var asksToRemove = false
+    @State private var showsHidden = false
+    @State private var asksToReset = false
     @State private var guideHost: String?
     @Environment(\.dismiss) private var dismiss
 
@@ -233,6 +235,7 @@ struct TVLivePlaylistPage: View {
                 .buttonStyle(TVSettingsPaneRowStyle())
             }
             TVSettingsFooter(refreshFooter)
+            sidebarGroup
             TVSettingsGroup {
                 Button { renames = true } label: {
                     TVSettingsValueLabel(title: Text("Name"), value: Text(verbatim: name), link: true)
@@ -256,6 +259,7 @@ struct TVLivePlaylistPage: View {
             .padding(.top, 20)
         }
         .navigationDestination(isPresented: $showsGuide) { TVLiveExternalGuidePage(playlistID: playlistID) }
+        .navigationDestination(isPresented: $showsHidden) { TVLiveHiddenChannelsPage(playlistID: playlistID) }
         .navigationDestination(isPresented: $renames) { TVLiveRenamePlaylistPage(playlistID: playlistID) }
         .navigationDestination(isPresented: $signsIn) {
             TVLiveAddPlaylistPage(purpose: .signIn(playlistID: playlistID)) { _ in signsIn = false }
@@ -270,6 +274,12 @@ struct TVLivePlaylistPage: View {
                            },
                            .cancel("Cancel"),
                        ])
+        .tvSystemAlert("Reset Sidebar?", isPresented: $asksToReset,
+                       message: "Every hidden category and channel in \(name) shows again, and your own order for it is removed.",
+                       buttons: [
+                           .destructive("Reset Sidebar") { store.resetSidebar(playlistID) },
+                           .cancel("Cancel"),
+                       ])
         .onExitCommand { dismiss() }
         .onAppear { store.open(playlistID) }
         // Looked up once the guide is known, and again after External EPG
@@ -278,6 +288,28 @@ struct TVLivePlaylistPage: View {
             guideHost = guide == nil ? nil : LiveExternalGuideHosts.host(of: playlistID)
         }
         .liveSettingsOwner(of: playlistID) { dismiss() }
+    }
+
+    /// What the viewer has hidden from Live's sidebar, and the way back to how
+    /// it came. A row with nothing to do dims and ignores a press, and keeps
+    /// its focus: a disabled one would lose it as the last channel is shown.
+    private var sidebarGroup: some View {
+        let count = store.hiddenChannelCount(in: playlistID), isChanged = store.isSidebarChanged(playlistID)
+        let name = store.playlist(playlistID)?.name ?? ""
+        return TVSettingsGroup {
+            Button { if count > 0 { showsHidden = true } } label: {
+                TVSettingsValueLabel(title: Text("Hidden Channels"), value: count > 0 ? Text(verbatim: count.formatted()) : Text("None"), link: true)
+                    .tvSettingsControl("Hidden Channels", detail: "Channels you’ve hidden from this playlist. Open the list to show them again.")
+            }
+            .buttonStyle(TVSettingsPaneRowStyle())
+            Button { if isChanged { asksToReset = true } } label: {
+                TVSettingsValueLabel(title: Text("Reset Sidebar"))
+                    .opacity(isChanged ? 1 : 0.45)
+                    .tvSettingsControl("Reset Sidebar", detail: "Reset Sidebar shows every category and channel in \(name) again and goes back to Playlist Order.")
+            }
+            .buttonStyle(TVSettingsPaneRowStyle())
+        }
+        .padding(.top, 20)
     }
 
     private func refreshGuide() {
@@ -345,6 +377,88 @@ struct TVLivePlaylistPage: View {
         guard guide != nil else { return Text("None") }
         if let guideHost { return Text(verbatim: guideHost) }
         return Text("On")
+    }
+}
+
+// MARK: - Hidden Channels
+
+/// The channels hidden from a playlist one by one. A press shows one again,
+/// and its row stays with an open eye until the page closes, so a press by
+/// mistake is put right by another.
+private struct TVLiveHiddenChannelsPage: View {
+    let playlistID: String
+    @State private var store = LivePlaylistStore.shared
+    @State private var listed: [LiveBroadcast] = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let name = store.playlist(playlistID)?.name ?? ""
+        let hidden = store.hiddenChannels(in: playlistID)
+        let rows = LiveHiddenRows.current(listed, hidden: hidden, in: store.broadcast)
+        let categories = Dictionary(store.categories(in: playlistID, withPinned: true).map { ($0.id, $0) }) { first, _ in first }
+        TVLiveSettingsPanePage(title: Text("Hidden Channels"), picture: .live(.playlist(id: playlistID))) {
+            if !rows.isEmpty {
+                TVSettingsGroup {
+                    // Someone can hide a thousand: only the ones on screen
+                    // are made.
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(rows) { channel in
+                            row(channel, category: channel.groupID.flatMap { categories[$0] }, playlist: name)
+                        }
+                    }
+                }
+                TVSettingsFooter(LiveSettingsCopy.hiddenChannels(of: name))
+            }
+            TVSettingsGroup {
+                // Dims with nothing left to show, or a list that's still to be
+                // read, and then a press does nothing. It isn't disabled, which
+                // would take its focus away under the press.
+                Button { if !hidden.isEmpty { store.showAllChannels(in: playlistID) } } label: {
+                    TVSettingsValueLabel(title: Text(verbatim: TVLiveSidebarEditing.allTitle(showsAll: true)))
+                        .opacity(hidden.isEmpty ? 0.45 : 1)
+                        .tvLiveSettingsInfo(info("all", detail: Text("Shows every hidden channel again.")))
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+            }
+            .padding(.top, 20)
+        }
+        .onExitCommand { dismiss() }
+        .onAppear { store.open(playlistID) }
+        // Its list may still be on the way, and another device can hide one.
+        .onChange(of: rows, initial: true) { _, rows in listed = rows }
+        .liveSettingsOwner(of: playlistID) { dismiss() }
+    }
+
+    private func row(_ channel: LiveBroadcast, category: LiveSidebarCategory?, playlist: String) -> some View {
+        let isHidden = store.isHidden(channel.id)
+        return Button {
+            if isHidden { store.showChannel(channel.id) } else { store.hideChannel(channel.id) }
+        } label: {
+            HStack(spacing: 24) {
+                TVSettingsValueLabel(title: Text(verbatim: channel.name), subtitle: category.map { Text(verbatim: $0.name) })
+                Image(systemName: isHidden ? "eye.slash" : "eye")
+                    .font(.system(size: 30, weight: .medium))
+                    .accessibilityHidden(true)
+            }
+            .tvLiveSettingsInfo(info(isHidden ? "hidden" : "shown." + (channel.groupID ?? ""), detail: detail(isHidden, category, playlist)))
+        }
+        .buttonStyle(TVSettingsPaneRowStyle())
+        .accessibilityLabel(Text(verbatim: channel.name))
+        .accessibilityValue(Text(verbatim: TVLiveSidebarEditing.state(isHidden: isHidden)))
+    }
+
+    /// What a press does, then where the channel is again. One whose category
+    /// is hidden too still isn't in the lists, so nothing is said of it.
+    private func detail(_ isHidden: Bool, _ category: LiveSidebarCategory?, _ playlist: String) -> Text? {
+        if isHidden { return Text("Press to show this channel again.") }
+        guard let category, !category.isHidden else { return nil }
+        return Text("Shown again in \(playlist) and in \(category.name).",
+                    comment: "Settings > Live > a playlist > Hidden Channels. A playlist's name, then a category's")
+    }
+
+    /// The same title for every row, so only the words under it change.
+    private func info(_ words: String, detail: Text?) -> TVSettingsRowInfo {
+        TVSettingsRowInfo(key: "Hidden Channels", title: Text("Hidden Channels"), detail: detail, revision: words)
     }
 }
 

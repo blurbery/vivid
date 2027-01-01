@@ -20,6 +20,7 @@ targets:
       # The sidebar and a playlist's guide on Apple TV's page.
       - path: Tests/TVLiveSidebarLayoutTests.swift
       - path: Tests/TVLivePlaylistsTests.swift
+      - path: Tests/TVLiveSidebarEditingTests.swift
       - path: Tests/LivePageSupport.swift
       # A phone starting a title on this Apple TV through Silo.
       - path: Tests/PlayOnReceiverTests.swift
@@ -68,6 +69,7 @@ targets:
       - path: Tests/LiveExternalGuideTests.swift
       - path: Tests/LiveRefreshTests.swift
       - path: Tests/LivePlaylistCloudSyncTests.swift
+      - path: Tests/LiveSidebarChoicesTests.swift
       # Playlists: the drawn guide, the remote's rules, the logos and the
       # sidebar's rows.
       - path: Tests/LivePlaylistGuideCanvasTests.swift

@@ -47,6 +47,24 @@ enum LiveSettingsCopy {
                comment: "Settings > Live: asked before a playlist is removed. The playlist's name comes first")
     }
 
+    /// Under Reset Sidebar, which is about this one playlist.
+    static func reset(of name: String) -> String {
+        String(localized: "Reset Sidebar shows every category and channel in \(name) again and goes back to Playlist Order.",
+               comment: "Settings > Live: what Reset Sidebar does. The placeholder is the playlist's name")
+    }
+
+    static func resetQuestion(of name: String) -> String {
+        String(localized: "Every hidden category and channel in \(name) shows again, and your own order for it is removed.",
+               comment: "Settings > Live: asked before Reset Sidebar. The placeholder is the playlist's name")
+    }
+
+    /// Under the hidden channels: where they've gone from, and where they
+    /// haven't.
+    static func hiddenChannels(of name: String) -> String {
+        String(localized: "Hidden channels stay out of \(name) and its categories. One in Favourites still shows there.",
+               comment: "Settings > Live: under the hidden channels. The placeholder is the playlist's name")
+    }
+
     static var refreshingNow: String { String(localized: "Refreshing…") }
 
     static func title(_ interval: LiveRefreshInterval) -> String {
@@ -235,6 +253,21 @@ enum LiveSettingsCopy {
             sentences.append(failure(problem))
         }
         return sentences.joined(separator: " ")
+    }
+}
+
+/// The channels Hidden Channels lists. One that's shown again stays, so a press
+/// by mistake is put right by another.
+enum LiveHiddenRows {
+    /// `listed` and whatever has been hidden since, as the playlist has them
+    /// now. One that isn't hidden goes once its number means another channel,
+    /// as it can when the playlist is signed in to another account.
+    static func current(_ listed: [LiveBroadcast], hidden: [LiveBroadcast], in channel: (String) -> LiveBroadcast?) -> [LiveBroadcast] {
+        let isHidden = Set(hidden.map(\.id)), known = Set(listed.map(\.id))
+        let kept = listed.compactMap { old in
+            channel(old.id).flatMap { isHidden.contains(old.id) || $0.name == old.name ? $0 : nil }
+        }
+        return kept + hidden.filter { !known.contains($0.id) }
     }
 }
 

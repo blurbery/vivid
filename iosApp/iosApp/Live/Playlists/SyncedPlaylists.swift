@@ -37,6 +37,9 @@ struct SyncedPlaylists: Equatable, Sendable {
         /// When it was last removed. It stays if the playlist is added again,
         /// so a device that was away can't bring back what went with it.
         var removedAt: Int64?
+        /// What's hidden and in what order. It isn't written with the rest:
+        /// see `SyncedSidebars`.
+        var sidebar: LiveSidebarChoices?
 
         var isHere: Bool { login?.value != nil }
     }
@@ -80,6 +83,9 @@ struct SyncedPlaylists: Equatable, Sendable {
     var resetAt: Int64?
     /// The saved profiles these belong to, by identity.
     var owners: Set<String> = []
+    /// The playlists' own order, by shared ID. Nil until one is moved. It's
+    /// written with the sidebar's choices.
+    var playlistOrder: Dated<[String]>?
 
     /// The same on every device that adds the same account, so adding it on
     /// two gives one playlist.
@@ -121,20 +127,25 @@ struct SyncedPlaylists: Equatable, Sendable {
         // Compared once both name the same playlists the same.
         result.order = later(result.moved(lhs.order), result.moved(rhs.order))
         if let at = result.order?.at, at <= result.resetAt ?? 0 { result.order = nil }
+        result.playlistOrder = later(result.movedPlaylists(lhs.playlistOrder), result.movedPlaylists(rhs.playlistOrder))
+        if let at = result.playlistOrder?.at, at <= result.resetAt ?? 0 { result.playlistOrder = nil }
         return result
     }
 
     static func merged(_ lhs: Playlist, _ rhs: Playlist) -> Playlist {
         Playlist(login: later(lhs.login, rhs.login), name: later(lhs.name, rhs.name), sort: later(lhs.sort, rhs.sort),
                  interval: later(lhs.interval, rhs.interval), guide: later(lhs.guide, rhs.guide),
-                 removedAt: [lhs.removedAt, rhs.removedAt].compactMap { $0 }.max())
+                 removedAt: [lhs.removedAt, rhs.removedAt].compactMap { $0 }.max(),
+                 sidebar: lhs.sidebar.flatMap { left in rhs.sidebar.map { LiveSidebarChoices.merged(left, $0) } } ?? lhs.sidebar ?? rhs.sidebar)
     }
 
     /// The later change. Something taken away wins a tie, and between two that
     /// were changed at the same moment either will do, as long as every device
     /// takes the same one.
-    private static func later<Value>(_ lhs: Dated<Value>?, _ rhs: Dated<Value>?) -> Dated<Value>? {
+    static func later<Value>(_ lhs: Dated<Value>?, _ rhs: Dated<Value>?) -> Dated<Value>? {
         guard let lhs, let rhs else { return lhs ?? rhs }
+        // Most of what two devices have is the same.
+        guard lhs != rhs else { return lhs }
         if lhs.at != rhs.at { return lhs.at > rhs.at ? lhs : rhs }
         guard let left = lhs.value, let right = rhs.value else { return lhs.value == nil ? lhs : rhs }
         return text(left) >= text(right) ? lhs : rhs
@@ -206,7 +217,14 @@ struct SyncedPlaylists: Equatable, Sendable {
         return Dated(value: ids.map { home(ofFavourite: $0) }.filter { seen.insert($0).inserted }, at: order.at)
     }
 
+    private func movedPlaylists(_ order: Dated<[String]>?) -> Dated<[String]>? {
+        guard let order, let ids = order.value, !joined.isEmpty else { return order }
+        var seen = Set<String>()
+        return Dated(value: ids.map(home(of:)).filter { seen.insert($0).inserted }, at: order.at)
+    }
+
     private static func drop(_ playlist: inout Playlist, upTo time: Int64) {
+        playlist.sidebar?.drop(upTo: time)
         if let at = playlist.login?.at, at <= time { playlist.login = nil }
         if let at = playlist.name?.at, at <= time { playlist.name = nil }
         if let at = playlist.sort?.at, at <= time { playlist.sort = nil }
@@ -222,7 +240,16 @@ struct SyncedPlaylists: Equatable, Sendable {
             if let removedAt = playlist.removedAt, removedAt <= max(reset, playlist.isHere ? 0 : oldest) { playlist.removedAt = nil }
             // A removed one is only when it went.
             if !playlist.isHere, playlist.removedAt != nil { playlist = Playlist(removedAt: playlist.removedAt) }
+            // What was hidden on one that isn't here says nothing.
+            if !playlist.isHere { playlist.sidebar = nil }
+            playlist.sidebar?.forget(upTo: oldest)
+            if playlist.sidebar?.isEmpty == true { playlist.sidebar = nil }
             playlists[id] = playlist == Playlist() ? nil : playlist
+        }
+        var sidebars = playlists.compactMapValues(\.sidebar)
+        if !sidebars.isEmpty {
+            LiveSidebarChoices.trim(&sidebars)
+            for (id, sidebar) in sidebars { playlists[id]?.sidebar = sidebar }
         }
         favourites = favourites.filter { id, favourite in
             let playlist = LiveBroadcast.parts(of: id).flatMap { playlists[$0.playlistID] }, removed = playlist?.removedAt ?? 0
@@ -314,11 +341,72 @@ extension SyncedPlaylists: Codable {
     }
 }
 
+/// What's hidden on a server and profile's playlists, and their order, in an
+/// entry of its own beside theirs.
+///
+/// Vivid 1.50 and earlier drop whatever they don't know from a playlist when
+/// they save it, and read any entry marked `SyncedPlaylists`' format as
+/// playlists. They keep one marked otherwise exactly as it came. The same goes
+/// for this version and the next: anything added here needs another format.
+struct SyncedSidebars: Equatable, Sendable {
+    /// By the playlist's shared ID.
+    var playlists: [String: LiveSidebarChoices] = [:]
+    var order: SyncedPlaylists.Dated<[String]>?
+}
+
+extension SyncedSidebars: Codable {
+    private static let format = 2, kind = "sidebar"
+
+    private enum CodingKeys: String, CodingKey { case format = "v", kind = "k", playlists = "p", order = "o" }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        guard try values.decode(Int.self, forKey: .format) == Self.format, try values.decode(String.self, forKey: .kind) == Self.kind else {
+            throw DecodingError.dataCorruptedError(forKey: .format, in: values, debugDescription: "Another version's sidebar")
+        }
+        playlists = try values.decodeIfPresent([String: LiveSidebarChoices].self, forKey: .playlists) ?? [:]
+        order = try values.decodeIfPresent(SyncedPlaylists.Dated<[String]>.self, forKey: .order)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(Self.format, forKey: .format)
+        try values.encode(Self.kind, forKey: .kind)
+        if !playlists.isEmpty { try values.encode(playlists, forKey: .playlists) }
+        try values.encodeIfPresent(order, forKey: .order)
+    }
+}
+
+extension SyncedPlaylists {
+    /// Puts the sidebar's choices with their playlists, so they're merged,
+    /// joined and removed with them. A playlist that isn't here has none.
+    mutating func join(_ sidebars: SyncedSidebars) {
+        for (id, choices) in sidebars.playlists where playlists[home(of: id)] != nil { playlists[id, default: Playlist()].sidebar = choices }
+        playlistOrder = sidebars.order
+    }
+
+    /// Takes them out again, to be written apart. Nil when there are none.
+    mutating func splitSidebars() -> SyncedSidebars? {
+        var sidebars = SyncedSidebars(order: playlists.values.contains(where: \.isHere) ? playlistOrder : nil)
+        playlistOrder = nil
+        for (id, playlist) in playlists {
+            guard let choices = playlist.sidebar else { continue }
+            if !choices.isEmpty { sidebars.playlists[id] = choices }
+            var playlist = playlist
+            playlist.sidebar = nil
+            playlists[id] = playlist == Playlist() ? nil : playlist
+        }
+        return sidebars == SyncedSidebars() ? nil : sidebars
+    }
+}
+
 /// Every profile's playlists, as the record in iCloud holds them. What a later
 /// version wrote is kept as it came.
 struct LivePlaylistsRecord: Codable, Equatable, Sendable {
     enum Entry: Equatable, Sendable {
         case playlists(SyncedPlaylists)
+        /// Under the playlists' name and `sidebarSuffix`.
+        case sidebars(SyncedSidebars)
         case unknown(SettingJSONValue)
     }
 
@@ -326,6 +414,11 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
     static let recordName = "live-playlists-v1"
     /// iCloud refuses a record over 1 MB. That's thousands of favourites.
     static let sizeLimit = 700 * 1024
+    static let sidebarSuffix = ".sidebar"
+    /// Room the sidebars always leave, out of `limit`. Vivid 1.50 and earlier
+    /// can't take them out to make some, and would stop sending favourites
+    /// and logins.
+    private static func room(in limit: Int) -> Int { limit * 2 / 7 }
     private static let format = 1
 
     var entries: [String: Entry] = [:]
@@ -336,12 +429,66 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
 
     /// Nil when there are none, or when only a later version can read them.
     func playlists(_ name: String) -> SyncedPlaylists? {
-        if case .playlists(let playlists)? = entries[name] { playlists } else { nil }
+        guard case .playlists(var playlists)? = entries[name] else { return nil }
+        if case .sidebars(let sidebars)? = entries[name + Self.sidebarSuffix] { playlists.join(sidebars) }
+        return playlists
+    }
+
+    /// A sidebar's entry that only a later version can read stays as it is.
+    mutating func set(_ playlists: SyncedPlaylists, for name: String) {
+        var playlists = playlists
+        let sidebars = playlists.splitSidebars()
+        entries[name] = .playlists(playlists)
+        switch entries[name + Self.sidebarSuffix] {
+        case nil, .sidebars?: entries[name + Self.sidebarSuffix] = sidebars.map(Entry.sidebars)
+        case .playlists?, .unknown?: break
+        }
     }
 
     /// False for an entry this version has to leave alone.
     func isReadable(_ name: String) -> Bool {
-        if case .unknown? = entries[name] { false } else { true }
+        switch entries[name] {
+        case nil, .playlists?: true
+        case .sidebars?, .unknown?: false
+        }
+    }
+
+    /// Clears choices whose playlist or profile an earlier version removed,
+    /// as it leaves these behind.
+    private mutating func clearSidebars() {
+        for (name, entry) in entries {
+            guard case .sidebars(var sidebars) = entry, name.hasSuffix(Self.sidebarSuffix) else { continue }
+            switch entries[String(name.dropLast(Self.sidebarSuffix.count))] {
+            case nil: entries[name] = nil
+            case .playlists(let playlists)?:
+                sidebars.playlists = sidebars.playlists.filter { playlists.playlists[playlists.home(of: $0.key)]?.isHere == true }
+                if !playlists.playlists.values.contains(where: \.isHere) { sidebars.order = nil }
+                entries[name] = sidebars == SyncedSidebars() ? nil : .sidebars(sidebars)
+            case .sidebars?, .unknown?: break
+            }
+        }
+    }
+
+    /// What to send: this record, or as much of it as iCloud has room for. The
+    /// sidebars' changes are the first to stay behind, and then the sidebars,
+    /// so they never hold up a login or a favourite. Nil when it's too large
+    /// even without them.
+    func fitted(after before: Self, limit: Int = sizeLimit) throws -> (record: Self, data: Data)? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        var record = self
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                record.entries = entries.reduce(into: [:]) { kept, entry in
+                    guard case .sidebars = entry.value else { return kept[entry.key] = entry.value }
+                    if attempt == 1, case .sidebars? = before.entries[entry.key] { kept[entry.key] = before.entries[entry.key] }
+                }
+            }
+            let data = try encoder.encode(record)
+            let hasSidebars = record.entries.values.contains { if case .sidebars = $0 { true } else { false } }
+            if data.count <= (hasSidebars ? limit - Self.room(in: limit) : limit) { return (record, data) }
+        }
+        return nil
     }
 
     /// Clears what removed profiles left, once every saved profile that shares
@@ -357,12 +504,13 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
             if case .playlists(let playlists) = entry, !playlists.playlists.isEmpty || !playlists.favourites.isEmpty { needed.formUnion(playlists.owners) }
         }
         removals = removals.filter { ($0.value > oldest || needed.contains($0.key)) && (deletions[$0.key] != nil || !current.contains($0.key)) }
-        for (name, entry) in entries {
-            guard case .playlists(let playlists) = entry, !playlists.owners.isEmpty else { continue }
+        for name in entries.keys {
+            guard let playlists = playlists(name), !playlists.owners.isEmpty else { continue }
             let dates = playlists.owners.compactMap { removals[$0] }
             guard dates.count == playlists.owners.count, let last = dates.max() else { continue }
-            entries[name] = .playlists(.merged(playlists, SyncedPlaylists(resetAt: last), now: now))
+            set(.merged(playlists, SyncedPlaylists(resetAt: last), now: now), for: name)
         }
+        clearSidebars()
     }
 
     // MARK: Encoding
@@ -392,6 +540,8 @@ extension LivePlaylistsRecord.Entry: Codable {
     init(from decoder: Decoder) throws {
         if let playlists = try? SyncedPlaylists(from: decoder) {
             self = .playlists(playlists)
+        } else if let sidebars = try? SyncedSidebars(from: decoder) {
+            self = .sidebars(sidebars)
         } else {
             self = .unknown(try SettingJSONValue(from: decoder))
         }
@@ -400,6 +550,7 @@ extension LivePlaylistsRecord.Entry: Codable {
     func encode(to encoder: Encoder) throws {
         switch self {
         case .playlists(let playlists): try playlists.encode(to: encoder)
+        case .sidebars(let sidebars): try sidebars.encode(to: encoder)
         case .unknown(let value): try value.encode(to: encoder)
         }
     }

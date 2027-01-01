@@ -20,7 +20,8 @@ final class LiveSidebarModel {
         let id: ID
         /// A playlist's and a category's are exactly as they're named.
         let title: String
-        /// Nil for a category, which lines up under its playlist's name.
+        /// Nil for a category, whose name starts where the symbols do: playlists
+        /// give them long ones.
         let symbol: String?
         var isCategory = false
         /// A playlist and Add Playlist have a little room above them.
@@ -28,6 +29,10 @@ final class LiveSidebarModel {
         /// A category with nothing in it that plays: some playlists use them
         /// as headings. It can still be chosen.
         var isEmpty = false
+        /// A category under Favourites, out of its playlist's list.
+        var isPinned = false
+        /// A pinned one's playlist, when another that's pinned has its name.
+        var playlist: String?
 
         /// Nil for Add Playlist.
         var section: LiveSection? {
@@ -48,11 +53,12 @@ final class LiveSidebarModel {
     /// goes with the last.
     var isAvailable: Bool { !store.playlists.isEmpty }
 
-    /// What the guide lists. Vivid's own channels at every launch, and again
-    /// when what was chosen goes. The store never saves it.
+    /// What the guide lists: Vivid's own channels at every launch, or the
+    /// first playlist while there are none, and Vivid's own again when what
+    /// was chosen goes. The store never saves it.
     var section: LiveSection { isAvailable ? store.section : .library }
 
-    /// My Channels, Favourites, each playlist with its categories, then Add
+    /// My Channels, Favourites, what's pinned, each playlist with its categories, then Add
     /// Playlist. Empty when there's no sidebar.
     var rows: [Row] {
         let playlists = store.playlists
@@ -63,6 +69,11 @@ final class LiveSidebarModel {
                 symbol: Self.librarySymbol),
             Row(id: .section(.favourites), title: String(localized: "Favourites"), symbol: "heart")
         ]
+        let pins = store.pins, names = Dictionary(pins.map { ($0.group.name, 1) }, uniquingKeysWith: +)
+        for pin in pins {
+            rows.append(Row(id: .section(.group(playlistID: pin.playlistID, groupID: pin.group.id)), title: pin.group.name, symbol: Self.pinSymbol,
+                            isEmpty: pin.group.count == 0, isPinned: true, playlist: names[pin.group.name] == 1 ? nil : store.playlist(pin.playlistID)?.name))
+        }
         for playlist in playlists {
             rows.append(Row(id: .section(.playlist(id: playlist.id)), title: playlist.name, symbol: "tv", hasGapAbove: true))
             for group in store.groups(in: playlist.id) {
@@ -75,6 +86,7 @@ final class LiveSidebarModel {
     }
 
     static let librarySymbol = "dot.radiowaves.left.and.right"
+    nonisolated static let pinSymbol = "pin"
 
     /// What a section is called, for a heading or VoiceOver.
     func title(of section: LiveSection) -> String {
@@ -85,16 +97,165 @@ final class LiveSidebarModel {
 
     /// The order of the categories, one setting for every playlist. The store
     /// keeps one for each, so the first playlist's stands for them all.
-    var sort: LiveGroupSort { store.playlists.first.map { store.sort(of: $0.id) } ?? .playlist }
+    var sort: LiveSidebarSort { store.playlists.first.map { store.sort(of: $0.id) } ?? .playlist }
 
-    func setSort(_ sort: LiveGroupSort) {
+    /// The ones to choose from. The viewer's own is there once there is one,
+    /// and choosing another never loses it.
+    var sorts: [LiveSidebarSort] { store.hasCustomOrder ? [.playlist, .name, .custom] : [.playlist, .name] }
+
+    func setSort(_ sort: LiveSidebarSort) {
         for playlist in store.playlists { store.setSort(sort, of: playlist.id) }
     }
 
     /// Apple TV's Sort changes in place, one press at a time.
     func stepSort() {
-        let all = LiveGroupSort.allCases, place = all.firstIndex(of: sort) ?? 0
+        let all = sorts, place = all.firstIndex(of: sort) ?? 0
         setSort(all[(place + 1) % all.count])
+    }
+
+    // MARK: Hiding and moving
+
+    /// A category from its row's menu, or a playlist among the playlists. A
+    /// section that isn't either does nothing in any of these.
+    @discardableResult
+    func hide(_ section: LiveSection) -> LiveSidebarUndo? {
+        guard case .group(let playlistID, let groupID) = section else { return nil }
+        return store.hideCategory(groupID, in: playlistID)
+    }
+
+    func undo(_ undo: LiveSidebarUndo) { store.undo(undo) }
+
+    func isPinned(_ section: LiveSection) -> Bool {
+        guard case .group(let playlistID, let groupID) = section else { return false }
+        return store.isPinned(groupID, in: playlistID)
+    }
+
+    /// Whether a category can be pinned. Someone with a hundred can't.
+    func canPin(_ section: LiveSection) -> Bool {
+        guard case .group = section else { return false }
+        return !isPinned(section) && store.canPin
+    }
+
+    /// Under Favourites, after the ones that are there.
+    func pin(_ section: LiveSection) {
+        guard case .group(let playlistID, let groupID) = section else { return }
+        store.pinCategory(groupID, in: playlistID)
+    }
+
+    /// Back in its playlist's list.
+    func unpin(_ section: LiveSection) {
+        guard case .group(let playlistID, let groupID) = section else { return }
+        store.unpinCategory(groupID, in: playlistID)
+    }
+
+    func moveToTop(_ section: LiveSection) {
+        guard case .group(let playlistID, let groupID) = section else { return }
+        store.moveCategoryToTop(groupID, in: playlistID)
+    }
+
+    /// Whether a row can go up or down by a step. False for a category that's
+    /// first, which Move to Top is left out for too.
+    func canMove(_ section: LiveSection, by offset: Int) -> Bool {
+        let ids: [String], id: String
+        switch section {
+        case .library, .favourites: return false
+        case .playlist(let playlistID): (ids, id) = (store.playlists.map(\.id), playlistID)
+        case .group(let playlistID, let groupID) where isPinned(section):
+            (ids, id) = (store.pins.map { Self.pinID($0.playlistID, $0.group.id) }, Self.pinID(playlistID, groupID))
+        case .group(let playlistID, let groupID): (ids, id) = (store.groups(in: playlistID).map(\.id), groupID)
+        }
+        return ids.firstIndex(of: id).map { ids.indices.contains($0 + offset) } ?? false
+    }
+
+    func move(_ section: LiveSection, by offset: Int) {
+        switch section {
+        case .library, .favourites: break
+        case .playlist(let id): store.movePlaylist(id, by: offset)
+        case .group(let playlistID, let groupID) where isPinned(section): store.movePin(groupID, in: playlistID, by: offset)
+        case .group(let playlistID, let groupID): store.moveCategory(groupID, in: playlistID, by: offset)
+        }
+    }
+
+    /// A playlist as Edit Sidebar lists it. The pinned categories are the first
+    /// of these, under `pinsID`, and go by `pinID`.
+    struct Editing: Identifiable, Equatable, Sendable {
+        /// The playlist's.
+        let id: String
+        let name: String
+        let categories: [LiveSidebarCategory]
+        /// Categories the service adds later stay hidden, which the panel
+        /// says.
+        let hidesNew: Bool
+        /// The button shows everything rather than hiding it.
+        var hasHidden: Bool { hidesNew || categories.contains(where: \.isHidden) }
+        /// The pinned categories, which have nothing to hide.
+        var isPins: Bool { id == LiveSidebarModel.pinsID }
+    }
+
+    nonisolated static let pinsID = "pins"
+
+    private nonisolated static func pinID(_ playlistID: String, _ groupID: String) -> String { playlistID + "/" + groupID }
+
+    /// The section a category in Edit Sidebar is.
+    nonisolated static func section(_ categoryID: String, in playlistID: String) -> LiveSection {
+        guard playlistID == pinsID else { return .group(playlistID: playlistID, groupID: categoryID) }
+        // A playlist's own ID never has a slash. A category's can.
+        let parts = categoryID.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        return .group(playlistID: parts[0], groupID: parts.count > 1 ? parts[1] : "")
+    }
+
+    /// Where a category's row is in Edit Sidebar. Nil for any other section.
+    func editingPlace(of section: LiveSection) -> (categoryID: String, playlistID: String)? {
+        guard case .group(let playlistID, let groupID) = section else { return nil }
+        return isPinned(section) ? (Self.pinID(playlistID, groupID), Self.pinsID) : (groupID, playlistID)
+    }
+
+    /// Edit Sidebar's playlists and every category on them. What's changed
+    /// there is saved at once.
+    var editing: [Editing] {
+        let pinned = rows.filter(\.isPinned).compactMap { row -> LiveSidebarCategory? in
+            guard case .group(let playlistID, let groupID)? = row.section else { return nil }
+            return LiveSidebarCategory(id: Self.pinID(playlistID, groupID), name: row.title, isHidden: false, isPinned: true, playlist: row.playlist)
+        }
+        let pins = pinned.isEmpty ? [] : [Editing(id: Self.pinsID, name: Self.pinnedTitle, categories: pinned, hidesNew: false)]
+        return pins + store.playlists.map {
+            Editing(id: $0.id, name: $0.name, categories: store.categories(in: $0.id), hidesNew: store.hidesNewCategories(in: $0.id))
+        }
+    }
+
+    static var pinnedTitle: String {
+        String(localized: "Pinned", comment: "Live, Edit Sidebar: above the categories pinned under Favourites, and what VoiceOver says of one")
+    }
+
+    /// Edit Sidebar's eye. False when there's no room for another choice. A
+    /// pinned category has a pin in its place, which takes it out.
+    @discardableResult
+    func setHidden(_ isHidden: Bool, _ categoryID: String, in playlistID: String) -> Bool {
+        guard playlistID != Self.pinsID else {
+            guard case .group(let playlistID, let groupID) = Self.section(categoryID, in: playlistID) else { return false }
+            return store.unpinCategory(groupID, in: playlistID)
+        }
+        return store.setCategory(categoryID, in: playlistID, isHidden: isHidden)
+    }
+
+    /// Hide All, or Show All once anything is hidden.
+    func toggleAll(in playlistID: String) {
+        guard let playlist = editing.first(where: { $0.id == playlistID }), !playlist.isPins else { return }
+        store.setAllCategories(in: playlistID, areHidden: !playlist.hasHidden)
+    }
+
+    /// Puts a category at another place in Edit Sidebar's list, counted
+    /// without it. Call it once, as it's let go. `listed` is the order the
+    /// place was chosen in: once another device or a refresh has changed that,
+    /// the place says nothing. False when it can't be kept, or isn't.
+    @discardableResult
+    func place(_ categoryID: String, in playlistID: String, at place: Int, of listed: [String]) -> Bool {
+        if playlistID == Self.pinsID, case .group(let playlistID, let groupID) = Self.section(categoryID, in: playlistID) {
+            guard store.pins.map({ Self.pinID($0.playlistID, $0.group.id) }) == listed else { return false }
+            return store.placePin(groupID, in: playlistID, at: place)
+        }
+        guard store.categories(in: playlistID).map(\.id) == listed else { return false }
+        return store.placeCategory(categoryID, in: playlistID, at: place)
     }
 
     // MARK: Coming, going and choosing
@@ -102,7 +263,7 @@ final class LiveSidebarModel {
     /// The Live page is showing. Something chosen before the last playlist
     /// went isn't still chosen when another is added.
     func pageAppeared() {
-        if !isAvailable, store.section != .library { store.choose(.library) }
+        if !isAvailable { store.forgetChoice() }
     }
 
     /// The panel is about to open: every playlist's categories are read, and
@@ -120,12 +281,13 @@ final class LiveSidebarModel {
     }
 }
 
-extension LiveGroupSort {
+extension LiveSidebarSort {
     /// As the sidebar's Sort names it.
     var title: String {
         switch self {
         case .playlist: String(localized: "Playlist Order", comment: "Sorts a playlist's categories as the playlist lists them")
         case .name: String(localized: "A to Z")
+        case .custom: LiveFavouriteSort.custom.title
         }
     }
 }

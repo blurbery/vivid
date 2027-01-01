@@ -46,19 +46,45 @@ enum LiveTouchChannels {
         LivePlaylistStore.shared.setFavouriteSort(.custom)
     }
 
+    /// Leaves a channel out of its playlist's lists. It plays on if it's
+    /// playing, stays in Favourites, and Undo stands on the page for a moment.
+    static func hide(_ id: String) {
+        let store = LivePlaylistStore.shared
+        guard let undo = store.hideChannel(id) else {
+            // One that has gone from the list says nothing.
+            if store.broadcast(id) != nil, !store.canHideChannels { LiveToast.show(tooManyHidden, low: true) }
+            return
+        }
+        LiveTouchUndoNote.show(undo) { store.undo(undo) }
+    }
+
+    private static var tooManyHidden: String {
+        String(localized: "Too many channels are hidden one by one. Hide their category instead.",
+               comment: "Live: a short note when a channel can't be hidden because the viewer has hidden as many as Vivid keeps")
+    }
+
     /// What pressing and holding a channel offers in a playlist and in
     /// Favourites, as the system's own menu. Build it as the menu opens, so
     /// it shows the channel as it is then.
     ///
-    /// A playlist's channel: Add to Favourites, or Remove once it is one. In
-    /// Favourites: Remove, then Edit Order and Sort By.
-    static func menu(for item: LivePlaylistGuideItem, in section: LiveSection, onEditOrder: @escaping () -> Void) -> UIMenu {
+    /// A playlist's channel: Add to Favourites, or Remove once it is one, and
+    /// Hide Channel. In Favourites: Remove, then Edit Order and Sort By.
+    /// `onHidden` is told once a channel has gone from the list.
+    static func menu(for item: LivePlaylistGuideItem, in section: LiveSection, onHidden: @escaping () -> Void = {},
+                     onEditOrder: @escaping () -> Void) -> UIMenu {
         let store = LivePlaylistStore.shared
         let isFavourite = store.isFavourite(item.id)
         let mark = UIAction(title: isFavourite ? LiveFavouriteMark.removeTitle : LiveFavouriteMark.addTitle, image: UIImage(systemName: isFavourite ? "heart.slash" : "heart")) { _ in
             LiveFavouriteMark.set(item.id, name: item.name, !isFavourite)
         }
-        guard section == .favourites else { return UIMenu(children: [mark]) }
+        guard section == .favourites else {
+            guard item.kind == .broadcast, section.playlistID != nil else { return UIMenu(children: [mark]) }
+            let leave = UIAction(title: LiveTouchSidebarWords.hideChannel, image: UIImage(systemName: LiveTouchSidebarWords.hideSymbol)) { _ in
+                hide(item.id)
+                onHidden()
+            }
+            return UIMenu(children: [mark, leave])
+        }
         let current = store.favouriteSort
         let sorts = LiveFavouriteSort.allCases.map { sort in
             UIAction(title: sort.title, state: sort == current ? .on : .off) { _ in store.setFavouriteSort(sort) }
@@ -76,8 +102,9 @@ enum LiveTouchChannels {
 
     /// The same menu, item for item, as VoiceOver actions. Sort By's choices
     /// follow it by name.
-    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, onEditOrder: @escaping () -> Void) -> [UIAccessibilityCustomAction] {
-        flat(menu(for: item, in: section, onEditOrder: onEditOrder), under: nil).map { name, action in
+    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, onHidden: @escaping () -> Void = {},
+                        onEditOrder: @escaping () -> Void) -> [UIAccessibilityCustomAction] {
+        flat(menu(for: item, in: section, onHidden: onHidden, onEditOrder: onEditOrder), under: nil).map { name, action in
             UIAccessibilityCustomAction(name: name) { _ in
                 MainActor.assumeIsolated { action.performWithSender(nil, target: nil) }
                 return true

@@ -720,6 +720,8 @@ final class StandInXtream: @unchecked Sendable {
     var failsLists = false
     /// Turns its categories away, and nothing else.
     var refusesGroups = false
+    /// Its categories, when they aren't the usual ones.
+    var groups: String?
     /// The next answers' statuses.
     var statuses: [Int] = []
     var beforeAnswer: (@Sendable () -> Void)?
@@ -773,6 +775,7 @@ final class StandInXtream: @unchecked Sendable {
             case "get_live_categories" where refusesGroups:
                 return (Data(), 403)
             case "get_live_categories":
+                if let groups { return (Data(groups.utf8), 200) }
                 return (Data(####"[{"category_id":"1","category_name":"### NEWS ###"},{"category_id":2,"category_name":"UK| Sport"},{"category_id":"3","category_name":"Docks"},{"category_id":"4","category_name":"UK| Sport"}]"####.utf8), 200)
             case "get_live_streams":
                 return (try JSONSerialization.data(withJSONObject: channels), 200)

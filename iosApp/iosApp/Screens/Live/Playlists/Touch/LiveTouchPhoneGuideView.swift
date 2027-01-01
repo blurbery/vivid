@@ -78,7 +78,11 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     private var settling: Timer?
     /// The row whose menu is open, and what the page said meanwhile.
     private var menuRow: Int?
+    private weak var menu: UIContextMenuConfiguration?
     private var waitingInput: LiveTouchPhoneGuideInput?
+    /// The row hidden from its own menu, which the system still has hold of as
+    /// the menu goes. It's never used again for another channel.
+    private weak var hiddenRow: LiveTouchPhoneRow?
     /// The list was read again while this was moving, and is taken once it
     /// stops, so nothing changes places under a finger.
     private var isListWaiting = false
@@ -407,7 +411,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     private func relist(animated: Bool) {
         guard let input else { return }
         isListWaiting = false
-        let old = items, height = input.metrics.rowHeight
+        let old = items, height = input.metrics.rowHeight, offset = list.contentOffset.y
         let hadRoom = keepsBarRoom
         items = source.list(input.section)
         // The order came in from another device while a favourite was held:
@@ -420,8 +424,14 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         // A favourite that has gone may have been the only one with a
         // guide. How far the guide goes is worked out again from the ones
         // that are left, as it is when Favourites opens.
-        let stays = Set((0..<items.count).map { items[$0].id })
-        let lostOne = input.section == .favourites && (0..<old.count).contains { !stays.contains(old[$0].id) }
+        var lostOne = false
+        if input.section == .favourites {
+            let stays = Set((0..<items.count).map { items[$0].id })
+            lostOne = (0..<old.count).contains { !stays.contains(old[$0].id) }
+        }
+        // So may a channel that was hidden, where every one that's left has
+        // a row to work it out from.
+        if input.section.playlistID != nil, items.count < old.count, items.count <= rows.count { lostOne = true }
         if lostOne, let key = guideKey {
             reach = nil
             Self.guides[key] = nil
@@ -440,9 +450,10 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
                 if row.item != item { fill(row, item, index) }
             }
         } else {
-            follow(from: old, rowHeight: height)
+            follow(from: old, rowHeight: height, offset: offset)
         }
-        materialise()
+        // One that's back from being hidden fades in where it was.
+        materialise(appears: isOneMore(than: old) && !UIAccessibility.isReduceMotionEnabled)
         if lostOne {
             // Every row there is, as one kept ready beside the screen isn't
             // read again when it comes on.
@@ -460,7 +471,10 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
 
     /// A playlist was read again. Whoever is browsing keeps the channel at the
     /// top of the screen, and each row goes to where its channel is now.
-    private func follow(from old: LivePlaylistGuideList, rowHeight height: CGFloat) {
+    /// When it's one channel that was hidden or shown again, the others glide
+    /// from where they were on screen, at `offset`.
+    private func follow(from old: LivePlaylistGuideList, rowHeight height: CGFloat, offset: CGFloat) {
+        let glides = (isOneMore(than: old) || old.count == items.count + 1) && !UIAccessibility.isReduceMotionEnabled
         let first = min(max(0, old.count - 1), max(0, Int((max(0, list.contentOffset.y) / height).rounded(.up))))
         if let place = items.place(of: first, from: old), place != first {
             let furthest = max(restY, list.contentSize.height - list.bounds.height)
@@ -477,6 +491,8 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             let item = items[index]
             guard let row = known.removeValue(forKey: item.id) else { continue }
             rows[index] = row
+            let drop = (row.frame.minY - offset) - (CGFloat(index) * height - list.contentOffset.y)
+            if glides, abs(drop) > 0.5 { LivePhoneMotion.run(row.layer, "transform.translation.y", from: drop, to: 0, duration: 0.3, key: "move") }
             if row.item != item {
                 fill(row, item, index)
             } else if row.index != index {
@@ -485,6 +501,11 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             }
         }
         for row in known.values { retire(row) }
+    }
+
+    /// Whether a playlist's list has just the one channel more than it had.
+    private func isOneMore(than old: LivePlaylistGuideList) -> Bool {
+        input?.section.playlistID != nil && old.count > 0 && items.count == old.count + 1
     }
 
     // MARK: Rows
@@ -634,7 +655,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     private func retire(_ row: LiveTouchPhoneRow) {
         row.isHidden = true
         row.layer.removeAllAnimations()
-        spareRows.append(row)
+        if row === hiddenRow { row.removeFromSuperview() } else { spareRows.append(row) }
     }
 
     /// The list stands still: the rows on screen are told to the guide's
@@ -1276,9 +1297,19 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
                 return UIMenu(children: [UIMenu(options: .displayInline, children: [open])] + menu.children)
             }
         }
-        return UIContextMenuConfiguration(identifier: NSNumber(value: row.index), previewProvider: nil) { [weak self] _ in
-            LiveTouchChannels.menu(for: item, in: section) { self?.editOrderAfterMenu = true }
+        return UIContextMenuConfiguration(identifier: NSNumber(value: row.index), previewProvider: nil) { [weak self, weak row] _ in
+            LiveTouchChannels.menu(for: item, in: section, onHidden: { self?.hidden(row) }) { self?.editOrderAfterMenu = true }
         }
+    }
+
+    /// The list closes up as the menu goes. The system says it has gone most
+    /// of a second later, once a row that's staying is back in its place.
+    private func hidden(_ row: LiveTouchPhoneRow?) {
+        hiddenRow = row
+        menuRow = nil
+        let waiting = waitingInput
+        waitingInput = nil
+        if let waiting { apply(waiting) }
     }
 
     func contextMenuInteraction(
@@ -1292,7 +1323,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         _ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
         dismissalPreviewForItemWithIdentifier identifier: any NSCopying
     ) -> UITargetedPreview? {
-        liftedRow(identifier)
+        hiddenRow == nil ? liftedRow(identifier) : nil
     }
 
     func contextMenuInteraction(
@@ -1300,6 +1331,8 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         animator: (any UIContextMenuInteractionAnimating)?
     ) {
         menuRow = (configuration.identifier as? NSNumber)?.intValue
+        menu = configuration
+        hiddenRow = nil
     }
 
     func contextMenuInteraction(
@@ -1308,7 +1341,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     ) {
         let finish = { [weak self] in
             guard let self else { return }
-            guard self.menuRow == (configuration.identifier as? NSNumber)?.intValue else { return }
+            guard self.menu === configuration, self.menuRow != nil else { return }
             self.menuRow = nil
             let waiting = self.waitingInput
             self.waitingInput = nil
@@ -1356,7 +1389,14 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
             // Add to Favourites, only once there's a playlist.
             return (next.map { [$0] } ?? []) + LiveFavouriteMark.adding(to: actions, for: channel)
         }
-        return (next.map { [$0] } ?? []) + LiveTouchChannels.actions(for: row.item, in: input.section) { [weak self] in self?.onRequest(.editOrder) }
+        let place = row.index
+        return (next.map { [$0] } ?? []) + LiveTouchChannels.actions(for: row.item, in: input.section, onHidden: { [weak self] in
+            guard let self else { return }
+            // Not once the page comes round to it: VoiceOver goes on to the
+            // channel that has taken its place.
+            relist(animated: false)
+            UIAccessibility.post(notification: .layoutChanged, argument: rows[min(place, max(0, items.count - 1))])
+        }) { [weak self] in self?.onRequest(.editOrder) }
     }
 
     // MARK: The line-up's landing

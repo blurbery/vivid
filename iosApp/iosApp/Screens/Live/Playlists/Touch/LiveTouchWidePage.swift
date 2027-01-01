@@ -54,6 +54,9 @@ struct LiveTouchWidePage: View {
                     LiveTouchSectionMessage(section: section)
                         .padding(.leading, LiveWideLayout.margin)
                         .padding(.top, layout.guideTop + header + 16)
+                    LiveTouchEverythingHidden(section: section, room: 1.5 * LiveTouchWideMetrics.playlist(pageWidth: layout.size.width).guide.rowHeight)
+                        .frame(width: layout.size.width)
+                        .padding(.top, layout.guideTop + header)
                 }
                 if isEditingOrder {
                     let header = LiveTouchWideMetrics.headerHeight(pageWidth: layout.size.width, typeSize: typeSize)
@@ -132,9 +135,18 @@ struct LiveTouchWidePage: View {
                 .padding(.leading, layout.infoFrame.minX)
                 .padding(.top, layout.infoFrame.minY)
         case .nothing:
-            LiveTouchWideTile(size: layout.posterFrame.size) { EmptyView() }
-                .padding(.leading, layout.posterFrame.minX)
-                .padding(.top, layout.posterFrame.minY)
+            // With everything hidden the page still says which section it is.
+            let isHidden = LivePlaylistStore.shared.isEverythingHidden(in: section)
+            LiveTouchWideTile(size: layout.posterFrame.size) {
+                if isHidden { LiveTouchChannelLogo(address: nil, room: Self.logoRoom(in: layout.posterFrame.size), symbolSize: layout.isCompact ? 30 : 36) }
+            }
+            .padding(.leading, layout.posterFrame.minX)
+            .padding(.top, layout.posterFrame.minY)
+            if isHidden {
+                LiveTouchWideWords(who: "", title: LiveTouchSidebarStage.shared.model.title(of: section), line: "", overview: nil, layout: layout, extra: nudge)
+                    .padding(.leading, layout.infoFrame.minX)
+                    .padding(.top, layout.infoFrame.minY)
+            }
         }
     }
 
@@ -244,13 +256,15 @@ private struct LiveTouchWideWords: View {
                     .padding(.bottom, compact ? 8 : 12)
             }
             LiveWideLogo(title: title, image: nil, area: layout.logoArea, maxWidth: layout.logoMaxWidth, compact: compact)
-            Text(verbatim: line)
-                .vividFont(small)
-                .monospacedDigit()
-                .foregroundStyle(Color.vividSecondaryText)
-                .lineLimit(1)
-                .frame(height: (small.scaledSize(for: typeSize) * 1.35).rounded())
-                .padding(.top, compact ? 6 : 8)
+            if !line.isEmpty || !who.isEmpty {
+                Text(verbatim: line)
+                    .vividFont(small)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.vividSecondaryText)
+                    .lineLimit(1)
+                    .frame(height: (small.scaledSize(for: typeSize) * 1.35).rounded())
+                    .padding(.top, compact ? 6 : 8)
+            }
             if overviewLines > 0, let overview, !overview.isEmpty {
                 Text(verbatim: overview)
                     .vividFont(size: 16)

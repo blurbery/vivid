@@ -12,7 +12,7 @@ import UIKit
 /// Closed, it takes touches only in a strip at the leading edge. Everything
 /// else goes through to the page.
 @MainActor
-final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDelegate, UIPointerInteractionDelegate {
+final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDelegate, UIPointerInteractionDelegate, UIContextMenuInteractionDelegate {
     var page: LiveTouchSidebarStage.Page {
         didSet { if page != oldValue, isViewLoaded { view.setNeedsLayout() } }
     }
@@ -38,6 +38,15 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
     /// With Reduce Motion the panel fades at its full size, and this is how
     /// much of it shows.
     private var fade: CGFloat = 0
+    /// Where the sections' rows are in the panel, for the one that's held.
+    private let places = LiveTouchSidebarPlaces()
+    /// A row's menu is up. The touch that opened it chooses nothing.
+    private var isMenuOpen = false
+    /// The menu that's up, or was last. One that's still going as another
+    /// opens says nothing about that one.
+    private weak var menu: UIContextMenuConfiguration?
+    /// Something was chosen in it, so its row isn't put back.
+    private var hasChosen = false
 
     private static let shade = UIColor.black.withAlphaComponent(0.3)
 
@@ -106,7 +115,10 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         stopSpring()
-        if stage.controller === self { stage.turned(open: false) }
+        if stage.controller === self {
+            stage.turned(open: false)
+            stage.stopEditing()
+        }
     }
 
     // MARK: Layout
@@ -139,7 +151,8 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
     }
 
     private func showContents(top: CGFloat) {
-        let list = LiveTouchSidebarList(contentTop: top) { [weak self] in self?.choose($0) }
+        let list = LiveTouchSidebarList(contentTop: top, places: places, onChoose: { [weak self] in self?.choose($0) },
+                                        onEdit: { [weak self] in self?.edit() })
         if let contents {
             contents.rootView = list
             return
@@ -147,6 +160,7 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
         let host = UIHostingController(rootView: list)
         host.safeAreaRegions = []
         host.view.backgroundColor = .clear
+        host.view.addInteraction(UIContextMenuInteraction(delegate: self))
         addChild(host)
         glass.contentView.addSubview(host.view)
         host.didMove(toParent: self)
@@ -185,11 +199,35 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
             contents.view.isHidden = frame.contentOpacity == 0
         }
         grabber.frame = place(frame.grabber)
-        handle.frame = place(metrics.hitArea(around: frame.grabber))
+        handle.frame = place(handleArea(metrics, around: frame.grabber))
         glass.accessibilityViewIsModal = isOpen
         handle.accessibilityLabel = isOpen
             ? String(localized: "Hide Sidebar", comment: "VoiceOver: closes Live's list of channel sections")
             : String(localized: "Show Sidebar", comment: "VoiceOver: opens Live's list of channel sections")
+    }
+
+    /// The handle's touch area, which gives way to the grips beside it in Edit
+    /// Sidebar.
+    private func handleArea(_ metrics: LiveTouchSidebarMetrics, around grabber: CGRect) -> CGRect {
+        var area = metrics.hitArea(around: grabber)
+        let grips = metrics.panel.maxX - LiveTouchSidebarList.margin
+        if stage.isEditing, isOpen, area.minX < grips, area.maxX > grips {
+            area.size.width = area.maxX - grips
+            area.origin.x = grips
+        }
+        return area
+    }
+
+    /// Edit Sidebar has come or gone in the panel.
+    func contentsChanged() {
+        guard isViewLoaded else { return }
+        apply()
+        // The new list is there by the next pass.
+        guard isOpen else { return }
+        Task { [weak self] in
+            guard let self, isOpen else { return }
+            UIAccessibility.post(notification: .screenChanged, argument: contents?.view)
+        }
     }
 
     private func setRadius(_ radius: CGFloat) {
@@ -250,7 +288,10 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
         lastStep = link.targetTimestamp
         spring.advance(by: seconds)
         apply()
-        if spring.isSettled { stopSpring() }
+        guard spring.isSettled else { return }
+        stopSpring()
+        // Out of sight, so the panel opens on the sections again.
+        if !isOpen { stage.stopEditing() }
     }
 
     private func stopSpring() {
@@ -276,6 +317,7 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
             guard !isOpen else { return }
             fade = 0
             apply()
+            stage.stopEditing()
         }
     }
 
@@ -289,7 +331,13 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
         }
     }
 
+    private func edit() {
+        guard !isMenuOpen else { return }
+        stage.startEditing()
+    }
+
     private func choose(_ row: LiveSidebarModel.Row) {
+        guard !isMenuOpen else { return }
         // The guide changes under the panel as it goes.
         if let section = row.section {
             stage.model.choose(section)
@@ -301,11 +349,12 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
 
     @objc private func toggle() { settle(open: !isOpen) }
 
-    /// Escape on a keyboard, and VoiceOver's two-finger scrub.
+    /// Escape on a keyboard, and VoiceOver's two-finger scrub. They leave Edit
+    /// Sidebar first.
     @discardableResult
     private func escape() -> Bool {
         guard isOpen else { return false }
-        settle(open: false)
+        if stage.isEditing { stage.stopEditing() } else { settle(open: false) }
         return true
     }
 
@@ -402,6 +451,80 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
     func gestureRecognizer(_ recogniser: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         guard recogniser === pan, let scroller = other.view as? UIScrollView, let contents else { return false }
         return other === scroller.panGestureRecognizer && scroller.isDescendant(of: contents.view)
+    }
+
+    // MARK: A row's menu
+
+    /// Hold or right-click a category, or a playlist's name.
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard isOpen, !stage.isEditing, let row = places.row(at: location),
+              let section = stage.model.rows.first(where: { $0.id == row })?.section else { return nil }
+        let menu = LiveTouchSidebarMenu.sections(for: section, in: stage.model)
+        guard !menu.isEmpty else { return nil }
+        return UIContextMenuConfiguration(identifier: LiveTouchSidebarHeldRow(section: section), previewProvider: nil) { [weak self] _ in
+            UIMenu(children: menu.map { group in
+                UIMenu(options: .displayInline, children: group.map { action in
+                    UIAction(title: action.title, image: UIImage(systemName: action.symbol)) { _ in self?.chosen(action, on: section) }
+                })
+            })
+        }
+    }
+
+    /// The rows move as the menu goes. The system says it has gone most of a
+    /// second later, once the held row is back in its place, so that row is
+    /// let go of instead: it's hidden, moved or replaced by then.
+    private func chosen(_ action: LiveTouchSidebarMenu, on section: LiveSection) {
+        hasChosen = true
+        DispatchQueue.main.async { [weak self] in
+            self?.isMenuOpen = false
+            self?.perform(action, on: section)
+        }
+    }
+
+    private func perform(_ action: LiveTouchSidebarMenu, on section: LiveSection) {
+        LiveTouchSidebarMenu.perform(action, on: section, stage: stage, y: places.y(of: .section(section)))
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+                                highlightPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? { liftedRow(identifier) }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+                                dismissalPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
+        hasChosen ? nil : liftedRow(identifier)
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration,
+                                animator: (any UIContextMenuInteractionAnimating)?) {
+        isMenuOpen = true
+        menu = configuration
+        hasChosen = false
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
+                                animator: (any UIContextMenuInteractionAnimating)?) {
+        let finish: () -> Void = { [weak self] in
+            if let self, menu === configuration { isMenuOpen = false }
+        }
+        if let animator { animator.addCompletion(finish) } else { finish() }
+    }
+
+    /// The row on a card of its own, as a channel's lifts from the guide.
+    private func liftedRow(_ identifier: any NSCopying) -> UITargetedPreview? {
+        guard let held = identifier as? LiveTouchSidebarHeldRow, let host = contents?.view, host.window != nil,
+              let frame = places.frame(of: .section(held.section)), frame.width > 0, frame.height > 0 else { return nil }
+        let card = UIColor(Color.vividSurfaceElevated), area = CGRect(origin: .zero, size: frame.size)
+        let picture = UIGraphicsImageRenderer(size: frame.size).image { context in
+            card.setFill()
+            context.fill(area)
+            host.drawHierarchy(in: CGRect(x: -frame.minX, y: -frame.minY, width: host.bounds.width, height: host.bounds.height), afterScreenUpdates: false)
+        }
+        let lifted = UIImageView(image: picture)
+        lifted.frame = area
+        let parameters = UIPreviewParameters()
+        parameters.backgroundColor = card
+        parameters.visiblePath = UIBezierPath(roundedRect: area, cornerRadius: 13)
+        return UITargetedPreview(view: lifted, parameters: parameters, target: UIPreviewTarget(container: host, center: CGPoint(x: frame.midX, y: frame.midY)))
     }
 
     // MARK: Pointer

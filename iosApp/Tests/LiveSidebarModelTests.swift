@@ -110,6 +110,20 @@ final class LiveSidebarModelTests: XCTestCase {
         XCTAssertEqual(model.section, .library)
     }
 
+    /// With no channels of their own, the viewer sees the playlist first.
+    /// Choosing My Channels is still a choice, even with nothing in it.
+    func testLiveOpensOnThePlaylistWhileMyChannelsIsEmpty() async throws {
+        store.openOnPlaylist()
+        XCTAssertEqual(model.section, .library, "There's no playlist yet")
+        let first = try await add()
+        _ = try await add("harbour2", name: "Sunset")
+        store.openOnPlaylist()
+        XCTAssertEqual(model.section, .playlist(id: first.id))
+        model.choose(.library)
+        store.openOnPlaylist()
+        XCTAssertEqual(model.section, .library)
+    }
+
     func testTheGuideShowsTheSectionAndItsGuide() async throws {
         service.channels[2]["name"] = "### X ###"
         let playlist = try await add()

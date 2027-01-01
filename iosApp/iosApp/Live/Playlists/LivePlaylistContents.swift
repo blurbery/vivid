@@ -1,11 +1,23 @@
 import Foundation
 
-/// The order a playlist's categories are listed in.
+/// The order a playlist's categories are listed in, as it's saved. A version
+/// before the viewer's own order can't open what's saved if there's another
+/// word here, so that one is kept beside it: see `LiveSidebarSort`.
 enum LiveGroupSort: String, Codable, CaseIterable, Sendable {
     /// As the playlist has them.
     case playlist
     /// A to Z by the device's own language.
     case name
+}
+
+/// The orders there are to choose from.
+enum LiveSidebarSort: Hashable, Sendable {
+    /// As the playlist has them.
+    case playlist
+    /// A to Z by the device's own language.
+    case name
+    /// The viewer's own. A category that's new since goes last.
+    case custom
 }
 
 extension LiveBroadcast {
@@ -63,6 +75,26 @@ struct LivePlaylistContents: Sendable {
             case .orderedSame: lhs.offset < rhs.offset
             }
         }.map(\.element)
+    }
+
+    /// In the viewer's order, and then the ones that aren't in it.
+    func groups(in order: [String]) -> [LivePlaylistGroup] {
+        let known = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
+        var seen = Set<String>()
+        let placed = order.compactMap { id in known[id].flatMap { seen.insert(id).inserted ? $0 : nil } }
+        return placed + groups.filter { !seen.contains($0.id) }
+    }
+
+    /// The whole list without some of its categories and channels.
+    func shown(withoutGroups groups: Set<String>, streams: Set<Int>) -> LivePlaylistShown {
+        var hidden = streams.compactMap { places[$0] }
+        for group in groups { hidden += (byGroup[group] ?? []).compactMap { places[$0.streamID] } }
+        return LivePlaylistShown(channels, without: hidden)
+    }
+
+    /// A category without some of its channels.
+    func shown(in groupID: String, withoutStreams streams: Set<Int>) -> LivePlaylistShown {
+        LivePlaylistShown(byGroup[groupID] ?? [], without: streams.compactMap { place(of: $0, in: groupID) })
     }
 
     /// What the service sent, for this playlist. A logo's address is left out
@@ -164,6 +196,30 @@ struct LivePlaylistContents: Sendable {
                   guideless: Set(saved.guideless),
                   guideIDs: guideIDs.map { Dictionary(uniqueKeysWithValues: zip(saved.ids, $0).filter { !$0.1.isEmpty }) }, readAt: saved.readAt)
     }
+}
+
+/// A list with some of its channels left out, and where the others are now.
+struct LivePlaylistShown: Sendable {
+    let channels: [LiveBroadcast]
+    /// Each row of the whole list: its row here, or -1. Together with the
+    /// list's own lookup that's all it takes to find a channel.
+    private let rows: [Int32]
+
+    /// `hidden` are rows of the list.
+    fileprivate init(_ list: [LiveBroadcast], without hidden: [Int]) {
+        var rows = [Int32](repeating: 0, count: list.count), channels: [LiveBroadcast] = []
+        for row in hidden { rows[row] = -1 }
+        channels.reserveCapacity(list.count)
+        for (row, channel) in list.enumerated() where rows[row] == 0 {
+            rows[row] = Int32(channels.count)
+            channels.append(channel)
+        }
+        self.channels = channels
+        self.rows = rows
+    }
+
+    /// Nil for one that's hidden.
+    func place(ofRow row: Int) -> Int? { rows.indices.contains(row) && rows[row] >= 0 ? Int(rows[row]) : nil }
 }
 
 /// Every channel's name, folded for search and laid end to end, so looking

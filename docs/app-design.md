@@ -774,10 +774,13 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   A tap beside the panel, a drag back, Escape on a keyboard or VoiceOver's scrub closes it.
   With Reduce Motion the panel fades in at its full size.
   The sidebar isn't there while a picture fills the screen.
-- **Sections:** the sidebar lists My Channels, Favourites, each playlist and its categories, and Add Playlist at its end.
+- **Sections:** the sidebar lists My Channels, Favourites, any pinned categories, each playlist and its categories, then Add Playlist and Edit Sidebar in a dimmer type at its end.
+  A category's name starts where the symbols above it do, as playlists give them long names (approved by blurbery, 1 January 2027).
   Choosing one closes the sidebar and lists that section, starting at Now.
   A section with nothing in it says why in the guide's place.
-- **Sort and refresh:** Sort, at the top of the sidebar, lists a playlist's categories in Playlist Order or A to Z.
+- **Sort and refresh:** Sort, at the top of the sidebar, lists a playlist's categories in Playlist Order or A to Z, and in Custom Order once the viewer has moved one.
+  Choosing another sort never loses the viewer's own order.
+  Edit Sidebar is at the foot of its menu too.
   The round button at the other end of its row refreshes every playlist and its EPG, the one on show first.
   Its symbol turns while it works, and a pill at the bottom of the screen says "Refreshing Playlist and EPG", then "Playlist and EPG Updated" or a short reason when it couldn't.
   The sidebar stays open, and whoever is browsing keeps the channel that was at the top of the screen.
@@ -788,6 +791,39 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   A playlist can hold tens of thousands of channels, so only the rows near the screen exist, and logos are read just ahead of the list as it moves.
 - **A playlist's guide at 700 points and wider:** iPad and the open iPhone Duo keep the timeline, drawn as Apple TV draws it, with each logo on a tile and the playing channel's row on a lighter shape with still bars.
   Beside the Duo's side strip the preview stands close to the strip.
+- **Hiding and moving:** pressing and holding a category in the sidebar, or right-clicking it, lifts its row into a menu of Pin Category, Move to Top, Hide Category and Edit Sidebar (approved by blurbery, 1 January 2027).
+  Move to Top is left out for the first one.
+  A playlist's name offers Edit Sidebar, and Move Up and Move Down when there's more than one playlist.
+  My Channels and Favourites have no menu, as they always stay at the top.
+  The rows move as the menu closes.
+  A playlist's channel gains Hide Channel after Add to Favourites, everywhere but in Favourites, where taking it out is the way to be rid of it.
+  Hiding asks nothing and stops nothing: a channel that's playing plays on, and one in Favourites stays there.
+  The playlist's own list leaves out what's in a hidden category as well.
+  A pill where the sidebar's refresh notes stand, 84 points from the bottom of the screen, says "Sport Events hidden" with Undo for five seconds, or twenty with VoiceOver or Switch Control.
+  When a refresh's note is there too, the later of the two stands above the other.
+  Hiding the category that's open shows its playlist's own list instead, and Undo opens it again.
+  A playlist or category with nothing left to show says "Every channel here is hidden." in the middle of the guide's place.
+- **Pinned categories:** Pin Category moves a category out of its playlist's list to just under Favourites, with a pin for its symbol and after any pinned before it (approved by blurbery, 1 January 2027).
+  It stays there whatever Sort, Hide All or a refresh does, and its channels are still in the playlist's own list.
+  Its menu is Unpin Category, which puts it back where it was in its playlist, and Edit Sidebar.
+  Two pinned categories with the same name each show their playlist's name at the end of the row.
+  One the service drops isn't listed, and is back in its place if it returns.
+  In Edit Sidebar they come first, under Pinned, with a filled pin in place of the eye: a press there unpins one, and the grip moves it among them.
+- **Edit Sidebar:** the same glass panel, with its list changed for one of every category, hidden ones too.
+  "Edit Sidebar" and Done take the place of Sort and refresh.
+  Each category has an eye, its name and a grip, and two with the same name also show how many channels they have.
+  A press anywhere but the grip opens or closes the eye.
+  A hidden category's name dims to 42% and its closed eye stays bright.
+  A row is picked up by its grip and lifts onto a lighter plate while the others make room, only among its own playlist's categories, and holding it near the top or bottom scrolls the list.
+  A playlist's own row has Hide All, or Show All once anything in it is hidden.
+  After Hide All the line under it says "New categories stay hidden."
+  It opens in the viewer's own order when there is one, and as the sidebar was sorted otherwise.
+  Everything is saved as it's changed, so Done, a tap beside the panel and Escape only leave.
+  Opened from a row's menu it starts with that row where it was.
+  A row that's held when another device or a refresh changes the list is put down where it was, and so is one that's held while the Duo folds.
+- **Hidden things in VoiceOver:** the sidebar's rows have their menu as actions, with Move Up and Move Down as well.
+  In Edit Sidebar each category reads its name and Shown, Hidden or Pinned, a double tap switches it, and Move Up and Move Down are actions.
+  After something is hidden VoiceOver goes on to the row that took its place.
 - **Event names:** many playlists keep channels for single events, with the match in the channel's name and no guide.
   On iPhone and the closed Duo such a row goes by the channel's short name, with the event as what's on and its time under it exactly as the playlist wrote it.
   On iPad and the open Duo the channel says No Guide and the event runs across the timeline with its time over it, as on [Apple TV](apple-tv-browsing.md).
@@ -803,7 +839,7 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   Where it doesn't, the channel stops, and starts again when Vivid is back.
   One of the viewer's own channels does so only from full screen.
 - **Coming back:** while the app stays open, Live comes back from another tab to the category or list that was chosen, as far down as it was.
-  A new launch, another profile or another server starts on My Channels.
+  A new launch, another profile or another server starts on My Channels, or on the first playlist while My Channels has nothing in it.
 - **Favourites:** pressing and holding a playlist's channel offers Add to Favourites, or Remove from Favourites once it is one, and so does the menu of one of the viewer's own channels once there's a playlist.
   Favourites lists them together in the same rows, and its menu adds Sort By and Edit Order.
   In Edit Order each row shows its tile, its name and a grip; a row is picked up by its grip, the others make room, and holding it near the top or bottom scrolls the list.
@@ -816,6 +852,7 @@ Playlists on touch were checked in the iOS simulator, on the iPhone Duo closed a
 blurbery has used them on a physical iPhone Duo, folded and unfolded, with a playlist from a real service.
 On iPad and the open Duo a three-finger swipe sideways moves the guide on, and VoiceOver then reads each channel's title at that time with when it starts; pressing one of the viewer's own channels opens that title.
 They haven't been checked on a physical iPhone or iPad, with VoiceOver in use, or right to left or at larger text on a device.
+Hiding, moving and Edit Sidebar were checked in the simulator on iPhone, iPad and iPhone Duo, folded and unfolded while editing, with a stand-in playlist; they haven't been used on a physical device or with VoiceOver yet.
 
 ### Add to Live
 
@@ -914,7 +951,9 @@ The overview stops tracking the scroll distance once the miniature has faded out
 General and Home keep the miniature above their controls, while Playback and Subtitles use a film frame to preview changes.
 Live has a picture of its own: a small Live page listing the viewer's channels, and on a playlist's page the sidebar open over that playlist's guide.
 Settings > Live has the Live switch and, once it's on, a Playlists group: each playlist with how many channels it has, or Needs sign-in, and Add Playlist.
-A playlist's page shows when its account ends and Streams at Once, then Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Name, Sign In Again and Remove Playlist.
+A playlist's page shows when its account ends and Streams at Once, then Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Hidden Channels, Reset Sidebar, Name, Sign In Again and Remove Playlist.
+Hidden Channels shows how many there are, and its page lists each with its category; a press shows one again and leaves it listed with its eye open until the page is left, and Show All shows them all.
+Reset Sidebar is about that one playlist and asks first: it shows every category and channel again, unpins what is pinned and goes back to Playlist Order.
 The miniature and the film frame use the Home rows Vivid already holds; when a sign-in, profile switch or watched change has dropped them, opening either one joins Home's own request for them.
 On iPad, the stage extends under a floating glass sidebar and the detail column opens on General.
 Below 700 points wide, the window uses the iPhone overview.
