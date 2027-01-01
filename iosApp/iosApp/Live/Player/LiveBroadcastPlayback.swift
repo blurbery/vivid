@@ -255,7 +255,9 @@ final class LiveBroadcastPlayback {
                 self.pastFailures[Self.key(id, self.account), default: []].insert(start)
             }
             if let made, let tile = self.multiview?.tile(of: made) { return self.multiview?.gaveUp(tile) ?? () }
-            guard self.phase != .fullScreen else { return }
+            // One that has left multiview plays on while it fades, and its
+            // failure is nothing to do with the one that stays.
+            guard let made, made === self.player, self.phase != .fullScreen else { return }
             // Full screen has Retry and Back. The preview says why.
             self.stop(saying: message)
         }
