@@ -672,6 +672,48 @@
         }
       }
     },
+    "%@ added, %lld of %lld" : {
+      "comment" : "Multiview with VoiceOver: a channel was added. Then how many are on and how many there can be",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ hinzugefügt, %2$lld von %3$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ añadido, %2$lld de %3$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ajoutée, %2$lld sur %3$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@を追加しました。%3$lldつ中%2$lldつ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ toegevoegd, %2$lld van %3$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已添加 %1$@，%2$lld/%3$lld"
+          }
+        }
+      }
+    },
     "%@ and %lld more" : {
       "comment" : "The first few titles on a Live channel, then how many more there are",
       "extractionState" : "manual",
@@ -797,6 +839,48 @@
         }
       }
     },
+    "%@ behind live" : {
+      "comment" : "Live TV: how far behind the live broadcast the viewer is, for example 6m behind live",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hinter Live"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ por detrás del directo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ de retard sur le direct"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブから%@遅れ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ achter op live"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "落后直播 %@"
+          }
+        }
+      }
+    },
     "%@ couldn’t be added to Live" : {
       "comment" : "Message when adding a channel to the Live tab failed. The placeholder is its name",
       "extractionState" : "manual",
@@ -915,6 +999,132 @@
         }
       }
     },
+    "%@ held" : {
+      "comment" : "Live TV, paused: how much of the channel is being held for Play, for example 6m held",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ im Puffer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ en el búfer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ en mémoire"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を保持中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ in de buffer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已缓冲 %@"
+          }
+        }
+      }
+    },
+    "%@ held, then live" : {
+      "comment" : "Live TV, paused for so long that there's no room for more: what Play shows before it joins the channel live, for example 12m held, then live",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ im Puffer, dann live"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ en el búfer, luego en directo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ en mémoire, puis le direct"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を保持中、その後ライブ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ in de buffer, daarna live"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已缓冲 %@，然后回到直播"
+          }
+        }
+      }
+    },
+    "%@ is now large" : {
+      "comment" : "Multiview with VoiceOver: a small picture changed places with the large one. The name is a channel's",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist jetzt groß"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ está ahora en grande"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est maintenant en grand"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を大きく表示しました"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is nu groot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 现在是大画面"
+          }
+        }
+      }
+    },
     "%@ Kbps" : {
       "comment" : "Bitrate in kilobits per second",
       "extractionState" : "manual",
@@ -953,6 +1163,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ Kbps"
+          }
+        }
+      }
+    },
+    "%@ left, then live" : {
+      "comment" : "Live TV, after a long pause: how much is left to watch before it joins the channel live, for example 12m left, then live",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch %@, dann live"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quedan %@, luego en directo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore %@, puis le direct"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "残り%@、その後ライブ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nog %@, daarna live"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩余 %@，然后回到直播"
           }
         }
       }
@@ -1036,6 +1288,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 将恢复使用自带的节目表。"
+          }
+        }
+      }
+    },
+    "%@ removed" : {
+      "comment" : "Multiview with VoiceOver: a channel was taken off the screen",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ entfernt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ quitado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ retirée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を削除しました"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verwijderd"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已移除 %@"
           }
         }
       }
@@ -12692,6 +12986,48 @@
         }
       }
     },
+    "A 4K channel leaves room for fewer." : {
+      "comment" : "Multiview: why another channel can't be added beside a 4K one",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein 4K-Kanal lässt Platz für weniger andere."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un canal 4K deja sitio para menos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une chaîne 4K laisse de la place pour moins de chaînes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4Kチャンネルがあると、同時に表示できる数が減ります。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een 4K-kanaal laat ruimte voor minder andere."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 4K 频道时，可同时显示的频道更少。"
+          }
+        }
+      }
+    },
     "A 4K version only makes 4K copies. Choose a smaller version for a smaller resolution." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13893,6 +14229,48 @@
         }
       }
     },
+    "Add to Multiview" : {
+      "comment" : "Live: in a channel's menu. It plays beside the channel that's on",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu Multiview hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir a Multivista"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter à Multivue"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マルチビューに追加"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voeg toe aan Multiview"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加到多画面"
+          }
+        }
+      }
+    },
     "ALL COLLECTIONS" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14605,6 +14983,48 @@
         }
       }
     },
+    "Catch-up" : {
+      "comment" : "VoiceOver, Live: a channel whose past programmes can be played",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replay"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programas anteriores"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replay"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "見逃し視聴"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terugkijken"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回看"
+          }
+        }
+      }
+    },
     "Categories" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14972,6 +15392,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除搜索"
+          }
+        }
+      }
+    },
+    "Close Multiview" : {
+      "comment" : "Multiview with VoiceOver: the button that goes back to the Live page",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multiview schließen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrar Multivista"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer Multivue"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マルチビューを閉じる"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sluit Multiview"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭多画面"
+          }
+        }
+      }
+    },
+    "Closed to keep the others smooth" : {
+      "comment" : "Multiview: in a small picture's place, over Try Again. The device couldn't play them all well",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschlossen, damit die anderen flüssig laufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrado para que los demás vayan fluidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermée pour que les autres restent fluides"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかをスムーズに再生するため閉じました"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesloten om de andere vloeiend te houden"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭，以保持其他画面流畅"
           }
         }
       }
@@ -16462,6 +16966,90 @@
         }
       }
     },
+    "Each channel uses its own mobile data." : {
+      "comment" : "Multiview: said once beside the channels that can be added, on a mobile connection",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeder Kanal verbraucht eigene mobile Daten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada canal usa sus propios datos móviles."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque chaîne utilise ses propres données mobiles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャンネルごとにモバイルデータ通信を使用します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elke zender gebruikt eigen mobiele data."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个频道都会单独使用蜂窝数据。"
+          }
+        }
+      }
+    },
+    "Earlier Today" : {
+      "comment" : "Live: over the programmes that have already been on today",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Früher heute"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoy, más temprano"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus tôt aujourd’hui"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日のこれまで"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eerder vandaag"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天早些时候"
+          }
+        }
+      }
+    },
     "Edit Channel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16709,44 +17297,44 @@
         }
       }
     },
-    "Every hidden category and channel in %@ shows again, its pins are removed and your own order is cleared. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own." : {
+    "Every hidden category and channel in %@ shows again. Its pins, your names for categories and channels, and your own order are removed. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own." : {
       "comment" : "Settings > Live: asked before Reset Sidebar. The placeholder is the playlist's name",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alle ausgeblendeten Kategorien und Kanäle in %@ werden wieder angezeigt, die angehefteten gelöst und deine eigene Reihenfolge gelöscht. Auch deine anderen Playlists werden wieder nach der Reihenfolge der Playlist sortiert, sofern keine eine eigene Reihenfolge hat."
+            "value" : "Alle ausgeblendeten Kategorien und Kanäle in %@ werden wieder angezeigt. Die angehefteten Kategorien, deine Namen für Kategorien und Kanäle und deine eigene Reihenfolge werden entfernt. Auch deine anderen Playlists werden wieder nach der Reihenfolge der Playlist sortiert, sofern keine eine eigene Reihenfolge hat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se volverán a mostrar todas las categorías y canales ocultos de %@, se quitarán sus categorías fijadas y se borrará tu propio orden. Tus otras listas también volverán al orden de la lista, a menos que alguna tenga un orden propio."
+            "value" : "Se volverán a mostrar todas las categorías y canales ocultos de %@. Se quitarán sus categorías fijadas, los nombres que has puesto a categorías y canales, y tu propio orden. Tus otras listas también volverán al orden de la lista, a menos que alguna tenga un orden propio."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toutes les catégories et chaînes masquées de %@ réapparaîtront, ses catégories ne seront plus épinglées et votre ordre personnalisé sera effacé. Vos autres playlists reviendront aussi à l’ordre de la playlist, sauf si l’une d’elles a son propre ordre."
+            "value" : "Toutes les catégories et chaînes masquées de %@ réapparaîtront. Ses catégories épinglées, les noms que vous avez donnés aux catégories et aux chaînes et votre ordre personnalisé seront supprimés. Vos autres playlists reviendront aussi à l’ordre de la playlist, sauf si l’une d’elles a son propre ordre."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@の非表示のカテゴリとチャンネルがすべて再表示され、ピン留めが解除され、設定した順序は消去されます。独自の順序を持つプレイリストがない限り、ほかのプレイリストの並べ替えもプレイリスト順に戻ります。"
+            "value" : "%@の非表示のカテゴリとチャンネルがすべて再表示されます。ピン留め、カテゴリとチャンネルに付けた名前、設定した順序は削除されます。独自の順序を持つプレイリストがない限り、ほかのプレイリストの並べ替えもプレイリスト順に戻ります。"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alle verborgen categorieën en kanalen van %@ worden weer getoond, vastgezette categorieën worden losgemaakt en je eigen volgorde wordt gewist. Ook je andere afspeellijsten gaan terug naar de volgorde van de afspeellijst, tenzij er een zijn eigen volgorde heeft."
+            "value" : "Alle verborgen categorieën en kanalen van %@ worden weer getoond. Vastgezette categorieën, je eigen namen voor categorieën en kanalen en je eigen volgorde worden verwijderd. Ook je andere afspeellijsten gaan terug naar de volgorde van de afspeellijst, tenzij er een zijn eigen volgorde heeft."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@中所有隐藏的分类和频道都会重新显示，其置顶会被移除，你设置的顺序也会清除。其他播放列表也会恢复为播放列表顺序，除非其中有播放列表设置了自己的顺序。"
+            "value" : "%@中所有隐藏的分类和频道都会重新显示。其置顶、你为分类和频道起的名称以及你设置的顺序都会移除。其他播放列表也会恢复为播放列表顺序，除非其中有播放列表设置了自己的顺序。"
           }
         }
       }
@@ -17123,6 +17711,48 @@
         }
       }
     },
+    "Hear This One" : {
+      "comment" : "Multiview: in a small picture's menu. Its sound is heard while it stays small",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Ton hören"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escuchar este"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écouter celle-ci"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この音声を聞く"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luister naar deze"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "听这个"
+          }
+        }
+      }
+    },
     "Hidden from the tab bar. Turning Live off keeps your channels." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -17160,6 +17790,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已从标签栏中隐藏。关闭“直播”后，你的频道仍会保留。"
+          }
+        }
+      }
+    },
+    "Hide Channels" : {
+      "comment" : "Multiview with VoiceOver: the down arrow that puts the row of channels away",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanäle ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar canales"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer les chaînes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャンネルを非表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verberg kanalen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏频道"
           }
         }
       }
@@ -17630,6 +18302,132 @@
         }
       }
     },
+    "It may be in use on another device." : {
+      "comment" : "Multiview: why a playlist refused another stream. It is the playlist",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie wird vielleicht auf einem anderen Gerät verwendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puede que se esté usando en otro dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elle est peut-être utilisée sur un autre appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのデバイスで使用中の可能性があります。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hij is misschien in gebruik op een ander apparaat."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能正在其他设备上使用。"
+          }
+        }
+      }
+    },
+    "Large picture" : {
+      "comment" : "Multiview with VoiceOver: the large one of the channels on screen",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Großes Bild"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen grande"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grande image"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大きい画面"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groot beeld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大画面"
+          }
+        }
+      }
+    },
+    "Large picture, playing sound" : {
+      "comment" : "Multiview with VoiceOver: the large one of the channels on screen, and the one that's heard",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Großes Bild, mit Ton"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen grande, con sonido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grande image, avec le son"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大きい画面、音声を再生中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groot beeld, met geluid"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大画面，正在播放声音"
+          }
+        }
+      }
+    },
     "Last read: %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17671,6 +18469,48 @@
         }
       }
     },
+    "Leave it empty to use %@’s own name, %@." : {
+      "comment" : "Live: where a playlist's category or channel is renamed. The playlist's name, then what the playlist calls it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lass das Feld leer, um den Namen aus %1$@ zu verwenden: %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjalo vacío para usar el nombre de %1$@: %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laissez le champ vide pour utiliser le nom donné par %1$@ : %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空欄にすると%1$@での名前（%2$@）を使用します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laat het veld leeg om de eigen naam van %1$@ te gebruiken: %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空即可使用%1$@中的原名“%2$@”。"
+          }
+        }
+      }
+    },
     "Live Channels" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17708,6 +18548,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "直播频道"
+          }
+        }
+      }
+    },
+    "Live Now" : {
+      "comment" : "Multiview: the category with every match or other event that's on now, in any playlist",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt live"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En directo ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En direct maintenant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブ中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nu live"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在直播"
           }
         }
       }
@@ -17756,6 +18638,186 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已置顶"
+          }
+        }
+      }
+    },
+    "Make Large" : {
+      "comment" : "Multiview with VoiceOver: what a press on a small picture does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vergrößern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hacer grande"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agrandir"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大きくする"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maak groot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放大"
+          }
+        }
+      }
+    },
+    "Multiview" : {
+      "comment" : "Live TV: watching up to four channels at once. Also the button that opens it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multiview"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multivista"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multivue"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マルチビュー"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multiview"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多画面"
+          }
+        }
+      }
+    },
+    "multiview.channels" : {
+      "comment" : "Multiview: the button that shows the channels to choose from",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanäle"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Channels"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canales"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaînes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャンネル"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanalen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道"
+          }
+        }
+      }
+    },
+    "multiview.live" : {
+      "comment" : "Multiview with VoiceOver: after an event that's on now, in the middle of a sentence",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "live"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "live"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en directo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en direct"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "live"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直播中"
           }
         }
       }
@@ -18102,6 +19164,90 @@
         }
       }
     },
+    "Nothing Live Now" : {
+      "comment" : "Multiview: in place of the channels, when no match or other event is on",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerade nichts live"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada en directo ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien en direct maintenant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在ライブ中のものはありません"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nu niets live"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在没有直播"
+          }
+        }
+      }
+    },
+    "On screen" : {
+      "comment" : "Multiview with VoiceOver: a channel that's one of the pictures now",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf dem Bildschirm"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À l’écran"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面に表示中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In beeld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在屏幕上"
+          }
+        }
+      }
+    },
     "Only live channels are added. The playlist’s films and series aren’t." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18180,6 +19326,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可选。将 Xtream 播放列表中的电视直播频道添加到你自己的频道旁。其中的电影和剧集不会添加。"
+          }
+        }
+      }
+    },
+    "Past Programmes" : {
+      "comment" : "Live: the list of what a channel has already broadcast, which can be played",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frühere Sendungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programas anteriores"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programmes passés"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過去の番組"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eerdere programma’s"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往期节目"
+          }
+        }
+      }
+    },
+    "Past programmes aren’t playing at the moment." : {
+      "comment" : "Live: over a channel's Past Programmes, once two of them in a row wouldn't play",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frühere Sendungen lassen sich im Moment nicht abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los programas anteriores no se pueden reproducir en este momento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La lecture des programmes passés ne fonctionne pas pour le moment."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過去の番組は現在再生できません。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eerdere programma’s kunnen momenteel niet worden afgespeeld."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "往期节目目前无法播放。"
           }
         }
       }
@@ -19095,6 +20325,48 @@
         }
       }
     },
+    "Remove one to add another." : {
+      "comment" : "Multiview: four channels are on, which is the most there can be",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne einen, um einen anderen hinzuzufügen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quita uno para añadir otro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirez-en une pour en ajouter une autre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "追加するには、どれかを削除してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijder er een om een andere toe te voegen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除一个才能再添加。"
+          }
+        }
+      }
+    },
     "Remove Playlist" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19173,6 +20445,132 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要移除播放列表吗？"
+          }
+        }
+      }
+    },
+    "Rename Category" : {
+      "comment" : "Live: gives a playlist's category a name of the viewer's own. Also the title of the box where it's typed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kategorie umbenennen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renombrar categoría"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renommer la catégorie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カテゴリ名を変更"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijzig naam van categorie"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名分类"
+          }
+        }
+      }
+    },
+    "Rename Channel" : {
+      "comment" : "Live: gives a playlist's channel a name of the viewer's own. Also the title of the box where it's typed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanal umbenennen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renombrar canal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renommer la chaîne"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャンネル名を変更"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijzig naam van kanaal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名频道"
+          }
+        }
+      }
+    },
+    "Reset Sidebar shows every category and channel again, with the playlist’s own names, and goes back to Playlist Order." : {
+      "comment" : "Settings > Live > a playlist: what Reset Sidebar does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Seitenleiste zurücksetzen“ blendet alle Kategorien und Kanäle mit den Namen der Playlist wieder ein und stellt die Reihenfolge der Playlist wieder her."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer barra lateral vuelve a mostrar todas las categorías y canales con los nombres de la lista y recupera el orden de la lista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser la barre latérale réaffiche toutes les catégories et chaînes avec les noms de la playlist et rétablit l’ordre de la playlist."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「サイドバーをリセット」は、すべてのカテゴリとチャンネルをプレイリストの名前で再表示し、プレイリスト順に戻します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herstel navigatiekolom toont alle categorieën en kanalen weer met de namen van de afspeellijst en zet de volgorde van de afspeellijst terug."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“还原边栏”会以播放列表中的原名重新显示所有分类和频道，并恢复播放列表顺序。"
           }
         }
       }
@@ -19298,6 +20696,131 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在登录…"
+          }
+        }
+      }
+    },
+    "Skip Forward 30 Seconds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 Sekunden vorspringen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avanzar 30 segundos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avancer de 30 secondes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30秒進む"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spring 30 seconden vooruit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前进 30 秒"
+          }
+        }
+      }
+    },
+    "Small picture %lld of %lld" : {
+      "comment" : "Multiview with VoiceOver: one of the small channels beside the large one, for example Small picture 1 of 3",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kleines Bild %1$lld von %2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen pequeña %1$lld de %2$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Petite image %1$lld sur %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小さい画面 %2$lldつ中%1$lldつ目"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klein beeld %1$lld van %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小画面，第 %1$lld 个，共 %2$lld 个"
+          }
+        }
+      }
+    },
+    "Small picture %lld of %lld, playing sound" : {
+      "comment" : "Multiview with VoiceOver: one of the small channels beside the large one, and the one that's heard, for example Small picture 1 of 3, playing sound",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kleines Bild %1$lld von %2$lld, mit Ton"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen pequeña %1$lld de %2$lld, con sonido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Petite image %1$lld sur %2$lld, avec le son"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小さい画面 %2$lldつ中%1$lldつ目、音声を再生中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klein beeld %1$lld van %2$lld, met geluid"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小画面，第 %1$lld 个，共 %2$lld 个，正在播放声音"
           }
         }
       }
@@ -19835,6 +21358,48 @@
         }
       }
     },
+    "The playlist refused another stream" : {
+      "comment" : "Multiview: in a small picture's place, over Try Again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Playlist hat einen weiteren Stream abgelehnt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La lista rechazó otra transmisión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La playlist a refusé un autre flux"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレイリストが追加のストリームを拒否しました"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De afspeellijst weigerde nog een stream"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放列表拒绝了另一路流"
+          }
+        }
+      }
+    },
     "The playlist’s server refused this channel. It may already be playing on another device." : {
       "comment" : "Live TV: a playlist's channel won't play because the account is in use or the server is busy",
       "extractionState" : "manual",
@@ -19914,6 +21479,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用户名或密码不正确。请检查后重试。"
+          }
+        }
+      }
+    },
+    "This %@ can show %lld at a time." : {
+      "comment" : "Multiview: why another channel can't be added. The first is Apple TV, iPhone or iPad, the second how many channels, 2 or more",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Gerät (%1$@) kann %2$lld gleichzeitig zeigen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este %1$@ puede mostrar %2$lld a la vez."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet %1$@ peut en afficher %2$lld à la fois."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この%1$@で同時に表示できるのは%2$lldつです。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze %1$@ kan er %2$lld tegelijk tonen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 %1$@ 一次可显示 %2$lld 个。"
           }
         }
       }
@@ -20126,6 +21733,90 @@
         }
       }
     },
+    "This playlist allows %lld streams at a time." : {
+      "comment" : "Multiview: why another channel can't be added. The number is 2 or more",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Playlist erlaubt %lld Streams gleichzeitig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta lista permite %lld transmisiones a la vez."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette playlist autorise %lld flux à la fois."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプレイリストで同時に視聴できるのは%lldストリームです。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze afspeellijst staat %lld streams tegelijk toe."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此播放列表一次允许 %lld 路流。"
+          }
+        }
+      }
+    },
+    "This playlist allows one stream at a time." : {
+      "comment" : "Multiview: why a second channel can't be added",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Playlist erlaubt nur einen Stream gleichzeitig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta lista solo permite una transmisión a la vez."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette playlist n’autorise qu’un flux à la fois."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプレイリストで同時に視聴できるのは1ストリームです。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze afspeellijst staat één stream tegelijk toe."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此播放列表一次只允许一路流。"
+          }
+        }
+      }
+    },
     "This playlist has no live channels, so there’s nothing to add." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20163,6 +21854,132 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此播放列表没有直播频道，因此没有可添加的内容。"
+          }
+        }
+      }
+    },
+    "This programme can be watched from the start once it has finished." : {
+      "comment" : "Live TV: Start Over was refused for what's on now, as some services only offer a programme once it has ended",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Sendung kann von Anfang an angesehen werden, sobald sie zu Ende ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este programa se podrá ver desde el principio cuando haya terminado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce programme pourra être regardé depuis le début une fois terminé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この番組は、終了後に最初から視聴できます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit programma is vanaf het begin te bekijken zodra het is afgelopen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此节目结束后即可从头观看。"
+          }
+        }
+      }
+    },
+    "This programme isn’t available any more." : {
+      "comment" : "Live TV: a programme from a channel's past that its service no longer has",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Sendung ist nicht mehr verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este programa ya no está disponible."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce programme n’est plus disponible."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この番組はもう利用できません。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit programma is niet meer beschikbaar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此节目已不可用。"
+          }
+        }
+      }
+    },
+    "Too many channels are renamed. Give one its own name back first." : {
+      "comment" : "Live: a short note when a channel can't be renamed because the viewer has renamed as many as Vivid keeps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Kanäle sind umbenannt. Gib zuerst einem seinen eigenen Namen zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay demasiados canales renombrados. Devuelve antes a uno su propio nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de chaînes sont renommées. Rendez d’abord son propre nom à l’une d’elles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前を変更したチャンネルが多すぎます。先にどれかを元の名前に戻してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er zijn te veel kanalen hernoemd. Geef er eerst een zijn eigen naam terug."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名的频道过多。请先将其中一个恢复为原名。"
           }
         }
       }
@@ -22686,6 +24503,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "开启后，使用个人热点或低数据模式的无线局域网时，下载也会等待。"
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "comment" : "Live: the day a past programme was on",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨日"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gisteren"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天"
           }
         }
       }
@@ -86748,48 +88607,6 @@
         }
       }
     },
-    "Reset Sidebar shows every category and channel in %@ again and goes back to Playlist Order." : {
-      "comment" : "Settings > Live: what Reset Sidebar does. The placeholder is the playlist's name",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„Seitenleiste zurücksetzen“ blendet alle Kategorien und Kanäle in %@ wieder ein und stellt die Reihenfolge der Playlist wieder her."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restablecer barra lateral vuelve a mostrar todas las categorías y canales de %@ y recupera el orden de la lista."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réinitialiser la barre latérale réaffiche toutes les catégories et chaînes de %@ et rétablit l’ordre de la playlist."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「サイドバーをリセット」は、%@のすべてのカテゴリとチャンネルを再表示し、プレイリスト順に戻します。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herstel navigatiekolom toont alle categorieën en kanalen van %@ weer en zet de volgorde van de afspeellijst terug."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“还原边栏”会重新显示%@的所有分类和频道，并恢复播放列表顺序。"
-          }
-        }
-      }
-    },
     "Reset Sidebar?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -115008,6 +116825,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尝试次数过多。请等待一分钟后重试。"
+          }
+        }
+      }
+    },
+    "Too many categories are renamed. Give one its own name back first." : {
+      "comment" : "Live: a short note when a category can't be renamed because the viewer has renamed as many as Vivid keeps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Kategorien sind umbenannt. Gib zuerst einer ihren eigenen Namen zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay demasiadas categorías renombradas. Devuelve antes a una su propio nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de catégories sont renommées. Rendez d’abord son propre nom à l’une d’elles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前を変更したカテゴリが多すぎます。先にどれかを元の名前に戻してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er zijn te veel categorieën hernoemd. Geef er eerst een zijn eigen naam terug."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名的分类过多。请先将其中一个恢复为原名。"
           }
         }
       }

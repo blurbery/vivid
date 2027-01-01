@@ -41,6 +41,10 @@ A dash counts too after a channel named for events, games, matches or pay-per-vi
 | "EPL02: Albion 19:30 Wanderers 30/12" | London's time, for the leagues and cups of England and Scotland |
 | "(2026-12-31 13:30:00)", "15 February 2025 15:00", a zone that isn't known, or none | A time that can't be placed |
 
+The short name of the channel before the event is what every page shows for it.
+When the viewer has renamed the channel, their name takes its place after the reading, so the event, its time and LIVE are always the playlist's.
+A name Vivid can't read as an event is all name, so the viewer's stands for the whole of it until the playlist writes one it can read.
+
 ## When it's on
 
 - **Zones.** EST, CET and the like mean that place's clock, summer and winter, as playlists use them loosely.

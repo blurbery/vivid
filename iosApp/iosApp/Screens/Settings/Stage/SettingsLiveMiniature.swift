@@ -79,9 +79,9 @@ struct SettingsLiveSketch {
             if let id {
                 let store = LivePlaylistStore.shared
                 playlist = store.playlist(id)?.name
-                names = store.broadcasts(in: .playlist(id: id)).lazy.filter { !$0.isHeading }.prefix(rowCount).map(\.name)
-                let pinned = store.pins.filter { $0.playlistID == id }.map(\.group.name)
-                let read = Array((pinned + store.groups(in: id).lazy.prefix(14).map(\.name)).prefix(14))
+                names = store.broadcasts(in: .playlist(id: id)).lazy.filter { !$0.isHeading }.prefix(rowCount).map(store.name(of:))
+                let pinned = store.pins.filter { $0.playlistID == id }.map { store.name(of: $0.group, in: id) }
+                let read = Array((pinned + store.groups(in: id).lazy.prefix(14).map { store.name(of: $0, in: id) }).prefix(14))
                 if !read.isEmpty { categories = read }
                 sort = store.sort(of: id)
             }

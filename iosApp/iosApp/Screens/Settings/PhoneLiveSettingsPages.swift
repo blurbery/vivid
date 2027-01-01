@@ -175,7 +175,7 @@ struct LivePlaylistPage: View {
     /// came. Categories are shown again in Live, in Edit Sidebar.
     private func sidebarGroup(name: String) -> some View {
         let hidden = store.hiddenChannelCount(in: playlistID), isChanged = store.isSidebarChanged(playlistID)
-        return HomeSettingsGroup(footer: LiveSettingsCopy.reset(of: name)) {
+        return HomeSettingsGroup(footer: LiveSettingsCopy.reset) {
             NavigationLink { LiveHiddenChannelsPage(playlistID: playlistID) } label: {
                 SettingsPanelRow(title: Text("Hidden Channels", comment: "Settings > Live: the channels hidden from a playlist"),
                                  value: hidden == 0 ? Text("None") : Text(verbatim: hidden.formatted()), separatorInset: nil) { EmptyView() }
@@ -335,7 +335,7 @@ private struct LiveHiddenChannelsPage: View {
                     .frame(width: 34)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: channel.name).font(.system(size: 17, weight: .medium))
+                    Text(verbatim: store.name(of: channel)).font(.system(size: 17, weight: .medium))
                     if let category {
                         Text(verbatim: category).font(.system(size: 13)).foregroundStyle(SettingsStagePalette.secondary)
                     }

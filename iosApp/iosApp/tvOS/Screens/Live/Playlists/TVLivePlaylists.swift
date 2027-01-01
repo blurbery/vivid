@@ -38,6 +38,10 @@ final class TVLivePlaylists {
         /// A playlist's or Favourites' guide: one target, as the page's own.
         case guide
         case menu(TVLivePlaylistMenu.Action)
+        /// Past Programmes: one target, in the guide's place.
+        case past
+        /// A row of its VoiceOver list.
+        case pastRow(TVLivePastList.Row.ID)
         /// A row of the VoiceOver list, by channel.
         case list(String)
         /// VoiceOver's way into the sidebar.
@@ -52,6 +56,8 @@ final class TVLivePlaylists {
         case guide
         /// A channel's press-and-hold menu, over that guide.
         case menu
+        /// One channel's Past Programmes, where that guide was.
+        case past
     }
 
     /// What the words above a playlist's guide are about.
@@ -64,6 +70,8 @@ final class TVLivePlaylists {
         /// A channel with no guide that's named for an event, which stands
         /// in for one.
         case event(Item, LiveEvent)
+        /// Something that has been on the channel Past Programmes lists.
+        case past(Item, TVLivePastList.Subject)
         /// A section with no channels in it, and why.
         case message(title: String, words: String)
         case editOrder
@@ -73,6 +81,8 @@ final class TVLivePlaylists {
         let item: Item
         /// The row's top on screen, where the menu opens.
         let rowTop: CGFloat
+        /// Its rows, a section at a time.
+        let actions: [[TVLivePlaylistMenu.Action]]
     }
 
     /// The sidebar's own menu, over one of its rows.
@@ -103,6 +113,8 @@ final class TVLivePlaylists {
     private(set) var reveals = 0
     private(set) var subject = Subject.none
     private(set) var menu: Menu?
+    /// Past Programmes, while it's open.
+    private(set) var past: TVLivePastList?
     private(set) var isEditingOrder = false
     /// The box is on a channel, where Left opens the sidebar.
     private(set) var isOnFirstStop = false
@@ -186,6 +198,10 @@ final class TVLivePlaylists {
     /// A press on a playlist's channel: the first plays it in the preview,
     /// the second opens it full screen. The player's own rule.
     @ObservationIgnored lazy var pressBroadcast: (LiveBroadcast) -> Void = { [unowned self] in self.broadcasts.press($0) }
+    /// A press on a past programme, which goes by the same rule.
+    @ObservationIgnored lazy var pressPast: (LivePastProgramme, TVLivePastList) -> Void = { [unowned self] in
+        self.broadcasts.press($0, among: $1.programmes, on: $1.channel)
+    }
 
     init(page: TVLiveModel, sidebar: LiveSidebarModel? = nil, store: LivePlaylistStore? = nil, library: LiveStore? = nil) {
         self.page = page
@@ -254,10 +270,11 @@ final class TVLivePlaylists {
         if hasFeed { feed.stop() }
         if menu != nil || isEditingOrder { leaveEditOrder(animated: false) }
         menu = nil
+        dropPast()
         endSidebarLayers()
         isSidebarOpen = false
         isSidebarMounted = false
-        if zone == .sidebar || zone == .menu { zone = section == .library ? .own : .guide }
+        if zone == .sidebar || zone == .menu || zone == .past { zone = section == .library ? .own : .guide }
         // The sidebar stood the page's own guide down as it opened over My
         // Channels. Whatever took this away while it was open, a form's cover
         // included, that guide has the remote again when the page is back.
@@ -281,6 +298,11 @@ final class TVLivePlaylists {
         // A first press of Back was for the guide that was here.
         page.dropFirstBack()
         menu = nil
+        if zone == .past {
+            dropPast()
+            zone = .guide
+            claimFocus()
+        }
         if isEditingOrder { leaveEditOrder(animated: false) }
         if section == .library {
             leaveGuide()
@@ -297,12 +319,14 @@ final class TVLivePlaylists {
     func becameActive() {
         guard clock != nil else { return }
         timePassed()
+        past?.refresh()
     }
 
     /// The time zone, or a 12 or 24-hour clock, changed.
     func clockStyleChanged() {
         guard clock != nil else { return }
         feed.canvas.redrawTimes()
+        past?.redraw()
         minute &+= 1
     }
 
@@ -317,7 +341,8 @@ final class TVLivePlaylists {
             }
             if let sidebarMenu { return sidebarMenu.actions.first?.first.map(Target.sidebarMenu) }
             return .row(sidebarRow)
-        case .menu: return menu.flatMap { TVLivePlaylistMenu.actions(for: $0.item, in: section, store: store).first?.first }.map(Target.menu) ?? .guide
+        case .menu: return menu?.actions.first?.first.map(Target.menu) ?? .guide
+        case .past: return voiceOver ? past.map { .pastRow($0.boxID) } : .past
         case .guide:
             guard voiceOver else { return .guide }
             if let focus { return .list(focus.channelID) }
@@ -459,6 +484,8 @@ final class TVLivePlaylists {
             guideFocusChanged(true)
         case .list(let id):
             listed(id)
+        case .pastRow(let id):
+            past?.listed(id)
         default:
             break
         }
@@ -492,6 +519,7 @@ final class TVLivePlaylists {
             pendingRow == nil && editing == nil && sidebarMenu == nil
         case (.guide, .guide?), (.guide, .list?), (.guide, .sidebarButton?): true
         case (.menu, .menu?): true
+        case (.past, .past?), (.past, .pastRow?): true
         default: false
         }
     }
@@ -535,7 +563,7 @@ final class TVLivePlaylists {
     func perform(_ action: TVLiveSidebarMenu.Action, on row: LiveSidebarModel.Row) {
         guard zone == .sidebar, editing == nil, let section = row.section else { return }
         sidebarMenu = nil
-        guard sidebar.isStill(section, row.title) else { return land(on: row.id) }
+        guard sidebar.isStill(section, row.unchangingTitle) else { return land(on: row.id) }
         let before = sidebar.rows
         switch action {
         case .pin: Self.sliding { sidebar.pin(section) }
@@ -544,6 +572,13 @@ final class TVLivePlaylists {
         case .moveUp: Self.sliding { sidebar.move(section, by: -1) }
         case .moveDown: Self.sliding { sidebar.move(section, by: 1) }
         case .edit: return startEditing(on: section)
+        case .rename:
+            land(on: row.id)
+            return LiveRename.ask(sidebar.renaming(section), saving: { Self.sliding($0) }, ended: { [weak self] in
+                // Under A to Z it has gone to its new place, and the remote
+                // with it.
+                if let self, zone == .sidebar, editing == nil { land(on: row.id) }
+            })
         case .hide:
             if let hidden = Self.sliding({ sidebar.hide(section) }) {
                 say(TVLiveSidebarMenu.hiddenWords(category: hidden.name))
@@ -695,6 +730,7 @@ final class TVLivePlaylists {
     func timePassed() {
         let now = clockNow()
         feed.tick(now)
+        lookAfterPast()
         let minuteNow = Int((now.timeIntervalSinceReferenceDate / 60).rounded(.down))
         if minuteNow != lastMinute {
             lastMinute = minuteNow
@@ -747,6 +783,7 @@ final class TVLivePlaylists {
             leaveEditOrder(animated: true)
         }
         if let menu, list.index(of: menu.item.id) == nil { closeMenu() }
+        lookAfterPast()
         settleFocus()
         relist()
     }
@@ -786,8 +823,9 @@ final class TVLivePlaylists {
         land(preferring: playingID, animated: false)
     }
 
-    /// The box is away while the sidebar or the top bar has the remote.
-    private var isBoxAway: Bool { zone == .sidebar || hasLeftForTopBar }
+    /// The box is away while the sidebar, Past Programmes or the top bar has
+    /// the remote.
+    private var isBoxAway: Bool { zone == .sidebar || zone == .past || hasLeftForTopBar }
 
     /// Puts the box on `next` and brings it into view.
     private func show(_ next: Focus, animated: Bool) {
@@ -825,7 +863,9 @@ final class TVLivePlaylists {
     private func refreshSubject() {
         var next = Subject.none
         var first = false
-        if isEditingOrder {
+        if zone == .past, let past {
+            next = .past(past.item, past.subject)
+        } else if isEditingOrder {
             next = .editOrder
         } else if !hasFeed || zone == .own {
             next = .none
@@ -1020,8 +1060,18 @@ final class TVLivePlaylists {
     func perform(listed action: TVLivePlaylistMenu.Action, on item: Item) {
         guard zone == .guide else { return }
         switch action {
+        case .addToMultiview: addToMultiview(item)
+        case .startOver: startOver(item)
+        case .backToLive: backToLive(item)
+        case .pastProgrammes: openPast(item)
         case .addToFavourites: TVLivePlaylistMenu.setFavourite(item, true, store: store)
         case .removeFromFavourites: TVLivePlaylistMenu.setFavourite(item, false, store: store)
+        case .rename:
+            return LiveRename.ask(store.renaming(channel: item.id), ended: { [weak self] in
+                guard let self, zone == .guide, hasFeed else { return }
+                if section == .favourites { feed.reload(animated: false) }
+                claimFocus()
+            })
         case .hideChannel:
             hide(item)
             // Its row has gone from under VoiceOver.
@@ -1066,6 +1116,7 @@ final class TVLivePlaylists {
         // Its list has no picking up either.
         editing?.settle()
         closeMenu()
+        if zone == .past { claimFocus() }
         guard isEditingOrder else { return }
         leaveEditOrder(animated: false)
         if zone == .guide { claimFocus() }
@@ -1153,6 +1204,7 @@ final class TVLivePlaylists {
     /// Back reopens full screen while something plays. With nothing playing,
     /// or pressed twice, it goes to the top bar.
     func back() {
+        if zone == .past { return closePast() }
         guard zone == .guide else { return }
         if isEditingOrder { return editOrder(.back) }
         page.pressBack { [weak self] in
@@ -1167,7 +1219,7 @@ final class TVLivePlaylists {
     }
 
     func playPause() {
-        guard zone == .guide, !isEditingOrder else { return }
+        guard zone == .guide || zone == .past, !isEditingOrder else { return }
         if togglePause() { return }
         if own.programme != nil { own.togglePause() }
     }
@@ -1175,6 +1227,7 @@ final class TVLivePlaylists {
     /// What's playing changed, or closed.
     func playbackChanged() {
         if hasFeed { feed.canvas.tunedChannelID = playingID }
+        past?.timePassed()
     }
 
     // MARK: Asked by the page's own guide as well
@@ -1204,7 +1257,7 @@ final class TVLivePlaylists {
     func hold() {
         guard zone == .guide, hasFeed, !isEditingOrder, let focus, let item = list.item(at: focus.row), item.kind != .heading else { return }
         let top = feed.canvas.rowFrame(focus.row).minY + TVLiveModel.canvasFrame.minY
-        menu = Menu(item: item, rowTop: top)
+        menu = Menu(item: item, rowTop: top, actions: actions(for: item))
         zone = .menu
         claimFocus()
     }
@@ -1218,7 +1271,12 @@ final class TVLivePlaylists {
             claimFocus()
             return
         }
-        // Back on its channel, or on the row that took a removed one's place.
+        land(backOn: wanted, animated: true)
+    }
+
+    /// The guide has the remote again, with the box back on a channel, or on
+    /// the row that took a removed one's place.
+    private func land(backOn wanted: String?, animated: Bool) {
         let guide = feed.navigation
         var start = wanted.flatMap { id in list.index(of: id, near: focus?.row).map { Focus.channel(id, row: $0) } }
         if start == nil, let row = removedRow.flatMap({ list.playable(from: min($0, max(0, list.count - 1))) }) {
@@ -1226,7 +1284,7 @@ final class TVLivePlaylists {
         }
         removedRow = nil
         if let settled = Navigation.settle(start ?? focus, in: guide) {
-            show(settled, animated: true)
+            show(settled, animated: animated)
         } else {
             focus = nil
             feed.canvas.setFocus(nil)
@@ -1238,6 +1296,19 @@ final class TVLivePlaylists {
     /// One of a channel's menu rows.
     func perform(_ action: TVLivePlaylistMenu.Action, on item: Item) {
         switch action {
+        case .addToMultiview:
+            closeMenu()
+            addToMultiview(item)
+        case .startOver:
+            closeMenu()
+            startOver(item)
+        case .backToLive:
+            closeMenu()
+            backToLive(item)
+        case .pastProgrammes:
+            menu = nil
+            zone = .guide
+            if !openPast(item) { land(backOn: item.id, animated: true) }
         case .addToFavourites:
             TVLivePlaylistMenu.setFavourite(item, true, store: store)
             closeMenu()
@@ -1246,6 +1317,14 @@ final class TVLivePlaylists {
             TVLivePlaylistMenu.setFavourite(item, false, store: store)
             if section == .favourites { feed.reload(animated: true) }
             closeMenu()
+        case .rename:
+            closeMenu()
+            LiveRename.ask(store.renaming(channel: item.id), ended: { [weak self] in
+                guard let self, zone == .guide, hasFeed else { return }
+                // Favourites can be in A to Z.
+                feed.reload(animated: true)
+                land(backOn: item.id, animated: true)
+            })
         case .hideChannel:
             removedRow = list.index(of: item.id, near: focus?.row)
             if hide(item) { feed.reload(animated: true) }
@@ -1276,9 +1355,111 @@ final class TVLivePlaylists {
     @discardableResult
     private func hide(_ item: Item) -> Bool {
         let name = store.guide.event(item.id)?.channel
-        guard let hidden = store.hideChannel(item.id, named: item.name) else { return false }
+        guard let hidden = store.hideChannel(item.id, named: item.ownName) else { return false }
         say(TVLiveSidebarMenu.hiddenWords(channel: name ?? hidden.name))
         return true
+    }
+
+    /// What a channel's menu offers now.
+    func actions(for item: Item) -> [[TVLivePlaylistMenu.Action]] {
+        TVLivePlaylistMenu.actions(for: item, in: section, store: store, playback: broadcasts)
+    }
+
+    /// Beside the channel that's playing, which is the large one.
+    private func addToMultiview(_ item: Item) {
+        // Something else may be playing since the menu opened.
+        guard TVLivePlaylistMenu.canAddToMultiview(item, store: store, playback: broadcasts), let channel = store.broadcast(item.id) else { return }
+        broadcasts.openMultiview(adding: channel)
+    }
+
+    /// Back from full screen, where multiview may have had the guide say what's
+    /// on other channels.
+    func returnedFromFullScreen() {
+        if hasFeed, feed.isRunning { feed.canvas.reportAgain() }
+    }
+
+    // MARK: A channel's past
+
+    /// What's on from its start, in the preview.
+    private func startOver(_ item: Item) {
+        guard let channel = store.broadcast(item.id) else { return }
+        broadcasts.startOver(channel)
+        playbackChanged()
+    }
+
+    private func backToLive(_ item: Item) {
+        // Something else may have been chosen since the menu opened.
+        guard broadcasts.channelID == item.id else { return }
+        broadcasts.backToLive()
+    }
+
+    /// Past Programmes takes the guide's place. False when the channel has no
+    /// past any more.
+    @discardableResult
+    private func openPast(_ item: Item) -> Bool {
+        guard zone == .guide, hasFeed, !isEditingOrder, let channel = store.broadcast(item.id), store.reach(of: channel) != nil else { return false }
+        // A first press of Back was for the guide.
+        page.dropFirstBack()
+        let list = TVLivePastList(item, channel: channel, store: store, isRightToLeft: page.isRightToLeft, now: clockNow) { [weak self] in
+            guard let self, self.broadcasts.channelID == item.id, let standing = self.broadcasts.player?.standing, !standing.isLive else { return nil }
+            return standing.moment
+        }
+        past = list
+        zone = .past
+        feed.canvas.setFocus(nil)
+        list.onChange = { [weak self] in self?.refreshSubject() }
+        // VoiceOver's list may have lost the button it was on.
+        list.onRows = { [weak self] in
+            if UIAccessibility.isVoiceOverRunning { self?.claimFocus() }
+        }
+        list.open()
+        claimFocus()
+        return true
+    }
+
+    /// Back: the guide as it was, with the box on the channel the list was for.
+    func closePast() {
+        guard zone == .past else { return }
+        let wanted = past?.item.id
+        dropPast()
+        zone = .guide
+        land(backOn: wanted, animated: false)
+    }
+
+    private func dropPast() {
+        past?.close()
+        past = nil
+    }
+
+    /// The list closes by itself when a refresh, another device or another
+    /// profile's turn takes its channel away, or the channel's past.
+    private func lookAfterPast() {
+        guard zone == .past, let past else { return }
+        guard list.index(of: past.item.id) != nil, store.reach(of: past.channel) != nil else { return closePast() }
+        past.timePassed()
+    }
+
+    func movePast(_ direction: MoveCommandDirection, repeats: Int = 0) {
+        guard zone == .past else { return }
+        switch direction {
+        case .up: past?.move(-1, repeats: repeats)
+        case .down: past?.move(1, repeats: repeats)
+        default: break
+        }
+    }
+
+    /// A press on the list: the first plays a programme in the preview, the
+    /// second opens it full screen.
+    func selectPast() {
+        guard zone == .past, let past, let programme = past.press() else { return }
+        pressPast(programme, past)
+        playbackChanged()
+    }
+
+    /// A press on a row of VoiceOver's list.
+    func press(listedPast id: TVLivePastList.Row.ID) {
+        past?.listed(id)
+        selectPast()
     }
 
     // MARK: Edit Order

@@ -74,7 +74,8 @@ struct LiveWidePreviewControls: View {
                 .foregroundStyle(.white)
                 .frame(width: VividTheme.topBarIconHitSize, height: VividTheme.topBarIconHitSize)
         }
-        .buttonStyle(MobilePlayerGlassButtonStyle())
+        // Without a size the glass takes a tap only near its middle.
+        .buttonStyle(MobilePlayerGlassButtonStyle(hitSize: VividTheme.topBarIconHitSize))
         .accessibilityLabel(label)
     }
 

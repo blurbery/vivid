@@ -7,7 +7,7 @@ import UIKit
 /// and Undo stands on the page for a moment.
 @MainActor
 enum LiveTouchSidebarMenu: Hashable {
-    case pin, unpin, moveToTop, moveUp, moveDown, hide, edit
+    case pin, unpin, moveToTop, moveUp, moveDown, rename, hide, edit
 
     var title: String {
         switch self {
@@ -16,6 +16,7 @@ enum LiveTouchSidebarMenu: Hashable {
         case .moveToTop: LiveTouchSidebarWords.moveToTop
         case .moveUp: String(localized: "Move Up")
         case .moveDown: String(localized: "Move Down")
+        case .rename: LiveRename.category
         case .hide: LiveTouchSidebarWords.hideCategory
         case .edit: LiveTouchSidebarWords.edit
         }
@@ -29,6 +30,7 @@ enum LiveTouchSidebarMenu: Hashable {
         case .moveToTop: "arrow.up.to.line"
         case .moveUp: "arrow.up"
         case .moveDown: "arrow.down"
+        case .rename: LiveRename.symbol
         case .hide: LiveTouchSidebarWords.hideSymbol
         case .edit: LiveTouchSidebarWords.editSymbol
         }
@@ -41,8 +43,8 @@ enum LiveTouchSidebarMenu: Hashable {
         let changing: [LiveTouchSidebarMenu]
         switch section {
         case .library, .favourites: return []
-        case .group where model.isPinned(section): changing = [.unpin]
-        case .group: changing = (model.canPin(section) ? [.pin] : []) + (canRise ? [.moveToTop] : []) + [.hide]
+        case .group where model.isPinned(section): changing = [.unpin, .rename]
+        case .group: changing = (model.canPin(section) ? [.pin] : []) + (canRise ? [.moveToTop] : []) + [.rename, .hide]
         case .playlist: changing = (canRise ? [.moveUp] : []) + (model.canMove(section, by: 1) ? [.moveDown] : [])
         }
         return [changing, [.edit]].filter { !$0.isEmpty }
@@ -61,7 +63,7 @@ enum LiveTouchSidebarMenu: Hashable {
 
     /// `y` is how far down the list the row is, for Edit Sidebar to open with
     /// it there.
-    /// `title` is the row's as the menu opened.
+    /// `title` is the playlist's own for the row as the menu opened.
     static func perform(_ action: LiveTouchSidebarMenu, on section: LiveSection, titled title: String, stage: LiveTouchSidebarStage, y: CGFloat?) {
         let model = stage.model
         guard model.isStill(section, title) else { return }
@@ -71,6 +73,11 @@ enum LiveTouchSidebarMenu: Hashable {
         case .moveToTop: stage.glide { model.moveToTop(section) }
         case .moveUp: stage.glide { model.move(section, by: -1) }
         case .moveDown: stage.glide { model.move(section, by: 1) }
+        case .rename:
+            LiveRename.ask(model.renaming(section)) { save in
+                stage.glide(save)
+                stage.renamed(section)
+            }
         case .hide:
             guard let undo = stage.glide({ model.hide(section) }) else {
                 if model.isListed(section) { LiveToast.show(LiveSidebarModel.noRoom, low: true) }

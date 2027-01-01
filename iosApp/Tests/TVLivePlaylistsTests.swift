@@ -557,7 +557,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(side.zone, .menu)
         let menu = try XCTUnwrap(side.menu)
         XCTAssertEqual(menu.item.name, "Harbour Two")
-        XCTAssertEqual(TVLivePlaylistMenu.actions(for: menu.item, in: side.section, store: playlists), [[.addToFavourites, .hideChannel]])
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: menu.item, in: side.section, store: playlists), [[.addToFavourites, .rename, .hideChannel]])
         XCTAssertEqual(side.defaultTarget(voiceOver: false), .menu(.addToFavourites))
         // The guide hears nothing under the menu.
         side.move(Direction.down)
@@ -571,7 +571,7 @@ final class TVLivePlaylistsTests: XCTestCase {
 
         side.hold()
         let again = try XCTUnwrap(side.menu)
-        XCTAssertEqual(TVLivePlaylistMenu.actions(for: again.item, in: side.section, store: playlists), [[.removeFromFavourites, .hideChannel]])
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: again.item, in: side.section, store: playlists), [[.removeFromFavourites, .rename, .hideChannel]])
         side.closeMenu()
         XCTAssertEqual(side.zone, .guide)
         XCTAssertEqual(side.focus, box)
@@ -589,7 +589,7 @@ final class TVLivePlaylistsTests: XCTestCase {
         side.hold()
         let menu = try XCTUnwrap(side.menu)
         XCTAssertEqual(TVLivePlaylistMenu.actions(for: menu.item, in: side.section, store: playlists),
-                       [[.removeFromFavourites], [.editOrder, .sortBy]])
+                       [[.removeFromFavourites, .rename], [.editOrder, .sortBy]])
         side.perform(.removeFromFavourites, on: menu.item)
         XCTAssertEqual(favouriteNames, ["Harbour One", "Tide"])
         XCTAssertEqual(side.zone, .guide)

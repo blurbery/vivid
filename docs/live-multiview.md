@@ -1,0 +1,195 @@
+<p align="center">
+  <img src="branding/vivid-mark-silver.png" width="96" height="96" alt="Vivid silver logo">
+</p>
+<p align="center"><strong>Vivid</strong></p>
+<h1 align="center">Multiview</h1>
+<p align="center">Several of a playlist's channels at once: how they share a device, an account and one pair of speakers.</p>
+<p align="center"><a href="../README.md">Home</a> · <a href="README.md">Documentation</a> · <a href="../CONTRIBUTING.md">Contributing</a> · <a href="https://github.com/blurbery/vivid/releases">Releases</a></p>
+
+---
+
+Multiview shows one large channel and up to three small ones.
+It's for the channels of the viewer's playlists.
+My Channels has none, because its titles play in the film player, which plays one thing at a time.
+
+The button is at full screen on a playlist's channel, and a channel's menu on the Live page can add it beside the one that's playing.
+Someone who never uses either has one player and nothing more: `LiveBroadcastPlayback.multiview` is nil until then, and no second engine, timer, observer or request exists.
+
+[App Design](app-design.md) and [Apple TV Browsing](apple-tv-browsing.md) say how it looks.
+This guide is about how it works.
+
+## The parts
+
+What both kinds of screen share is in `iosApp/iosApp/Live/Multiview/`, with the players and the page's host in `iosApp/iosApp/Live/Player/`.
+The screens are in `iosApp/iosApp/Screens/Live/Multiview/` for iPhone and iPad and `iosApp/iosApp/tvOS/Screens/Live/Multiview/` for Apple TV.
+
+| Part | What it does |
+| --- | --- |
+| `LiveMultiview` | The pictures in the order of their places, the first being the large one, and which one is heard |
+| `LiveMultiviewWork.swift` | What the screens may ask: add, remove, make large, hear, try again, full screen |
+| `LiveMultiviewCare.swift` | Opening the streams, the sound, leaving the app, calls and what to close |
+| `LiveStreamLedger` | The streams open on each account, and how many it allows. Plain values |
+| `LiveMultiviewGuard` | When a device has too much on. Plain values |
+| `LiveMultiviewMemory` | The last set, and what was learned about accounts and the device. Gone when Vivid closes |
+| `LiveMultiviewLayout` | A place for each picture on each shape of screen. Plain values |
+| `LiveMultiviewScreen` | The buttons, names and channels over the pictures |
+
+Each picture is a `LiveBroadcastPlayer` of its own, with its own engine, and keeps every rule in [Live TV's own player](cores/vivid.md#live-tvs-own-player) for opening, reconnecting and giving up.
+Its `role` is `alone`, `large` or `beside`.
+
+`LiveBroadcastPlayback.player` is always the large one.
+The page, Picture in Picture, Now Playing, the sleep timer and leaving the app read that and nothing else, so they work as they do for a single channel.
+
+## Changing places
+
+Pressing a small picture makes it the large one.
+The two players trade places in `tiles`, and nothing else happens to either: no load, no request and no new view.
+A test holds that line.
+
+- `LiveBroadcastHost` draws every picture in a list that never changes order, each under its player's identity, so SwiftUI moves the view it has.
+  The engine's surface never leaves its parent.
+- On Apple TV a picture is laid out at the size of the screen and scaled.
+  On iPhone and iPad it's laid out as wide as the screen and scaled, for as long as multiview is open.
+  Neither asks the engine to fit its picture again.
+- Everything that moves goes through `LiveBroadcastPlayback.arrange`, in one animation with Live's own curve, for 0.56 seconds on Apple TV and 0.46 on iPhone and iPad.
+  A press part-way starts from where the pictures are.
+- The large one is always in front, so the one growing passes over the one shrinking.
+- With Reduce Motion they change places at once and fade up for 0.2 seconds.
+
+The sound changes as the pictures start to move.
+Everything that costs something, or speaks to the system, waits until they stand still: deinterlacing, buffers, subtitles, Now Playing and Picture in Picture.
+
+Changing an HLS channel's quality would tear its picture down, so a swap never does.
+
+## What a small picture goes without
+
+| | Large | Small |
+| --- | --- | --- |
+| Held ahead | 96 MiB at most, as any channel | 32 MiB at most |
+| Interlaced channels | Deinterlaced | Shown as they are |
+| Subtitles | The viewer's choice | None |
+| Picture and sound format | Read twice a second | Read every five seconds |
+| A busy server | Asked up to seven more times | Asked twice more as it opens |
+| Now Playing, Picture in Picture | Yes | No |
+
+A channel that opens while others are on is in stereo with nothing passed through to a receiver, so its output never has to change.
+The one that was already playing keeps the sound it opened with, 5.1 included.
+Either keeps what it has until it's next opened.
+
+## Sharing one device
+
+Several engines can play at once, but the audio session, an external screen and the latest-playback report are one each for the whole app.
+`VividMPVPlayer.isBesideOthers` has a player leave all three alone.
+It's off for every film, episode and single channel, and `LiveBroadcastPlayerTests` reads the options of an ordinary load back to check they haven't moved.
+
+- **The audio session.** Closing one picture never gives it back, which would stop the others.
+  The one that's left on its own owns it again.
+- **Silence.** Every picture goes on decoding its sound, which keeps its clock, and all but one are muted at their output (`ao-mute`).
+  mpv's own volume is applied before a queue of several seconds, so it can't be used to change what's heard.
+  A new output opens unmuted, so each one is told again, and until it has taken the mute it's given silence.
+- **One output on Apple TV.** HomePods and other AirPlay speakers play whichever output opened last, muted or not, so an added channel took the sound from the large one.
+  On Apple TV, and on iPhone and iPad while they play over AirPlay, a silent picture has no output: Lucid's `ao` is `null`, which still keeps its clock.
+  Changing what's heard opens an output there, so the sound takes a moment to follow, where a mute changes at once.
+- **Speakers.** Every output that opens asks the session for its own number of channels.
+  The heard one asks again after any other opens.
+- **The TV's mode.** Match Content is never asked while several pictures show.
+  At 50 or 60 Hz the TV stays as it is.
+  At 24, 25 or 30 it goes back to 60 first.
+  The large one at full screen is matched as any channel is.
+- **The health record** counts one player, however many are open.
+
+## What an account allows
+
+A playlist's service says how many streams its account may have, and Vivid keeps to it.
+There's no setting for it.
+The count is by account, the server and username, so two playlists on one login share it and another account's channels can still be added.
+Where a service gives no number there's nothing to keep to, and the device's limit applies.
+
+- **Replacing one.** A removed channel's place is free at once.
+  The next one on that account is asked for only once the old stream has closed.
+- **HLS** is used only where the service has nothing else, or the endless stream wouldn't open or kept running dry, as on any channel, and a service goes on counting an HLS viewer for about ten seconds after they've gone.
+  Where that would put an account over, the next channel waits it out.
+- **A refusal** is the new picture's alone.
+  It asks twice more, then says so in its place.
+  Nothing else is touched, and a press tries again.
+- **Cutting off.** Some services end the stream that's on when another opens.
+  If one stops arriving within five seconds of another opening on the same account, the newer one is closed, the older one comes back, and the account is taken to allow that many until Vivid closes.
+  Two that go on ending each other, as an account does that allows fewer than it says, are told from a line that drops by taking turns: each stops as the other is asked for, twice running.
+  The one added last is closed then, and that account is held to fewer only until multiview closes, as it's a guess.
+
+No stream is ever opened to find out.
+
+## What a device allows
+
+| Device | Pictures |
+| --- | --- |
+| Apple TV HD, Apple TV 4K (1st generation) | No multiview, and no button |
+| Apple TV 4K (2nd generation) | 2 |
+| Apple TV 4K (3rd generation) and later | 4 |
+| iPhone and iPad with 6 GB of memory or more | 4 |
+| iPhone and iPad with less | 2 |
+
+`LiveMultiviewDevice` has them.
+A 4K channel can have one other beside it, whichever is large, and plays alone where two is the most.
+Until a channel has opened, Vivid goes by 4K or UHD in its name.
+
+`LiveMultiviewGuard` looks at the pictures every five seconds while multiview is open.
+What it closes is always the small one added last, and never the large one.
+Its place stays and says why.
+
+- **Dropping more than 15% of its pictures**, any of them, for three looks in a row: the newest goes.
+  A look that can't be read, as while one reconnects, begins the count again.
+  A channel drops some as it opens, as the sound moves to another and when its service stutters, so less than that closes nothing.
+- **Seriously hot**: nothing can be added, and after 30 seconds one goes, then another every 30.
+  At critical heat every small one goes at once.
+- **A memory warning**: the small ones hold 16 MiB, and one goes at another warning within 30 seconds.
+
+Nothing of this is remembered: one that was closed can be tried again, and as many can be added as the table says.
+Drops aren't counted on a simulator, which decodes everything in software.
+
+## Always at live
+
+There's no pausing in multiview.
+A channel that was paused, behind or in its past goes to live as multiview opens, and again on the way back from full screen.
+The Lock Screen and Control Centre have the channel's name and no commands.
+
+A call, Siri, headphones coming out or a restart of the system's media services stops every picture.
+Nothing starts by itself.
+One Play, wherever it's pressed, starts them all at live.
+
+Full screen from multiview is the ordinary player, and can be paused.
+The others play on behind it, unseen and unheard, so Back has nothing to wait for.
+
+## Leaving and coming back
+
+- **Back to the Live page:** the large one shrinks into the preview and the others close.
+  Opening full screen again brings the same channels back to the same places, and choosing another of them makes that one large.
+  One that has been paused or gone back on is opened by itself, where it was.
+  A channel that wasn't among them, another profile or closing Vivid forgets them.
+  So does taking the others away.
+- **Leaving the app:** the small ones close, and the large one goes by Background Playback as any channel does.
+  Where nothing plays on, as on Apple TV, its stream closes too, and it joins live again on the way back.
+  Vivid asks the system for the time to finish closing them, as one left half open goes on counting at the service.
+  They open again one at a time on the way back.
+- **Picture in Picture** has the large one, and starting it closes the small ones.
+- **The sleep timer** is one for them all.
+  When it ends the small ones close and the large one pauses.
+- **Another page, another video, or a change of server or profile** stops everything.
+- **A playlist that's removed** takes its small pictures with it.
+  The large one plays on until the viewer comes back from it.
+
+Nothing is saved, synced or reported.
+The log has counts and reasons, and never a channel, address or account.
+
+## Checking a change
+
+`LiveMultiviewTests` plays several channels from a loopback server that counts its open streams.
+It covers accounts, refusals, the swap, one closing, leaving, calls and memory warnings.
+
+These need a device, as a simulator decodes on the Mac and has no TV, receiver or HomePod:
+
+- how many channels of each kind play without dropping pictures, and for how long before the device is hot
+- that no black frame shows in a swap
+- the gap in the sound as another picture is heard, over HDMI, AirPlay and HomePod
+- whether a silenced picture can be heard for a moment when a channel changes its sound format
+- how an interlaced channel looks small

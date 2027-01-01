@@ -8,6 +8,9 @@ struct PlaybackFailurePanel: View {
     var isLongPause = false
     let onRetry: () -> Void
     let onBack: () -> Void
+    /// Live TV: a past programme that won't play has its channel to go to. On
+    /// Apple TV that's in place of Back, which the remote has a button for.
+    var onBackToLive: (() -> Void)?
 
     #if os(tvOS)
     @Namespace private var focusNamespace
@@ -67,17 +70,42 @@ struct PlaybackFailurePanel: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 16) {
-            actionButton(isLongPause ? "Resume" : "Retry", icon: isLongPause ? "play.fill" : "arrow.clockwise",
-                         primary: true, identifier: "playbackFailure.retry", perform: onRetry)
+        Group {
+            if let onBackToLive {
+                let live = actionButton("Back to Live", icon: AppTab.live.icon, primary: false, identifier: "playbackFailure.live",
+                                        isOnOneLine: true, perform: onBackToLive)
                 #if os(tvOS)
-                .prefersDefaultFocus(true, in: focusNamespace)
+                // Side by side where both fit on one line, one over the other
+                // where a language's words are longer.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { retry(isOnOneLine: true); live }
+                    VStack(spacing: 16) { retry(isOnOneLine: true); live }
+                }
+                #else
+                VStack(spacing: 12) {
+                    HStack(spacing: 16) { retry(isOnOneLine: false); back }
+                    live
+                }
                 #endif
-            actionButton("Back", icon: "chevron.left", primary: false, identifier: "playbackFailure.back", perform: onBack)
+            } else {
+                HStack(spacing: 16) { retry(isOnOneLine: false); back }
+            }
         }
         #if os(tvOS)
         .focusSection()
         #endif
+    }
+
+    private var back: some View {
+        actionButton("Back", icon: "chevron.left", primary: false, identifier: "playbackFailure.back", perform: onBack)
+    }
+
+    private func retry(isOnOneLine: Bool) -> some View {
+        actionButton(isLongPause ? "Resume" : "Retry", icon: isLongPause ? "play.fill" : "arrow.clockwise",
+                     primary: true, identifier: "playbackFailure.retry", isOnOneLine: isOnOneLine, perform: onRetry)
+            #if os(tvOS)
+            .prefersDefaultFocus(true, in: focusNamespace)
+            #endif
     }
 
     private func actionButton(
@@ -85,10 +113,12 @@ struct PlaybackFailurePanel: View {
         icon: String,
         primary: Bool,
         identifier: String,
+        isOnOneLine: Bool = false,
         perform action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
+                .fixedSize(horizontal: isOnOneLine, vertical: false)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(PlaybackFailureButtonStyle(isPrimary: primary))

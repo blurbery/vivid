@@ -21,7 +21,13 @@ targets:
       - path: Tests/TVLiveSidebarLayoutTests.swift
       - path: Tests/TVLivePlaylistsTests.swift
       - path: Tests/TVLiveSidebarEditingTests.swift
+      # A channel's past on that page, and the timeline at full screen.
+      - path: Tests/TVLivePastTests.swift
       - path: Tests/LivePageSupport.swift
+      # Multiview: the channels it offers, where its pictures go and how the
+      # remote moves through them.
+      - path: Tests/LiveMultiviewChannelsTests.swift
+      - path: Tests/TVLiveMultiviewTests.swift
       # A phone starting a title on this Apple TV through Silo.
       - path: Tests/PlayOnReceiverTests.swift
       # Live's player: what it plays, and that it leaves no trace.
@@ -29,6 +35,10 @@ targets:
       # Live TV's own player, for a playlist's real channels.
       - path: Tests/LiveBroadcastFormatTests.swift
       - path: Tests/LiveBroadcastPlayerTests.swift
+      # Several of them at once: what accounts allow, the swap and what gives way.
+      - path: Tests/LiveMultiviewTests.swift
+      # Paused, behind or in a channel's past: where that is, and what's asked for.
+      - path: Tests/LivePlaceTests.swift
       - path: Tests/LiveTraceTests.swift
       - path: Tests/LivePlayerHostTests.swift
       # The frozen Settings contract: Apple TV's keys, defaults and screens.
@@ -71,6 +81,9 @@ targets:
       - path: Tests/LiveRefreshTests.swift
       - path: Tests/LivePlaylistCloudSyncTests.swift
       - path: Tests/LiveSidebarChoicesTests.swift
+      - path: Tests/LiveNamesTests.swift
+      # What a channel has had on: the service's clock, addresses and lists.
+      - path: Tests/LiveCatchUpTests.swift
       # Playlists: the drawn guide, the remote's rules, the logos and the
       # sidebar's rows.
       - path: Tests/LivePlaylistGuideCanvasTests.swift

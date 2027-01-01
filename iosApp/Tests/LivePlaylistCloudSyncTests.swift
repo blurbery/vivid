@@ -1081,6 +1081,41 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertFalse(kept.contains("3"))
     }
 
+    /// A name given on one is seen on the other, its own row drawn again, and
+    /// going back to the playlist's stays gone back.
+    func testNamesReachTheOtherDevice() async throws {
+        let (phone, tv, cloud) = try devices(), id = try await phone.add()
+        await inStep(phone, tv)
+        _ = try await shown(tv)
+        let there = try XCTUnwrap(tv.id()), one = "broadcast.\(id).1", oneThere = "broadcast.\(there).1", revision = tv.store.guide.revision(oneThere)
+        phone.store.rename(try XCTUnwrap(phone.store.renaming(channel: one)), to: "Footy Night")
+        phone.store.rename(try XCTUnwrap(phone.store.renaming(.group(playlistID: id, groupID: "3"))), to: "Match Night")
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.store.viewerName(ofChannel: oneThere), "Footy Night")
+        XCTAssertEqual(tv.store.viewerName(ofCategory: "3", in: there), "Match Night")
+        XCTAssertEqual(tv.store.broadcast(oneThere)?.name, "Harbour One")
+        XCTAssertGreaterThan(tv.store.guide.revision(oneThere), revision)
+        XCTAssertEqual(try cloud.record.entries.count, 2, "With nothing hidden there's no entry for that")
+        let saves = cloud.saves
+        await inStep(phone, tv, times: 3)
+        XCTAssertEqual(cloud.saves, saves, "Nothing changed, so nothing is sent")
+
+        // Both change one before they meet. The later stays on both.
+        phone.store.rename(try XCTUnwrap(phone.store.renaming(channel: one)), to: "Early")
+        tv.now += 5
+        tv.store.rename(try XCTUnwrap(tv.store.renaming(channel: oneThere)), to: "Late")
+        await inStep(phone, tv)
+        XCTAssertEqual([phone.store.viewerName(ofChannel: one), tv.store.viewerName(ofChannel: oneThere)], ["Late", "Late"])
+        phone.now += 10
+        phone.store.rename(try XCTUnwrap(phone.store.renaming(channel: one)), to: "")
+        tv.relaunch()
+        await inStep(phone, tv)
+        XCTAssertNil(tv.store.viewerName(ofChannel: oneThere))
+        phone.store.resetSidebar(id)
+        await inStep(phone, tv)
+        XCTAssertNil(tv.store.viewerName(ofCategory: "3", in: there))
+    }
+
     /// Nothing moves under someone who has the category open.
     func testACategoryHiddenElsewhereStaysWhileItsOpen() async throws {
         let (phone, tv, _) = try devices(), id = try await phone.add()

@@ -93,7 +93,7 @@ final class LivePlaylistReadingTests: XCTestCase {
 
     /// The whole point: films and series can't be asked for.
     func testOnlyLiveCanBeAskedFor() throws {
-        XCTAssertEqual(Set(XtreamClient.Action.allCases.map(\.rawValue)), ["get_live_categories", "get_live_streams", "get_short_epg"])
+        XCTAssertEqual(Set(XtreamClient.Action.allCases.map(\.rawValue)), ["get_live_categories", "get_live_streams", "get_short_epg", "get_simple_data_table"])
         let page = "http://tv.example/player_api.php?username=a&password=b"
         for action in ["", "&action=get_live_streams", "&action=get_live_categories", "&action=get_short_epg&stream_id=1&limit=4"] {
             XCTAssertTrue(XtreamClient.isAllowed(URL(string: page + action)!), action)

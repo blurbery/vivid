@@ -713,28 +713,54 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
 - The first press plays a playlist's channel in the preview and the second opens it full screen, in the live player (see [Vivid core](cores/vivid.md)).
   Two quick presses of Back go to the top menu, however far down the list the box is, and Down from there returns to the same channel.
   Back returns to the preview, and from My Channels reopens full screen while a playlist's channel plays.
-- Holding Select on a category in the sidebar offers Pin Category, Move to Top, Hide Category and Edit Sidebar, in the channel menu's dark panel beside the glass.
+- A channel whose service keeps what it has broadcast has more in its hold menu, over the rows below (approved by blurbery, 1 January 2027).
+  Start Over plays what's on from its start, and is there only when the guide says when that was.
+  Past Programmes opens the list below, and Back to Live is there while that channel is behind.
+  A press on a channel still plays it live, even while something from its past is playing.
+  One that's behind only because it was paused keeps its place, and the press opens it full screen from there.
+- Past Programmes takes the guide's place, under the same preview and words.
+  It lists everything the service still has, the newest first, with each day at the left (Earlier Today, Yesterday, then the date), and each programme's time, title and length.
+  A day's heading stays at the top while its programmes show.
+  The words above describe the programme the box is on, with its day and time.
+  The first press plays it in the preview and the second opens it full screen, and the row that's playing has the guide's still bars and lighter shape.
+  An hour nothing is known about says No Guide and still plays, and one the service says it didn't keep is dim, says Unavailable and doesn't play.
+  When the service can't be asked, Try Again stands over the hours that are known, and the words above say why.
+  After two programmes in a row on a channel wouldn't play, a line says so beside the list's title.
+- While a playlist's channel is paused or behind, the words above the guide say so in place of its time left, such as "7:30 pm to 9:00 pm · 16m behind live", and name the past programme when that's what is playing.
+- At full screen a channel with a past has a timeline under the format pills and the circles, where a film has its own (blurbery, 1 January 2027): what's on from its start to its end, brighter as far as it has been broadcast and white as far as the viewer has got.
+  With focus it has a puck with the time over it, and a skip moves that before the picture follows, into the programme before or after if it goes that far.
+  The caption says how far behind live the viewer is, or when a past programme was on, and a Past Programmes circle opens the same list in the player's own panel, with the same still bars on the programme that's playing.
+  A channel with no past has none of these, and once it's paused or behind it gains Back to Live and a caption such as "6m held", or "12m held, then live" when no more of it can be kept.
+  A past programme that won't play offers Retry and Back to Live.
+- On an Apple TV that has multiview, holding Select on a playlist's channel offers Add to Multiview over everything else, while another playlist's channel is playing that it can go beside.
+  It isn't there when both are on one account that allows a single stream.
+- Holding Select on a category in the sidebar offers Pin Category, Move to Top, Rename Category, Hide Category and Edit Sidebar, in the channel menu's dark panel beside the glass.
   The first category has no Move to Top.
   A playlist's own row offers Edit Sidebar, with Move Up and Move Down when there's more than one playlist.
   A hidden category's channels leave its playlist's list as well, and a category that was open gives way to its playlist.
 - Pin Category moves a category to just under Favourites, after any pinned before it, and Unpin Category puts it back where it was.
   It stays there whatever Sort, Hide All or a refresh does, and two with the same name each show their playlist's.
   In Edit Sidebar the pinned ones come first, under Pinned: a press unpins one and a hold moves it among them.
+- Rename Category, and Rename Channel in a playlist channel's menu, bring up the system keyboard with the current name in it.
+  Done keeps what's typed and Back leaves it as it was, and the box is on the same category or channel after either.
+  Done on an empty name goes back to the playlist's own.
+  The name shows wherever the playlist's did, multiview and full screen included, and only a channel's short name changes when it carries an event.
 - Edit Sidebar, from that menu or the sidebar's last row, lists every category in the same panel, hidden ones dimmed with a closed eye.
   A press hides or shows a category, and a hold picks it up to move it within its playlist.
   The small line under the title says what the remote does where the box is.
   A press on a playlist's name is Hide All, or Show All once anything on it is hidden, and after Hide All a line says New categories stay hidden.
   Two categories with the same name show how many channels each has.
   Everything is saved as it's done; Done and Back only leave.
-- Holding Select on a playlist's channel offers Add to Favourites or Remove from Favourites, with the short note Add to Live shows, and Hide Channel.
+- Holding Select on a playlist's channel offers Add to Favourites or Remove from Favourites, with the short note Add to Live shows, then Rename Channel and Hide Channel.
   A hidden channel leaves its playlist and category, stays in Favourites, and plays on if it's playing.
   Hide Channel isn't offered in Favourites, or once 1,000 channels are hidden, when hiding a category is the way.
 - After hiding, the same short note says where to show it again: Edit Sidebar for a category, Settings > Live for a channel.
   The note can't take focus, so there's no Undo on Apple TV.
 - Settings > Live > a playlist has Hidden Channels, with how many there are, and Reset Sidebar.
   In Hidden Channels a press shows a channel again, its row stays with an open eye until the page closes, and Show All shows every one.
-  Reset Sidebar asks first, then shows everything, unpins what's pinned and goes back to Playlist Order, for every playlist unless Sort is Custom Order and another has an order of its own; it dims when there's nothing to reset.
-  In Favourites the menu also has Edit Order and Sort By, which steps through Custom Order, A to Z and Recently Added behind the open menu without losing the viewer's own order.
+  Reset Sidebar asks first, then shows everything under its own name, unpins what's pinned and goes back to Playlist Order, for that playlist only; it dims when there's nothing to reset.
+  Sort is one setting for every playlist, so the others go back to Playlist Order too, unless it's Custom Order and one of them has an order of its own.
+  In Favourites a playlist's channel has Rename Channel too, and the menu also has Edit Order and Sort By, which steps through Custom Order, A to Z and Recently Added behind the open menu without losing the viewer's own order.
   While there is a playlist, the menu of one of Vivid's own channels in My Channels has Add to Favourites after Shuffle Again.
 - In Edit Order the evening steps back and each row gets a grip.
   A press picks the focused channel up; moved while the button is still down, it is put down as the button comes up; let go without moving, it stays up, Up and Down carry it, a press puts it down and Back takes it home.
@@ -746,6 +772,39 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   If that's empty, Live opens the next playlist that's added.
 
 The focus model is described in [Apple TV Focus](apple-tv-focus.md#lives-sidebar-and-playlists).
+
+### Multiview
+
+Up to four of the playlists' channels at once, one large and the others small beside it (design approved by blurbery, 1 January 2027).
+Apple TV 4K (2nd generation) shows two and later models four; Apple TV HD and Apple TV 4K (1st generation) have no button for it, and neither does My Channels.
+
+- The four-picture circle at full screen opens it with the channels up, or brings back the last set of pictures while the channel that's on is one of them.
+  Add to Multiview in a channel's menu opens on the pictures, with the playing channel large and the chosen one small.
+- **Choosing:** the pictures move up and the channels stand under them: the categories, with Live Now first (every event that's on, in any playlist), then Favourites, pinned categories and the rest in the sidebar's order, without hidden ones.
+  Under those is a row of cards, each with the channel's logo on Live's grey tile, its short name with LIVE, a start time or Ended after it, and what's on.
+  What's live comes first, then channels with programmes, events to come, and what's over or empty; the order is set as the row opens and doesn't move.
+  A category shows at most 1,000 cards, with what was live as the row opened always among them.
+- A press adds a channel, whose tile flies up from its card, and a press on one that's on removes it, marked by the plus or minus in its corner.
+  The only one on has neither.
+- At a limit the channels that can't be added dim and a line beside the categories says why: four are on, what the playlist allows, or what this Apple TV can show.
+  They can still be looked at, and a press on one brightens the line.
+- **Watching:** Back, a swipe up from the categories to the pictures, or 15 seconds alone puts the channels away and the pictures grow to fill the width of the screen, with 18 points between them.
+  The name of the picture with the ring stands under them with a button that brings the channels back, and both go with the ring after 5 seconds.
+- A press on a small picture grows it into the large place while the large one shrinks into the one it left, in 0.56 seconds on Live's own curve.
+  A press on the large one fills the screen, and Back from there returns to the same pictures.
+  With Reduce Motion the pictures change place at once.
+- The large picture is the one that's heard.
+  Holding Select on a small one offers Hear This One, Full Screen and Remove, and a speaker shows which is heard: with the ring, or for as long as it's a small one.
+- A picture that isn't there keeps its place, with its logo and the dots while it opens, or why it closed and Try Again, which a press does.
+- There's no pausing.
+  After a call or anything else outside Vivid stops the pictures, Play stands in the large one and a press on any of them, or Play/Pause, starts them all at live.
+
+With right-to-left languages the large picture is at the right and the rest is mirrored with it.
+Increase Contrast dims the channels that can't be added less.
+The remote's rules are in [Apple TV Focus](apple-tv-focus.md#multiview).
+It was checked in the tvOS 27.2 simulator on 1 January 2027, on a stand-in playlist with up to four channels on, and the swap was looked at frame by frame in a recording.
+It was also used on a physical Apple TV 4K (3rd generation) with HomePods that day, with four channels on.
+How many pictures it drops there hasn't been measured.
 
 ## Startup and Settings
 
@@ -1148,7 +1207,7 @@ Its posters and loading placeholders use Home’s Large poster size.
     <tr><td>Catalogue grids</td><td><a href="../iosApp/iosApp/tvOS/Screens/Catalogue/TVPosterGrid.swift">TVCatalogGrid</a>, <a href="../iosApp/iosApp/tvOS/Screens/Catalogue/TVPosterArtworkPrefetch.swift">artwork window</a>, <a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryPagingModel.swift">Library paging</a></td></tr>
     <tr><td>Library tab</td><td><a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryRootPage.swift">Library page</a>, <a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryCardRow.swift">library row</a>, <a href="../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryPage.swift">pushed library page</a>, <a href="../iosApp/iosApp/Components/LibraryRowOrderStore.swift">row order</a></td></tr>
     <tr><td>Navigation and Settings</td><td><a href="../iosApp/iosApp/tvOS/Shell/AppleTVShell.swift">TVMainTabView</a>, <a href="../iosApp/iosApp/tvOS/Screens/Settings/TVGeneralPane.swift">General</a></td></tr>
-    <tr><td>Live</td><td><a href="../iosApp/iosApp/tvOS/Screens/Live/TVLivePage.swift">TVLivePage</a>, <a href="../iosApp/iosApp/tvOS/Screens/Live/TVLiveModel.swift">page state</a>, <a href="../iosApp/iosApp/tvOS/Screens/Live/TVLiveGuide.swift">the guide's focus target</a>, <a href="../iosApp/iosApp/tvOS/Screens/Live/TVLiveGuideNavigation.swift">remote rules</a>, <a href="../iosApp/iosApp/Screens/Live/Guide/LiveGuideCanvas.swift">the drawn guide</a>, <a href="../iosApp/iosApp/Screens/Live/Guide/LiveGuideMetrics.swift">its sizes</a></td></tr>
+    <tr><td>Live</td><td><a href="../iosApp/iosApp/tvOS/Screens/Live/TVLivePage.swift">TVLivePage</a>, <a href="../iosApp/iosApp/tvOS/Screens/Live/TVLiveModel.swift">page state</a>, <a href="../iosApp/iosApp/tvOS/Screens/Live/TVLiveGuide.swift">the guide's focus target</a>, <a href="../iosApp/iosApp/tvOS/Screens/Live/TVLiveGuideNavigation.swift">remote rules</a>, <a href="../iosApp/iosApp/Screens/Live/Guide/LiveGuideCanvas.swift">the drawn guide</a>, <a href="../iosApp/iosApp/Screens/Live/Guide/LiveGuideMetrics.swift">its sizes</a>, <a href="../iosApp/iosApp/tvOS/Screens/Live/Multiview/LiveMultiviewTVScreen.swift">multiview</a></td></tr>
     <tr><td>Siri search</td><td><a href="../iosApp/iosApp/AppIntents/SearchVividIntent.swift">SearchVividIntent and search link</a>, <a href="../iosApp/iosApp/Screens/Search/SearchPage.swift">SearchView</a></td></tr>
     <tr><td>Startup</td><td><a href="../iosApp/iosApp/tvOS/Components/VividStartupView.swift">VividStartupView</a>, <a href="../iosApp/iosApp/Startup/StartupPrefetch.swift">StartupContentPrefetcher</a></td></tr>
   </tbody>

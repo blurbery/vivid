@@ -38,6 +38,12 @@ final class LivePlaylistGuideCell: UIView {
     /// one is.
     private(set) var liveLabel: LiveGuideLabel?
     private(set) var isLive = false
+    /// At the far end of the name's line on a channel whose past can be
+    /// played, so down the list they make one straight column. Made the first
+    /// time one is.
+    private(set) var pastMark: UIImageView?
+    private var hasPast = false
+    private var pastMarkSize: CGFloat = 0
 
     private(set) var isTuned = false
     private(set) var isLit = false
@@ -84,6 +90,7 @@ final class LivePlaylistGuideCell: UIView {
         itemName = item.name
         event = nil
         isLive = false
+        hasPast = false
         if nameLabel.text != item.name { nameLabel.text = item.name }
         titleLabel.isHidden = isHeading
         let size = metrics.guide.rowHeight
@@ -213,6 +220,35 @@ final class LivePlaylistGuideCell: UIView {
         }
     }
 
+    /// Whether the channel's service keeps what it has broadcast. The mark is
+    /// out of the way in Edit Order, where the grip stands.
+    func showPast(_ next: Bool, metrics: LivePlaylistGuideMetrics) {
+        let size = metrics.guide.nameSize
+        guard next != hasPast || (next && pastMarkSize != size) else { return }
+        hasPast = next
+        if next {
+            let mark = pastMark ?? UIImageView()
+            if pastMark == nil {
+                pastMark = mark
+                mark.contentMode = .center
+                if isMirrored { mark.transform = CGAffineTransform(scaleX: -1, y: 1) }
+                addSubview(mark)
+            }
+            if pastMarkSize != size {
+                pastMarkSize = size
+                mark.image = UIImage(systemName: Self.pastSymbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size * Self.pastShare, weight: .medium))
+            }
+            mark.layer.opacity = nameLabel.layer.opacity
+            mark.tintColor = nameLabel.textColor
+        }
+        layoutWords(metrics)
+    }
+
+    /// A clock running back, wherever a channel's past is offered.
+    nonisolated static let pastSymbol = "clock.arrow.circlepath"
+    /// Its size for the name's: 20 beside Apple TV's 23.
+    private static let pastShare: CGFloat = 0.87
+
     private func layoutWords(_ metrics: LivePlaylistGuideMetrics) {
         let guide = metrics.guide
         let hasGrip = place != .usual
@@ -221,13 +257,20 @@ final class LivePlaylistGuideCell: UIView {
         let glyphGap = guide.nameSize * 0.45
         // The mark comes first, then the one for what's playing.
         let liveWidth = isLive ? liveLabel?.naturalWidth ?? 0 : 0, liveRoom = liveWidth > 0 ? liveWidth + glyphGap : 0
-        let nameRoom = (isTuned ? room - glyphSide - glyphGap : room) - liveRoom
+        // And the one for its past at the far end, which all of them clear.
+        let pastSize = hasPast && !hasGrip ? pastMark?.image?.size ?? .zero : .zero, pastRoom = pastSize.width > 0 ? pastSize.width + glyphGap : 0
+        let nameRoom = (isTuned ? room - glyphSide - glyphGap : room) - liveRoom - pastRoom
         let nameWidth = min(nameLabel.naturalWidth, max(0, nameRoom))
         // A heading stands alone on the middle of its row.
         let nameTop = isHeading ? metrics.channelBox.midY - guide.smallLine / 2 : metrics.titleTop - guide.smallLine
         nameLabel.place(x: metrics.wordsX, y: nameTop, width: nameWidth, height: guide.smallLine)
         liveLabel?.isHidden = liveWidth == 0
         if liveWidth > 0 { liveLabel?.place(x: metrics.wordsX + nameWidth + glyphGap, y: nameTop, width: liveWidth, height: guide.smallLine) }
+        pastMark?.isHidden = pastRoom == 0
+        if pastRoom > 0 {
+            pastMark?.bounds = CGRect(origin: .zero, size: pastSize)
+            pastMark?.center = CGPoint(x: metrics.wordsX + room - pastSize.width / 2, y: nameTop + guide.smallLine / 2)
+        }
         playGlyph.bounds = CGRect(x: 0, y: 0, width: glyphSide, height: glyphSide)
         playGlyph.center = CGPoint(x: metrics.wordsX + nameWidth + liveRoom + glyphGap + glyphSide / 2, y: nameTop + guide.smallLine / 2)
         let side = guide.titleSize
@@ -340,6 +383,7 @@ final class LivePlaylistGuideCell: UIView {
         }
         LiveGuideMotion.fade(nameLabel.layer, to: name, animated: animated)
         LiveGuideMotion.fade(playGlyph.layer, to: name, animated: animated)
+        if let pastMark { LiveGuideMotion.fade(pastMark.layer, to: name, animated: animated) }
         LiveGuideMotion.fade(titleLabel.layer, to: title, animated: false)
         LiveGuideMotion.fade(grip.layer, to: isOnLight || isLit ? 1 : LiveGuideTone.tertiary, animated: animated)
         let ink: UIColor = isOnLight ? .black : .white
@@ -347,6 +391,7 @@ final class LivePlaylistGuideCell: UIView {
             nameLabel.textColor = ink
             titleLabel.textColor = ink
             playGlyph.tintColor = ink
+            pastMark?.tintColor = ink
             grip.tintColor = ink
         }
     }

@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import OSLog
+import UIKit
 
 /// Live TV's own player, on the engine every video uses.
 ///
@@ -13,8 +14,14 @@ import OSLog
 ///
 /// Where an account allows one connection, the old stream has finished closing
 /// before the next one opens. A stream that drops is opened again by itself.
-/// The viewer is always at live: nothing seeks, and Play after a pause joins
-/// the channel where it is now.
+///
+/// The viewer is at live until they pause, or go back on a channel whose
+/// service keeps its past (`LiveBroadcastPlayer+Past.swift`). Where they are is
+/// then a time on the clock, whatever stream it comes from.
+///
+/// In multiview there's one of these for each picture, and `role` says which is
+/// which (`LiveBroadcastPlayer+Role.swift`). A channel on its own never leaves
+/// the first.
 ///
 /// `LiveBroadcastPlayback` puts it on the page. The controls only read it and
 /// call it.
@@ -30,19 +37,41 @@ final class LiveBroadcastPlayer {
         case failed(String)
     }
 
+    /// What the stream that's open plays, or the one being opened.
+    enum Spot: Equatable {
+        case live
+        /// Asked for from this moment of the channel's past. Where it has got
+        /// to since is `moment`.
+        case past(Date)
+    }
+
+    /// Whose picture it is.
+    enum Role: Equatable {
+        /// The only one.
+        case alone
+        /// The large one in multiview. `canPause` at full screen, which is the
+        /// ordinary player. Over the small ones it's always at live.
+        case large(canPause: Bool)
+        /// A small one, or one that's out of sight behind the large one. It's
+        /// at live, holds less, shows no subtitles and is in no one's Now
+        /// Playing.
+        case beside
+    }
+
     // MARK: What the controls show
 
-    private(set) var stage = Stage.opening
+    var role = Role.alone
+    var stage = Stage.opening
     private(set) var channel: LiveBroadcast?
     /// What the channel is showing. Set by whoever has the guide.
     var programme: LiveProgramme? {
         didSet { if programme != oldValue { publishNowPlaying() } }
     }
-    private(set) var hasPicture = false
+    var hasPicture = false
     /// The viewer wants it playing and it is, or is filling its buffer.
     private(set) var isPlaying = false
     /// Between streams, or short of data.
-    private(set) var isWaiting = true
+    var isWaiting = true
     private(set) var audioTracks: [PlayerTrack] = []
     private(set) var subtitleTracks: [PlayerTrack] = []
     private(set) var audioID: Int64?
@@ -57,13 +86,26 @@ final class LiveBroadcastPlayer {
     var showsStats = false {
         didSet { if showsStats { refreshStats(controller.engine.liveTelemetry) } }
     }
-    let sleepTimer: SleepTimer
+    /// There's one for the whole of multiview, which goes with the large one.
+    var sleepTimer: SleepTimer
+    /// Where the viewer is on the channel. Nil at live on a channel with no
+    /// past, where there's nothing to say and nothing keeps time.
+    var standing: LiveStanding?
+    var spot = Spot.live
+    /// How far back the channel's past can be played, nil when it has none.
+    private(set) var reach: TimeInterval?
+    /// The stream was let go while it was paused, and Play asks for it again.
+    var isParked = false
+    /// The last picture of a stream that was let go.
+    var still: LiveBroadcastStill?
+    /// It's paused, and no more of the channel is being kept for Play.
+    var hasRunOut = false
 
-    var isPaused: Bool { hasPicture && !isPlaying }
+    var isPaused: Bool { (hasPicture || isParked) && !isPlaying }
     var failure: String? { if case .failed(let message) = stage { message } else { nil } }
-    /// The screen may go to sleep: it was stopped by the sleep timer, or gave
-    /// up.
-    var allowsSleep: Bool { failure != nil || (stoppedForSleep && !isPlaying) }
+    /// The screen may go to sleep: it was stopped by the sleep timer, gave up,
+    /// or has been paused for longer than there was room for.
+    var allowsSleep: Bool { failure != nil || (stoppedForSleep && !isPlaying) || (isPaused && hasRunOut) }
 
     // MARK: How it's told
 
@@ -71,8 +113,19 @@ final class LiveBroadcastPlayer {
         var showedPicture: @MainActor () -> Void = {}
         var lostPicture: @MainActor () -> Void = {}
         var gaveUp: @MainActor (_ message: String) -> Void = { _ in }
+        /// The viewer went to another moment, so something else may be on.
+        var wentElsewhere: @MainActor () -> Void = {}
         /// About twice a second while there's a picture.
         var read: @MainActor (LiveBroadcastReading) -> Void = { _ in }
+        /// Something other than the viewer took the stream away, and it had a
+        /// picture. It's tried again after this. With when the last of it came,
+        /// by the system's uptime: what was in hand plays on for seconds after
+        /// that.
+        var wasCutOff: @MainActor (_ lastArrived: TimeInterval) -> Void = { _ in }
+        /// Play was asked for, whoever by.
+        var wasPlayed: @MainActor () -> Void = {}
+        /// The sleep timer ended, just before it pauses.
+        var fellAsleep: @MainActor () -> Void = {}
     }
 
     /// How long to wait and how often to try. Tests shorten it.
@@ -104,11 +157,32 @@ final class LiveBroadcastPlayer {
         var provesItself: TimeInterval = 60
         /// A clock that stands still this long is a lost stream.
         var stall: TimeInterval = 15
-        /// A pause this long resumes at live, not where it was.
+        /// A pause shorter than this is no pause: it plays on, still at live.
+        /// After a longer one the viewer's own Play carries on where it was,
+        /// and any other joins the channel at live.
         var stalePause: TimeInterval = 2
+        /// The most to hold for a paused channel. Nil is what a film may use.
+        var room: Int?
+        /// How often a viewer who isn't at live is looked after.
+        var glance: TimeInterval = 1
+        /// A channel with a past isn't kept open for longer than this once its
+        /// room has run out. By then its service has what was missed.
+        var letsGo: TimeInterval = LiveJump.joinsLive
+        /// Skips pressed this close together are one.
+        var skips: TimeInterval = 0.5
+        /// A seek in what's held takes a moment. After this it isn't coming.
+        var seeking: TimeInterval = 3
+        /// A programme is asked for by the minute, and the seconds after it are
+        /// skipped if they arrive this soon.
+        var arriving: TimeInterval = 8
         /// Channels pressed this close together wait for the last one.
         var pressesClose: TimeInterval = 1
         var betweenPresses: TimeInterval = 0.35
+        /// How often a small picture in multiview asks a busy server again. Its
+        /// place says why it isn't there, and a press tries once more.
+        var busyBeside = 2
+        /// How often its picture and sound are read.
+        var besideGlance: TimeInterval = 5
         /// One second of the sleep timer.
         var tick: Duration = .seconds(1)
         /// How long an old stream may take to close, and for its server to
@@ -160,7 +234,7 @@ final class LiveBroadcastPlayer {
         }
     }
 
-    private static let logger = Logger(subsystem: "com.blurbery.vivid", category: "LiveBroadcast")
+    static let logger = Logger(subsystem: "com.blurbery.vivid", category: "LiveBroadcast")
     /// Vivid by its own name first.
     private static let agent = "Vivid/\(AppleDeviceIdentity.bundleAppVersion)"
 
@@ -169,15 +243,28 @@ final class LiveBroadcastPlayer {
     @ObservationIgnored var listener = Listener()
     @ObservationIgnored private let streams: @MainActor (LiveBroadcast) async -> [URL]
     @ObservationIgnored private let allowance: @MainActor (LiveBroadcast) -> Int?
-    @ObservationIgnored private let patience: Patience
+    @ObservationIgnored private let archive: @MainActor (LiveBroadcast, LiveArchiveSpan) async -> [URL]
+    @ObservationIgnored private let reaches: @MainActor (LiveBroadcast) -> TimeInterval?
+    @ObservationIgnored let patience: Patience
     /// Seconds that pass whether or not Vivid runs.
-    @ObservationIgnored private let now: @MainActor () -> TimeInterval
-    @ObservationIgnored private let nowPlaying = LiveBroadcastNowPlaying()
+    @ObservationIgnored let now: @MainActor () -> TimeInterval
+    @ObservationIgnored let nowPlaying = LiveBroadcastNowPlaying()
+    /// Waits until the channel's account has room for another stream, where
+    /// several are open. False when they have taken it all, which counts as
+    /// the service being busy. Nil waits for every stream that's closing.
+    @ObservationIgnored var waitsForRoom: (@MainActor (LiveBroadcast) async -> Bool)?
+    /// Why it gave up.
+    private(set) var lastLoss: Loss?
+    /// How many are open, which the health record counts as one.
+    private static var openPlayers = 0
+    /// In the order they were made.
+    private static var made = 0
+    @ObservationIgnored let number: Int
     @ObservationIgnored private(set) var isClosed = false
 
     /// Opening, reconnecting or waiting to: whatever fails meanwhile is the
     /// running task's.
-    @ObservationIgnored private var run: Task<Void, Never>?
+    @ObservationIgnored private(set) var run: Task<Void, Never>?
     @ObservationIgnored private var runNumber: UInt64 = 0
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var reader: Task<Void, Never>?
@@ -188,6 +275,41 @@ final class LiveBroadcastPlayer {
     @ObservationIgnored private var showsFirstPicture = false
     @ObservationIgnored private var hasSettled = false
 
+    /// Where a viewer who isn't at live has got to. Nil at live.
+    @ObservationIgnored var clock: LivePlaceClock?
+    /// The second they asked for, until the minute it's in has opened and the
+    /// seconds before it are skipped.
+    @ObservationIgnored var aim: Date?
+    /// Where the presses of a skip have got to, until they stop.
+    @ObservationIgnored var pressed: Date?
+    /// The minute the open stream of the channel's past was asked from.
+    @ObservationIgnored private(set) var askedFrom: Date?
+    /// What's left of it while it's paused.
+    @ObservationIgnored var room: LiveRoom?
+    @ObservationIgnored var pastTries: LiveArchiveTries
+    /// The viewer chose this programme, or its start, so they're told when it
+    /// can't be had. A skip that can't be close to now goes back to live.
+    @ObservationIgnored var wasChosen = false
+    /// The viewer went back on the channel. False for one that's only behind
+    /// because it was paused, wherever the rest of it comes from.
+    @ObservationIgnored var wentBack = false
+    /// A jump made while it's paused shows its picture and stays paused.
+    @ObservationIgnored var staysPaused = false
+    /// The picture was turned off as Vivid left the screen, along with all the
+    /// engine held of it.
+    @ObservationIgnored var isOutOfSight = false
+    @ObservationIgnored var lastPicture: LiveBroadcastStill?
+    @ObservationIgnored var timekeeper: Task<Void, Never>?
+    @ObservationIgnored var pressing: Task<Void, Never>?
+    @ObservationIgnored var seeking: Task<Void, Never>?
+    @ObservationIgnored private var memoryWatch: NSObjectProtocol?
+
+    /// How far the stream had come in, and when that last changed. Only beside
+    /// others, where it tells a stream that was cut off for another.
+    @ObservationIgnored var arrival: (end: Double?, at: TimeInterval)?
+    /// The open stream's address is an HLS one, which a service goes on
+    /// counting for a while.
+    @ObservationIgnored private(set) var isHLS = false
     @ObservationIgnored private var addresses: [URL] = []
     @ObservationIgnored private var place = 0
     /// Which name Vivid gives itself. Some services refuse one of them.
@@ -199,7 +321,7 @@ final class LiveBroadcastPlayer {
     @ObservationIgnored private var busyTries = 0
     @ObservationIgnored private var troubleBegan: TimeInterval?
     @ObservationIgnored private var hadPicture = false
-    @ObservationIgnored private var pictureCame: TimeInterval?
+    @ObservationIgnored private(set) var pictureCame: TimeInterval?
     /// What `played` was then.
     @ObservationIgnored private var playedBefore: TimeInterval = 0
     /// The viewer's own press counts through every try of an opening.
@@ -209,21 +331,26 @@ final class LiveBroadcastPlayer {
     /// When each step of this opening ended, for one line in the log.
     @ObservationIgnored private var steps: [(name: String, at: TimeInterval)] = []
 
-    @ObservationIgnored private var pausedAt: TimeInterval?
+    @ObservationIgnored private(set) var pausedAt: TimeInterval?
     /// What the engine holds is no use any more, so Play opens the stream
     /// again.
-    @ObservationIgnored private var isStale = false
-    private var stoppedForSleep = false
+    @ObservationIgnored var isStale = false
+    private(set) var stoppedForSleep = false
     /// The viewer, the sleep timer or a call while it opened paused it, and
     /// nobody has asked for it since. It counts while a channel opens as well,
     /// through every try. A pause Vivid makes by itself as it leaves the
     /// screen isn't one.
     @ObservationIgnored private(set) var isPausedOnPurpose = false
+    /// It was a call that did, as it opened. Nobody is waiting for the channel
+    /// from there, so Play joins it at live.
+    @ObservationIgnored private(set) var isPausedForACall = false
     /// Vivid left the screen with Background Playback off, so nothing starts
     /// until it's back.
     @ObservationIgnored private var isPausedWhileAway = false
+    /// It was playing when its stream was closed for leaving Vivid.
+    @ObservationIgnored private var wasPlayingAsItLeft = false
     @ObservationIgnored private var lastTick: TimeInterval = 0
-    @ObservationIgnored private var lastTime = 0.0
+    @ObservationIgnored private(set) var lastTime = 0.0
     @ObservationIgnored private var statsShownAt: TimeInterval = 0
     /// Seconds of the channel that have played.
     @ObservationIgnored private(set) var played: TimeInterval = 0
@@ -244,7 +371,9 @@ final class LiveBroadcastPlayer {
     @ObservationIgnored private var pickedSubtitle: SubtitlePick?
 
     init(streams: @escaping @MainActor (LiveBroadcast) async -> [URL],
-         allowance: @escaping @MainActor (LiveBroadcast) -> Int? = { _ in nil }, patience: Patience = Patience(),
+         allowance: @escaping @MainActor (LiveBroadcast) -> Int? = { _ in nil },
+         archive: @escaping @MainActor (LiveBroadcast, LiveArchiveSpan) async -> [URL] = { _, _ in [] },
+         reach: @escaping @MainActor (LiveBroadcast) -> TimeInterval? = { _ in nil }, patience: Patience = Patience(),
          better: LiveBroadcastBetter, settings: PlayerSettings = .shared, now: @escaping @MainActor () -> TimeInterval = { Date.now.timeIntervalSince1970 }) {
         do {
             controller = try VividPlaybackController(settings: settings)
@@ -252,9 +381,14 @@ final class LiveBroadcastPlayer {
             fatalError("Lucid could not be set up: \(error)")
         }
         sleepTimer = SleepTimer(tick: patience.tick)
+        Self.made += 1
+        number = Self.made
         self.streams = streams
         self.allowance = allowance
+        self.archive = archive
+        reaches = reach
         self.patience = patience
+        pastTries = LiveArchiveTries(busyWaits: patience.busy, waits: Array(patience.reconnecting.prefix(3)), steadyPlay: patience.steadyPlay)
         self.better = better
         self.settings = settings
         self.now = now
@@ -267,17 +401,27 @@ final class LiveBroadcastPlayer {
         // Told just before the window's Play or Pause is done. A Play then
         // says so itself.
         controller.onPictureInPictureTransport = { [weak self] in self?.isPausedOnPurpose = true }
+        #if os(iOS)
+        controller.onPictureInPictureSkip = { [weak self] epoch, seconds in
+            guard let self, epoch == self.epoch else { return }
+            self.skip(by: seconds)
+        }
+        #endif
+        memoryWatch = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.memoryIsShort() } }
         sleepTimer.configure { [weak self] in MainActor.assumeIsolated { self?.sleepTimerFired() } }
+        Self.openPlayers += 1
         #if os(iOS) || os(tvOS)
-        AppHealthMonitor.playerOpened()
+        if Self.openPlayers == 1 { AppHealthMonitor.playerOpened() }
         #endif
     }
 
     // MARK: Tuning
 
-    /// Plays `channel` in place of whatever is on. Only the last of several
-    /// quick calls opens anything.
-    func tune(to channel: LiveBroadcast, startOrigin: PlaybackStartOrigin) {
+    /// Plays `channel` in place of whatever is on, at live or from a moment of
+    /// its past. Only the last of several quick calls opens anything.
+    func tune(to channel: LiveBroadcast, startOrigin: PlaybackStartOrigin, from moment: Date? = nil, goesBack: Bool = true) {
         guard !isClosed else { return }
         VividPlaybackHold.shared.acceptViewerStart(startOrigin)
         if channel.id != self.channel?.id {
@@ -291,10 +435,16 @@ final class LiveBroadcastPlayer {
             // The same channel keeps its words while it's opened again.
             format = LiveBroadcastFormat()
             reading = LiveBroadcastReading()
+            pastTries = LiveArchiveTries(busyWaits: patience.busy, waits: Array(patience.reconnecting.prefix(3)), steadyPlay: patience.steadyPlay)
         }
         self.channel = channel
+        reach = reaches(channel)
+        forgetThePast()
         startAfresh()
         isWantedAgain()
+        spot = spot(at: moment)
+        wasChosen = isInPast
+        wentBack = isInPast && goesBack
         stage = .opening
         open(startOrigin, isPress: true)
     }
@@ -304,30 +454,36 @@ final class LiveBroadcastPlayer {
         guard channel != nil, !isClosed else { return }
         startAfresh()
         isWantedAgain()
+        spot = whereToCarryOn()
         stage = .opening
         open(.viewer(VividPlaybackHold.shared.viewerStamp()), isPress: true)
     }
 
-    /// For good. The connection closes a moment later.
-    func close() {
+    /// For good. The connection closes a moment later. `keepingDisplayMode`
+    /// while others play on, as the TV's mode isn't this one's to take away.
+    func close(keepingDisplayMode: Bool = false) {
         guard !isClosed else { return }
         isClosed = true
         cancelRun()
         VividPlaybackHold.shared.remove(controller)
         sleepTimer.cancel()
         nowPlaying.end()
+        forgetThePast()
+        if let memoryWatch { NotificationCenter.default.removeObserver(memoryWatch) }
         epoch = nil
-        controller.dispose()
+        controller.dispose(keepingDisplayMode: keepingDisplayMode)
         isPlaying = false
         isWaiting = false
         hasPicture = false
         addresses = []
+        Self.openPlayers -= 1
         #if os(iOS) || os(tvOS)
-        AppHealthMonitor.playerClosed()
+        if Self.openPlayers == 0 { AppHealthMonitor.playerClosed() }
         #endif
     }
 
-    private func startAfresh() {
+    func startAfresh() {
+        pastTries.startAgain()
         place = 0
         refusedForGood = []
         tries = 0
@@ -343,16 +499,20 @@ final class LiveBroadcastPlayer {
     func isNow(_ channel: LiveBroadcast) {
         guard channel.id == self.channel?.id, channel != self.channel else { return }
         self.channel = channel
+        reach = reaches(channel)
+        keepTime()
         publishNowPlaying()
     }
 
-    private func isWantedAgain() {
+    func isWantedAgain() {
+        staysPaused = false
         isPausedOnPurpose = false
+        isPausedForACall = false
         isPausedWhileAway = false
         stoppedForSleep = false
     }
 
-    private func cancelRun() {
+    func cancelRun() {
         run?.cancel()
         run = nil
         runNumber &+= 1
@@ -365,30 +525,53 @@ final class LiveBroadcastPlayer {
     /// Closes the stream that's on now and opens one after `wait`. Where the
     /// account allows only one, or doesn't say, the old one has really closed
     /// first.
-    private func open(_ startOrigin: PlaybackStartOrigin, isPress: Bool, after wait: TimeInterval = 0) {
+    func open(_ startOrigin: PlaybackStartOrigin, isPress: Bool, after wait: TimeInterval = 0) {
         guard let channel else { return }
         cancelRun()
+        reach = reaches(channel)
+        let spot = spot
+        takeUp(spot)
         let number = runNumber
         origin = startOrigin
         self.isPress = isPress
         let hadStream = openedAt != nil
         let pressedBefore = openedAt.map { now() - $0 < patience.pressesClose } ?? false
         steps = [("asked", now())]
+        // Beside others its place keeps its last picture until it's back.
+        let last = role != .alone && stage == .reconnecting ? still ?? takePicture() : nil
         letGoOfStream()
+        still = last
         isWaiting = true
         publishNowPlaying()
         let isAlone = (allowance(channel) ?? 1) < 2
-        run = Task { [weak self, patience] in
-            if isAlone { await VividMPVPlayer.retiredStreamsClosed(within: patience.closing) }
+        run = Task { [weak self, patience, waitsForRoom] in
+            if let waitsForRoom {
+                guard await waitsForRoom(channel) else {
+                    guard let self, self.isCurrent(number) else { return }
+                    return self.lost(.refused(458))
+                }
+            } else if isAlone {
+                await VividMPVPlayer.retiredStreamsClosed(within: patience.closing)
+            }
             var pause = isPress && pressedBefore ? max(wait, patience.betweenPresses) : wait
             if hadStream, isAlone { pause = max(pause, patience.settling) }
             if pause > 0 { try? await Task.sleep(for: .seconds(pause)) }
             guard let self, self.isCurrent(number) else { return }
             // Asked for every time: the password can have been changed on
             // another device since the last.
-            let addresses = await self.streams(channel)
+            var addresses: [URL], askedFrom: Date?
+            switch spot {
+            case .live: addresses = await self.streams(channel)
+            case .past(let moment):
+                let show = self.programme.flatMap { $0.isOn(at: moment) ? $0.end : nil }
+                let stretch = LiveArchiveSpan.stretch(from: moment, programmeEnds: show)
+                addresses = await self.archive(channel, stretch)
+                askedFrom = stretch.start
+            }
             guard self.isCurrent(number) else { return }
-            self.take(addresses.filter { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }, for: channel)
+            addresses = addresses.filter { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
+            self.askedFrom = askedFrom
+            if askedFrom == nil { self.take(addresses, for: channel) } else { self.addresses = addresses }
             await self.load(number)
         }
     }
@@ -404,7 +587,7 @@ final class LiveBroadcastPlayer {
         }
         place = 0
         refusedForGood = []
-        let first = movedTo ?? better.kind(in: channel.playlistID, allowance: allowance(channel))
+        let first = movedTo ?? better.kind(in: channel.playlistID)
         addresses = new.filter { kind($0) == first } + new.filter { kind($0) != first }
     }
 
@@ -415,7 +598,15 @@ final class LiveBroadcastPlayer {
     /// The engine lets go of the stream at once, keeping the audio session and
     /// the TV's mode for the next. Its connection closes a moment later
     /// (`retiredStreamsClosed`).
-    private func letGoOfStream() {
+    func letGoOfStream() {
+        seeking?.cancel()
+        seeking = nil
+        room = nil
+        hasRunOut = false
+        lastPicture = nil
+        still = nil
+        isParked = false
+        arrival = nil
         epoch = nil
         showsFirstPicture = false
         hasSettled = false
@@ -438,6 +629,7 @@ final class LiveBroadcastPlayer {
     /// False when it was paused while it waited, and then nothing is opened
     /// until Play. A press plays whatever the controller was left at.
     private func isStillWanted() -> Bool {
+        if staysPaused { return true }
         if isPress ? !isPausedOnPurpose && !isPausedWhileAway : controller.shouldPlayWhenReady { return true }
         run = nil
         isStale = true
@@ -451,8 +643,10 @@ final class LiveBroadcastPlayer {
         openedAt = now()
         steps.append(("closing", now()))
         let agent = usesEngineAgent ? nil : Self.agent
-        var address = addresses[place % addresses.count]
+        lastLoss = nil
+        var address = addresses[(askedFrom == nil ? place : pastTries.form) % addresses.count]
         var playlist: LiveBroadcastPlaylist?
+        isHLS = address.pathExtension.lowercased() == "m3u8"
         if address.pathExtension.lowercased() == "m3u8" {
             let settled = await LiveBroadcastAddress.settle(address, agent: agent)
             guard isCurrent(number) else { return }
@@ -466,12 +660,15 @@ final class LiveBroadcastPlayer {
             // A far server takes a second or more, which is long enough.
             guard isStillWanted() else { return }
         }
+        // Lucid is told what it is before it opens.
+        if askedFrom != nil { playlist = LiveBroadcastPlaylist(past: playlist == nil ? .stream : .pieces) }
         let languages = VividInitialAudioPreference.languages(selectedOrdinal: nil, tracks: [],
                                                               fallbackLanguage: pickedAudio?.lang ?? settings.audioLanguage)
         do {
-            let spec = try VividLoadSpec(broadcast: address, agent: agent, playlist: playlist, preferredAudioLanguages: languages)
+            let spec = try VividLoadSpec(broadcast: address, agent: agent, playlist: playlist, isSmall: isSmall, preferredAudioLanguages: languages)
             controller.engine.videoGravity = settings.videoGravity.avGravity
-            let epoch = controller.beginLoad(spec, shouldPlayWhenReady: true, origin: origin)
+            if let askedFrom { clock = LivePlaceClock(moment: askedFrom) }
+            let epoch = controller.beginLoad(spec, shouldPlayWhenReady: !staysPaused, origin: origin)
             self.epoch = epoch
             watchTheClock(number)
             try await controller.finishLoad(epoch)
@@ -481,7 +678,11 @@ final class LiveBroadcastPlayer {
             readTracks()
             controller.engine.applySubtitleSettings(appearance: settings.effectiveSubtitleAppearance, delayMilliseconds: subtitleDelayMs)
             // A call can begin while a channel opens, and be over again.
-            if !VividPlaybackHold.shared.permitsPlay(controller.playOrigin ?? origin) { pause() }
+            if !VividPlaybackHold.shared.permitsPlay(controller.playOrigin ?? origin) {
+                let isForACall = !isPausedOnPurpose
+                pause()
+                isPausedForACall = isForACall
+            }
             controller.applyPlayIntentAfterLoad()
             run = nil
             notePicture()
@@ -502,8 +703,9 @@ final class LiveBroadcastPlayer {
 
     /// The stream ended, broke or never opened. Tries again, a little later
     /// each time, until it has gone on for too long.
-    private func lost(_ loss: Loss) {
+    func lost(_ loss: Loss) {
         guard channel != nil, !isClosed else { return }
+        if isInPast || whereToCarryOn() != .live { return lostThePast(loss) }
         let hadPicture = hadPicture
         // Counted by what has played: a stream that stands still isn't steady.
         if pictureCame != nil, played - playedBefore >= patience.steadyPlay {
@@ -512,6 +714,7 @@ final class LiveBroadcastPlayer {
             troubleBegan = nil
             refusedForGood = []
         }
+        let wasPlaying = pictureCame != nil
         pictureCame = nil
         let began = troubleBegan ?? now()
         troubleBegan = began
@@ -522,7 +725,13 @@ final class LiveBroadcastPlayer {
         if loss.isFinal, !hadPicture, !addresses.isEmpty { refusedForGood.insert(place % addresses.count) }
         Self.logger.warning("Live stream lost reason=\(loss.token, privacy: .public) try=\(self.tries, privacy: .public) reconnecting=\(hadPicture, privacy: .public)")
         let isHopeless = loss == .noAddress || (!hadPicture && refusedForGood.count >= max(1, addresses.count))
-        let isSpent = loss.isBusy ? busyTries >= patience.busy.count : tries >= waits.count
+        if wasPlaying {
+            listener.wasCutOff(arrival?.at ?? ProcessInfo.processInfo.systemUptime)
+            // It can be the one that has to go.
+            guard !isClosed else { return }
+        }
+        let mostBusy = isSmall && !hadPicture ? min(patience.busyBeside, patience.busy.count) : patience.busy.count
+        let isSpent = loss.isBusy ? busyTries >= mostBusy : tries >= waits.count
         guard !isHopeless, !isSpent, now() - began < limit else { return giveUp(loss) }
         let wait = loss.isBusy ? patience.busy[busyTries] : waits[tries]
         if loss.isBusy { busyTries += 1 } else { tries += 1 }
@@ -550,13 +759,81 @@ final class LiveBroadcastPlayer {
     }
 
     private func giveUp(_ loss: Loss) {
+        lastLoss = loss
+        giveUp(saying: Self.message(for: loss, hadPicture: hadPicture))
+    }
+
+    private func giveUp(saying message: String) {
         cancelRun()
-        let message = Self.message(for: loss, hadPicture: hadPicture)
         letGoOfStream()
         isWaiting = false
         stage = .failed(message)
         nowPlaying.end()
         listener.gaveUp(message)
+    }
+
+    /// The same for a stretch of its past, by rules of its own. It's asked for
+    /// again from the place reached, which can be close enough to now by then
+    /// to join the channel at live.
+    private func lostThePast(_ loss: Loss) {
+        let reached = moment ?? today
+        let hadPicture = hadPicture, isReopening = stage == .reconnecting
+        let trouble: LiveArchiveTries.Trouble
+        if pictureCame != nil {
+            trouble = .stopped(after: pastTries.isNew(played - playedBefore, upTo: reached))
+        } else {
+            switch loss {
+            case .refused(let status): trouble = .refused(status)
+            case .noAddress: trouble = .noAddress
+            case .wontOpen, .dropped, .stalled: trouble = .wontOpen
+            }
+        }
+        pictureCame = nil
+        let isAtEdge = reach.map { today.timeIntervalSince(reached) > $0 - Self.edge } ?? false
+        let step = pastTries.next(after: trouble, forms: addresses.count, isAtEdge: isAtEdge)
+        Self.logger.warning("Past programme lost reason=\(loss.token, privacy: .public) form=\(self.pastTries.form, privacy: .public) reconnecting=\(hadPicture, privacy: .public)")
+        let wait: TimeInterval
+        switch step {
+        case .ask(let after, let usesOtherName):
+            if usesOtherName { usesEngineAgent.toggle() }
+            wait = after
+            spot = whereToCarryOn()
+        // It ran on to where the service has got to, which is later for some
+        // than for others. The channel itself is still there.
+        case .stop(.gone) where !wasChosen && today.timeIntervalSince(reached) < Self.lateness:
+            wait = 0
+            spot = .live
+        case .stop(let reason):
+            spot = .past(reached)
+            return giveUp(saying: Self.message(for: reason, isStillOn: programme.map { $0.isOn(at: reached) && $0.end > today } ?? false))
+        }
+        if spot == .live { startAfresh() }
+        if hadPicture || isReopening {
+            stage = .reconnecting
+            listener.lostPicture()
+            self.hadPicture = hadPicture
+        }
+        open(hadPicture ? .automatic : origin, isPress: isPress && !hadPicture, after: wait)
+    }
+
+    /// Older than this from the far end of what a service keeps, a refusal
+    /// means it has gone.
+    private static let edge: TimeInterval = 1_800
+    /// The furthest behind a service is with what it has just broadcast.
+    private static let lateness: TimeInterval = 600
+
+    static func message(for reason: LiveArchiveTries.Reason, isStillOn: Bool) -> String {
+        switch reason {
+        case .gone where isStillOn:
+            String(localized: "This programme can be watched from the start once it has finished.",
+                   comment: "Live TV: Start Over was refused for what's on now, as some services only offer a programme once it has ended")
+        case .gone:
+            String(localized: "This programme isn’t available any more.",
+                   comment: "Live TV: a programme from a channel's past that its service no longer has")
+        case .busy: message(for: .refused(458), hadPicture: false)
+        case .fault: message(for: .wontOpen, hadPicture: false)
+        case .noAddress: message(for: .noAddress, hadPicture: false)
+        }
     }
 
     static func message(for loss: Loss, hadPicture: Bool) -> String {
@@ -579,11 +856,12 @@ final class LiveBroadcastPlayer {
     /// The picture stopped for want of data. It waits for a bigger cushion
     /// than the last time, unless it's time to try the other address.
     private func ranDry() {
-        guard run == nil, hasPicture, controller.shouldPlayWhenReady, let pictureCame,
+        guard run == nil, !isInPast, hasPicture, controller.shouldPlayWhenReady, let pictureCame,
               now() - pictureCame >= patience.gettingGoing else { return }
         if hasRunDryTooOften() {
             Self.logger.warning("Live stream ran dry too often, trying the other address")
             moveOn()
+            spot = whereToCarryOn()
             stage = .reconnecting
             listener.lostPicture()
             return open(.automatic, isPress: false)
@@ -614,7 +892,8 @@ final class LiveBroadcastPlayer {
     /// next channel away for ten seconds. Once is enough: from then on the
     /// playlist's channels start as one stream, which closes when it closes.
     private func noteTheWait() {
-        guard !hadPicture, busyTries == 1, let channel, addresses[place % addresses.count].pathExtension.lowercased() == "m3u8",
+        // None yet when its account was full before they were asked for.
+        guard !hadPicture, busyTries == 1, let channel, !addresses.isEmpty, addresses[place % addresses.count].pathExtension.lowercased() == "m3u8",
               let endless = addresses.first(where: { $0.pathExtension.lowercased() != "m3u8" }) else { return }
         better.remember(endless, in: channel.playlistID)
     }
@@ -622,7 +901,7 @@ final class LiveBroadcastPlayer {
     /// The other address has played without a stop for long enough to go
     /// first on the playlist's other channels.
     private func noteWhatWorks() {
-        guard movedTo != nil, dry.isEmpty, let channel, let pictureCame, now() - pictureCame >= patience.provesItself else { return }
+        guard movedTo != nil, !isInPast, dry.isEmpty, let channel, let pictureCame, now() - pictureCame >= patience.provesItself else { return }
         better.remember(addresses[place % addresses.count], in: channel.playlistID)
     }
 
@@ -635,6 +914,7 @@ final class LiveBroadcastPlayer {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, self.isCurrent(number) else { return }
+                if self.role != .alone { self.noteWhatArrived() }
                 guard self.controller.shouldPlayWhenReady else {
                     self.lastTick = self.now()
                     continue
@@ -657,6 +937,7 @@ final class LiveBroadcastPlayer {
 
     func pause() {
         isPausedOnPurpose = true
+        isPausedForACall = false
         controller.pause()
     }
 
@@ -666,26 +947,27 @@ final class LiveBroadcastPlayer {
         controller.play()
     }
 
-    /// Play after a pause wants the channel as it is now, not the old pictures
-    /// the engine still has. The controller finds no load afterwards, so it
-    /// starts nothing itself.
+    /// Play after the viewer's own pause carries on from what's held. After any
+    /// other it wants the channel as it is now, not the old pictures the engine
+    /// still has. The controller finds no load then, so it starts nothing
+    /// itself.
     private func playWasRequested() {
         isWantedAgain()
+        listener.wasPlayed()
         // Asked again while it opens, which may be after a call.
         if run != nil, let asked = controller.playOrigin { origin = asked }
         guard run == nil, channel != nil, !isClosed, failure == nil else { return }
         let hasWaited = pausedAt.map { now() - $0 >= patience.stalePause } ?? false
-        guard isStale || hasWaited else { return }
-        startAfresh()
-        stage = .reconnecting
-        listener.lostPicture()
-        open(controller.playOrigin ?? .automatic, isPress: false)
+        guard isStale || isParked || (hasWaited && clock == nil) else { return endShortPause() }
+        carryOn(controller.playOrigin ?? .automatic, isPress: false)
     }
 
-    private func sleepTimerFired() {
+    func sleepTimerFired() {
         guard !isClosed else { return }
-        pause()
+        listener.fellAsleep()
+        // First, as nothing is held for someone who has gone to sleep.
         stoppedForSleep = true
+        pause()
     }
 
     /// Vivid is off the screen and the channel isn't in a window. With
@@ -697,6 +979,28 @@ final class LiveBroadcastPlayer {
         controller.pause()
     }
 
+    /// Whether its sound goes on with Vivid off the screen and no window.
+    var playsWhileAway: Bool {
+        #if os(iOS)
+        settings.backgroundPlaybackEnabled
+        #else
+        false
+        #endif
+    }
+
+    /// Nothing plays while Vivid is away, so its stream closes: the service
+    /// would go on counting it. `returned` opens it again, and Play does for
+    /// one that was paused.
+    func letGoWhileAway() {
+        guard !isClosed, failure == nil, !isParked else { return }
+        wasPlayingAsItLeft = (controller.shouldPlayWhenReady || isPausedWhileAway) && !isPausedOnPurpose && !isHeldForACall
+        guard run != nil || !hasPicture else { return park() }
+        cancelRun()
+        letGoOfStream()
+        isWaiting = false
+        isStale = true
+    }
+
     /// A call has it paused, or did while it opened. Only Play ends that.
     private var isHeldForACall: Bool {
         VividPlaybackHold.shared.isHeld || (!hadPicture && !VividPlaybackHold.shared.permitsPlay(origin))
@@ -704,11 +1008,19 @@ final class LiveBroadcastPlayer {
 
     /// Back in Vivid after `away` seconds, in which `played` moved on by
     /// `listened`. A stream that fell behind, or was paused only because
-    /// Vivid left the screen, joins the channel again at live. One the viewer
+    /// Vivid left the screen, joins the channel again at live, and one that
+    /// wasn't at live is opened again where it has got to. One the viewer
     /// paused, in the window as well, stays paused, and so does one the sleep
     /// timer or a call did.
     func returned(after away: TimeInterval, listened: TimeInterval) {
         guard !isClosed, failure == nil else { return }
+        if wasPlayingAsItLeft {
+            wasPlayingAsItLeft = false
+            // Paused since, from the Lock Screen or by the sleep timer.
+            guard !isPausedOnPurpose, !stoppedForSleep, !isHeldForACall else { return }
+            isWantedAgain()
+            return carryOn(.automatic, isPress: true)
+        }
         guard run == nil else {
             // Still opening, so it has only to be wanted again.
             if isPausedWhileAway, !isPausedOnPurpose, !isHeldForACall { controller.play(origin: .automatic) }
@@ -716,12 +1028,10 @@ final class LiveBroadcastPlayer {
         }
         let vividPausedIt = !settings.backgroundPlaybackEnabled && !isPausedOnPurpose && !isHeldForACall
         let isWanted = controller.shouldPlayWhenReady || vividPausedIt
-        guard isWanted, isStale || !controller.shouldPlayWhenReady || away - listened > 5 else { return }
-        startAfresh()
+        let fellBehind = clock == nil ? away - listened > 5 : isOutOfSight
+        guard isWanted, isStale || !controller.shouldPlayWhenReady || fellBehind else { return }
         isWantedAgain()
-        stage = .reconnecting
-        listener.lostPicture()
-        open(.automatic, isPress: true)
+        carryOn(.automatic, isPress: true)
     }
 
     /// The system's media services restarted, so the engine is dead and
@@ -751,6 +1061,7 @@ final class LiveBroadcastPlayer {
         case .ended:
             // It ran out while nobody was watching. Play opens it again.
             guard controller.shouldPlayWhenReady else { return isStale = true }
+            if room?.hasRunOut == true, !isInPast { return carryOn(.automatic, isPress: false) }
             lost(.dropped)
         case .failure(let failure):
             // While one opens, the task that opens it hears of it too.
@@ -770,11 +1081,15 @@ final class LiveBroadcastPlayer {
         switch state {
         case .playing:
             pausedAt = nil
+            if hasRunOut { hasRunOut = false }
             if hasPicture { isPlaying = true }
             publishNowPlaying()
         case .paused:
             guard hasPicture, !controller.shouldPlayWhenReady else { return }
-            if pausedAt == nil { pausedAt = now() }
+            if pausedAt == nil {
+                pausedAt = now()
+                wasPaused()
+            }
             isPlaying = false
             publishNowPlaying()
         case .idle, .ended, .error, .loading, .seeking: break
@@ -798,11 +1113,15 @@ final class LiveBroadcastPlayer {
         if hasPicture, !steps.isEmpty { noteTheOpening() }
         lastTime = time
         lastTick = now()
+        guard clock != nil else { return }
+        clock?.moved(to: time)
+        playedWhatWasHeld(at: time)
     }
 
     private func notePicture() {
         guard showsFirstPicture, hasSettled, !hasPicture else { return }
         let isWanted = controller.shouldPlayWhenReady
+        still = nil
         hasPicture = true
         hadPicture = true
         steps.append(("picture", now()))
@@ -815,6 +1134,9 @@ final class LiveBroadcastPlayer {
         if !isWanted { pausedAt = now() }
         isWaiting = false
         stage = .playing
+        // From here on it's only carrying on.
+        wasChosen = false
+        opened(isPaused: !isWanted)
         publishNowPlaying()
         readTheFormat()
         listener.showedPicture()
@@ -828,14 +1150,18 @@ final class LiveBroadcastPlayer {
         steps = []
     }
 
-    private func publishNowPlaying() {
-        guard let channel, !isClosed, failure == nil else { return }
+    func publishNowPlaying() {
+        guard let channel, !isClosed, failure == nil, !isSmall else { return }
         let show = programme.flatMap { $0.isFiller ? nil : $0 }
-        nowPlaying.show(show?.title.title ?? channel.name, on: show.map { $0.eventChannel ?? channel.name }, isPlaying: isPlaying) { [weak self] command in
+        nowPlaying.show(show?.title.title ?? channel.shownName(), on: show.map { channel.shownName($0.eventChannel) }, isPlaying: isPlaying, past: pastShown,
+                        offers: nowPlayingOffers) { [weak self] command in
             switch command {
             case .play: self?.play()
             case .pause: self?.pause()
-            case .toggle: self?.togglePause()
+            // With no pausing, it's only there to play.
+            case .toggle: self?.role == .large(canPause: false) ? self?.play() : self?.togglePause()
+            case .skip(let seconds): self?.skip(by: seconds)
+            case .seek(let seconds): if let start = self?.programme?.start { self?.jump(to: start + seconds) }
             }
         }
     }
@@ -898,8 +1224,10 @@ final class LiveBroadcastPlayer {
     }
 
     /// The viewer's pick on this channel, or what Settings > Subtitles asks for.
-    private func chooseSubtitle() {
+    /// A small picture has none, and its own again once it's large.
+    func chooseSubtitle() {
         let chosen: PlayerTrack? = switch pickedSubtitle {
+        case _ where isSmall: nil
         case .off: nil
         case .track(let track): Self.same(track, in: subtitleTracks)
         case nil: automaticSubtitle()
@@ -920,7 +1248,7 @@ final class LiveBroadcastPlayer {
 
     /// Follows what's being decoded for as long as there's a picture. Adverts
     /// and sport can come in another format from the programme round them.
-    private func readTheFormat() {
+    func readTheFormat() {
         reader?.cancel()
         reader = Task { [weak self] in
             let began = ProcessInfo.processInfo.systemUptime
@@ -943,7 +1271,7 @@ final class LiveBroadcastPlayer {
                 let words = LiveBroadcastFormat(picture: picture.value, rate: rate.value, sound: sound.value,
                                                 range: range.value.flatMap { $0.isEmpty ? nil : $0 }, isSettled: time - began > 4)
                 if words != self.format { self.format = words }
-                try? await Task.sleep(for: .milliseconds(500))
+                try? await Task.sleep(for: self.isSmall ? .seconds(self.patience.besideGlance) : .milliseconds(500))
             }
         }
     }
@@ -1013,26 +1341,22 @@ final class LiveBroadcastPlayer {
 /// Which of a playlist's two kinds of address its channels start with, `.ts`
 /// or `.m3u8`.
 ///
-/// HLS holds a quarter of a minute in hand from the start, where an endless
-/// stream has only what the server sends at once. But a service counts an HLS
-/// viewer for about ten seconds after they've gone. So HLS goes first where
-/// the account has streams to spare, and not where every change of channel
-/// would wait for the one before.
+/// The endless stream goes first, as the playlist's own order has it. It opens
+/// in less than half the time HLS takes, which has a playlist and whole pieces
+/// to fetch first, and the service stops counting it as it closes, where an HLS
+/// viewer is counted for ten seconds more. HLS holds more in hand, so it's
+/// where a channel goes that keeps running dry.
 ///
-/// What has played better, or been turned away, comes before that rule, until
-/// Vivid closes. It was the line's trouble, and tomorrow's is another.
+/// What has played better, or been turned away, is remembered until Vivid
+/// closes. It was the line's trouble, and tomorrow's is another.
 @MainActor
 final class LiveBroadcastBetter {
-    /// Enough to look at two channels in ten seconds and still open a third.
-    private static let toSpare = 3
     private var kinds: [String: String] = [:]
 
     func remember(_ address: URL, in playlistID: String) { kinds[playlistID] = address.pathExtension.lowercased() }
 
     /// Nil leaves the playlist's own order.
-    func kind(in playlistID: String, allowance: Int?) -> String? {
-        kinds[playlistID] ?? ((allowance ?? 1) >= Self.toSpare ? "m3u8" : nil)
-    }
+    func kind(in playlistID: String) -> String? { kinds[playlistID] }
 }
 
 /// Settings > Subtitles, or the device's caption settings when Vivid follows

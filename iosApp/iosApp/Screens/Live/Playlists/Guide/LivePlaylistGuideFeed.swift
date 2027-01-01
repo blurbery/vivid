@@ -206,7 +206,8 @@ final class LivePlaylistGuideFeed {
             let programmes = store.guide.programmes(item.id, from: now, to: end)
             let event = store.guide.event(item.id)
             return LivePlaylistGuideRow(state: event == nil && store.guide.knowledge(item.id) == .unread ? .reading : .listed, programmes: programmes,
-                                        revision: store.guide.revision(item.id), event: event)
+                                        revision: store.guide.revision(item.id), event: event,
+                                        hasPast: store.broadcast(item.id).map { store.reach(of: $0) != nil } ?? false)
         }
     }
 

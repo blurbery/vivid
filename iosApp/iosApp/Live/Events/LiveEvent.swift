@@ -20,8 +20,9 @@ struct LiveEvent: Equatable, Sendable {
         case over
     }
 
-    /// The channel by itself: "Harbour AU 01".
-    let channel: String
+    /// The channel by itself: "Harbour AU 01". The viewer's own name for it
+    /// takes its place once the event has been read.
+    var channel: String
     /// Nil when there's no event.
     let title: String?
     /// "31 Dec 07:00 PM ET", as written. Nil when the name has no time.

@@ -15,6 +15,10 @@ import UIKit
 ///
 /// The preview and full screen are two sizes of one picture, so going between
 /// them opens nothing. `LiveBroadcastHost` shows it.
+///
+/// In multiview it's still one channel: `player` is always the large picture,
+/// and the page, Picture in Picture, Now Playing and leaving the app go by that
+/// alone. `LiveMultiview` has the others.
 @MainActor
 @Observable
 final class LiveBroadcastPlayback {
@@ -51,8 +55,14 @@ final class LiveBroadcastPlayback {
     private(set) var phase = Phase.idle
     /// Nil while idle.
     private(set) var player: LiveBroadcastPlayer?
+    /// The other channels beside it. Nil until the viewer asks for them.
+    private(set) var multiview: LiveMultiview?
+    /// Goes up with each channel that begins with nothing on, and not when the
+    /// pictures of multiview change places.
+    private(set) var sitting = 0
     /// What the channel has on, or its name for an hour when nothing is known.
     private(set) var programme: LiveProgramme?
+    @ObservationIgnored private var shownName: String?
     /// Whole minutes left of it, rounded up.
     private(set) var minutesLeft = 0
     /// Why the preview went empty by itself. Cleared as the next one starts.
@@ -89,8 +99,10 @@ final class LiveBroadcastPlayback {
     var isOffered: Bool { feed.hasPlaylists() }
     var isFullScreen: Bool { phase == .expanding || phase == .fullScreen || phase == .returning }
 
-    @ObservationIgnored private let feed: LiveBroadcastFeed
-    @ObservationIgnored private let patience: LiveBroadcastPlayer.Patience
+    @ObservationIgnored let feed: LiveBroadcastFeed
+    @ObservationIgnored let patience: LiveBroadcastPlayer.Patience
+    /// Nil until multiview has been opened.
+    @ObservationIgnored private var multiviewMemory: LiveMultiviewMemory?
     @ObservationIgnored private let better = LiveBroadcastBetter()
     /// Vivid's own channels. Not touched until one of a playlist's plays.
     @ObservationIgnored private let own: @MainActor () -> LivePlayback
@@ -98,11 +110,21 @@ final class LiveBroadcastPlayback {
     @ObservationIgnored var asksWhoIsWatching: @MainActor () -> Bool = { TVSavedAccountStore.shared.showsSelector }
     /// Goes up with every move, so one that's overtaken never finishes.
     @ObservationIgnored private var moves = 0
+    /// Goes up just after each animated change, and the pictures read it. Two
+    /// such changes at once, as when multiview opens with a channel to add,
+    /// can have SwiftUI draw the second before it's made and never again, and
+    /// the new picture would stay off the screen.
+    private(set) var afterwards = 0
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var left: Left?
     /// Whose the channel that's on was when it was chosen.
     @ObservationIgnored private var account: [String]?
     @ObservationIgnored private var isWatchingOwn = false
+    /// What Past Programmes knows of a channel, which goes further back than
+    /// the guide.
+    @ObservationIgnored private var pastProgrammes: (key: [String], list: [LivePastProgramme])?
+    /// The programmes that wouldn't play, by channel, since one last did.
+    private var pastFailures: [[String]: Set<Date>] = [:]
     #if os(tvOS)
     /// The TV's change of mode while the picture grows or shrinks.
     @ObservationIgnored private let displayChange = DisplayModeChange {}
@@ -116,6 +138,9 @@ final class LiveBroadcastPlayback {
         let isFullScreen: Bool
         let at: Date
         let played: TimeInterval
+        /// Where it had got to, nil at live.
+        let moment: Date?
+        let wentBack: Bool
     }
 
     /// Tests give it a playlist, a clock and Live of their own.
@@ -130,23 +155,74 @@ final class LiveBroadcastPlayback {
     // MARK: Choosing what plays
 
     /// A press on a channel, or on what's on it. The first plays it in the
-    /// preview, the second opens it full screen.
+    /// preview, the second opens it full screen. It means the channel at live,
+    /// so one the viewer went back on goes there first. One that's behind only
+    /// because they paused it keeps their place.
     func press(_ channel: LiveBroadcast) {
-        if channelID == channel.id { return expand() }
+        if channelID == channel.id { return player?.wentBack == true ? backToLive() : expand() }
         tune(to: channel, startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()))
     }
 
-    private func tune(to channel: LiveBroadcast, startOrigin: PlaybackStartOrigin) {
+    /// A press on something that has been on. The first plays it in the
+    /// preview, the second opens it full screen. `list` is the rest of the
+    /// channel's past, which names what comes after it.
+    func press(_ programme: LivePastProgramme, among list: [LivePastProgramme] = [], on channel: LiveBroadcast) {
+        if channelID == channel.id, let player, player.isInPast, let moment = player.moment,
+           programme.start <= moment, moment < programme.end { return expand() }
+        tune(to: channel, startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()), from: programme.start,
+             among: list.contains { $0.id == programme.id } ? list : list + [programme])
+    }
+
+    /// Whether the channel's past can be played.
+    func hasPast(_ channel: LiveBroadcast) -> Bool { feed.reach(channel) != nil }
+
+    /// Whether what's on a channel now can be played from its start.
+    func canStartOver(_ channel: LiveBroadcast) -> Bool {
+        if channelID == channel.id, let player { return player.canStartOver }
+        return startOfWhatsOn(channel) != nil
+    }
+
+    /// Plays what's on a channel from its start, in the preview or wherever it
+    /// already is.
+    func startOver(_ channel: LiveBroadcast) {
+        if channelID == channel.id, let player { return player.startOver() }
+        guard let start = startOfWhatsOn(channel) else { return }
+        tune(to: channel, startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()), from: start)
+    }
+
+    private func startOfWhatsOn(_ channel: LiveBroadcast) -> Date? {
+        guard let reach = feed.reach(channel), let show = feed.programme(channel, .now), !show.isFiller else { return nil }
+        let ago = Date.now.timeIntervalSince(show.start)
+        return ago >= LiveJump.joinsLive && ago <= reach ? show.start : nil
+    }
+
+    func backToLive() { player?.backToLive() }
+
+    /// Two different programmes in a row wouldn't play, so the service may be
+    /// having a bad hour.
+    func pastSeemsDown(_ channel: LiveBroadcast) -> Bool { (pastFailures[Self.key(channel.id, feed.account(channel))]?.count ?? 0) > 1 }
+
+    /// A channel on one account. Its playlist can be signed in to another,
+    /// where the same number is another channel.
+    private static func key(_ channelID: String, _ account: [String]?) -> [String] { [channelID] + (account ?? []) }
+
+    private func tune(to channel: LiveBroadcast, startOrigin: PlaybackStartOrigin, from moment: Date? = nil,
+                      goesBack: Bool = true, among list: [LivePastProgramme]? = nil) {
+        if let list { pastProgrammes = (Self.key(channel.id, feed.account(channel)), list) }
+        if let multiview, multiview.large?.id != channel.id { endMultiview(comesBack: false) }
+        multiviewMemory?.forget(unlessItHas: channel.id)
+        multiviewMemory?.closeLeavers()
         left = nil
         failure = nil
         programme = nil
         account = feed.account(channel)
+        multiview?.large?.login = account
         if phase == .idle { phase = .preview }
         #if os(tvOS)
         if channelID != channel.id { display = LiveBroadcastDisplayPlan() }
         #endif
         let player = player ?? newPlayer()
-        player.tune(to: channel, startOrigin: startOrigin)
+        player.tune(to: channel, startOrigin: startOrigin, from: moment, goesBack: goesBack)
         describe()
         watchClock()
     }
@@ -159,29 +235,87 @@ final class LiveBroadcastPlayback {
         #if os(iOS)
         PictureInPictureCoordinator.shared.endEngagedSession()
         #endif
-        let made = LiveBroadcastPlayer(streams: { [weak self] in await self?.streams($0) ?? [] }, allowance: feed.allowance, patience: patience, better: better)
-        made.listener.gaveUp = { [weak self] message in
-            guard let self, self.phase != .fullScreen else { return }
+        let made = makePlayer()
+        player = made
+        sitting += 1
+        watch(own)
+        return made
+    }
+
+    /// One for each picture. What it says goes to multiview while it's one of
+    /// several.
+    func makePlayer() -> LiveBroadcastPlayer {
+        let made = LiveBroadcastPlayer(streams: { [weak self] in await self?.streams($0) ?? [] }, allowance: { [weak self] in self?.allowance($0) },
+                                       archive: { [weak self] in await self?.archive($0, $1) ?? [] }, reach: feed.reach, patience: patience, better: better)
+        made.listener.wentElsewhere = { [weak self] in self?.describe() }
+        made.listener.showedPicture = { [weak self, weak made] in
+            guard let self, let made else { return }
+            if let tile = self.multiview?.tile(of: made) { self.multiview?.showedPicture(tile) }
+            guard made.isInPast, let id = made.channel?.id else { return }
+            self.pastFailures[Self.key(id, self.account)] = nil
+        }
+        made.listener.gaveUp = { [weak self, weak made] message in
+            guard let self else { return }
+            if let made, made.isInPast, let id = made.channel?.id, let start = made.programme?.start {
+                self.pastFailures[Self.key(id, self.account), default: []].insert(start)
+            }
+            // The large one on its way back to the page is nearly alone, and
+            // the page says why.
+            if let made, let tile = self.multiview?.tile(of: made), made !== self.player || self.phase != .returning { return self.multiview?.gaveUp(tile) ?? () }
+            // One that has left multiview plays on while it fades, and its
+            // failure is nothing to do with the one that stays.
+            guard let made, made === self.player, self.phase != .fullScreen else { return }
             // Full screen has Retry and Back. The preview says why.
             self.stop(saying: message)
         }
         // The engine never changes the TV's mode by itself here. `matchDisplay`
         // does it, once the picture fills the screen.
         made.controller.engine.setDisplayMatching(.deferred)
-        #if os(tvOS)
-        made.listener.read = { [weak self] _ in self?.matchDisplay() }
-        #endif
+        made.listener.read = { [weak self, weak made] _ in
+            guard let self, let made else { return }
+            if let tile = self.multiview?.tile(of: made) { self.multiview?.read(tile) }
+            #if os(tvOS)
+            if made === self.player { self.matchDisplay() }
+            #endif
+        }
+        made.listener.wasCutOff = { [weak self, weak made] lastArrived in
+            guard let multiview = self?.multiview, let tile = made.flatMap(multiview.tile(of:)) else { return }
+            multiview.wasCutOff(tile, at: lastArrived)
+        }
+        // One Play starts them all, wherever it was pressed.
+        made.listener.wasPlayed = { [weak self] in self?.multiview?.startAgain() }
+        made.listener.fellAsleep = { [weak self] in
+            // On its way back to the page already, which ends it.
+            guard let self, self.multiview != nil, self.phase != .returning else { return }
+            self.arrange { self.endMultiview() }
+        }
         setUp(made)
-        player = made
-        watch(own)
         return made
     }
 
     /// None once its playlist is on another account, where the same number is
     /// another channel. Retry and a reconnect ask here as well.
     private func streams(_ channel: LiveBroadcast) async -> [URL] {
-        guard feed.account(channel) == account else { return [] }
+        guard isStillTheirs(channel) else { return [] }
         let found = await feed.streams(channel)
+        return isStillTheirs(channel) ? found : []
+    }
+
+    private func isStillTheirs(_ channel: LiveBroadcast) -> Bool {
+        feed.account(channel) == (multiview?.tile(channel.id).map(\.login) ?? account)
+    }
+
+    /// How many streams the channel's account allows it. In multiview the others
+    /// that are open have already been taken off.
+    private func allowance(_ channel: LiveBroadcast) -> Int? {
+        let said = feed.allowance(channel)
+        guard let multiviewMemory, let tile = multiview?.tile(channel.id) else { return said }
+        return multiviewMemory.ledger.share(of: tile.id, on: tile.account, saying: said)
+    }
+
+    private func archive(_ channel: LiveBroadcast, _ span: LiveArchiveSpan) async -> [URL] {
+        guard feed.account(channel) == account else { return [] }
+        let found = await feed.archive(channel, span)
         return feed.account(channel) == account ? found : []
     }
 
@@ -206,7 +340,10 @@ final class LiveBroadcastPlayback {
         }
     }
 
-    func togglePause() { player?.togglePause() }
+    /// There's no pausing in multiview, only starting again after a call.
+    func togglePause() {
+        if let multiview, multiview.stage != .fullScreen { multiview.startAgain() } else { player?.togglePause() }
+    }
 
     /// Stops playback and empties the preview.
     func stop() { stop(saying: nil) }
@@ -225,6 +362,8 @@ final class LiveBroadcastPlayback {
         turnsTo = nil
         windowReturnsToFullScreen = false
         #endif
+        endMultiview()
+        multiviewMemory?.closeLeavers()
         guard let player else { return }
         self.player = nil
         #if os(tvOS)
@@ -261,19 +400,49 @@ final class LiveBroadcastPlayback {
         }
     }
 
+    /// The viewer renamed a channel, which may be this one.
+    func namesChanged() { describe() }
+
     /// Writes only what changed, so a page isn't redrawn every few seconds.
     private func describe() {
         guard let tuned = channel else { return }
         let channel = feed.current(tuned) ?? tuned
         if channel != tuned { player?.isNow(channel) }
-        let now = Date.now
-        let current = feed.programme(channel, now) ?? Self.unlisted(channel, at: now)
+        // The Lock Screen has to be told. Pages read the name themselves.
+        let name = channel.shownName()
+        if let shownName, shownName != name { player?.publishNowPlaying() }
+        shownName = name
+        // At the place reached, whichever stream it comes from.
+        let now = player?.moment ?? .now
+        let current = player?.isInPast == true ? past(channel, at: now) : feed.programme(channel, now) ?? Self.unlisted(channel, at: now)
         if programme != current {
             programme = current
             player?.programme = current
         }
+        multiview?.describe()
         let minutes = max(0, Int((current.end.timeIntervalSince(now) / 60).rounded(.up)))
         if minutes != minutesLeft { minutesLeft = minutes }
+    }
+
+    /// What a channel has on now, or its name when nothing is known.
+    func atLive(_ channel: LiveBroadcast) -> LiveProgramme { feed.programme(channel, .now) ?? Self.unlisted(channel, at: .now) }
+
+    /// What the channel had on at a moment, for a skip that hasn't gone yet.
+    func programme(at date: Date) -> LiveProgramme? { channel.map { past($0, at: date) } }
+
+    private func past(_ channel: LiveBroadcast, at date: Date) -> LiveProgramme {
+        // Past Programmes has already settled which of two lists to believe,
+        // and its programme is the one that was pressed.
+        let known = pastProgrammes.flatMap { $0.key == Self.key(channel.id, feed.account(channel)) ? $0.list : nil }?
+            .first { $0.start <= date && date < $0.end }
+        let listed = known?.title == nil ? feed.programme(channel, date) : nil
+        guard listed?.isFiller != false, let known else { return listed ?? Self.unlisted(channel, at: date) }
+        return LiveProgramme(
+            channelID: channel.id, start: known.start, end: known.end,
+            title: LiveTitle(id: "\(channel.id)@\(Int(known.start.timeIntervalSince1970))", kind: .movie, title: known.title ?? channel.name,
+                             overview: known.overview, logoURL: channel.logoURL),
+            episode: nil, isFiller: known.title == nil
+        )
     }
 
     private static func unlisted(_ channel: LiveBroadcast, at date: Date) -> LiveProgramme {
@@ -286,8 +455,18 @@ final class LiveBroadcastPlayback {
 
     // MARK: Full screen
 
-    /// Opens what's playing full screen.
+    /// Opens what's playing full screen, or the pictures of multiview when that's
+    /// what was left.
     func expand() {
+        // One that's paused, behind or in its past is opened as it is:
+        // multiview is always at live.
+        if phase == .preview, player?.isBehindOrPaused == false, let channelID, let multiviewMemory, !multiviewMemory.others(beside: channelID, feed: feed).isEmpty {
+            return openMultiview(.watching)
+        }
+        growToFullScreen()
+    }
+
+    private func growToFullScreen() {
         guard player != nil, phase == .preview || phase == .returning else { return }
         phase = .expanding
         #if os(iOS)
@@ -333,7 +512,7 @@ final class LiveBroadcastPlayback {
     /// picture has stopped growing. The viewer's Match Content settings are
     /// the TV's own to apply.
     private func matchDisplay() {
-        guard let player, player.hasPicture else { return }
+        guard let player, player.hasPicture, multiview == nil || multiview?.stage == .fullScreen else { return }
         let reading = player.reading
         let time = ProcessInfo.processInfo.systemUptime
         guard let mode = display.consider(reading, at: time, isOpen: phase == .fullScreen) else { return }
@@ -354,6 +533,7 @@ final class LiveBroadcastPlayback {
     func returnToPreview() {
         guard phase == .fullScreen || phase == .expanding, let player else { return }
         let failure = player.failure
+        multiview?.soundFollowsTheLargeOne()
         phase = .returning
         moves += 1
         let move = moves
@@ -371,7 +551,7 @@ final class LiveBroadcastPlayback {
             let isSeen = true
             #endif
             guard let self, self.moves == move, self.phase == .returning else { return }
-            self.move(toFillScreen: false, animated: isSeen) { [weak self] in
+            self.move(toFillScreen: false, animated: isSeen, along: { self.endMultiview() }) { [weak self] in
                 self?.phase = .preview
                 #if os(iOS)
                 self?.turnsTo = nil
@@ -408,7 +588,14 @@ final class LiveBroadcastPlayback {
 
     /// Moves the picture and calls `finished` once it stands still. A move
     /// that another one overtakes never finishes.
-    private func move(toFillScreen fills: Bool, animated: Bool = true, finished: @escaping @MainActor () -> Void) {
+    private func move(toFillScreen fills: Bool, animated: Bool = true, along: () -> Void = {}, finished: @escaping @MainActor () -> Void) {
+        move(animated: animated && fills != fillsScreen, {
+            fillsScreen = fills
+            along()
+        }, finished: finished)
+    }
+
+    private func move(animated: Bool, _ change: () -> Void, finished: @escaping @MainActor () -> Void) {
         moves += 1
         let move = moves
         let done: @MainActor () -> Void = { [weak self] in
@@ -416,15 +603,16 @@ final class LiveBroadcastPlayback {
             self.moves += 1
             finished()
         }
-        guard animated, fills != fillsScreen, let motion = Self.motion() else {
-            fillsScreen = fills
+        guard animated, let motion = Self.motion() else {
+            change()
             return done()
         }
         withAnimation(motion) {
-            fillsScreen = fills
+            change()
         } completion: {
             done()
         }
+        Task { [weak self] in self?.afterwards &+= 1 }
         // SwiftUI may drop a completion when the page goes at the same moment.
         Task {
             try? await Task.sleep(for: .seconds(1))
@@ -462,7 +650,7 @@ final class LiveBroadcastPlayback {
     /// Back from the window to where the channel was. One that left by itself,
     /// as the app did, is still there. False when nothing is on any more.
     func returnFromWindow() -> Bool {
-        if windowReturnsToFullScreen { expand() }
+        if windowReturnsToFullScreen { growToFullScreen() }
         windowReturnsToFullScreen = false
         return player != nil
     }
@@ -487,28 +675,63 @@ final class LiveBroadcastPlayback {
 
     /// Vivid went to the background, or Apple TV to sleep. The preview belongs
     /// to a page nobody can see, so its channel stops. At full screen it plays
-    /// on if the viewer's settings say so. One that was paused stays as it is.
+    /// on if the viewer's settings say so. One that was paused stays paused,
+    /// without what it held.
     func leftApp() {
-        guard let player, let channel, !player.isPaused, !player.isPausedOnPurpose, player.failure == nil else { return }
+        multiview?.leftApp()
+        multiviewMemory?.closeLeavers()
+        defer { finishClosing() }
+        guard let player else { return }
+        #if os(iOS)
+        let isInWindow = PictureInPictureCoordinator.shared.ownsEngagedSession(player) || player.controller.engine.pictureInPictureActive
+        #else
+        let isInWindow = false
+        #endif
+        if !isInWindow { player.leftTheScreen() }
+        guard let channel, !player.isPaused, !player.isPausedOnPurpose, player.failure == nil else {
+            if !isInWindow { player.letGoWhileAway() }
+            return
+        }
         // A picture on its way counts as where it's going.
         let isFullScreen = phase == .fullScreen || phase == .expanding
-        let left = Left(channel: channel, account: feed.account(channel), isFullScreen: isFullScreen, at: .now, played: player.played)
+        let left = Left(channel: channel, account: feed.account(channel), isFullScreen: isFullScreen, at: .now, played: player.played,
+                        moment: player.moment, wentBack: player.wentBack)
         if !isFullScreen {
-            #if os(iOS)
-            guard !PictureInPictureCoordinator.shared.ownsEngagedSession(player) else { return }
-            #endif
+            guard !isInWindow else { return }
             stop()
         }
         #if os(iOS)
         // The engine pauses what it has loaded. A channel that's still opening
         // isn't loaded, and would start playing when nobody can see it.
-        if isFullScreen, !player.hasPicture, !PictureInPictureCoordinator.shared.ownsEngagedSession(player) { player.pauseWhileAway() }
+        if isFullScreen, !player.hasPicture, !isInWindow { player.pauseWhileAway() }
         #endif
+        if isFullScreen, !isInWindow, !player.playsWhileAway { player.letGoWhileAway() }
         self.left = left
     }
 
-    /// Always back at live, as there's nowhere else on a real channel.
+    /// The system stops Vivid soon after it's left, and a stream that's still
+    /// closing then stays open at the service, which goes on counting it.
+    private func finishClosing() {
+        let app = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            guard id != .invalid else { return }
+            app.endBackgroundTask(id)
+            id = .invalid
+        }
+        id = app.beginBackgroundTask(withName: "Vivid live TV closing") { end() }
+        Task {
+            await VividMPVPlayer.retiredStreamsClosed(within: patience.closing)
+            end()
+        }
+    }
+
+    /// Back where it had got to, or at live.
     func returnedToApp() {
+        defer {
+            player?.cameBack()
+            multiview?.cameBack()
+        }
         guard let left else { return }
         self.left = nil
         if left.isFullScreen {
@@ -518,6 +741,170 @@ final class LiveBroadcastPlayback {
         // Who's watching is asked first, and may change whose Live this is.
         // The playlist can have been signed in to another account meanwhile.
         guard phase == .idle, !asksWhoIsWatching(), own().phase == .idle, feed.account(left.channel) == left.account else { return }
-        tune(to: left.channel, startOrigin: .automatic)
+        tune(to: left.channel, startOrigin: .automatic, from: left.moment, goesBack: left.wentBack)
+    }
+}
+
+// MARK: - Multiview
+
+extension LiveBroadcastPlayback {
+    /// Whether the button shows: a playlist's channel is on, and the device
+    /// can show more than one. What the playlist allows is said once it's
+    /// open.
+    var offersMultiview: Bool { LiveMultiview.deviceLimit != nil && player != nil }
+
+    /// The large one is whatever is on, at live, with `channel` beside it
+    /// where one was chosen. Otherwise it brings back the last set, while the
+    /// channel that's on is one of them, or has the channels up.
+    func openMultiview(adding channel: LiveBroadcast? = nil) {
+        if let multiview {
+            multiview.showChannels()
+        } else {
+            openMultiview(.choosing, adding: channel)
+        }
+        if let channel { multiview?.add(channel) }
+    }
+
+    /// Back to the Live page: the large one plays on in the preview, and the
+    /// others close. What was on is remembered until Vivid closes.
+    func leaveMultiview() {
+        guard multiview != nil else { return }
+        returnToPreview()
+    }
+
+    /// Back from the ordinary full screen, to the pictures it came from or the
+    /// page.
+    func leaveFullScreen() {
+        if let multiview, phase == .fullScreen { multiview.returnToPictures() } else { returnToPreview() }
+    }
+
+    /// One of them has lost its playlist, or the playlist is signed in to
+    /// another account, where the same number is another channel. The large one
+    /// plays on, as it does at full screen.
+    var hasPicturesWithoutPlaylist: Bool { multiview?.tiles.dropFirst().contains(where: hasLostItsPlaylist) ?? false }
+
+    func removePicturesWithoutPlaylist() {
+        for tile in multiview?.tiles.dropFirst() ?? [] where hasLostItsPlaylist(tile) { multiview?.remove(tile.id) }
+    }
+
+    private func hasLostItsPlaylist(_ tile: LiveMultiviewTile) -> Bool {
+        !feed.isListed(tile.channel) || feed.account(tile.channel) != tile.login
+    }
+
+    /// From full screen the large picture shrinks inside it, and from the page
+    /// it grows straight to its place.
+    ///
+    /// A channel chosen to go beside it starts a new pair, and the last set
+    /// stays away. On Apple TV either opens on the pictures: nothing is left to
+    /// choose, and the channels are one press away.
+    private func openMultiview(_ wanted: LiveMultiview.Stage, adding channel: LiveBroadcast? = nil) {
+        guard offersMultiview, multiview == nil, phase != .idle, phase != .expanding, let player, let on = player.channel else { return }
+        let memory = multiviewMemory ?? LiveMultiviewMemory()
+        multiviewMemory = memory
+        memory.closeLeavers()
+        let made = LiveMultiview(playback: self, memory: memory)
+        made.seat(player, on: on, with: channel == nil ? memory.others(beside: on.id, feed: feed) : [])
+        #if os(tvOS)
+        let stage = channel != nil || made.tiles.count > 1 ? .watching : wanted
+        #else
+        let stage = wanted
+        #endif
+        made.stage = stage
+        player.take(.large(canPause: false))
+        #if os(iOS)
+        PlayerOrientationCoordinator.shared.followDevice()
+        #endif
+        if phase == .fullScreen, !restsFirst {
+            // In the animation with the rest: nothing has read `made` yet, so a
+            // change to it after this would be drawn without one.
+            arrange { multiview = made }
+        } else if phase == .fullScreen {
+            // The same picture in the same place, until it shrinks.
+            made.stage = .fullScreen
+            multiview = made
+            restThenArrange { made.stage = stage }
+        } else {
+            arrange {
+                multiview = made
+                phase = .expanding
+                fillsScreen = true
+                #if os(iOS)
+                turnsTo = nil
+                #endif
+            }
+        }
+        if !VividPlaybackHold.shared.isHeld { player.joinLive() }
+        made.begin()
+    }
+
+    /// Everything in multiview moves through here, all of it at once and on the
+    /// curve the preview and full screen use. Where a move overtakes another,
+    /// the pictures carry on from where they are.
+    func arrange(_ change: () -> Void) {
+        let isStill = Self.motion() == nil
+        move(animated: true, change) { [weak self] in self?.haveArrived() }
+        if isStill { multiview?.fade() }
+    }
+
+    private func haveArrived() {
+        if phase == .expanding { phase = .fullScreen }
+        multiview?.settle()
+        #if os(tvOS)
+        matchDisplay()
+        #endif
+    }
+
+    /// The TV is at a film's rate, which it leaves before the pictures move.
+    private var restsFirst: Bool {
+        #if os(tvOS)
+        display.asked.map { $0.rate < 48 } ?? false
+        #else
+        false
+        #endif
+    }
+
+    /// From full screen, where the TV may be in the channel's own mode. Several
+    /// channels have several rates, so at 50 or 60 Hz it stays as it is, which
+    /// has no black moment. From a film's rate it goes back to 60 first.
+    func restThenArrange(_ change: @escaping () -> Void) {
+        #if os(tvOS)
+        if let player, restsFirst {
+            moves += 1
+            let move = moves
+            Task { [weak self] in
+                _ = await self?.restDisplay(of: player)
+                guard let self, self.moves == move, self.player === player else { return }
+                self.arrange(change)
+            }
+            return
+        }
+        #endif
+        arrange(change)
+    }
+
+    /// The large one is the one everything else goes by.
+    func largeChanged() {
+        guard let large = multiview?.large, let new = large.player, new !== player else { return }
+        if let player { new.takeSleepTimer(from: player) }
+        player = new
+        account = large.login
+        programme = nil
+        #if os(tvOS)
+        display = LiveBroadcastDisplayPlan()
+        #endif
+        describe()
+    }
+
+    /// The large one is on its own again. `comesBack` unless the viewer took the
+    /// others away.
+    func endMultiview(comesBack: Bool = true) {
+        guard let multiview else { return }
+        if comesBack {
+            multiviewMemory?.remember(multiview.tiles, viewer: feed.viewer())
+        } else {
+            multiviewMemory?.forget()
+        }
+        self.multiview = nil
+        multiview.end()
     }
 }

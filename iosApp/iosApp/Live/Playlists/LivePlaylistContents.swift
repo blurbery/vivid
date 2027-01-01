@@ -71,11 +71,11 @@ struct LivePlaylistContents: Sendable {
     /// Made the first time someone searches.
     func makeNames() -> LiveNameIndex { LiveNameIndex(channels.map(\.name)) }
 
-    /// `sort` never touches the stored order.
-    func groups(by sort: LiveGroupSort) -> [LivePlaylistGroup] {
+    /// `sort` never touches the stored order. `called` is what each goes by.
+    func groups(by sort: LiveGroupSort, called: (LivePlaylistGroup) -> String = { $0.name }) -> [LivePlaylistGroup] {
         guard sort == .name else { return groups }
-        return groups.enumerated().sorted { lhs, rhs in
-            switch lhs.element.name.localizedStandardCompare(rhs.element.name) {
+        return groups.enumerated().map { (offset: $0.offset, element: $0.element, name: called($0.element)) }.sorted { lhs, rhs in
+            switch lhs.name.localizedStandardCompare(rhs.name) {
             case .orderedAscending: true
             case .orderedDescending: false
             case .orderedSame: lhs.offset < rhs.offset

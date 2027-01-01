@@ -531,6 +531,7 @@ Single presses of each arrow stepped once; arrows held for 1.2 to 2.5 seconds st
 A short Select played the channel and a one-second Select opened the menu with no press following it, from a channel and from a later title.
 Down moved through the menu, and Menu and Left each closed it with the box back on its channel.
 Menu on the guide went to the top menu with nothing playing and asked for full screen with something playing, and Down from the top menu landed on the first channel.
+Down has since changed to land on the channel the menu was reached from.
 Add Channel opened the picker on the first tile that wasn't a channel, Right moved along the tiles, Up landed on the showing kind, the search control and Name each brought up the system keyboard and took focus back after Menu, and Add to Live returned focus to the guide on the new row.
 Menu left the set-up for the picker and the picker for the guide.
 The same pages were also driven through `TVLiveModel` with the focus engine's focused item read after each change: titles ending under an open page, the focused later title starting, coming back hours later, and moving, shuffling and removing channels all left the guide focused.
@@ -542,7 +543,7 @@ With a playlist added in Settings > Live, the Live tab gains a sidebar and a sec
 With no playlist none of this exists: there is no grabber, Left from a channel does nothing, and the page's views, focus and remote are the ones described above.
 
 - The page keeps its one focus state.
-  `TVLivePage.Target` has one more case, `playlists`, for everything `TVLivePlaylists` owns: the sidebar's Sort and rows, the sidebar's own menu, Edit Sidebar's list and Done, a playlist's guide, and its menu's rows.
+  `TVLivePage.Target` has one more case, `playlists`, for everything `TVLivePlaylists` owns: the sidebar's Sort and rows, the sidebar's own menu, Edit Sidebar's list and Done, a playlist's guide, its menu's rows, and Past Programmes.
 - Left from a row's first stop (a channel and what's on, or Add Channel) opens the sidebar.
   Left from a later title still steps back along the row.
   `TVLiveModel` only reports the press; while the sidebar is open or another section shows, the page's own guide is stood down (`standDown`), which disables it and takes its box away, and it returns to the same stop when it stands up again.
@@ -575,8 +576,13 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
 - Up from the first channel hands off to the top menu, and Down from it lands on the channel the menu was reached from.
   A section with nothing in it still answers Left and Up.
 - Select plays the channel in the preview and a second Select opens it full screen, through the live player (`LiveBroadcastPlayback`), or through the normal player for one of Vivid's own channels among the favourites.
-  Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites, then Hide Channel in a playlist or category, and in Favourites Edit Order and Sort By, which steps in place with the menu open.
+  Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites and Rename Channel, then Hide Channel in a playlist or category, and in Favourites Edit Order and Sort By, which steps in place with the menu open.
   After a channel is hidden the box is on the channel that took its place, or the one before; with none left the page says why, and Left and Up still work.
+- Rename Channel and Rename Category close their menu first, so the box is back on the channel, or focus on the sidebar's row, before the keyboard comes up.
+  The keyboard is the system's, brought up by a text field that's never on the page to take focus (`LiveRename`), and focus is where it was when it goes.
+  A renamed category that moves under A to Z, or a renamed favourite, takes focus with it.
+- On a channel whose service keeps its past, the menu starts with Start Over, when the guide knows when what's on began and that's at least two minutes ago and still kept, Past Programmes and, while that channel is behind live, Back to Live, and opens on its first row.
+  The menu keeps the rows it opened with, so none goes from under the remote when the channel catches up with live meanwhile.
 - In Edit Order the guide stays one focus target.
   While it's open the press watcher also follows Select going down and coming up, with a recogniser that never recognises, so one rule (`LiveEditOrderRemote`) covers both ways of moving a channel: hold, move and let go, or press, move and press again.
   Back takes a picked-up channel home, and leaves Edit Order when nothing is picked up.
@@ -610,6 +616,92 @@ The menus, Edit Sidebar and their rules have tests in `iosApp/Tests/TVLiveSideba
 They were used in the tvOS 27.2 simulator on 1 January 2027 with real remote button presses, sent by a UI test to the app on a stand-in playlist.
 They haven't been tried on a physical Apple TV or with VoiceOver.
 
+#### Past Programmes
+
+Past Programmes (`TVLivePastView`) takes the place of the guide it was opened from, and is a composite focus target like it.
+
+- There's one owner at a time.
+  The guide stays mounted underneath, clear and disabled, with its box away and its place kept.
+  The sidebar can't be opened, so the grabber goes too.
+- The box is plain state in `TVLivePastList`, and `TVLivePastCanvas` draws only the rows on screen and on the way there, so a held Up or Down through two weeks lays out nothing else.
+  It gathers speed by the guide's own rule (`LivePlaylistGuideNavigation.stride`) and stops at either end: Up from the first row never reaches the top bar, and Left and Right do nothing.
+- It opens on the programme that's playing, or the newest.
+- The list is a focus target from the moment it opens, with or without anything in it, so Back always works.
+  While it's being read, or when there's nothing, it has words and no box.
+  One that couldn't be read starts with a Try Again row, which keeps the box while it asks again; then the box goes to the newest programme.
+- Select plays a programme in the preview, and a second Select opens it full screen, by the player's own rule.
+  A programme the service says it didn't keep can have the box, and a press on it does nothing.
+  Coming back from full screen, the list still has the remote.
+- Back closes the list at once and the box is back on its channel.
+  It's never the first of two quick presses; those still go to the top bar from the guide.
+- The list closes by itself when its channel, or the channel's past, goes in a refresh, when the section changes and when Live is left.
+  The box then follows the rules for a hidden channel.
+- With VoiceOver the drawn list gives way to one button for each programme under headings for the days.
+  While there's nothing to list, one button says why and holds focus.
+  In the channels' list, Start Over, Past Programmes and Back to Live are named actions, and a channel with a past says Catch-up at the end of its label.
+
+These rules have tests in `iosApp/Tests/TVLivePastTests.swift`.
+Past Programmes and the timeline below were used in the tvOS 27.2 simulator on 1 January 2027 with real remote button presses, sent by a UI test to the app on a stand-in playlist.
+They haven't been tried on a physical Apple TV or with VoiceOver.
+
+#### Live TV at full screen
+
+`LiveBroadcastTVControls` is a native focus graph: the circles are buttons, and with nothing showing one press sink has the remote.
+
+- On a channel with a past, the timeline stands under the circles as one focusable view, as a film's does, and there's a circle for Past Programmes.
+  Back to Live, a button with its words, is there on any channel that's behind.
+- On an Apple TV that has multiview, the first circle opens it.
+  The controls are gone while its pictures are on screen, and a full screen reached from them opens on that circle, where Back returns to the pictures.
+- The controls open on the circle whose panel was opened last, never on the timeline.
+  Down from any circle goes to the timeline, and Up returns to the control Down left from, through the circles' own default focus.
+  Nothing is below the timeline, so Down does nothing there.
+- On the timeline Left skips back 10 seconds and Right goes on 30.
+  The player adds quick presses up and goes half a second after the last.
+  Select pauses and plays, or sends a skip that's still waiting at once.
+  Left and Right are read from the buttons (`TVSideArrowObserver`), as on a film's timeline at rest, so a thumb brushing the clickpad doesn't skip.
+- Back to Live, the timeline and the Past Programmes circle can go while they have focus, as when a channel plays up to live.
+  Each stays until focus has moved to the options circle.
+- In the Past Programmes panel every row is a button, and the row that says what it's waiting for, or Try Again, keeps its place until the list has focus.
+- Back closes the panel, then the bar, then full screen, as it does without any of this.
+
+#### Multiview
+
+`LiveMultiviewTVScreen` is a native focus graph: a real button over each picture, one under them, the categories, the cards and the hold menu's rows.
+The focus engine makes every move.
+`TVLiveMultiviewNavigation` decides which stops can take focus from the one that has it, as plain values, and the rest are disabled, so there's only ever one place to land where geometry could mean several.
+
+- Right from the large picture lands on the small one used last, and Left from any small one goes back to the large one.
+  Up and Down go through the small ones and stop at the top.
+- Down from the last small one or the large one reaches the channels button while watching, and the category that's shown while choosing.
+  Up from the button returns to the picture it was reached from.
+  Up from any category goes to the large picture and puts the channels away, as Back does (approved by blurbery, 1 January 2027).
+- Down from the categories lands on the card that was left, or the first of another category's.
+  The cards follow the ring along the categories once it has rested for 0.2 seconds; Down or Select before that takes the remote to the new category's first card.
+- The pictures, their buttons and the button under them each have a focus section as wide as the screen's row of them, so a move finds one that isn't straight ahead.
+- The buttons are invisible and never animate.
+  The ring, the speaker and what stands in a missing picture's place are drawn in another layer, one for each picture, and move with it on Live's curve.
+  A swap therefore moves the rings and not the focus: the remote stays at the place pressed, and the next press swaps back.
+  What's drawn on a picture fades by its opacity alone (`animation(_:body:)`).
+  With `animation(_:value:)` a fade that starts in the same moment as a swap takes the ring's size and place along at its own, shorter time.
+- While the pictures are only being watched, the ring, the name and the button go after 5 seconds.
+  Any arrow shows them again and moves, Select and a hold only show them, and Back goes to the Live page.
+  The arrows are heard by a recogniser that never recognises, as on the guide, because one with nowhere to go moves no focus.
+- Back goes one step: the hold menu, the channels, the ring, then the Live page.
+  With nothing pressed for 15 seconds the channels go by themselves.
+  Play/Pause does nothing but start every picture again after something outside Vivid, such as a call, stopped them.
+- Holding Select for 0.45 seconds on a picture opens its menu, which has the remote to itself.
+  Back or Left closes it with the ring where it was.
+
+The screen puts focus somewhere itself only when what had it has gone or the page has changed: on the first channel that can be added as the channels open, or the first that can be removed at a limit; on the large picture as they go, or back from full screen; and after Remove on the picture that took its place, or the one above.
+It's offered again for a moment, as on the rest of Live, because a card far along the row has only just been made.
+Until it lands, where the focus engine leaves focus meanwhile isn't taken for a move.
+
+With VoiceOver every stop can take focus, nothing goes by itself and one Back leaves, once any menu or the channels have been closed by one of their own.
+Each picture says its channel, what's on, which picture it is and whether it's heard, and carries the hold menu's rows as named actions.
+
+The rules and the pictures' places have tests in `iosApp/Tests/TVLiveMultiviewTests.swift`.
+They were used in the tvOS 27.2 simulator on 1 January 2027 with real remote button presses, sent by a UI test to the app on a stand-in playlist, and by hand on a physical Apple TV.
+Swipes weren't checked by themselves, and it hasn't been tried with VoiceOver.
 
 ## References
 

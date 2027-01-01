@@ -61,6 +61,7 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         /// Whether the audio track is chosen in `on_preloaded`, fixed when the
         /// context starts (`selectsAudioWhilePreloading` at that moment).
         var selectsAudioWhilePreloading = false
+        var deinterlaces = true
     }
 
     private let livenessLock = NSLock()
@@ -161,6 +162,19 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         set {
             livenessLock.lock(); defer { livenessLock.unlock() }
             liveness.backgrounded = newValue
+        }
+    }
+
+    /// Whether interlaced pictures are deinterlaced, from the next file on.
+    /// Read on the event queue. Off only for a small picture beside others.
+    final var deinterlacesFrames: Bool {
+        get {
+            livenessLock.lock(); defer { livenessLock.unlock() }
+            return liveness.deinterlaces
+        }
+        set {
+            livenessLock.lock(); defer { livenessLock.unlock() }
+            liveness.deinterlaces = newValue
         }
     }
 
@@ -626,8 +640,14 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         let tracks = fetchMaps("track-list")
         // Always set, so a file never inherits the previous file's mode; when
         // the tracks can't be read, that's `auto`, the option's own value.
-        checkError(mpv_set_property_string(handle, "deinterlace", Self.deinterlaceMode(forTracks: tracks ?? [])),
-                   option: "deinterlace")
+        // Again if a small picture was made large, or the other way, meanwhile:
+        // this could land after the change that came with it.
+        var wasOn: Bool
+        repeat {
+            wasOn = deinterlacesFrames
+            checkError(mpv_set_property_string(handle, "deinterlace", wasOn ? Self.deinterlaceMode(forTracks: tracks ?? []) : "no"),
+                       option: "deinterlace")
+        } while wasOn != deinterlacesFrames
         livenessLock.lock()
         let selectsAudio = liveness.selectsAudioWhilePreloading
         livenessLock.unlock()

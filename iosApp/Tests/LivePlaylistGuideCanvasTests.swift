@@ -370,6 +370,52 @@ final class LivePlaylistGuideCanvasTests: XCTestCase {
         }
     }
 
+    /// The mark is only for a channel whose past can be played. It makes one
+    /// column however long the names are, and every one of them stops before it.
+    func testTheMarkForAChannelsPast() throws {
+        let event = try XCTUnwrap(LiveEventReader(now: start).read("NBA 04: Reds vs. Blues @ \(written(start.addingTimeInterval(-600)))"))
+        var on = LiveProgramme(channelID: "c2", start: try XCTUnwrap(event.start), end: try XCTUnwrap(event.ends),
+                               title: LiveTitle(id: "c2", kind: .movie, title: "Reds vs. Blues"), episode: nil)
+        on.eventChannel = event.channel
+        let items = ["Harbour One", String(repeating: "WORDS ", count: 30), "NBA 04", "Saltmarsh News"].enumerated()
+            .map { LivePlaylistGuideItem(id: "c\($0.offset)", name: $0.element) }
+        let canvas = canvas(items, rows: [
+            "c0": LivePlaylistGuideRow(state: .listed, hasPast: true), "c1": LivePlaylistGuideRow(state: .listed, hasPast: true),
+            "c2": LivePlaylistGuideRow(state: .listed, programmes: [on], event: event, hasPast: true), "c3": LivePlaylistGuideRow(state: .listed)
+        ])
+        let cells = try ["c0", "c1", "c2"].map { try XCTUnwrap(canvas.row($0)).cell }, marks = try cells.map { try XCTUnwrap($0.pastMark) }
+        for (cell, mark) in zip(cells, marks) {
+            XCTAssertFalse(mark.isHidden)
+            XCTAssertEqual(mark.frame.maxX, metrics.wordsX + metrics.wordsWidth, accuracy: 0.01)
+            XCTAssertEqual(mark.frame.midY, cell.nameLabel.frame.midY, accuracy: 0.5)
+            XCTAssertLessThan(cell.nameLabel.frame.maxX, mark.frame.minX)
+            XCTAssertEqual(mark.layer.opacity, cell.nameLabel.layer.opacity)
+        }
+        // LIVE stays right after the name, and a name that plays is cut sooner.
+        let live = try XCTUnwrap(cells[2].liveLabel)
+        XCTAssertEqual(live.frame.minX - cells[2].nameLabel.frame.maxX, metrics.guide.nameSize * 0.45, accuracy: 0.5)
+        XCTAssertLessThan(live.frame.maxX, marks[2].frame.minX)
+        canvas.tunedChannelID = "c1"
+        XCTAssertEqual(marks[1].layer.opacity, Float(LiveGuideTone.primary), accuracy: 0.001)
+        XCTAssertEqual(marks[1].frame.maxX, marks[0].frame.maxX, accuracy: 0.01)
+        // Nothing is made for a channel that keeps none.
+        XCTAssertNil(try XCTUnwrap(canvas.row("c3")).cell.pastMark)
+        // Edit Order's grip stands there.
+        canvas.setEditing(.init(lifted: nil), animated: false)
+        XCTAssertTrue(marks.allSatisfy(\.isHidden))
+        canvas.setEditing(nil, animated: false)
+        XCTAssertFalse(marks.contains(where: \.isHidden))
+    }
+
+    func testARowUsedAgainLosesItsMark() throws {
+        let canvas = canvas(items(60), rows: ["c0": LivePlaylistGuideRow(state: .listed, hasPast: true)])
+        XCTAssertEqual(try XCTUnwrap(canvas.row("c0")).cell.pastMark?.isHidden, false)
+        canvas.setOffset(CGPoint(x: 0, y: 84 * 40), animated: false)
+        canvas.fillNow()
+        XCTAssertNil(canvas.row("c0"))
+        XCTAssertFalse(canvas.near.values.contains { $0.cell.pastMark?.isHidden == false })
+    }
+
     func testAGuideThatArrivesIsDrawn() throws {
         var rows = ["c0": LivePlaylistGuideRow()]
         let canvas = canvas(items(1), rows: [:])

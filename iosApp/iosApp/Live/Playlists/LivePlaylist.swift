@@ -37,7 +37,7 @@ struct LiveBroadcast: Codable, Identifiable, Hashable, Sendable {
     var groupID: String?
     var logoURL: String?
     /// How many days back the service says it keeps, when it keeps any. 0
-    /// when it doesn't say how many. Nothing uses this yet.
+    /// when it doesn't say how many. See `LivePast.reach`.
     var catchUpDays: Int?
 
     static let prefix = "broadcast."

@@ -43,19 +43,19 @@ extension VividMPVPlayer {
     }
 
     func setRate(_ rate: Float) {
-        PlaybackSessionRecorder.shared.settling()
+        report?.settling()
         guard rate.isFinite, rate > 0 else { return }
         trace?.event("mpv_rate_requested", fields: "rate=\(rate) previous=\(requestedRate)")
         // Crossing 1x on an AC-3 or E-AC-3 track swaps compressed output for
         // PCM, or back, which replaces the audio output. With an audio
         // enhancement on, those tracks are decoded at every speed.
         let swapsAudioOutput = (rate == 1) != (requestedRate == 1) && activeAudioPassesThrough
-            && !audioEnhancement.isActive
+            && !audioEnhancement.isActive && !openedBesideOthers
         requestedRate = rate
         guard let core else { return }
         let token = generation
         let previous = rateTask
-        let spdif = VividMPVAudio.spdifCodecs(rate: rate, enhancement: audioEnhancement)
+        let spdif = openedBesideOthers ? "" : VividMPVAudio.spdifCodecs(rate: rate, enhancement: audioEnhancement)
         // Compressed packets can't pass through a tempo filter, so passthrough
         // ends before the speed leaves 1x and starts again after it returns.
         let changes = rate == 1
@@ -120,7 +120,7 @@ extension VividMPVPlayer {
             appliedAudioEnhancement = enhancement
             return
         }
-        PlaybackSessionRecorder.shared.settling()
+        report?.settling()
         let token = generation
         // Queued behind any speed change: both write `audio-spdif`.
         let previousTask = rateTask
@@ -139,11 +139,13 @@ extension VividMPVPlayer {
             // The speed is the one Lucid has, not the newest one asked for: a
             // speed change queued behind this one writes `audio-spdif` itself,
             // after its own `speed`.
-            let changes = VividMPVAudio.liveChanges(from: appliedAudioEnhancement, to: enhancement,
+            var changes = VividMPVAudio.liveChanges(from: appliedAudioEnhancement, to: enhancement,
                                                     rate: appliedRate,
                                                     passesThroughCodec: activeAudioPassesThrough,
                                                     capabilities: audioCapabilities,
                                                     rewritingAll: audioEnhancementWritesIncomplete)
+            // Nothing is passed through beside other players.
+            if openedBesideOthers { changes.removeAll { $0.name == "audio-spdif" } }
             trace?.event("mpv_audio_enhancement", fields: "boost=\(enhancement.boostPercent) "
                 + "dialogue=\(enhancement.enhancedDialogue) night=\(enhancement.nightMode) "
                 + "sets=\(changes.map(\.name).joined(separator: ","))")
@@ -202,7 +204,7 @@ extension VividMPVPlayer {
         audioDelayMs = delay
         guard let core else { return }
         // The picture drops or holds frames for a moment to take up the change.
-        PlaybackSessionRecorder.shared.settling()
+        report?.settling()
         trace?.event("mpv_audio_delay", fields: "ms=\(delay)")
         core.setProperty("audio-delay", value: VividMPVAudio.audioDelay(milliseconds: delay))
     }
@@ -273,10 +275,10 @@ extension VividMPVPlayer {
     func updatePhase() {
         // The latest-playback session counts only time with video actually
         // on screen, so opening the file is never mistaken for playback.
-        PlaybackSessionRecorder.shared.setPlaying(isSessionReady && hasFirstFrameReadyForDisplay && wantsPlay
+        report?.setPlaying(isSessionReady && hasFirstFrameReadyForDisplay && wantsPlay
             && !isSeeking && !isBuffering && errorInfo == nil && state != .ended && endConfirmationTask == nil)
         // A seek the viewer is waiting on counts as loading, not as a pause.
-        PlaybackSessionRecorder.shared.setSeeking(isSessionReady && wantsPlay && isSeeking
+        report?.setSeeking(isSessionReady && wantsPlay && isSeeking
             && errorInfo == nil && state != .ended)
         guard isSessionReady, errorInfo == nil, state != .ended else { return }
         if isSeeking {
@@ -299,7 +301,7 @@ extension VividMPVPlayer {
         errorInfo = error
         state = .error(error.message)
         playbackPhase = .error(error.message)
-        PlaybackSessionRecorder.shared.end(reason: "failed_\(error.kind.rawValue)")
+        report?.end(reason: "failed_\(error.kind.rawValue)")
         isBuffering = false
         isSeeking = false
         trace?.event("mpv_failed", fields: "kind=\(error.kind.rawValue)")

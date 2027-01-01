@@ -98,6 +98,11 @@ struct LiveTouchSidebarList: View {
                 guard let id = rows.first(where: { $0.section == current })?.id else { return }
                 proxy.scrollTo(id, anchor: .center)
             }
+            // A renamed one has glided to its new place, under A to Z.
+            .onChange(of: stage.followed?.time) {
+                guard let id = stage.followed?.id else { return }
+                withAnimation(reduceMotion ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: 0.3)) { proxy.scrollTo(id) }
+            }
             // Edit Sidebar can have moved it.
             .onChange(of: stage.isEditing) { _, isEditing in
                 guard !isEditing, let id = rows.first(where: { $0.section == current })?.id else { return }
@@ -114,7 +119,7 @@ struct LiveTouchSidebarList: View {
             ForEach(LiveTouchSidebarMenu.actions(for: section, in: model), id: \.self) { action in
                 Button(action.title) {
                     let place = model.rows.firstIndex { $0.id == row.id }
-                    LiveTouchSidebarMenu.perform(action, on: section, titled: row.title, stage: stage, y: places.y(of: row.id))
+                    LiveTouchSidebarMenu.perform(action, on: section, titled: row.unchangingTitle, stage: stage, y: places.y(of: row.id))
                     guard action == .hide, let place, let next = model.rows.dropFirst(place).first ?? model.rows.last else { return }
                     Task {
                         try? await Task.sleep(for: .milliseconds(350))

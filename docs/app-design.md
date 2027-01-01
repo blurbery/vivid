@@ -791,21 +791,32 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   A playlist can hold tens of thousands of channels, so only the rows near the screen exist, and logos are read just ahead of the list as it moves.
 - **A playlist's guide at 700 points and wider:** iPad and the open iPhone Duo keep the timeline, drawn as Apple TV draws it, with each logo on a tile and the playing channel's row on a lighter shape with still bars.
   Beside the Duo's side strip the preview stands close to the strip.
-- **Hiding and moving:** pressing and holding a category in the sidebar, or right-clicking it, lifts its row into a menu of Pin Category, Move to Top, Hide Category and Edit Sidebar (approved by blurbery, 1 January 2027).
+- **Hiding and moving:** pressing and holding a category in the sidebar, or right-clicking it, lifts its row into a menu of Pin Category, Move to Top, Rename Category, Hide Category and Edit Sidebar (approved by blurbery, 1 January 2027).
   Move to Top is left out for the first one.
   A playlist's name offers Edit Sidebar, and Move Up and Move Down when there's more than one playlist.
   My Channels and Favourites have no menu, as they always stay at the top.
   The rows move as the menu closes.
-  A playlist's channel gains Hide Channel after Add to Favourites, everywhere but in Favourites, where taking it out is the way to be rid of it.
+  A playlist's channel gains Rename Channel and then Hide Channel after Add to Favourites.
+  Favourites has no Hide Channel, as taking a channel out is the way to be rid of it there.
   Hiding asks nothing and stops nothing: a channel that's playing plays on, and one in Favourites stays there.
   The playlist's own list leaves out what's in a hidden category as well.
   A pill where the sidebar's refresh notes stand, 84 points from the bottom of the screen, says "Sport Events hidden" with Undo for five seconds, or twenty with VoiceOver or Switch Control.
   When a refresh's note is there too, the later of the two stands above the other.
   Hiding the category that's open shows its playlist's own list instead, and Undo opens it again.
   A playlist or category with nothing left to show says "Every channel here is hidden." in the middle of the guide's place.
+- **Renaming:** Rename Category, after Move to Top or after Unpin Category on a pinned one, and Rename Channel open the system's box with a text field (approved by blurbery, 1 January 2027).
+  The current name is in it with a clear button, over a line with the playlist's own name for it, and Save keeps what's typed.
+  Saved empty, it goes back to the playlist's own name, which the empty field shows faintly.
+  Spaces are tidied and a name has up to 60 characters.
+  The viewer's name then shows in place of the playlist's everywhere: the sidebar, Edit Sidebar, the guides, the preview, full screen, Now Playing, Past Programmes, multiview, the notes and Settings.
+  A channel that carries an event only changes its short name, and the event, its time and LIVE are still the playlist's.
+  A to Z goes by the names that are seen, for categories and in Favourites, and a renamed category glides to its new place with the list following it.
+  Nothing that's playing stops, and the logo stays the playlist's.
+  The viewer's own channels in My Channels have no Rename Channel, there or in Favourites, as Edit Channel has their Name.
+  Folding or unfolding an iPhone Duo keeps the box and what's been typed.
 - **Pinned categories:** Pin Category moves a category out of its playlist's list to just under Favourites, with a pin for its symbol and after any pinned before it (approved by blurbery, 1 January 2027).
   It stays there whatever Sort, Hide All or a refresh does, and its channels are still in the playlist's own list.
-  Its menu is Unpin Category, which puts it back where it was in its playlist, and Edit Sidebar.
+  Its menu is Unpin Category, which puts it back where it was in its playlist, Rename Category and Edit Sidebar.
   Two pinned categories with the same name each show their playlist's name at the end of the row.
   One the service drops isn't listed, and is back in its place if it returns.
   In Edit Sidebar they come first, under Pinned, with a filled pin in place of the eye: a press there unpins one, and the grip moves it among them.
@@ -838,6 +849,49 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
 - **The preview:** a playlist's channel plays in the same preview through live TV's own player.
   A tap on the picture shows its quality pills for about four seconds, at the bottom corner opposite Full Screen: resolution, frame rate, sound, and the HDR type when there is one.
   The tap never enlarges it; Full Screen, or a second tap on the channel's row, does.
+  Play and Pause stand beside Full Screen once there's a picture, for a channel at live and for a past programme (approved by blurbery, 1 January 2027).
+  Skips and the timeline are only at full screen, and Apple TV has no button, as the remote's Play/Pause does it.
+- **Catch-up:** a channel whose service keeps what it has broadcast has a small clock with an arrow running back at the far end of its name's line (approved by blurbery, 1 January 2027).
+  [Catch-up](server-connections.md#catch-up) says which channels those are and what Vivid asks for.
+  No other channel has a mark, a menu row or a timeline.
+  A tap on a channel plays it live, even while something from its past is playing.
+  One that's behind only because it was paused keeps its place, and the tap opens it full screen from there (approved by blurbery, 1 January 2027).
+  - **The mark** is `clock.arrow.circlepath` in the name's own shade, 11 to 12 points on touch and 20 on Apple TV, and grows with larger text.
+    Down the list the marks make one straight column, at the row's trailing edge on iPhone and beside the now line on iPad, the open Duo and Apple TV.
+    On the closed Duo they stand clear of the side strip.
+    A long name is cut before it, LIVE stays right after the name, and it's away in Edit Order, where the grip stands.
+  - **The channel's menu** starts with Start Over, when the guide knows when what's on began and that's at least two minutes ago, then Past Programmes, then Back to Live when the viewer is behind on that channel.
+    A divider separates them from the rows the menu always had.
+  - **Past Programmes** lists what has been on that one channel, newest first, under Earlier Today, Yesterday and then the day and date, such as Wednesday 30 December.
+    On iPhone, the closed Duo and the open Duo held upright it's a sheet at half height that can be pulled up, as their rows are as wide as the screen.
+    On iPad and the open Duo on its side it's a popover from the channel's row.
+    One changes into the other when the Duo folds or turns or a window gets narrower, and the list stays as it was.
+    A press plays the programme in the preview, and a second one opens it full screen.
+    The sheet closes as it starts, and the popover stays for that second press.
+    An hour nothing is known about says No Guide and still plays, and one the service didn't keep is dim, says Unavailable and can't be pressed.
+    When the service can't be asked it says Couldn't Load with Try Again, over whatever the guide on the device knows.
+    Once two different programmes in a row haven't played, a line over the list says so, and the mark stays.
+    It closes by itself when its playlist goes, the profile changes or a picture fills the screen.
+- **Behind live:** pausing a playlist's channel holds it, and Play carries on from there, whether or not it has catch-up.
+  From two seconds behind, Back to Live stands in words where the pills do on the preview, and beside the round buttons at full screen.
+  Full screen says how far behind beside the channel's name, such as "6m behind live", or when a programme that's over was on, such as "Yesterday, 7:30 pm".
+  A channel without catch-up says "6m held" while it's paused, "12m held, then live" once there's room for no more, and "12m left, then live" while that plays out.
+  On iPad and the open Duo the line under the title says it too.
+- **A past programme that won't play at full screen** says why over Retry and Back, with Back to Live under them (approved by blurbery, 1 January 2027).
+  Apple TV has Retry and Back to Live, as its remote has Back.
+- **Full screen with catch-up:** the channel gains a line under the bottom row, where a film has its own (approved by blurbery, 1 January 2027), a skip back of 10 seconds and on of 30 either side of Play, and a round button that opens Past Programmes in a popover.
+  The line runs from the programme's start to its end with both times beside it.
+  It's filled as far as the viewer is, brighter as far as has been broadcast, and the rest can't be chosen.
+  It has no thumb: the whole bar is the handle, as over a film, and grows from 6 to 12 points under a finger while everything else dims.
+  The time on the clock stands over the finger, and dragging back past the start goes into the programme before, which is named under it when the guide knows it.
+  Letting go within 10 seconds of now is live.
+  The skip on is dim at live, skips pressed close together add up, and no picture is shown while dragging, as each would be another stream.
+  Where Back to Live leaves no room for the pills in one line, as on an upright iPhone, they step aside.
+  With the [multiview](#multiview-on-iphone-ipad-and-iphone-duo) button and Past Programmes both there, it has a line over the buttons on an upright iPhone, with the pills at its other end.
+  Right to left, the line fills from the right.
+- **Catch-up in VoiceOver:** a channel's row ends with "Catch-up", and the menu's rows are actions.
+  The day names in the list are headings, and each programme reads its time and title, then its length.
+  The line is adjustable by 30 seconds and reads "8:24 PM, 6 minutes behind live".
 - **Full screen on the iPhone Duo:** the controls run under the side strip as the picture does, so they're centred on it, and only the rows beside the camera keep clear, as over a film (see [iPhone Duo](#iphone-duo)).
   With the Duo upright the channel's name has a row of its own under the buttons.
   When Vivid leaves the screen a playlist's channel in the preview carries on in Picture in Picture, where the system opens its window.
@@ -857,7 +911,79 @@ Playlists on touch were checked in the iOS simulator, on the iPhone Duo closed a
 blurbery has used them on a physical iPhone Duo, folded and unfolded, with a playlist from a real service.
 On iPad and the open Duo a three-finger swipe sideways moves the guide on, and VoiceOver then reads each channel's title at that time with when it starts; pressing one of the viewer's own channels opens that title.
 They haven't been checked on a physical iPhone or iPad, with VoiceOver in use, or right to left or at larger text on a device.
+Catch-up and Back to Live have automated tests for their rules and haven't been looked at on a device, or with VoiceOver, right to left or larger text.
 Hiding, moving and Edit Sidebar were checked in the simulator on iPhone, iPad and iPhone Duo, folded and unfolded while editing, with a stand-in playlist; they haven't been used on a physical device or with VoiceOver yet.
+
+### Multiview on iPhone, iPad and iPhone Duo
+
+Up to four of a playlist's channels play at once: one large, and up to three small (approved by blurbery, 1 January 2027).
+This section covers the screens on touch.
+My Channels have no multiview, and a device that shows fewer than four says so.
+
+- **The way in:** a round button with four small pictures is the first of the controls at the bottom of a playlist channel's full screen, before Past Programmes, Audio, Subtitles and More.
+  Pressing and holding another channel of a playlist offers Add to Multiview first, over a divider, while a playlist's channel plays and there's room beside it on that channel's account.
+  It isn't offered for the channel that's playing, or for a second channel on an account that allows one stream.
+- **The size Vivid has picks the layout,** so turning an iPhone, folding the Duo, Split View and resizing all keep every picture on and only change their places.
+  - **Upright,** under 700 points wide: the large one runs from edge to edge, with the small ones 6 points under it and square corners, and the channels are a list below.
+    The list is always there, as putting it away wouldn't make any picture bigger.
+  - **On its side,** or from 700 points wide: the large one is at the left with a column of small ones beside it, exactly as tall as it is.
+    With two channels the one small picture stands halfway up it.
+    The large one's corners are 14 points and the small ones' 10.
+    The channels are a row of cards along the bottom that comes and goes, and the pictures grow when it has gone.
+  - **The Duo half folded:** the pictures are over the crease, laid out as on its side, and the list is under it.
+  - Every picture is 16:9, and adding a third changes the size of nothing that's on.
+    Right to left the large one is at the right, and no picture is mirrored.
+- **The Duo's camera:** pictures run under the strip beside it, as the player does, but the large one's top row keeps 70 points clear of it on the closed Duo, and the row of cards ends with 70 points of room on the open one.
+- **The large picture's controls:** Close and the channel's name at the top, Channels (while the row is away) and Full Screen at the bottom.
+  They're all on that picture, so the small ones stay clear, and show for five seconds after a tap on it, a swap or a change of layout.
+  They stay while the large picture couldn't load, while something outside Vivid has stopped the pictures, and with VoiceOver or Switch Control.
+  There's no Pause: every picture is at live.
+- **Fingers on a picture:**
+  - A tap on a small one swaps it with the large one.
+  - A small one can be dragged onto the large one, which gets a white edge, and swaps from where it's let go.
+    Let go anywhere else, it goes back to its place.
+  - Holding any picture offers Hear This One, Full Screen and Remove.
+    The only picture on can't be removed.
+- **The channels:** Live Now, Favourites, pinned categories and the rest in the sidebar's order, in a bar like Live's bar of times.
+  Live ones come first, then ordinary programmes, events to come, and ones that are over or empty.
+  The order is set as a category opens and never moves while it shows.
+  - A tap on a channel adds it, or takes it off when it's on.
+    Its tile flies from the card to its place among the pictures.
+  - In the row, dragging a card up adds it too.
+    One let go over the row goes back to its place.
+  - A category with no channels says so in their place, such as "Nothing Live Now".
+  - A plus or a minus says which a tap does, and a channel that's on has Live's still bars.
+  - At a limit the other channels dim to 34%, or 55% with Increase Contrast, and lose their plus.
+    One line says why, beside the categories or under them, and a tap on a dimmed channel only brightens it.
+  - The first time on a mobile connection, that line says "Each channel uses its own mobile data." until a second channel is added.
+    It isn't said again.
+- **Sound** is the large picture's.
+  A small speaker at the bottom left of the picture that's heard shows with the controls and while channels are being chosen in the row.
+  After Hear This One it stays on that small picture until the next swap or full screen.
+- **A picture that isn't there** keeps its place with the channel's logo: Vivid's four dots while it opens, and a reason over Try Again once it has closed.
+  A tap tries again.
+  One that dropped out keeps its last picture, dimmed, under the dots.
+  After a call or headphones coming out, Play stands in the middle of the large one, and it or a tap on any picture starts them all at live.
+- **Motion:** every change of place is one movement on Live's own curve, 0.46 seconds: swapping, adding, removing, the channels coming and going, and full screen.
+  A picture's corners, controls, speaker and words travel with it, and a tap part-way carries on from where the pictures are.
+  With Reduce Motion everything changes place at once and the row fades in.
+  Leaving for the Live page, the controls and the channels fade before the large picture shrinks into the preview.
+- **Full Screen** is the ordinary player.
+  Close and the multiview button there both go back to the pictures, and Close there goes to the Live page.
+- **Larger text:** the list's rows grow with it.
+  The row of cards grows upwards into the room under the pictures, with two lines for the event, and the line that says why moves under the categories.
+  Pictures never shrink for text, so the row stops growing where it would reach them, which on an iPhone on its side is straight away.
+  Holding a card shows it large there.
+- **A keyboard:** Escape puts the row of channels away, and then closes multiview.
+  Space starts the pictures again after something outside Vivid stopped them.
+- **VoiceOver** has one element for each picture: its channel, what's on, where it stands and whether it's heard.
+  A double tap makes a small one large, or opens the large one full screen, and the hold menu's rows are actions.
+  It says when a channel is added, removed, made large or closed, and why.
+
+All of it was checked in the simulator on iPhone Duo (closed, open and half folded, both ways up) and iPad (both ways up and in a narrow window), with a stand-in playlist, right to left, in German, at larger text and with Reduce Motion.
+The layouts, the limits and VoiceOver's words have automated tests.
+It was also used on a physical iPhone Duo on 1 January 2027.
+It hasn't been used on a physical iPad, with VoiceOver in use or with a hardware keyboard, and calls and mobile data weren't tried.
 
 ### Add to Live
 
@@ -958,7 +1084,7 @@ Live has a picture of its own: a small Live page listing the viewer's channels, 
 Settings > Live has the Live switch and, once it's on, a Playlists group: each playlist with how many channels it has, or Needs sign-in, and Add Playlist.
 A playlist's page shows when its account ends and Streams at Once, then Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Hidden Channels, Reset Sidebar, Name, Sign In Again and Remove Playlist.
 Hidden Channels shows how many there are, and its page lists each with its category; a press shows one again and leaves it listed with its eye open until the page is left, and Show All shows them all.
-Reset Sidebar is about that one playlist and asks first: it shows every category and channel again, unpins what is pinned and goes back to Playlist Order.
+Reset Sidebar is about that one playlist and asks first: it shows every category and channel again under its own name, unpins what is pinned and goes back to Playlist Order.
 Sort is one setting for every playlist, so the others go back to Playlist Order too, unless it's Custom Order and one of them has an order of its own.
 An order of its own is kept either way, for when Custom Order is chosen again.
 The miniature and the film frame use the Home rows Vivid already holds; when a sign-in, profile switch or watched change has dropped them, opening either one joins Home's own request for them.

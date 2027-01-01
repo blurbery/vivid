@@ -13,6 +13,8 @@ struct XtreamClient: Sendable {
         case groups = "get_live_categories"
         case channels = "get_live_streams"
         case guide = "get_short_epg"
+        /// One channel's whole guide with its past, for Past Programmes.
+        case table = "get_simple_data_table"
     }
 
     enum Failure: Error, Equatable, Sendable {
@@ -130,6 +132,19 @@ struct XtreamClient: Sendable {
         return try XtreamReply.guide(await read(Self.request(.guide, login, more, timeout: 15), tries: 1))
     }
 
+    /// A reply longer than this is no channel's guide.
+    static let largestTable = 8 << 20
+
+    /// Everything the service has of one channel's guide, what has been on
+    /// with it. Asked for when someone opens that channel's past, and never by
+    /// itself. Empty when the service has none. `notXtream` only when it has
+    /// no such page: something else in the table's place is `refused`.
+    func table(_ login: LivePlaylistLogin, streamID: Int) async throws -> [XtreamPastListing] {
+        let data = try await read(Self.request(.table, login, [("stream_id", String(streamID))], timeout: 20), tries: 2)
+        guard data.count <= Self.largestTable else { throw Failure.refused }
+        return try XtreamReply.table(data)
+    }
+
     /// Some services refuse a second request in quick succession, so one
     /// that's turned away is tried again a little later.
     private func read(_ request: URLRequest?, tries: Int, saysUntrusted: Bool = false) async throws -> Data {
@@ -196,7 +211,10 @@ struct XtreamClient: Sendable {
         guard url.lastPathComponent == page, let parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return false }
         let items = parts.queryItems ?? []
         guard Set(items.map(\.name)).isSubset(of: ["username", "password", "action", "stream_id", "limit"]) else { return false }
-        return items.filter { $0.name == "action" }.allSatisfy { $0.value.flatMap(Action.init) != nil }
+        let actions = items.filter { $0.name == "action" }.map { $0.value.flatMap(Action.init) }
+        // A whole table is only ever one channel's.
+        if actions.contains(.table), items.map(\.name).sorted() != ["action", "password", "stream_id", "username"] { return false }
+        return !actions.contains(nil)
     }
 
     /// The one other page there is: the live channels' guide, asked for with
@@ -222,12 +240,24 @@ struct XtreamClient: Sendable {
     ///
     /// Each address holds the login. Hand it to the player and nothing else.
     static func streams(_ login: LivePlaylistLogin, streamID: Int, formats: [String]) -> [URL] {
-        let known = ["ts", "m3u8"], allowed = known.filter(formats.contains)
-        let path = base(login) + "/live/" + encoded(login.username) + "/" + encoded(login.password) + "/" + String(streamID)
-        return (allowed.isEmpty ? known : allowed).compactMap { URL(string: path + "." + $0) }
+        let path = place(login, "live") + String(streamID)
+        return extensions(formats).compactMap { URL(string: path + "." + $0) }
     }
 
-    private static func base(_ login: LivePlaylistLogin) -> String {
+    /// The kinds of stream an account gives, best first. Both when it doesn't
+    /// say.
+    static func extensions(_ formats: [String]) -> [String] {
+        let known = ["ts", "m3u8"], allowed = known.filter(formats.contains)
+        return allowed.isEmpty ? known : allowed
+    }
+
+    /// Where a service keeps one kind of stream for an account. It holds the
+    /// login, as does everything made from it.
+    static func place(_ login: LivePlaylistLogin, _ kind: String) -> String {
+        base(login) + "/" + kind + "/" + encoded(login.username) + "/" + encoded(login.password) + "/"
+    }
+
+    static func base(_ login: LivePlaylistLogin) -> String {
         let text = login.server.absoluteString
         return text.hasSuffix("/") ? String(text.dropLast()) : text
     }

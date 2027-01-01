@@ -539,6 +539,8 @@ struct LoadOptions: Equatable, Sendable {
     var isLiveBroadcast = false
     /// That channel's HLS playlist, nil when it's one endless stream.
     var broadcastPlaylist: LiveBroadcastPlaylist?
+    /// It's a small picture beside another, and holds less of the channel.
+    var isSmallBroadcast = false
 }
 
 /// Volume Boost, Enhanced Dialogue and Night Mode, as the player applies them.
@@ -719,8 +721,13 @@ final class SampleBufferPiPSource {
         engine?.windowTransportRequested(playing: value)
     }
 
+    /// Where a programme from a live TV channel's past lies in its stream,
+    /// whose own length says nothing. Only live TV's player sets it.
+    var programmeRange: (() -> CMTimeRange?)?
+
     /// The whole duration once it's known, otherwise an open range.
     func timeRange() -> CMTimeRange {
+        if let range = programmeRange?() { return range }
         guard let engine, engine.duration > 0 else {
             return CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
         }
