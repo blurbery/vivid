@@ -309,6 +309,7 @@ extension LiveBroadcastPlayer {
     func endShortPause() {
         guard !isInPast, let clock, today.timeIntervalSince(clock.moment) < patience.stalePause else { return }
         self.clock = nil
+        wentBack = false
         room = nil
         set(LiveBroadcastEngine.usualRoom)
         if hasPast { set([("demuxer-max-back-bytes", String(LiveBroadcastEngine.roomBehind(LiveBroadcastEngine.film())))]) }
