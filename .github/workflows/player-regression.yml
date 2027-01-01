@@ -255,7 +255,7 @@ jobs:
     runs-on: macos-15
     # The optimised entry's whole-module -O build alone takes 24 to 40
     # minutes, so the job needs more than the 50 minutes the Apple TV job has.
-    timeout-minutes: 65
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -443,23 +443,13 @@ jobs:
         timeout-minutes: 10
         # -b boots the device unless something already has.
         run: xcrun simctl bootstatus "$VIVID_SIMULATOR_ID" -b
-      - name: Package simulator tests for focused visual verification
-        if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref
-        run: ditto -c -k --keepParent /tmp/vivid-derived/Build/Products /tmp/Vivid-simulator-tests.zip
-      - name: Upload compiled simulator tests
-        if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Vivid-simulator-tests
-          path: /tmp/Vivid-simulator-tests.zip
-          retention-days: 3
       - name: Run complete iOS suite
         if: matrix.action == 'test'
         # The limit includes the simulator installing and launching the test
         # host, which can take several minutes on a fresh runner before any
         # test starts. Each test is still limited to 60 seconds below, so a
         # hung test fails long before this.
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           set -o pipefail
           xcodebuild test-without-building -project iosApp/Vivid.xcodeproj -scheme Vivid \
