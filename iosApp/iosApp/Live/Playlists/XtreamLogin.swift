@@ -32,10 +32,20 @@ enum XtreamLogin {
     /// The three fields a pasted link fills in, or nil when it's only an
     /// address.
     static func fields(in text: String) -> LivePlaylistForm? {
-        guard let link = Link(text), let username = link.username, let password = link.password,
-              let server = link.server(link.scheme ?? "http") else { return nil }
+        guard let link = Link(text), let username = link.username, let password = link.password, !username.isEmpty, !password.isEmpty,
+              let server = link.server(link.scheme ?? "http", keepsPort: link.scheme == nil) else { return nil }
         let address = link.scheme == nil ? String(server.absoluteString.dropFirst("http://".count)) : server.absoluteString
         return LivePlaylistForm(address: address, username: username, password: password)
+    }
+
+    /// The same for a link that names a login and has only part of one. The
+    /// part that's missing is blank, so it can't be made up from what was
+    /// typed for another service. Nil for a whole login, or none.
+    static func partialFields(in text: String) -> LivePlaylistForm? {
+        guard let link = Link(text), link.username != nil || link.password != nil, fields(in: text) == nil,
+              let server = link.server(link.scheme ?? "http", keepsPort: link.scheme == nil) else { return nil }
+        let address = link.scheme == nil ? String(server.absoluteString.dropFirst("http://".count)) : server.absoluteString
+        return LivePlaylistForm(address: address, username: link.username ?? "", password: link.password ?? "")
     }
 
     /// A link to an M3U list with no username and password in it, which
@@ -111,12 +121,14 @@ enum XtreamLogin {
             return fields
         }
 
-        func server(_ scheme: String) -> URL? {
+        /// `keepsPort` when the scheme is only a stand-in: 80 is said for a
+        /// reason, and https is tried first.
+        func server(_ scheme: String, keepsPort: Bool = false) -> URL? {
             guard var address = URLComponents(string: scheme + "://" + authority), let host = address.host, !host.isEmpty,
                   address.path.isEmpty, address.fragment == nil else { return nil }
             if let port = address.port {
                 guard (1...65535).contains(port) else { return nil }
-                if port == (scheme == "https" ? 443 : 80) { address.port = nil }
+                if !keepsPort, port == (scheme == "https" ? 443 : 80) { address.port = nil }
             }
             address.host = host.lowercased()
             if !path.isEmpty { address.path = "/" + path.map(\.decoded).joined(separator: "/") }

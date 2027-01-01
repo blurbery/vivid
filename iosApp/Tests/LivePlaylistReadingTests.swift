@@ -58,6 +58,22 @@ final class LivePlaylistReadingTests: XCTestCase {
         let fields = XtreamLogin.fields(in: "tv.example:8080/get.php?username=ann&password=secret&type=m3u")
         XCTAssertEqual(fields, LivePlaylistForm(address: "tv.example:8080", username: "ann", password: "secret"))
         XCTAssertNil(XtreamLogin.fields(in: "http://tv.example:8080"))
+        // The port is said for a reason, and https is tried first.
+        let plain = try? XCTUnwrap(XtreamLogin.fields(in: "tv.example:80/get.php?username=ann&password=secret"))
+        XCTAssertEqual(plain?.address, "tv.example:80")
+        XCTAssertEqual(logins("tv.example:80", "ann", "secret"), ["https://tv.example:80 ann secret", "http://tv.example ann secret"])
+        // A login that isn't all there is the same as none.
+        for link in ["get.php?username=ann&password=", "get.php?username=&password=secret", "get.php?username=ann", "lists/uk.m3u"] {
+            XCTAssertNil(XtreamLogin.fields(in: "http://tv.example/" + link), link)
+            XCTAssertTrue(XtreamLogin.isListWithoutLogin("http://tv.example/" + link), link)
+        }
+        XCTAssertFalse(XtreamLogin.isListWithoutLogin("http://tv.example:8080"))
+        // What's missing is blank, so nothing typed before stands in for it.
+        XCTAssertEqual(XtreamLogin.partialFields(in: "http://tv.example/get.php?username=ann&password="), LivePlaylistForm(address: "http://tv.example", username: "ann"))
+        XCTAssertEqual(XtreamLogin.partialFields(in: "tv.example:80/get.php?password=secret"), LivePlaylistForm(address: "tv.example:80", password: "secret"))
+        for whole in ["http://tv.example:8080", "http://tv.example/lists/uk.m3u", "http://tv.example/get.php?username=ann&password=secret"] {
+            XCTAssertNil(XtreamLogin.partialFields(in: whole), whole)
+        }
     }
 
     func testALoginSaysNothingWhenPrinted() {

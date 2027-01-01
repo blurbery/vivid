@@ -120,6 +120,42 @@ final class LiveSettingsModelTests: XCTestCase {
         XCTAssertFalse(plain.takeLink("some words that were on the clipboard"))
     }
 
+    /// A link with part of a login never leaves the login typed for another
+    /// service to be sent to its server, nor its own on show in the address.
+    func testALinkWithPartOfALoginClearsWhatWasTyped() {
+        for (link, username, password) in [("http://other.example/get.php?username=ann&password=&type=m3u", "ann", ""),
+                                           ("http://other.example/get.php?username=&password=secret", "", "secret")] {
+            let model = makeModel(makeStore())
+            model.form = Self.form
+            XCTAssertTrue(model.canSignIn)
+            let before = model.form.address
+            model.form.address = link
+            model.addressChanged(from: before, to: link)
+            XCTAssertEqual(model.form, LivePlaylistForm(address: "http://other.example", username: username, password: password))
+            XCTAssertFalse(model.canSignIn)
+            // The address changed again, by itself, and the reason stays.
+            model.addressChanged(from: link, to: model.form.address)
+            XCTAssertEqual(model.failure, LiveSettingsCopy.listWithoutLogin)
+            model.addressChanged(from: "http://other.example", to: "http://other.exampl")
+            XCTAssertNil(model.failure)
+        }
+    }
+
+    /// Hidden Channels follows the playlist: a new name, a channel that has
+    /// gone, and a number that means another channel since.
+    func testHiddenRowsAreTheChannelsThereAreNow() {
+        func channel(_ stream: Int, _ name: String) -> LiveBroadcast { LiveBroadcast(playlistID: "p", streamID: stream, name: name) }
+        let one = channel(1, "One"), two = channel(2, "Two"), three = channel(3, "Three")
+        func rows(_ listed: [LiveBroadcast], hidden: [LiveBroadcast], now: [LiveBroadcast]) -> [LiveBroadcast] {
+            LiveHiddenRows.current(listed, hidden: hidden, in: { id in now.first { $0.id == id } })
+        }
+        XCTAssertEqual(rows([], hidden: [one, two], now: [one, two, three]), [one, two])
+        XCTAssertEqual(rows([one, two], hidden: [two, three], now: [one, two, three]), [one, two, three], "One shown again stays")
+        let renamed = channel(2, "Two HD")
+        XCTAssertEqual(rows([one, two], hidden: [renamed], now: [channel(1, "Elsewhere"), renamed]), [renamed])
+        XCTAssertEqual(rows([one, two], hidden: [], now: [two]), [two])
+    }
+
     /// A refused login is said plainly, with nothing of the login in the
     /// words, and what was typed stays to be put right.
     func testALoginThatIsRefusedStaysOnTheForm() async throws {

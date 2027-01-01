@@ -321,6 +321,8 @@ final class LiveAddPlaylistModel {
     @ObservationIgnored private var slow: Task<Void, Never>?
     /// Moves on with every check, so one that was left can't report back.
     @ObservationIgnored private var run = 0
+    /// What Server says once a link's own login has been taken out of it.
+    @ObservationIgnored private var cleaned: String?
 
     init(purpose: Purpose = .add, store: LivePlaylistStore = .shared, scope: @escaping @MainActor () -> LiveScope? = { LiveScope.current },
          patience: Duration = LiveAddPlaylistModel.patience) {
@@ -374,8 +376,16 @@ final class LiveAddPlaylistModel {
     /// or the whole field at once from Apple TV's keyboard. A link typed a
     /// letter at a time is left alone until it's submitted.
     func addressChanged(from old: String, to new: String) {
+        // The address left by a link with part of a login, which has its say.
+        if new == cleaned { return }
+        cleaned = nil
         if failure == LiveSettingsCopy.listWithoutLogin { failure = nil }
-        if abs(new.count - old.count) > 1, !takeLink(new) { refuseListWithoutLogin(new) }
+        guard abs(new.count - old.count) > 1, !takeLink(new) else { return }
+        if let partial = XtreamLogin.partialFields(in: new) {
+            cleaned = partial.address
+            form = partial
+        }
+        refuseListWithoutLogin(new)
     }
 
     func addressSubmitted() {
@@ -384,11 +394,8 @@ final class LiveAddPlaylistModel {
 
     /// Says why a list with no login in its link can't be added, unless the
     /// login has been typed.
-    @discardableResult
-    private func refuseListWithoutLogin(_ text: String) -> Bool {
-        guard !canSignIn, XtreamLogin.isListWithoutLogin(text) else { return false }
-        failure = LiveSettingsCopy.listWithoutLogin
-        return true
+    private func refuseListWithoutLogin(_ text: String) {
+        if !canSignIn, XtreamLogin.isListWithoutLogin(text) { failure = LiveSettingsCopy.listWithoutLogin }
     }
 
     /// For Paste Link, which has nothing useful on the clipboard.
