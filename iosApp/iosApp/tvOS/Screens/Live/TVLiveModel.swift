@@ -412,16 +412,23 @@ final class TVLiveModel {
     /// The channel the box was on when the top bar took the remote.
     @ObservationIgnored private var leftChannel: String?
 
+    /// Where VoiceOver's list has the remote again.
+    var rememberedChannel: String? { focus.flatMap(channelID) ?? leftChannel }
+
+    private func channelID(_ focus: Focus) -> String? {
+        switch focus {
+        case .channel(let id): id
+        case .programme(let id): guide.later(id).map { guide.rows[$0.row].id }
+        case .add: nil
+        }
+    }
+
     /// The top bar took the remote: the guide's box goes.
     func leftForTopBar() {
         dropFirstBack()
         guard zone == .guide, let focus else { return }
         hasLeftForTopBar = true
-        leftChannel = switch focus {
-        case .channel(let id): id
-        case .programme(let id): guide.later(id).map { guide.rows[$0.row].id }
-        case .add: nil
-        }
+        leftChannel = channelID(focus)
         dropReading()
         self.focus = nil
         anchor = nil
