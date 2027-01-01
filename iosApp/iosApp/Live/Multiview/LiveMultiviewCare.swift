@@ -167,10 +167,12 @@ extension LiveMultiview {
                 } else if tile.closed == nil {
                     guard memory.ledger.hasRoom(for: id, on: tile.account, saying: playback?.feed.allowance(tile.channel)) else {
                         tile.closed = .refused
+                        letGo(of: tile)
                         continue
                     }
                     guard hasRoomOnDevice(for: tile) else {
                         tile.closed = .eased
+                        letGo(of: tile)
                         continue
                     }
                     open(tile, .automatic)

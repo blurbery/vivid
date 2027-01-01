@@ -253,7 +253,9 @@ final class LiveBroadcastPlayback {
             if let made, made.isInPast, let id = made.channel?.id, let start = made.programme?.start {
                 self.pastFailures[Self.key(id, self.account), default: []].insert(start)
             }
-            if let made, let tile = self.multiview?.tile(of: made) { return self.multiview?.gaveUp(tile) ?? () }
+            // The large one on its way back to the page is nearly alone, and
+            // the page says why.
+            if let made, let tile = self.multiview?.tile(of: made), made !== self.player || self.phase != .returning { return self.multiview?.gaveUp(tile) ?? () }
             // One that has left multiview plays on while it fades, and its
             // failure is nothing to do with the one that stays.
             guard let made, made === self.player, self.phase != .fullScreen else { return }
