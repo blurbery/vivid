@@ -195,7 +195,8 @@ extension LiveBroadcastPlayer {
         publishNowPlaying()
         seeking?.cancel()
         seeking = Task { [weak self, patience] in
-            guard let engine = self?.controller.engine else { return }
+            // Another channel may have been chosen before this began.
+            guard !Task.isCancelled, let engine = self?.controller.engine else { return }
             let seek = Task { await engine.seek(to: time) }
             defer { seek.cancel() }
             let limit = ProcessInfo.processInfo.systemUptime + patience.seeking

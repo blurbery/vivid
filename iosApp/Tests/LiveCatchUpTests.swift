@@ -227,6 +227,12 @@ final class LiveCatchUpTests: XCTestCase {
         }
     }
 
+    /// Nor is an error sent as its only entry an empty table.
+    func testATableWithNothingToReadIsRefused() throws {
+        XCTAssertThrowsError(try XtreamReply.table(Data(#"{"epg_listings":[{"error":"busy"}]}"#.utf8)))
+        XCTAssertEqual(try XtreamReply.table(Data(#"{"epg_listings":[]}"#.utf8)), [])
+    }
+
     func testAHugeTableIsRefused() async {
         let huge = Data(#"{"epg_listings":[]}"#.utf8) + Data(repeating: 0x20, count: XtreamClient.largestTable)
         let client = XtreamClient(send: { _ in (huge, 200) }, wait: { _ in })

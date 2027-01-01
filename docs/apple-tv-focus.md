@@ -578,7 +578,7 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
 - Select plays the channel in the preview and a second Select opens it full screen, through the live player (`LiveBroadcastPlayback`), or through the normal player for one of Vivid's own channels among the favourites.
   Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites, then Hide Channel in a playlist or category, and in Favourites Edit Order and Sort By, which steps in place with the menu open.
   After a channel is hidden the box is on the channel that took its place, or the one before; with none left the page says why, and Left and Up still work.
-- On a channel whose service keeps its past, the menu starts with Start Over, Past Programmes and, while that channel is behind live, Back to Live, and opens on the first of them.
+- On a channel whose service keeps its past, the menu starts with Start Over, when the guide knows when what's on began, Past Programmes and, while that channel is behind live, Back to Live, and opens on its first row.
   The menu keeps the rows it opened with, so none goes from under the remote when the channel catches up with live meanwhile.
 - In Edit Order the guide stays one focus target.
   While it's open the press watcher also follows Select going down and coming up, with a recogniser that never recognises, so one rule (`LiveEditOrderRemote`) covers both ways of moving a channel: hold, move and let go, or press, move and press again.
