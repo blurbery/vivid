@@ -346,6 +346,8 @@ final class LiveBroadcastPlayer {
     /// Vivid left the screen with Background Playback off, so nothing starts
     /// until it's back.
     @ObservationIgnored private var isPausedWhileAway = false
+    /// It was playing when its stream was closed for leaving Vivid.
+    @ObservationIgnored private var wasPlayingAsItLeft = false
     @ObservationIgnored private var lastTick: TimeInterval = 0
     @ObservationIgnored private(set) var lastTime = 0.0
     @ObservationIgnored private var statsShownAt: TimeInterval = 0
@@ -972,6 +974,28 @@ final class LiveBroadcastPlayer {
         controller.pause()
     }
 
+    /// Whether its sound goes on with Vivid off the screen and no window.
+    var playsWhileAway: Bool {
+        #if os(iOS)
+        settings.backgroundPlaybackEnabled
+        #else
+        false
+        #endif
+    }
+
+    /// Nothing plays while Vivid is away, so its stream closes: the service
+    /// would go on counting it. `returned` opens it again, and Play does for
+    /// one that was paused.
+    func letGoWhileAway() {
+        guard !isClosed, failure == nil, !isParked else { return }
+        wasPlayingAsItLeft = (controller.shouldPlayWhenReady || isPausedWhileAway) && !isPausedOnPurpose && !isHeldForACall
+        guard run != nil || !hasPicture else { return park() }
+        cancelRun()
+        letGoOfStream()
+        isWaiting = false
+        isStale = true
+    }
+
     /// A call has it paused, or did while it opened. Only Play ends that.
     private var isHeldForACall: Bool {
         VividPlaybackHold.shared.isHeld || (!hadPicture && !VividPlaybackHold.shared.permitsPlay(origin))
@@ -985,6 +1009,11 @@ final class LiveBroadcastPlayer {
     /// timer or a call did.
     func returned(after away: TimeInterval, listened: TimeInterval) {
         guard !isClosed, failure == nil else { return }
+        if wasPlayingAsItLeft {
+            wasPlayingAsItLeft = false
+            isWantedAgain()
+            return carryOn(.automatic, isPress: true)
+        }
         guard run == nil else {
             // Still opening, so it has only to be wanted again.
             if isPausedWhileAway, !isPausedOnPurpose, !isHeldForACall { controller.play(origin: .automatic) }

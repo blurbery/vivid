@@ -150,6 +150,8 @@ Why a channel failed goes from the preview when another plays there or the page 
 - **Pausing.** Play/Pause works while a channel opens or reconnects.
   A pause by the viewer or the sleep timer holds while a channel is still opening and through every try, until somebody asks for it again.
   With Background Playback off, Vivid pauses a channel as it leaves the screen, and only that pause ends by itself on coming back: one made in the Picture in Picture window, by the sleep timer or by a call stays, even a call that came and went while the channel opened.
+  A channel that doesn't play on while Vivid is away closes its stream, so the service stops counting it: on Apple TV always, and on iPhone and iPad with Background Playback off or while it's paused.
+  Vivid asks the system for up to the closing time to finish that, and coming back joins the channel at live, or where it had got to.
   A channel still opening at full screen waits until the viewer is back, and one in a Picture in Picture window is paused when that window closes.
 - **Names.** A refresh can give a channel another name, as playlists do with their event channels.
   The player and Now Playing take it within five seconds, on the same stream.

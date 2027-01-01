@@ -175,35 +175,44 @@ final class LiveMultiviewTests: XCTestCase {
         XCTAssertEqual(room.player(one)?.role, .beside)
     }
 
+    /// On Apple TV the others have no output, as HomePods play whichever
+    /// opened last.
     func testOnlyOneIsHeardAtItsOutput() async throws {
         let room = try await Room(self)
         let one = channel(1), two = channel(2)
         try await show([one, two], in: room)
-        func mute(_ channel: LiveBroadcast) async throws -> String? {
+        #if os(tvOS)
+        let property = "current-ao", silent = "null", heard = "avfoundation"
+        #else
+        let property = "ao-mute", silent = "yes", heard = "no"
+        #endif
+        func read(_ channel: LiveBroadcast) async throws -> String? {
             let core = try XCTUnwrap(room.player(channel)?.controller.engine.surface.core)
             return try? await withCheckedThrowingContinuation { continuation in
-                core.getPropertyAsync("ao-mute") { continuation.resume(with: $0) }
+                core.getPropertyAsync(property) { continuation.resume(with: $0) }
             }
         }
         func waitFor(_ channel: LiveBroadcast, _ wanted: String) async throws {
             let deadline = Date().addingTimeInterval(8)
-            var found = try await mute(channel)
+            var found = try await read(channel)
             while found != wanted, Date() < deadline {
                 try await Task.sleep(for: .milliseconds(50))
-                found = try await mute(channel)
+                found = try await read(channel)
             }
             XCTAssertEqual(found, wanted, channel.name)
         }
-        try await waitFor(one, "no")
-        try await waitFor(two, "yes")
+        try await waitFor(one, heard)
+        try await waitFor(two, silent)
+        let time = try XCTUnwrap(room.player(two)?.controller.engine).currentTime
+        try await settle("the silent one plays on") { (room.player(two)?.controller.engine.currentTime ?? 0) > time + 1 }
         try room.multiview.hear(two.id)
         XCTAssertEqual(try room.multiview.tiles.first?.id, one.id, "hearing one moves nothing")
-        try await waitFor(one, "yes")
-        try await waitFor(two, "no")
+        try await waitFor(one, silent)
+        try await waitFor(two, heard)
         try room.multiview.openFullScreen(one.id)
         XCTAssertEqual(try room.multiview.heardID, one.id, "full screen gives the sound back")
-        try await waitFor(two, "yes")
-        try await waitFor(one, "no")
+        try await waitFor(two, silent)
+        try await waitFor(one, heard)
     }
 
     // MARK: What accounts allow
@@ -423,11 +432,17 @@ final class LiveMultiviewTests: XCTestCase {
         room.playback.leftApp()
         XCTAssertNil(room.player(channel(2)))
         XCTAssertNil(room.player(channel(3)))
-        try await settle("only the large one's stream") { room.server.nowOpen == 1 }
+        // Apple TV plays nothing outside Vivid, so there the large one goes too.
+        #if os(tvOS)
+        let playsOn = false
+        #else
+        let playsOn = PlayerSettings.shared.backgroundPlaybackEnabled
+        #endif
+        try await settle("the streams have closed") { room.server.nowOpen == (playsOn ? 1 : 0) }
         room.playback.returnedToApp()
         try await settle("all back") { [1, 2, 3].allSatisfy { room.state(self.channel($0)) == .playing } }
         XCTAssertEqual(try room.multiview.tiles.map(\.id), [1, 2, 3].map { channel($0).id })
-        XCTAssertEqual(room.server.opened, ["1.ts", "2.ts", "3.ts", "2.ts", "3.ts"])
+        XCTAssertEqual(room.server.opened, ["1.ts", "2.ts", "3.ts"] + (playsOn ? [] : ["1.ts"]) + ["2.ts", "3.ts"])
     }
 
     /// From a channel's menu on the page: the one that's playing is large, the

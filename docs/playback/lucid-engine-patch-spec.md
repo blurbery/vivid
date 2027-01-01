@@ -178,7 +178,7 @@ Do not look at the current engine or its patches to settle it.
 | `hwdec-software-fallback` | `yes` (the value 1) | always |
 | `target-colorspace-hint` | `auto` | always; the VO never reads it |
 | `keep-open` | `yes` | always |
-| `ao` | `avfoundation` | always |
+| `ao` | `avfoundation` | always, but for a silent channel in [multiview](../live-multiview.md) where only one output is heard: `null` |
 | `audio-spdif` | `ac3,eac3` when the initial rate is exactly 1 and none of Volume Boost, Enhanced Dialogue and Night Mode is on, otherwise the empty string | Night Mode counts only when the linked FFmpeg has `acompressor` |
 | `volume-gain` | the Volume Boost gain in dB, from `1.94` to `6.02` | only while Volume Boost is on and the linked FFmpeg has no `alimiter`, as with Lucid Engine 0.2.0 and earlier |
 | `af` | one `lavfi` graph: Enhanced Dialogue's `firequalizer`, then Night Mode's `acompressor`, then the `alimiter`, which applies Volume Boost and also follows Night Mode alone at `level_in=1.0000` | only while one of those stages is needed and the linked FFmpeg has its filter; with Lucid Engine 0.2.0 and earlier, only the `firequalizer` while Enhanced Dialogue is on |
@@ -224,7 +224,8 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
   Vivid's mute is `volume` 0, which has no effect during passthrough (3.4.14).
 - `ao-mute` `yes` or `no`, and `deinterlace` `no` or `auto`, only for a channel in Live's [multiview](../live-multiview.md).
   A silenced one is told again each time its audio output parameters change, and has `volume` 0 until the output takes the mute.
-  No other load writes either of them while it plays; every file still has its `deinterlace` set as it preloads (14.1).
+  Where only one output is heard at a time, on Apple TV and over AirPlay, a silenced one has `ao` `null` instead, from its load or as it's silenced, and `avfoundation` again when it's heard.
+  No other load writes any of them while it plays; every file still has its `deinterlace` set as it preloads (14.1).
 - `hr-seek` `default` at the first `playback-restart` of a resumed load.
 - `vid` `no` on entering the background without Picture in Picture, and `vid` `auto` on every return to the foreground and, on iOS, on every scene activation (Control Centre, banners, alerts, app-switcher peeks), whether or not the load is audio-only.
 - Commands: `loadfile`; `seek <t> absolute+exact`; `seek 0 relative+exact` (the paused redraw, and before some `audio-spdif` changes, below); `sub-add <path> auto` for external subtitle files added during playback (ASS sidecars, and on iOS an unselected copy of a plain-text sidecar once it's chosen, for Picture in Picture).

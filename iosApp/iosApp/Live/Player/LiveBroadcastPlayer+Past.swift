@@ -324,7 +324,7 @@ extension LiveBroadcastPlayer {
 
     /// Lets go of a paused stream, with its last picture left up. Play asks for
     /// the place again, or joins the channel at live.
-    private func park() {
+    func park() {
         guard !isParked, run == nil else { return }
         let picture = lastPicture ?? takePicture()
         if !hasPast {

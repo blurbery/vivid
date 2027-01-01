@@ -86,6 +86,9 @@ It's off for every film, episode and single channel, and `LiveBroadcastPlayerTes
 - **Silence.** Every picture goes on decoding its sound, which keeps its clock, and all but one are muted at their output (`ao-mute`).
   mpv's own volume is applied before a queue of several seconds, so it can't be used to change what's heard.
   A new output opens unmuted, so each one is told again, and until it has taken the mute it's given silence.
+- **One output on Apple TV.** HomePods and other AirPlay speakers play whichever output opened last, muted or not, so an added channel took the sound from the large one.
+  On Apple TV, and on iPhone and iPad while they play over AirPlay, a silent picture has no output: Lucid's `ao` is `null`, which still keeps its clock.
+  Changing what's heard opens an output there, so the sound takes a moment to follow, where a mute changes at once.
 - **Speakers.** Every output that opens asks the session for its own number of channels.
   The heard one asks again after any other opens.
 - **The TV's mode.** Match Content is never asked while several pictures show.
@@ -163,6 +166,8 @@ The others play on behind it, unseen and unheard, so Back has nothing to wait fo
   Another channel, another profile or closing Vivid forgets them.
   So does taking the others away.
 - **Leaving the app:** the small ones close, and the large one goes by Background Playback as any channel does.
+  Where nothing plays on, as on Apple TV, its stream closes too, and it joins live again on the way back.
+  Vivid asks the system for the time to finish closing them, as one left half open goes on counting at the service.
   They open again one at a time on the way back.
 - **Picture in Picture** has the large one, and starting it closes the small ones.
 - **The sleep timer** is one for them all.

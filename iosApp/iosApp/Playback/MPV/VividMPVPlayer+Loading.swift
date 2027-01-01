@@ -188,6 +188,8 @@ extension VividMPVPlayer {
         instance.audioOnly = options.audioOnly
         instance.initialRate = requestedRate
         appliedRate = requestedRate
+        hasNoOutput = isSilenced && Self.hasOneOutput
+        instance.hasNoOutput = hasNoOutput
         holdsVolumeDown = isSilenced
         instance.initialVolume = volumeForEngine
         instance.soundStaysStereo = openedBesideOthers

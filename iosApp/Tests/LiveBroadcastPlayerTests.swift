@@ -1006,6 +1006,33 @@ final class LiveBroadcastPlayerTests: XCTestCase {
     }
     #endif
 
+    /// Left open, the service would go on counting it for as long as Vivid
+    /// isn't running.
+    func testLeavingFullScreenClosesAStreamThatWontPlayOn() async throws {
+        #if os(iOS)
+        setBackgroundPlayback(false)
+        #endif
+        let room = try await Room(self)
+        try await watch(1, in: room)
+        try await open(room)
+        room.playback.leftApp()
+        try await settle("the stream has closed") { room.server.nowOpen == 0 }
+        room.playback.returnedToApp()
+        try await settle("live again") { room.hasPicture && room.player.isPlaying }
+        XCTAssertEqual(room.playback.phase, .fullScreen)
+        XCTAssertTrue(room.player.isLive)
+        XCTAssertEqual(room.server.opened, ["1.ts", "1.ts"])
+        XCTAssertEqual(room.server.mostOpen, 1)
+        // Before its first picture, too.
+        room.playback.leftApp()
+        try await settle("closed again") { room.server.nowOpen == 0 }
+        room.playback.returnedToApp()
+        room.playback.leftApp()
+        try await settle("and while it opens") { room.server.nowOpen == 0 }
+        room.playback.returnedToApp()
+        try await settle("a picture") { room.hasPicture && room.player.isPlaying }
+    }
+
     func testAPausedChannelStaysPausedAcrossLeaving() async throws {
         let room = try await Room(self)
         try await watch(1, in: room)
@@ -1017,6 +1044,9 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(room.player.isPaused)
         XCTAssertEqual(room.server.opened.count, 1)
+        try await settle("its stream has closed") { room.server.nowOpen == 0 }
+        room.playback.togglePause()
+        try await settle("live again") { room.hasPicture && room.player.isPlaying }
     }
 
     func testACallPausesItAndPlayGoesBackToLive() async throws {
