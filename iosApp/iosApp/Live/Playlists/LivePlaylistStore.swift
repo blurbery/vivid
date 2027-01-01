@@ -174,6 +174,8 @@ struct LiveSidebarUndo: Equatable, Sendable {
     let name: String
     fileprivate let hidden: Hidden
     fileprivate let scope: LiveScope
+    /// Whose numbers they are. Another account's can mean anything.
+    fileprivate let account: String
     /// It was the category that was open.
     fileprivate var wasOpen = false
 }
@@ -540,7 +542,8 @@ final class LivePlaylistStore {
         guard let group = group(groupID, playlistID), let scope, !isPinned(groupID, in: playlistID) else { return nil }
         let wasOpen = chosen == .group(playlistID: playlistID, groupID: groupID)
         guard setCategory(groupID, in: playlistID, isHidden: true) else { return nil }
-        return LiveSidebarUndo(name: group.name, hidden: .category(playlistID: playlistID, groupID: groupID), scope: scope, wasOpen: wasOpen)
+        return LiveSidebarUndo(name: group.name, hidden: .category(playlistID: playlistID, groupID: groupID), scope: scope,
+                               account: account(of: playlistID), wasOpen: wasOpen)
     }
 
     /// Edit Sidebar's eye. False when there's no room for another choice:
@@ -767,7 +770,7 @@ final class LivePlaylistStore {
         guard let (playlistID, stream) = LiveBroadcast.parts(of: id), let channel = shelf(playlistID)?.contents?.channel(stream), !channel.isHeading,
               name == nil || name == channel.name, let scope, isHidden(id) || canHideChannels else { return nil }
         guard isHidden(id) || editSidebar(playlistID, { $0.hide(channel: stream, channel.name, at: $1) }) else { return nil }
-        return LiveSidebarUndo(name: channel.name, hidden: .channel(id: id), scope: scope)
+        return LiveSidebarUndo(name: channel.name, hidden: .channel(id: id), scope: scope, account: account(of: playlistID))
     }
 
     func showChannel(_ id: String) {
@@ -801,17 +804,21 @@ final class LivePlaylistStore {
     }
 
     /// Takes back one hide, and opens the category again if that's what was
-    /// left. Does nothing once another profile or server has its turn.
+    /// left. Does nothing once another profile or server has its turn, or the
+    /// playlist is another account's.
     func undo(_ undo: LiveSidebarUndo) {
         followScope()
         guard undo.scope == scope else { return }
         switch undo.hidden {
         case .category(let playlistID, let groupID):
+            guard account(of: playlistID) == undo.account else { return }
             setCategory(groupID, in: playlistID, isHidden: false)
             if undo.wasOpen, chosen == .playlist(id: playlistID), group(groupID, playlistID) != nil {
                 choose(.group(playlistID: playlistID, groupID: groupID))
             }
-        case .channel(let id): showChannel(id)
+        case .channel(let id):
+            guard let playlistID = LiveBroadcast.parts(of: id)?.playlistID, account(of: playlistID) == undo.account else { return }
+            showChannel(id)
         }
     }
 
@@ -1110,6 +1117,8 @@ final class LivePlaylistStore {
     }
 
     /// Tells the lists of the accounts a playlist has been for apart.
+    private func account(of playlistID: String) -> String { entry(playlistID).map { Self.account(of: $0.playlist) } ?? "" }
+
     private static func account(of playlist: LivePlaylist) -> String { playlist.server.absoluteString + "\u{0}" + playlist.username }
 
     /// How often the playlist refreshes by itself, counted from the last time

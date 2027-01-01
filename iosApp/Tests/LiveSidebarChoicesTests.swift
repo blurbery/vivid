@@ -667,6 +667,35 @@ final class LiveSidebarChoicesTests: XCTestCase {
         XCTAssertEqual(Synced.merged(met, both, now: now), met)
     }
 
+    /// Another device hears of Custom Order for a playlist that has no order of
+    /// its own, and leaves it in the A to Z it was in there too.
+    func testCustomOrderFromElsewhereKeepsTheAToZ() async throws {
+        let store = makeStore(), id = try await add(store)
+        store.setSort(.name, of: id)
+        var here = try JSONDecoder().decode(LivePlaylistDocument.self, from: try XCTUnwrap(saved.data[saved.scope]))
+        var record = here.synced(with: nil, keepsEverything: false) { [saved] in saved.passwords[$0] }
+        let shared = try XCTUnwrap(record.playlists.keys.first)
+        record.playlists[shared]?.sort = .init(value: "custom", at: 1_900_000_000_000)
+        _ = here.take(record, mine: here.synced(with: nil, keepsEverything: false) { [saved] in saved.passwords[$0] }, isPlaying: { _ in false }, password: { [saved] in saved.passwords[$0] }, savePassword: { _, _ in true })
+        XCTAssertEqual(here.entries[0].isCustomOrder, true)
+        XCTAssertEqual(here.entries[0].sort, .name)
+    }
+
+    /// Undo is for the account the channel was hidden on. Another that has
+    /// taken its place can have the same number hidden.
+    func testUndoIsOnlyForTheAccountItWasHiddenOn() async throws {
+        let store = makeStore(), id = try await add(store), channel = "broadcast.\(id).4"
+        let undo = try XCTUnwrap(store.hideChannel(channel)), category = try XCTUnwrap(store.hideCategory("2", in: id))
+        try await store.signIn(id, .init(address: "http://tv.example", username: "sunset", password: "tide-4417"))
+        XCTAssertTrue(store.isHidden(channel), "The same name there, so it's still hidden")
+        store.undo(undo)
+        store.undo(category)
+        XCTAssertTrue(store.isHidden(channel))
+        XCTAssertEqual(store.groups(in: id).map(\.id), ["1", "3", "4"])
+        store.undo(try XCTUnwrap(store.hideChannel(channel)))
+        XCTAssertFalse(store.isHidden(channel))
+    }
+
     /// Resetting one playlist ends the A to Z it was left in when another was
     /// put in an order of its own.
     func testResetEndsTheAToZBehindAnothersOrder() async throws {

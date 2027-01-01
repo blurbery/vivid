@@ -568,8 +568,14 @@ struct LivePlaylistDocument: Codable, Equatable {
             arrival.arranged.append(playlistID)
         }
         if let sort = theirs.sort, sort != mine?.sort || (sort.value == Entry.customSort) != (entries[place].isCustomOrder == true) {
-            entries[place].isCustomOrder = sort.value == Entry.customSort ? true : nil
-            entries[place].sort = sort.value.flatMap(LiveGroupSort.init).flatMap { $0 == .playlist ? nil : $0 }
+            if sort.value == Entry.customSort {
+                // With no order of its own it stays in the A to Z it's in, as
+                // it does where the change was made.
+                entries[place].set(.custom)
+            } else {
+                entries[place].isCustomOrder = nil
+                entries[place].sort = sort.value.flatMap(LiveGroupSort.init).flatMap { $0 == .playlist ? nil : $0 }
+            }
             entries[place].setEdited(.sort, sort.at)
             arrival.sorted.append(playlistID)
         }
