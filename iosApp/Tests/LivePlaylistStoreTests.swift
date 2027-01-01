@@ -553,14 +553,19 @@ final class LivePlaylistStoreTests: XCTestCase {
             LivePlaylistContents(groups: [], channels: names.enumerated().map { XtreamChannel(id: $0.offset, name: $0.element, groupID: nil, logoURL: nil, hasGuide: true, guideID: nil) },
                                  playlistID: "p", login: .init(server: URL(string: "http://a")!, username: "a", password: "b"), readAt: now + day * 86_400, after: before)
         }
-        let names = ["LIVE EVENT 01 - 8pm Slam", "LIVE EVENT 02 - 7pm Brawl", "News"]
+        let names = ["LIVE EVENT 01 - 8pm Slam", "LIVE EVENT 02 - 7pm Brawl", "News", "LIVE GAME 01 - 8pm Slam", "Match 02 - 8pm Slam"]
         let first = list(names, 0), second = list(names, 1, after: first)
         let back = try XCTUnwrap(LivePlaylistContents(LiveDiskCache.unpack(LivePlaylistContents.Saved.self, LiveDiskCache.pack(second.saved)), playlistID: "p"))
-        let third = list(["LIVE EVENT 01 - 8pm Slam", "LIVE EVENT 02 - 9pm Rumble", "News"], 2, after: back)
+        let third = list(["LIVE EVENT 01 - 8pm Slam", "LIVE EVENT 02 - 9pm Rumble", "News"] + names.suffix(2), 2, after: back)
         XCTAssertEqual([0, 1, 2].map(first.namedAt), [now, now, now])
         XCTAssertEqual([0, 1].map(back.namedAt), [now, now])
         XCTAssertEqual([0, 1].map(third.namedAt), [now, now + 2 * 86_400])
         XCTAssertEqual(third.namedAt(2), third.readAt, "Only names that could need it are kept")
+        // Every channel whose time can be a day's keeps it.
+        for id in 3...4 {
+            XCTAssertEqual(third.namedAt(id), now)
+            XCTAssertNotNil(LiveEventReader(now: now, listed: now).read(names[id])?.start)
+        }
     }
 
     /// An answer with nothing in it, while a guide kept from before is still

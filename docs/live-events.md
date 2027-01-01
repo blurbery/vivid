@@ -47,7 +47,7 @@ A dash counts too after a channel named for events, games, matches or pay-per-vi
 - **Years.** None is written, so it's the one that puts the event nearest, and never more than 30 days ahead.
 - **Starts.** One up to three minutes before a quarter hour is that quarter hour, because some playlists give the time the picture starts.
 - **Ends.** No name says when its event ends, so Vivid guesses by the sport and never shows the guess: 2 hours 15 minutes for football, 3 hours for basketball and ice hockey, and 4 hours for the rest.
-- **No day.** Only channels for events and pay-per-view are taken to mean today, as they change their names daily.
+- **No day.** Only channels for events and pay-per-view, and for games and matches written with a dash, are taken to mean today, as they change their names daily.
   If the same name is still there the next day, or it names another day of the week, nobody can tell whether it's on again, so it's shown as it's written.
   Vivid keeps the day each such name first appeared with the saved channel list.
 - **Clocks going forward.** A time the clock skips that night can't be placed.

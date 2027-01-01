@@ -38,7 +38,7 @@ struct LiveEventReader {
     /// Whether a name could say a time and no day, looked at for every channel
     /// as a list is read.
     nonisolated static func mayHaveNoDay(_ name: String) -> Bool {
-        ["event", "ppv", "pay-per-view"].contains { name.range(of: $0, options: .caseInsensitive) != nil }
+        ["event", "ppv", "pay-per-view", "game", "match"].contains { name.range(of: $0, options: .caseInsensitive) != nil }
     }
 
     // MARK: The channel
@@ -152,13 +152,15 @@ struct LiveEventReader {
         guard let hour = first?.hour ?? last?.hour, let words = first?.words ?? last?.words, let title = first?.title ?? last.map({ parts.rest[..<$0.range.lowerBound] }),
               let time = LiveEventClock.time(hour, first?.minute ?? last?.minute, first?.half ?? last?.half) else { return .another }
         return answer(parts, title) { title in
-            let when = Self.tidied(words), zone = (first?.zone ?? last?.zone).map(LiveEventClock.zone) ?? LiveEventClock.newYork
-            let written = LiveEvent.written(title, on: parts.channel, when: when)
+            let when = Self.tidied(words), written = first?.zone ?? last?.zone
+            // None is New York's, and one that isn't known is nowhere's.
+            let zone: TimeZone? = written == nil ? LiveEventClock.newYork : LiveEventClock.zone(written)
+            let unplaced = LiveEvent.written(title, on: parts.channel, when: when)
             guard let zone, let start = LiveEventClock.onTheDay(of: listed ?? now, time, in: zone, length: parts.sport.length),
-                  LiveEventClock.isOn(start, title) else { return written }
+                  LiveEventClock.isOn(start, title) else { return unplaced }
             // Still there the next day, it may be on again or only left
             // behind, so it's shown as it's written.
-            if let again, again >= LiveEventClock.nextDay(after: start), again > start.addingTimeInterval(parts.sport.length) { return written }
+            if let again, again >= LiveEventClock.nextDay(after: start), again > start.addingTimeInterval(parts.sport.length) { return unplaced }
             return .placed(title, on: parts.channel, when: when, at: start, parts.sport)
         }
     }
