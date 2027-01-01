@@ -179,6 +179,12 @@ final class LiveLogoArtTests: XCTestCase {
         private let lock = NSLock()
         private var asked: [String] = []
         private var wasMain = false
+        private var held = false
+        /// Nothing is handed over while it's set.
+        var isHeld: Bool {
+            get { lock.withLock { held } }
+            set { lock.withLock { held = newValue } }
+        }
         var pictures: [String: Data] = [:]
         var requests: [String] { lock.withLock { asked } }
         var ranOnMain: Bool { lock.withLock { wasMain } }
@@ -188,7 +194,7 @@ final class LiveLogoArtTests: XCTestCase {
                 asked.append(url.absoluteString)
                 if pthread_main_np() != 0 { wasMain = true }
             }
-            try await Task.sleep(for: .milliseconds(20))
+            repeat { try await Task.sleep(for: .milliseconds(2)) } while isHeld
             guard let data = pictures[url.absoluteString] else { throw URLError(.fileDoesNotExist) }
             return data
         }
@@ -210,12 +216,14 @@ final class LiveLogoArtTests: XCTestCase {
         let size = CGSize(width: 120, height: 64)
         guard case .none = logos.look(nil, room: size, scale: 2) else { return XCTFail("No address is no logo") }
 
+        shelf.isHeld = true
         logos.want(addresses, room: size, scale: 2)
         XCTAssertEqual(logos.load.reading, LiveChannelLogos.atOnce)
-        try await Task.sleep(for: .milliseconds(5))
+        for _ in 0..<500 where shelf.requests.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
         // It moved on: the rest are never asked for.
         logos.want(Array(addresses.prefix(2)), room: size, scale: 2)
         XCTAssertEqual(logos.load.waiting, 0)
+        shelf.isHeld = false
         for _ in 0..<200 where logos.load.reading > 0 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertLessThanOrEqual(shelf.requests.count, LiveChannelLogos.atOnce)
         XCTAssertFalse(shelf.ranOnMain)
@@ -282,9 +290,11 @@ final class LiveLogoArtTests: XCTestCase {
         XCTAssertEqual(shelf.requests.count, before + 1, "It's read again for the profile that asks")
 
         // One that's still being read when the profile changes.
+        shelf.isHeld = true
         let reading = Task { await logos.image(late, room: size, scale: 2) }
         for _ in 0..<500 where !shelf.requests.contains(late) { try await Task.sleep(for: .milliseconds(1)) }
         viewer.name = "one"
+        shelf.isHeld = false
         let arrived = await reading.value
         XCTAssertNil(arrived, "It finished after the profile changed")
         guard case .waiting = logos.look(late, room: size, scale: 2) else { return XCTFail("It was kept for the profile that took over") }

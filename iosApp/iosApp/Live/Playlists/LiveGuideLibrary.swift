@@ -164,7 +164,10 @@ final class LiveGuideLibrary {
     /// Adds a guide, or takes the place of the one that's there.
     @discardableResult
     func add(_ address: String, to playlistID: String) async throws -> LiveExternalGuideSummary {
-        let (reading, address) = try await reading(typed: address, playlistID)
+        var (reading, address) = try await reading(typed: address, playlistID)
+        // The playlist got other channels meanwhile, whose programmes were
+        // left out.
+        if let list = source.list(playlistID), list != reading.matched { (reading, address) = try await self.reading(typed: address, playlistID) }
         do { try install(reading, playlistID, .external, address: address) } catch {
             // Still here when only the address couldn't be kept.
             if !FileManager.default.fileExists(atPath: reading.url.path) { checked = nil }
@@ -286,7 +289,7 @@ final class LiveGuideLibrary {
             let shelf = shelf(playlistID, kind)
             guard !shelf.isOpened, let url = source.file(playlistID, kind), source.record(playlistID, kind) != nil else { continue }
             shelf.isOpened = true
-            guard let (file, map) = await Self.opened(url, contents), shelves[Key(playlistID: playlistID, kind: kind)] === shelf, shelf.file == nil else { continue }
+            guard let (file, map, summary) = await Self.opened(url, contents, now: source.now()), shelves[Key(playlistID: playlistID, kind: kind)] === shelf, shelf.file == nil else { continue }
             // The playlist has another list since, with other channels under
             // the same numbers. Whoever brought that one found nothing here
             // to match it to, so it's opened again for the list there is now.
@@ -297,6 +300,7 @@ final class LiveGuideLibrary {
             }
             show(file, map, shelf)
             shelf.matched = contents.id
+            note(summary, playlistID, kind)
             changed = true
         }
         if changed { source.changed() }
@@ -318,13 +322,21 @@ final class LiveGuideLibrary {
             guard let file = shelf.file else { continue }
             // It may have been matched to this very list as it was opened.
             guard shelf.matched != contents.id else { continue }
-            let map = await Self.map(file, contents)
+            let (map, summary) = await Self.map(file, contents, now: source.now())
             guard shelves[Key(playlistID: playlistID, kind: kind)] === shelf, shelf.file === file, isInUse(contents, playlistID) else { continue }
             show(file, map, shelf)
             shelf.matched = contents.id
+            note(summary, playlistID, kind)
             changed = true
         }
         if changed { source.changed() }
+    }
+
+    /// Settings says what a guide has for the channels there are now.
+    private func note(_ summary: LiveExternalGuideSummary, _ playlistID: String, _ kind: LiveGuideKind) {
+        guard var record = source.record(playlistID, kind), record.summary != summary else { return }
+        record.summary = summary
+        source.setRecord(record, playlistID, kind)
     }
 
     /// Goes up each time a guide is read.
@@ -395,7 +407,11 @@ final class LiveGuideLibrary {
             case .unchanged:
                 // The same guide as before, and all of it is over: that's no
                 // more of a refresh than reading it again would have been.
-                if let until = source.record(playlistID, kind)?.summary.until, until <= source.now() { throw LiveExternalGuideProblem.outOfDate }
+                // Nor is one with none of the channels there are now.
+                if let summary = source.record(playlistID, kind)?.summary {
+                    if let until = summary.until, until <= source.now() { throw LiveExternalGuideProblem.outOfDate }
+                    if summary.matched == 0 { throw LiveExternalGuideProblem.noMatches }
+                }
                 shelf.problem = nil
                 if var record = source.record(playlistID, kind) {
                     record.readAt = source.now()
@@ -513,14 +529,22 @@ final class LiveGuideLibrary {
         }
     }
 
-    private nonisolated static func opened(_ url: URL, _ contents: LivePlaylistContents) async -> (LiveGuideFile, LiveGuideMap)? {
+    private nonisolated static func opened(_ url: URL, _ contents: LivePlaylistContents, now: Date) async -> (LiveGuideFile, LiveGuideMap, LiveExternalGuideSummary)? {
         guard let file = LiveGuideFile(url) else { return nil }
         file.warm()
-        return (file, file.map(LiveGuideMatcher(contents)))
+        let (map, summary) = await map(file, contents, now: now)
+        return (file, map, summary)
     }
 
-    private nonisolated static func map(_ file: LiveGuideFile, _ contents: LivePlaylistContents) async -> LiveGuideMap {
-        file.map(LiveGuideMatcher(contents))
+    private nonisolated static func map(_ file: LiveGuideFile, _ contents: LivePlaylistContents,
+                                        now: Date) async -> (LiveGuideMap, LiveExternalGuideSummary) {
+        let matcher = LiveGuideMatcher(contents), map = file.map(matcher)
+        if let summary = try? LiveGuideReader.summary(of: file, map, channelCount: matcher.channelCount, now: now) { return (map, summary) }
+        // All of it is over, which it says by when it ended, or it has none
+        // of the channels.
+        let ends = map.slots.values.map(file.until).filter { $0 > 0 }
+        return (map, .init(matched: ends.count, channelCount: matcher.channelCount,
+                           until: ends.max().map { Date(timeIntervalSince1970: TimeInterval($0)) }, isPartial: file.isPartial))
     }
 
     private nonisolated static func listings(_ file: LiveGuideFile, _ slot: Int) async -> [XtreamListing] { file.listings(slot) }

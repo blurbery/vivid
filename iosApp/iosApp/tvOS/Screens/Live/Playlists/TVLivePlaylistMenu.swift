@@ -3,11 +3,12 @@ import SwiftUI
 
 /// What pressing and holding a channel shows in a playlist or in
 /// Favourites: the channel menu's own dark panel, with Add to Favourites or
-/// Remove from Favourites, and in Favourites the two ways to order it.
+/// Remove from Favourites, then Hide Channel in a playlist, and in Favourites
+/// the two ways to order it.
 /// Ordinary buttons, with the guide disabled while it's open.
 struct TVLivePlaylistMenu: View {
     enum Action: Hashable, Identifiable {
-        case addToFavourites, removeFromFavourites, editOrder, sortBy
+        case addToFavourites, removeFromFavourites, hideChannel, editOrder, sortBy
 
         var id: Self { self }
 
@@ -15,6 +16,7 @@ struct TVLivePlaylistMenu: View {
             switch self {
             case .addToFavourites: LiveFavouriteMark.addTitle
             case .removeFromFavourites: LiveFavouriteMark.removeTitle
+            case .hideChannel: String(localized: "Hide Channel", comment: "Live: leaves a channel out of its playlist's lists")
             case .editOrder: String(localized: "Edit Order", comment: "Live: lets the viewer put their favourite channels in their own order")
             case .sortBy: String(localized: "Sort By")
             }
@@ -25,17 +27,21 @@ struct TVLivePlaylistMenu: View {
             switch self {
             case .addToFavourites: "heart"
             case .removeFromFavourites: "heart.slash"
+            case .hideChannel: "eye.slash"
             case .editOrder: "arrow.up.arrow.down"
             case .sortBy: nil
             }
         }
     }
 
-    /// A channel's rows, a section at a time.
+    /// A channel's rows, a section at a time. Hiding is for a playlist's own
+    /// lists: a channel in Favourites was marked, and taking the mark off is
+    /// the way out. It's left out once as many are hidden as there can be.
     @MainActor
     static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, store: LivePlaylistStore) -> [[Action]] {
         let mark: Action = store.isFavourite(item.id) ? .removeFromFavourites : .addToFavourites
-        return section == .favourites ? [[mark], [.editOrder, .sortBy]] : [[mark]]
+        if section == .favourites { return [[mark], [.editOrder, .sortBy]] }
+        return [item.kind == .broadcast && store.canHideChannels ? [mark, .hideChannel] : [mark]]
     }
 
     /// The row one of Vivid's own channels has in its menu in My Channels,
@@ -67,9 +73,6 @@ struct TVLivePlaylistMenu: View {
     let menu: TVLivePlaylists.Menu
     var focus: FocusState<TVLivePage.Target?>.Binding
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.layoutDirection) private var direction
-    @State private var hasArrived = false
     @State private var store = LivePlaylistStore.shared
 
     static let width: CGFloat = 440
@@ -87,13 +90,7 @@ struct TVLivePlaylistMenu: View {
         let groups = groups
         VStack(spacing: 0) {
             ForEach(groups.indices, id: \.self) { index in
-                if index > 0 {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.12))
-                        .frame(height: 1)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 8)
-                }
+                if index > 0 { Line() }
                 ForEach(groups[index]) { action in
                     Button { side.perform(action, on: menu.item) } label: {
                         HStack {
@@ -112,35 +109,62 @@ struct TVLivePlaylistMenu: View {
                 }
             }
         }
-        .padding(12)
-        .frame(width: Self.width)
-        .background {
-            // Frosted, so the guide's words don't show through the tint.
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .shadow(color: .black.opacity(0.6), radius: 40, y: 30)
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .fill(Color(red: 24 / 255, green: 24 / 255, blue: 26 / 255).opacity(0.94))
+        .modifier(Panel { side.closeMenu() })
+    }
+
+    // MARK: Shared with the sidebar's own menu
+
+    /// The dark panel around the rows. It arrives from its leading side, and
+    /// Left closes it as Back does.
+    struct Panel: ViewModifier {
+        let close: () -> Void
+
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.layoutDirection) private var direction
+        @State private var hasArrived = false
+
+        func body(content: Content) -> some View {
+            content
+                .padding(12)
+                .frame(width: TVLivePlaylistMenu.width)
+                .background {
+                    // Frosted, so the guide's words don't show through the tint.
+                    RoundedRectangle(cornerRadius: 30, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                        .shadow(color: .black.opacity(0.6), radius: 40, y: 30)
+                    RoundedRectangle(cornerRadius: 30, style: .continuous)
+                        .fill(Color(red: 24 / 255, green: 24 / 255, blue: 26 / 255).opacity(0.94))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                }
+                .focusSection()
+                .onMoveCommand { move in
+                    if move == (direction == .rightToLeft ? .right : .left) { close() }
+                }
+                .onExitCommand(perform: close)
+                .opacity(hasArrived ? 1 : 0)
+                .offset(x: hasArrived ? 0 : (direction == .rightToLeft ? 14 : -14))
+                .onAppear {
+                    withAnimation(reduceMotion ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: 0.24)) { hasArrived = true }
+                }
+                .accessibilityAddTraits(.isModal)
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+    }
+
+    /// The line between two sections.
+    struct Line: View {
+        var body: some View {
+            Rectangle()
+                .fill(Color.white.opacity(0.12))
+                .frame(height: 1)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
         }
-        .focusSection()
-        // Left closes it too, as Back does.
-        .onMoveCommand { move in
-            if move == (direction == .rightToLeft ? .right : .left) { side.closeMenu() }
-        }
-        .onExitCommand { side.closeMenu() }
-        .opacity(hasArrived ? 1 : 0)
-        .offset(x: hasArrived ? 0 : (direction == .rightToLeft ? 14 : -14))
-        .onAppear {
-            withAnimation(reduceMotion ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: 0.24)) { hasArrived = true }
-        }
-        .accessibilityAddTraits(.isModal)
     }
 
     /// A row's symbol is a shade quieter than its words until focused.
-    private struct Symbol: View {
+    struct Symbol: View {
         let name: String
         @Environment(\.isFocused) private var isFocused
 
@@ -165,7 +189,7 @@ struct TVLivePlaylistMenu: View {
         }
     }
 
-    private struct RowStyle: ButtonStyle {
+    struct RowStyle: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
             Label(label: configuration.label)
         }

@@ -58,6 +58,24 @@ final class LivePlaylistReadingTests: XCTestCase {
         let fields = XtreamLogin.fields(in: "tv.example:8080/get.php?username=ann&password=secret&type=m3u")
         XCTAssertEqual(fields, LivePlaylistForm(address: "tv.example:8080", username: "ann", password: "secret"))
         XCTAssertNil(XtreamLogin.fields(in: "http://tv.example:8080"))
+        // The port is said for a reason, and https is tried first.
+        let plain = try? XCTUnwrap(XtreamLogin.fields(in: "tv.example:80/get.php?username=ann&password=secret"))
+        XCTAssertEqual(plain?.address, "tv.example:80")
+        XCTAssertEqual(logins("tv.example:80", "ann", "secret"), ["https://tv.example:80 ann secret", "http://tv.example ann secret"])
+        // A login that isn't all there is the same as none.
+        for link in ["get.php?username=ann&password=", "get.php?username=&password=secret", "get.php?username=ann", "lists/uk.m3u"] {
+            XCTAssertNil(XtreamLogin.fields(in: "http://tv.example/" + link), link)
+            XCTAssertTrue(XtreamLogin.isListWithoutLogin("http://tv.example/" + link), link)
+        }
+        XCTAssertFalse(XtreamLogin.isListWithoutLogin("http://tv.example:8080"))
+        // What's missing is blank, so nothing typed before stands in for it.
+        XCTAssertEqual(XtreamLogin.partialFields(in: "http://tv.example/get.php?username=ann&password="), LivePlaylistForm(address: "http://tv.example", username: "ann"))
+        XCTAssertEqual(XtreamLogin.partialFields(in: "tv.example:80/get.php?password=secret"), LivePlaylistForm(address: "tv.example:80", password: "secret"))
+        XCTAssertEqual(XtreamLogin.partialFields(in: "https://:secret@tv.example/get.php"), LivePlaylistForm(address: "https://tv.example", password: "secret"))
+        XCTAssertEqual(XtreamLogin.partialFields(in: "https://ann@tv.example/get.php"), LivePlaylistForm(address: "https://tv.example", username: "ann"))
+        for whole in ["http://tv.example:8080", "http://tv.example/lists/uk.m3u", "http://tv.example/get.php?username=ann&password=secret"] {
+            XCTAssertNil(XtreamLogin.partialFields(in: whole), whole)
+        }
     }
 
     func testALoginSaysNothingWhenPrinted() {
@@ -223,6 +241,19 @@ final class LivePlaylistReadingTests: XCTestCase {
         // Never runs out, no limit given, formats as an object.
         let loose = try account(#"{"user_info":{"auth":1,"exp_date":null,"max_connections":0,"allowed_output_formats":{"1":"ts","0":"m3u8"}},"server_info":[]}"#)
         XCTAssertEqual(loose, XtreamAccount(formats: ["m3u8", "ts"]))
+        // No date at all, or one that can't be read, isn't a promise that it
+        // never ends.
+        for never in ["null", "0", "\"\"", "\"0\"", "false", "\" Unlimited \"", "\"null\""] {
+            let account = try account(#"{"user_info":{"auth":1,"exp_date":\#(never)}}"#)
+            XCTAssertNil(account.expires, never)
+            XCTAssertFalse(account.isEndUnknown, never)
+        }
+        for unknown in [#"{"user_info":{"auth":1}}"#, #"{"user_info":{"auth":1,"exp_date":"1 March 2027"}}"#,
+                        #"{"user_info":{"auth":1,"exp_date":{}}}"#, #"{"user_info":{"auth":1,"exp_date":[1900000000]}}"#] {
+            let account = try account(unknown)
+            XCTAssertNil(account.expires, unknown)
+            XCTAssertTrue(account.isEndUnknown, unknown)
+        }
         // Padded, either would be lost as a way to play.
         let padded = try account(#"{"user_info":{"auth":1,"allowed_output_formats":["ts"," M3U8\n","  ",""]}}"#)
         XCTAssertEqual(padded.formats, ["ts", "m3u8"])
@@ -265,7 +296,8 @@ final class LivePlaylistReadingTests: XCTestCase {
          {"stream_id":"2","name":1234,"category_id":3,"stream_icon":null,"epg_channel_id":null},
          {"stream_id":3.0,"name":"  UK| Three  &amp; Co ","category_id":null,"category_ids":[5,6],"stream_icon":false},
          {"stream_id":4,"name":"##### SPORT #####","category_id":{},"stream_icon":[]},
-         {"stream_id":5,"name":"A film","stream_type":"movie"}]
+         {"stream_id":5,"name":"A film","stream_type":"movie"}, {"stream_id":6,"name":"Another","stream_type":" Movie\n"},
+         {"stream_id":true,"name":"Yes"}]
         """##
         let channels = try XtreamReply.list(XtreamChannel.self, Data(json.utf8))
         XCTAssertEqual(channels, [
@@ -628,64 +660,6 @@ final class LivePlaylistReadingTests: XCTestCase {
         XCTAssertEqual(words(show(timeline, 0, 180)), ["0-60 A", "60-90 B2", "90-120 New", "120-180 C"])
         timeline.merge([], now: Self.hour)
         XCTAssertEqual(timeline.listings.count, 4, "A service with nothing to say doesn't clear what's known")
-    }
-
-    // MARK: Events in channel names
-
-    /// 31 December 2026, 8:43 am GMT.
-    private static let evening = Date(timeIntervalSince1970: 1_798_706_580)
-
-    @MainActor private func event(_ name: String) -> LiveChannelEvent? { LiveChannelEvent(name: name, now: Self.evening) }
-
-    @MainActor func testEventsInChannelNames() {
-        // The channel, the event, its time as written, and whether it's over.
-        let read: [(String, String, String?, String?, Bool)] = [
-            ("Harbour AU 12: Cricket Strikers v Stars @ Dec 31 6:00PM AEST", "Harbour AU 12", "Cricket Strikers v Stars", "Dec 31 6:00PM AEST", false),
-            ("Harbour AU 01: Cricket Women's G3 @ Dec 31 1:40AM AEST", "Harbour AU 01", "Cricket Women's G3", "Dec 31 1:40AM AEST", true),
-            ("MAX NL 01 : Mannen | Etappe 1: Ronde @ 31 Dec 09:44 PM CET", "MAX NL 01", "Mannen | Etappe 1: Ronde", "31 Dec 09:44 PM CET", false),
-            ("Tide+ 48: Saint Louis vs. Fordham @ 11 Dec 07:00 PM ET", "Tide+ 48", "Saint Louis vs. Fordham", "11 Dec 07:00 PM ET", true),
-            ("Tide 09 | Saddleback College NOV 28 04:00PM ET", "Tide 09", "Saddleback College", "NOV 28 04:00PM ET", true),
-            ("TIDE BE 01 : Gent - Brugge (2025-08-31 13:30:00)", "TIDE BE 01", "Gent - Brugge", "2025-08-31 13:30:00", true),
-            ("PSF 09 | Match 9", "PSF 09", "Match 9", nil, false),
-            ("Harbour AU 50: NO EVENT", "Harbour AU 50", nil, nil, false),
-            ("LIVE EVENT 01 - 10am Tide Shootout", "LIVE EVENT 01", "10am Tide Shootout", nil, false),
-            ("LIVE EVENT 04 - Harbour Slam - Riyadh, Saudi Arabia", "LIVE EVENT 04", "Harbour Slam - Riyadh, Saudi Arabia", nil, false),
-            ("PPV 12 - Reds v Blues @ 11 Dec 07:00 PM ET", "PPV 12", "Reds v Blues", "11 Dec 07:00 PM ET", true),
-            ("LIVE EVENT 06 - NO EVENT", "LIVE EVENT 06", nil, nil, false),
-            // It may have started anywhere, so it's over only once it must be.
-            ("Tide 02: Premier Padel @ 30 Dec 10:40 PM Atlantis", "Tide 02", "Premier Padel", "30 Dec 10:40 PM Atlantis", false),
-            ("Tide 02: Premier Padel @ 29 Dec 10:40 PM Atlantis", "Tide 02", "Premier Padel", "29 Dec 10:40 PM Atlantis", true)
-        ]
-        for (name, channel, title, when, isOver) in read {
-            let event = event(name)
-            XCTAssertEqual(event?.channel, channel, name)
-            XCTAssertEqual(event?.title, title, name)
-            XCTAssertEqual(event?.when, when, name)
-            XCTAssertEqual(event?.isOver(at: Self.evening), isOver, name)
-        }
-        for name in ["AU: Tide Sports 501", "24/7: 100 Foot Wave", "New Country 98.1 - Camrose", "BIG 101 - Barrie", "USA MY TIDE 50 - CHICAGO", "EFL11| Wanderers 12:00 Albion 20/09", "FRIENDLY 01:",
-                     "Harbour 4K", "Formula 1 TESTS", "Wanderers 12:00 Albion", ""] {
-            XCTAssertNil(event(name), name)
-        }
-        // New Year's Eve and the day after it.
-        let after = LiveChannelEvent(name: "Tide 01: Late game @ 31 Dec 11:30 PM ET", now: Self.evening.addingTimeInterval(20 * 3600))
-        XCTAssertEqual(after?.isOver(at: Self.evening.addingTimeInterval(20 * 3600)), false)
-    }
-
-    @MainActor func testAnEventsNameGivesWayToARealGuide() throws {
-        let dated = try XCTUnwrap(event("Tide 01: Reds v Blues @ 31 Dec 07:00 PM ET")), bare = try XCTUnwrap(event("Channel 441: Super Sports Pak"))
-        let nothing = try XCTUnwrap(event("Tide 02: NO EVENT")), filler = ["No EVENT Today", "No EVENT Today", "Signing Off"]
-        for event in [dated, bare, nothing] {
-            XCTAssertTrue(event.replaces([]))
-            XCTAssertFalse(event.replaces(["Reds v Blues"]))
-            XCTAssertFalse(event.replaces(["No Event Today", "Reds v Blues", "No Event Today"]))
-            XCTAssertFalse(event.replaces(["News", "Weather", "Sport"]))
-        }
-        XCTAssertTrue(dated.replaces(filler))
-        XCTAssertTrue(nothing.replaces(filler))
-        XCTAssertFalse(bare.replaces(filler), "A name with no time in it says less than the guide does")
-        XCTAssertTrue(dated.replaces(["Football", "football", "Football"]), "One title all day is no guide")
-        XCTAssertFalse(nothing.replaces(["Football", "Football", "Football"]))
     }
 
     /// Fixed, so a run that fails fails again.

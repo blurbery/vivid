@@ -20,6 +20,9 @@ final class LivePlaylistGuide {
         /// What the list calls the channel in a guide, empty when it doesn't
         /// say. Nil when no list is open to tell.
         var guideID: @MainActor (LiveBroadcast) -> String? = { _ in nil }
+        /// When the list was first read with this name for it, and when it
+        /// was last read. Nil when that isn't known.
+        var listedAt: @MainActor (LiveBroadcast) -> ClosedRange<Date>? = { _ in nil }
         /// Asks the service for one channel's guide.
         var read: @MainActor (LiveBroadcast) async throws -> [XtreamListing]
         var isOn: @MainActor () -> Bool
@@ -64,8 +67,9 @@ final class LivePlaylistGuide {
         @ObservationIgnored var covered: [Range<Int>] = []
         /// What the list called it in a guide when this was read.
         @ObservationIgnored var guideID: String?
-        /// The event in the channel's name, and the name it was read from.
-        @ObservationIgnored var named: (name: String, event: LiveChannelEvent?)?
+        /// The event in the channel's name, with the name and the list it was
+        /// read from.
+        @ObservationIgnored var named: (name: String, listed: ClosedRange<Date>?, event: LiveEvent?)?
 
         init(_ timeline: LivePlaylistTimeline, revision: Int) {
             self.timeline = timeline
@@ -115,30 +119,53 @@ final class LivePlaylistGuide {
     /// isn't on a playlist.
     func programmes(_ id: String, from start: Date, to end: Date) -> [LiveProgramme] {
         guard let row = row(id) else { return [] }
-        let programmes = row.timeline.programmes(from: start, to: end)
-        guard event(of: row) != nil else { return programmes }
-        // Its guide's titles say nothing, so they're time nothing is known of.
-        return programmes.map { programme in
+        guard let event = event(of: row) else { return row.timeline.programmes(from: start, to: end) }
+        guard let listing = event.listing else {
+            // Its guide's titles say nothing, so they're time nothing is known of.
+            return row.timeline.programmes(from: start, to: end).map { programme in
+                var programme = programme
+                programme.isFiller = true
+                return programme
+            }
+        }
+        let timeline = row.timeline.showing(listing)
+        return timeline.programmes(from: start, to: end).map { programme in
+            guard !programme.isFiller else { return programme }
             var programme = programme
-            programme.isFiller = true
+            programme.eventChannel = event.channel
             return programme
         }
     }
 
     /// The event in the channel's name, when its guide says nothing better.
     /// Nil for every other channel.
-    func event(_ id: String) -> LiveChannelEvent? { row(id).flatMap(event(of:)) }
+    func event(_ id: String) -> LiveEvent? { row(id).flatMap(event(of:)) }
 
-    private func event(of row: Row) -> LiveChannelEvent? {
+    private func event(of row: Row) -> LiveEvent? {
         let now = source.now()
-        if row.named?.name != row.timeline.name { row.named = (row.timeline.name, LiveChannelEvent(name: row.timeline.name, now: now)) }
-        guard let event = row.named?.event else { return nil }
+        guard var event = named(row, now) else { return nil }
+        let listings = row.timeline.listings
+        guard event.start == nil else {
+            // The guide's own entry for it says what it's about.
+            event.overview = event.entry(in: listings)?.overview
+            return event
+        }
         // Its guide may still be on its way.
-        if row.timeline.listings.isEmpty, row.knowledge == .unread, let channel = source.channel(row.timeline.channelID), source.hasGuide(channel) {
-            return nil
+        if listings.isEmpty, row.knowledge == .unread, let channel = source.channel(row.timeline.channelID), source.hasGuide(channel) {
+            return event.stage(at: now) == .none ? event.beside(["-"]) : nil
         }
         let from = Int(now.timeIntervalSince1970), to = from + 24 * 3600
-        return event.replaces(row.timeline.listings.lazy.filter { $0.end > from && $0.start < to }.map(\.title)) ? event : nil
+        return event.beside(listings.filter { $0.end > from && $0.start < to }.map(\.title))
+    }
+
+    /// What the channel's name says, read once for each name and each reading
+    /// of the list.
+    private func named(_ row: Row, _ now: Date) -> LiveEvent? {
+        let listed = source.channel(row.timeline.channelID).flatMap(source.listedAt)
+        if let named = row.named, named.name == row.timeline.name, named.listed == listed { return named.event }
+        let event = LiveEventReader(now: now, listed: listed?.lowerBound, again: listed?.upperBound).read(row.timeline.name)
+        row.named = (row.timeline.name, listed, event)
+        return event
     }
 
     func programme(_ id: String, at date: Date) -> LiveProgramme? {
@@ -238,9 +265,22 @@ final class LivePlaylistGuide {
             if row.timeline.name != channel.name {
                 row.timeline.name = channel.name
                 row.revision = nextRevision()
+            } else {
+                dateAgain(row)
             }
         }
         if !visible.isEmpty, !isMoving { start(after: settle) }
+    }
+
+    /// The list was read again and nothing in it has changed.
+    func listReadAgain() {
+        for row in rows.values { dateAgain(row) }
+    }
+
+    /// A time with no day is on the day the list first had it, and can't be
+    /// placed once it's still there the next.
+    private func dateAgain(_ row: Row) {
+        if let before = row.named, named(row, source.now()) != before.event { row.revision = nextRevision() }
     }
 
     /// A playlist is for another account, whose channels can have the same

@@ -225,15 +225,18 @@ struct TVLivePlaylistInfo: View {
             big(item.name)
             if !words.isEmpty { paragraph(words, topGap: 14) }
         case .event(_, let event):
-            // Its short name, the event, then its time as the playlist wrote
-            // it. A channel kept for events that has none says so.
+            // Its short name, the event, then when it is. A channel kept for
+            // events that has none says so.
+            let _ = side.minute
+            let now = Date()
             if let title = event.title {
-                eyebrow(event.channel, lines: 2)
+                eyebrow(event.channel, lines: 2, isLive: event.stage(at: now) == .live)
                 big(title)
-                if let when = event.when { line(when, topGap: 10) }
+                if let when = LiveEventText.line(event, at: now, isWhole: true) { line(when, topGap: 10) }
+                if let overview = event.overview, !overview.isEmpty { paragraph(overview, topGap: 10) }
             } else {
                 big(event.channel)
-                paragraph(LiveChannelEvent.none, topGap: 14)
+                paragraph(LiveEventText.none, topGap: 14)
             }
         case .message(let title, let words):
             big(title)
@@ -326,15 +329,24 @@ struct TVLivePlaylistInfo: View {
 
     // MARK: Pieces
 
-    private func eyebrow(_ text: String, lines: Int) -> some View {
-        Text(verbatim: text)
-            .font(.system(size: 26, weight: .semibold))
-            .foregroundStyle(Color.vividTextBody)
-            .lineLimit(lines)
-            .multilineTextAlignment(.leading)
-            .frame(minHeight: 32)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, 18)
+    private func eyebrow(_ text: String, lines: Int, isLive: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text(verbatim: text)
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(Color.vividTextBody)
+                .lineLimit(lines)
+                .multilineTextAlignment(.leading)
+            if isLive {
+                Text(verbatim: LiveEventText.live)
+                    .font(.system(size: 22, weight: .bold))
+                    .tracking(0.9)
+                    .foregroundStyle(Color(uiColor: LiveEventText.tone))
+                    .fixedSize()
+            }
+        }
+        .frame(minHeight: 32)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, 18)
     }
 
     /// A long title steps down a size, so two lines of it still fit.

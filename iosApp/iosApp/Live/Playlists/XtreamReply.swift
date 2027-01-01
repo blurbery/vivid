@@ -5,6 +5,9 @@ struct XtreamAccount: Hashable, Sendable {
     /// False once it has run out or been turned off.
     var isActive = true
     var expires: Date?
+    /// The reply has no end date, or one that can't be read, which isn't the
+    /// same as saying the account never ends.
+    var isEndUnknown = false
     var maxConnections: Int?
     /// "ts", "m3u8" and others, in no useful order.
     var formats: [String] = []
@@ -52,6 +55,7 @@ enum XtreamReply {
         guard auth != nil || status != nil else { throw XtreamClient.Failure.wrongLogin }
         var account = XtreamAccount()
         account.expires = info.expires.int.flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
+        account.isEndUnknown = info.isEndUnknown
         account.maxConnections = info.maxConnections.int.flatMap { $0 > 0 ? $0 : nil }
         account.formats = info.formats.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }
         // The service's own word comes before the date, as this device's
@@ -106,6 +110,7 @@ enum XtreamReply {
             let auth: Loose
             let status: Loose
             let expires: Loose
+            let isEndUnknown: Bool
             let maxConnections: Loose
             let formats: [Loose]
 
@@ -114,6 +119,10 @@ enum XtreamReply {
                 auth = values.loose("auth")
                 status = values.loose("status")
                 expires = values.loose("exp_date")
+                // Nothing, 0 and these words are how services say never.
+                let end = expires.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+                isEndUnknown = !values.contains("exp_date") || expires.isUnreadable
+                    || (expires.int == nil && !["", "null", "none", "false", "never", "unlimited"].contains(end))
                 maxConnections = values.loose("max_connections")
                 formats = (try? values.decode(LooseList<Loose>.self, forKey: "allowed_output_formats"))?.elements ?? []
             }
@@ -226,7 +235,7 @@ extension XtreamChannel: XtreamEntry {
         guard let id = values.loose("stream_id").whole, id > 0 else { return nil }
         // The live list has only live channels in it. This is for a service
         // that slips something else in.
-        if let kind = values.loose("stream_type").text?.lowercased(), ["movie", "series", "vod"].contains(kind) { return nil }
+        if let kind = values.loose("stream_type").text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), ["movie", "series", "vod"].contains(kind) { return nil }
         guard let name = values.loose("name").text, !name.allSatisfy(\.isWhitespace) else { return nil }
         var group = values.loose("category_id").text ?? ""
         if group.isEmpty || group == "0" {
@@ -272,8 +281,11 @@ extension XtreamReply {
     struct Loose: Decodable {
         var text: String?
         private(set) var isFalse = false
+        /// A list or an object, which says nothing here.
+        private(set) var isUnreadable = false
         private var number: Int?
-        /// It came as a number with a fraction, which `number` has rounded.
+        /// It came as a number with a fraction, which `number` has rounded,
+        /// or as `true`, which is no number at all.
         private var isRounded = false
 
         init() {}
@@ -292,7 +304,10 @@ extension XtreamReply {
             } else if let isOn = try? value.decode(Bool.self) {
                 // `false` is how some say there's nothing.
                 text = isOn ? "1" : nil
+                isRounded = isOn
                 isFalse = !isOn
+            } else {
+                isUnreadable = true
             }
         }
 
@@ -303,7 +318,8 @@ extension XtreamReply {
         }
 
         /// The number when it's a whole one, as 3 and "3.0" are and 1.6
-        /// isn't. For what names something, where nearly isn't the same.
+        /// and `true` aren't. For what names something, where nearly isn't the
+        /// same.
         var whole: Int? {
             if isRounded { return nil }
             if let number { return number }

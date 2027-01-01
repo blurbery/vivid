@@ -203,6 +203,7 @@ struct TVLivePage: View {
         switch model.zone {
         case .guide:
             guard voiceOver else { return .guide }
+            if let id = model.rememberedChannel, store.channel(id) != nil { return .list(id) }
             return .list(store.channels.first?.id ?? "add")
         case .menu:
             return .menu(.startOver)

@@ -60,7 +60,8 @@ enum LiveTouchSubject: Equatable {
         switch self {
         case .own(let programme): LiveWideText.nextChange(for: programme, after: date)
         case .broadcast(_, let programme?, _): LiveWideText.nextChange(for: programme, after: date)
-        case .broadcast, .nothing: date.addingTimeInterval(20)
+        // And as a minute begins, which is when an event can.
+        case .broadcast, .nothing: date.addingTimeInterval(min(20, 60.05 - date.timeIntervalSince1970.truncatingRemainder(dividingBy: 60)))
         case .editOrder: .distantFuture
         }
     }
@@ -127,7 +128,7 @@ struct LiveTouchSectionMessage: View {
         case .favourites:
             return store.favourites.isEmpty ? .noFavourites : .none
         case .playlist(let id), .group(let id, _):
-            guard store.broadcasts(in: section).isEmpty else { return .none }
+            guard store.broadcasts(in: section).isEmpty, !store.isEverythingHidden(in: section) else { return .none }
             switch store.status(of: id) {
             case .loading: return .none
             case .failed: return .couldNotLoad(playlistID: id)
@@ -176,6 +177,28 @@ struct LiveTouchSectionMessage: View {
             .vividFont(size: 15)
             .foregroundStyle(Color.vividTextTertiary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What a playlist or a category says in the guide's place when everything in
+/// it is hidden. It's nobody's mistake and there's nothing to try again, so
+/// it stands quietly in the middle.
+struct LiveTouchEverythingHidden: View {
+    let section: LiveSection
+    /// From the first row's place to the words.
+    let room: CGFloat
+    @State private var store = LivePlaylistStore.shared
+
+    var body: some View {
+        if store.isEverythingHidden(in: section) {
+            Text(verbatim: LiveTouchSidebarWords.everythingHidden)
+                .vividFont(size: 16, weight: .medium)
+                .foregroundStyle(Color.vividSecondaryText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, room)
+                .frame(maxWidth: .infinity)
+        }
     }
 }
 

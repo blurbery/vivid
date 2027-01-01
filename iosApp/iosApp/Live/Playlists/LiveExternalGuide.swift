@@ -96,8 +96,16 @@ enum LiveGuideReader {
         var skipped = Set<String>(), missed = false, isKnown = false
         /// A wanted channel has programmes from after what's kept.
         var hasMore = false
+        /// When the latest programme began on the channels where it has no
+        /// end, which only the next one's start gives it.
+        var openEnded: [String: Int] = [:]
+        /// The earliest start from after what's kept that can end it. A guide
+        /// needn't list them in order.
+        var closing: [String: Int] = [:]
 
         func pass() throws -> (writer: LiveGuideFile.Writer, isWhole: Bool) {
+            openEnded = [:]
+            closing = [:]
             let writer = try LiveGuideFile.Writer(result)
             var scanner = XMLTVScanner(languages: languages, channel: { raw, names in
                 let id = LiveGuideKey.id(raw), keys = names.compactMap(LiveGuideKey.name)
@@ -119,10 +127,24 @@ enum LiveGuideReader {
                     return false
                 }
                 isKnown = true
-                if start >= to { hasMore = true }
+                guard start < to else {
+                    hasMore = true
+                    // The first from after what's kept ends the last that is,
+                    // where it follows soon enough to.
+                    guard let began = openEnded[raw], start > began, start < closing[raw] ?? .max else { return false }
+                    return start - began <= LivePlaylistTimeline.longestOpen && (end ?? start) - start <= 48 * 3600
+                }
                 // One with no end may have begun a while ago.
-                return start < to && (end ?? start + 6 * 3600) > from && (end ?? start) - start <= 48 * 3600
+                guard (end ?? start + 6 * 3600) > from, (end ?? start) - start <= 48 * 3600 else { return false }
+                openEnded[raw] = end == nil ? start : nil
+                return true
             }, programme: { raw, programme in
+                var programme = programme
+                if programme.start >= to {
+                    closing[raw] = programme.start
+                    // Only its start is wanted. With no length it isn't kept.
+                    programme = .init(start: programme.start, end: programme.start, title: programme.title, overview: nil)
+                }
                 try writer.add(programme, to: known[raw]?.id ?? LiveGuideKey.id(raw))
             })
             guide.rewind()

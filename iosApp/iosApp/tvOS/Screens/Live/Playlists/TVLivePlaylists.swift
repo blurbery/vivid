@@ -26,6 +26,15 @@ final class TVLivePlaylists {
         /// The sidebar's quick refresh.
         case refresh
         case row(LiveSidebarModel.Row.ID)
+        /// The sidebar's last row.
+        case editSidebar
+        /// A row of a category's or a playlist's own menu.
+        case sidebarMenu(TVLiveSidebarMenu.Action)
+        /// Edit Sidebar's list, one target, and its Done.
+        case editList
+        case editDone
+        /// A row of Edit Sidebar's VoiceOver list.
+        case editRow(TVLiveSidebarEditing.Row.ID)
         /// A playlist's or Favourites' guide: one target, as the page's own.
         case guide
         case menu(TVLivePlaylistMenu.Action)
@@ -54,7 +63,7 @@ final class TVLivePlaylists {
         case channel(Item, words: String)
         /// A channel with no guide that's named for an event, which stands
         /// in for one.
-        case event(Item, LiveChannelEvent)
+        case event(Item, LiveEvent)
         /// A section with no channels in it, and why.
         case message(title: String, words: String)
         case editOrder
@@ -64,6 +73,14 @@ final class TVLivePlaylists {
         let item: Item
         /// The row's top on screen, where the menu opens.
         let rowTop: CGFloat
+    }
+
+    /// The sidebar's own menu, over one of its rows.
+    struct SidebarMenu: Equatable {
+        let row: LiveSidebarModel.Row
+        /// The row's top on the screen.
+        let rowTop: CGFloat
+        let actions: [[TVLiveSidebarMenu.Action]]
     }
 
     /// Whether Live has a sidebar at all. It comes with the first playlist
@@ -77,6 +94,13 @@ final class TVLivePlaylists {
     /// The panel's rows exist: from when it starts to open until it has
     /// closed back into the grabber.
     private(set) var isSidebarMounted = false
+    /// The sidebar's own menu is open, over the open panel.
+    private(set) var sidebarMenu: SidebarMenu?
+    /// The panel shows Edit Sidebar in place of its rows.
+    private(set) var editing: TVLiveSidebarEditing?
+    /// Goes up when `sidebarRow` has to be scrolled to, as focus is going to a
+    /// row that may be a long way off.
+    private(set) var reveals = 0
     private(set) var subject = Subject.none
     private(set) var menu: Menu?
     private(set) var isEditingOrder = false
@@ -95,6 +119,8 @@ final class TVLivePlaylists {
     @ObservationIgnored let sidebar: LiveSidebarModel
     /// The sidebar's row that has the remote, or will as it opens.
     @ObservationIgnored private(set) var sidebarRow = LiveSidebarModel.Row.ID.section(.library)
+    /// The top of the sidebar's row with focus on the screen, for its menu.
+    @ObservationIgnored var sidebarRowTop: CGFloat = 0
     // Made the first time a playlist or Favourites is chosen.
     @ObservationIgnored private(set) lazy var feed: LivePlaylistGuideFeed = {
         let feed = LivePlaylistGuideFeed(metrics: .television, mirrored: page.isRightToLeft, store: store, library: library)
@@ -129,6 +155,8 @@ final class TVLivePlaylists {
     @ObservationIgnored private var isShowing = false
     /// The top bar has the remote, so the box is away.
     @ObservationIgnored private var hasLeftForTopBar = false
+    /// The channel the box was on when it did.
+    @ObservationIgnored private var leftChannel: String?
     /// The spoiler settings the guide's words were last drawn with.
     @ObservationIgnored private var drawnSpoilers = ""
     @ObservationIgnored private var isWatchingSpoilers = false
@@ -142,12 +170,14 @@ final class TVLivePlaylists {
     @ObservationIgnored private var pendingRow: LiveSidebarModel.Row.ID?
     /// What has focus on this side, if anything here has.
     @ObservationIgnored private var held: Target?
-    /// The row a removed favourite was on.
+    /// The row a removed favourite or a hidden channel was on.
     @ObservationIgnored private var removedRow: Int?
     /// Up from the first channel.
     @ObservationIgnored var onTopBar: () -> Void = {}
     /// Opens the form that adds a playlist.
     @ObservationIgnored var onAddPlaylist: () -> Void = {}
+    /// Says something was hidden. A test can listen instead.
+    @ObservationIgnored var say: (String) -> Void = { LiveToast.show($0) }
     /// The time. A test can stand in its own.
     @ObservationIgnored var clockNow: () -> Date = { Date() }
     /// The two players. Tests bring their own.
@@ -188,8 +218,11 @@ final class TVLivePlaylists {
         if !isShowing { store.pageAppeared() }
         isShowing = true
         sidebar.pageAppeared()
-        // Live opens on Vivid's own channels at every launch. A section
-        // chosen earlier is kept while the app stays open.
+        // Live opens on Vivid's own channels at every launch, or on the
+        // first playlist while there are none. A section chosen earlier is
+        // kept while the app stays open. Someone who is adding a channel
+        // stays where they are.
+        if page.zone == .guide { store.openOnPlaylist() }
         guard section != .library else { return }
         if zone == .own {
             zone = .guide
@@ -221,6 +254,7 @@ final class TVLivePlaylists {
         if hasFeed { feed.stop() }
         if menu != nil || isEditingOrder { leaveEditOrder(animated: false) }
         menu = nil
+        endSidebarLayers()
         isSidebarOpen = false
         isSidebarMounted = false
         if zone == .sidebar || zone == .menu { zone = section == .library ? .own : .guide }
@@ -244,6 +278,8 @@ final class TVLivePlaylists {
     /// category has gone from it.
     func sectionChanged() {
         guard zone != .own, zone != .sidebar else { return }
+        // A first press of Back was for the guide that was here.
+        page.dropFirstBack()
         menu = nil
         if isEditingOrder { leaveEditOrder(animated: false) }
         if section == .library {
@@ -274,11 +310,18 @@ final class TVLivePlaylists {
     func defaultTarget(voiceOver: Bool) -> Target? {
         switch zone {
         case .own: return nil
-        case .sidebar: return .row(sidebarRow)
+        case .sidebar:
+            if let editing {
+                if voiceOver, let row = editing.boxID { return .editRow(row) }
+                return editing.isOnDone ? .editDone : .editList
+            }
+            if let sidebarMenu { return sidebarMenu.actions.first?.first.map(Target.sidebarMenu) }
+            return .row(sidebarRow)
         case .menu: return menu.flatMap { TVLivePlaylistMenu.actions(for: $0.item, in: section, store: store).first?.first }.map(Target.menu) ?? .guide
         case .guide:
             guard voiceOver else { return .guide }
             if let focus { return .list(focus.channelID) }
+            if hasLeftForTopBar, let leftChannel, let row = list.index(of: leftChannel, near: nil), !list.isHeading(row) { return .list(leftChannel) }
             return list.playable(from: 0).map { .list(list[$0].id) } ?? (canRetry ? .list(Self.retryRow) : .sidebarButton)
         }
     }
@@ -289,6 +332,7 @@ final class TVLivePlaylists {
     func openSidebar() {
         guard zone == .own || zone == .guide, !isEditingOrder, page.zone == .guide else { return }
         unmounting?.cancel()
+        endSidebarLayers()
         sidebar.opened()
         sidebarRow = .section(section)
         pendingRow = sidebarRow
@@ -302,7 +346,7 @@ final class TVLivePlaylists {
 
     /// Back, or Right: the guide is as it was.
     func closeSidebar() {
-        guard zone == .sidebar else { return }
+        guard zone == .sidebar, sidebarMenu == nil, editing == nil else { return }
         shutSidebar()
         // The store may have chosen another section while the panel was
         // open, which `sectionChanged` leaves for here: a category that has
@@ -329,13 +373,15 @@ final class TVLivePlaylists {
     /// A press on one of the sidebar's rows: it shows that section and the
     /// panel closes, with the guide changing under it as it goes.
     func choose(_ row: LiveSidebarModel.Row) {
-        guard zone == .sidebar else { return }
+        guard zone == .sidebar, sidebarMenu == nil else { return }
         guard let wanted = row.section else {
             onAddPlaylist()
             return
         }
         let was = section
-        if wanted != was { sidebar.choose(wanted) }
+        // Said again, it's still what the viewer chose, for the next time the
+        // page opens.
+        sidebar.choose(wanted)
         guard section != was else { return closeSidebar() }
         shutSidebar()
         let old: LiveNowLineMove.Place = was == .library ? .init(page.canvas.metrics) : .init(feed.canvas.metrics)
@@ -405,6 +451,10 @@ final class TVLivePlaylists {
                 pendingRow = nil
                 sidebarRow = id
             }
+        case .editRow(let id):
+            editing?.listed(id)
+        case .editDone:
+            editing?.listedDone()
         case .guide:
             guideFocusChanged(true)
         case .list(let id):
@@ -434,7 +484,12 @@ final class TVLivePlaylists {
     private var hasItsFocus: Bool {
         switch (zone, held) {
         case (.own, _): true
-        case (.sidebar, .row?), (.sidebar, .sort?), (.sidebar, .refresh?): pendingRow == nil
+        case (.sidebar, .editList?): editing?.isOnDone == false
+        case (.sidebar, .editDone?): editing?.isOnDone == true
+        case (.sidebar, .editRow?): editing != nil
+        case (.sidebar, .sidebarMenu?): sidebarMenu != nil
+        case (.sidebar, .row?), (.sidebar, .sort?), (.sidebar, .refresh?), (.sidebar, .editSidebar?):
+            pendingRow == nil && editing == nil && sidebarMenu == nil
         case (.guide, .guide?), (.guide, .list?), (.guide, .sidebarButton?): true
         case (.menu, .menu?): true
         default: false
@@ -442,6 +497,7 @@ final class TVLivePlaylists {
     }
 
     private func shutSidebar() {
+        endSidebarLayers()
         isSidebarOpen = false
         pendingRow = nil
         insisting?.cancel()
@@ -452,6 +508,139 @@ final class TVLivePlaylists {
             guard !Task.isCancelled, let self, !self.isSidebarOpen else { return }
             self.isSidebarMounted = false
         }
+    }
+
+    // MARK: Hiding and moving
+
+    /// Press and hold on one of the sidebar's rows. My Channels, Favourites
+    /// and Add Playlist have no menu.
+    func holdSidebar(_ row: LiveSidebarModel.Row) {
+        guard zone == .sidebar, isSidebarOpen, sidebarMenu == nil, editing == nil else { return }
+        let actions = TVLiveSidebarMenu.actions(for: row, in: sidebar)
+        guard !actions.isEmpty else { return }
+        sidebarRow = row.id
+        pendingRow = nil
+        sidebarMenu = SidebarMenu(row: row, rowTop: sidebarRowTop, actions: actions)
+        claimFocus()
+    }
+
+    /// Back or Left: the sidebar is as it was, on the menu's row.
+    func closeSidebarMenu() {
+        guard let menu = sidebarMenu else { return }
+        sidebarMenu = nil
+        land(on: menu.row.id)
+    }
+
+    /// One of the menu's rows, or the same as a named action for VoiceOver.
+    func perform(_ action: TVLiveSidebarMenu.Action, on row: LiveSidebarModel.Row) {
+        guard zone == .sidebar, editing == nil, let section = row.section else { return }
+        sidebarMenu = nil
+        guard sidebar.isStill(section, row.title) else { return land(on: row.id) }
+        let before = sidebar.rows
+        switch action {
+        case .pin: Self.sliding { sidebar.pin(section) }
+        case .unpin: Self.sliding { sidebar.unpin(section) }
+        case .moveToTop: Self.sliding { sidebar.moveToTop(section) }
+        case .moveUp: Self.sliding { sidebar.move(section, by: -1) }
+        case .moveDown: Self.sliding { sidebar.move(section, by: 1) }
+        case .edit: return startEditing(on: section)
+        case .hide:
+            if let hidden = Self.sliding({ sidebar.hide(section) }) {
+                say(TVLiveSidebarMenu.hiddenWords(category: hidden.name))
+                showOpenSection()
+            } else if sidebar.isListed(section) {
+                say(LiveSidebarModel.noRoom)
+            }
+        }
+        land(on: heir(of: row.id, from: before, to: sidebar.rows))
+    }
+
+    /// The sidebar's rows changed while they show. If the one with focus has
+    /// gone, as when another device hides it, focus goes to the row that took
+    /// its place, and a menu over one that has gone closes.
+    func sidebarChanged(from old: [LiveSidebarModel.Row], to new: [LiveSidebarModel.Row]) {
+        guard zone == .sidebar, editing == nil, !new.isEmpty else { return }
+        let isMenuOver = sidebarMenu.map { menu in !new.contains { $0.id == menu.row.id } } ?? false
+        if isMenuOver { sidebarMenu = nil }
+        // A row that has moved elsewhere can go other ways now.
+        if let menu = sidebarMenu, let row = new.first(where: { $0.id == menu.row.id }) {
+            let actions = TVLiveSidebarMenu.actions(for: row, in: sidebar)
+            if actions != menu.actions {
+                sidebarMenu = SidebarMenu(row: row, rowTop: menu.rowTop, actions: actions)
+                if case .sidebarMenu(let action)? = held, !actions.joined().contains(action) { claimFocus() }
+            }
+        }
+        guard !new.contains(where: { $0.id == sidebarRow }) else { return }
+        let next = heir(of: sidebarRow, from: old, to: new), wasOn = held
+        guard isMenuOver || wasOn == nil || wasOn == .row(sidebarRow) else {
+            // Sort or another control has focus, and keeps it.
+            sidebarRow = next
+            return
+        }
+        land(on: next)
+    }
+
+    /// The panel's list becomes Edit Sidebar, with the box on a section's row
+    /// or on the first category.
+    func startEditing(on section: LiveSection? = nil) {
+        guard zone == .sidebar, isSidebarOpen, editing == nil else { return }
+        sidebarMenu = nil
+        pendingRow = nil
+        let editing = TVLiveSidebarEditing(sidebar: sidebar, isRightToLeft: page.isRightToLeft, on: section)
+        editing.onFocus = { [weak self] in self?.claimFocus() }
+        editing.onHidden = { [weak self] in self?.showOpenSection() }
+        editing.onLeave = { [weak self] in self?.endEditing() }
+        editing.onRefused = { [weak self] in self?.say(LiveSidebarModel.noRoom) }
+        self.editing = editing
+        claimFocus()
+    }
+
+    /// Done, or Back with nothing picked up: the sidebar's rows again, on the
+    /// one the box was on if it still shows, otherwise on the current section.
+    func endEditing() {
+        guard let editing else { return }
+        editing.settle()
+        let box = editing.boxID?.section
+        editing.finish()
+        self.editing = nil
+        let rows = sidebar.rows
+        land(on: rows.first { $0.section != nil && $0.section == box }?.id ?? .section(section))
+    }
+
+    /// The panel is closing or gone, so nothing in it is left open. A category
+    /// that was picked up is as it was.
+    private func endSidebarLayers() {
+        editing?.finish()
+        editing = nil
+        sidebarMenu = nil
+    }
+
+    /// Puts focus on one of the sidebar's rows, wherever in the list it is.
+    private func land(on row: LiveSidebarModel.Row.ID) {
+        sidebarRow = row
+        pendingRow = row
+        reveals &+= 1
+        claimFocus()
+    }
+
+    private func heir(of row: LiveSidebarModel.Row.ID, from old: [LiveSidebarModel.Row], to new: [LiveSidebarModel.Row]) -> LiveSidebarModel.Row.ID {
+        let ids = Set(new.map(\.id))
+        if ids.contains(row) { return row }
+        return old.firstIndex { $0.id == row }.flatMap { TVLiveSidebarEditing.heir(of: $0, in: old.map { ($0.id, $0.isCategory || $0.isPinned) }, among: ids) }
+            ?? .section(section)
+    }
+
+    /// The category that was open has been hidden, so the store shows its
+    /// playlist instead: the guide under the panel does too.
+    private func showOpenSection() {
+        guard zone == .sidebar, hasFeed, section != .library, feed.section != section else { return }
+        showSection(from: nil)
+    }
+
+    /// Rows slide to their new places.
+    @discardableResult
+    private static func sliding<Result>(_ change: () -> Result) -> Result {
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .timingCurve(0.22, 0.8, 0.24, 1, duration: 0.3), change)
     }
 
     // MARK: A playlist's guide
@@ -646,15 +835,7 @@ final class TVLivePlaylists {
             first = focus.programmeID == nil
             let guide = feed.navigation
             let data = feed.canvas.data(at: focus.row)
-            if let found = guide.later(focus) {
-                next = .programme(item, found.titles[found.index])
-            } else if let current = data?.current(at: guide.now) {
-                next = .programme(item, current)
-            } else if item.kind == .broadcast, let event = data?.event {
-                next = .event(item, event)
-            } else {
-                next = .channel(item, words: Self.words(for: item, data: data, library: library))
-            }
+            next = words(for: item, data: data, showing: guide.later(focus).map { $0.titles[$0.index] } ?? data?.current(at: guide.now))
         } else if case .programme(let item, let programme) = subject {
             // The top bar has the remote: the words stay as they were, until
             // their programme is over and what the channel has on now takes
@@ -663,21 +844,24 @@ final class TVLivePlaylists {
             let now = feed.canvas.now
             if programme.start <= now, let row = list.index(of: item.id), let data = feed.canvas.data(at: row),
                data.current(at: now)?.id != programme.id {
-                if let current = data.current(at: now) {
-                    next = .programme(item, current)
-                } else if item.kind == .broadcast, let event = data.event {
-                    next = .event(item, event)
-                } else {
-                    next = .channel(item, words: Self.words(for: item, data: data, library: library))
-                }
+                next = words(for: item, data: data, showing: data.current(at: now))
             }
         } else if case .channel = subject {
             next = subject
-        } else if case .event = subject {
+        } else if case .event(let item, _) = subject {
+            // The same event, or the one the channel has since.
             next = subject
+            if let row = list.index(of: item.id), let data = feed.canvas.data(at: row), data.state == .listed {
+                // As the list has it now, with the logo it has now.
+                next = words(for: list.item(at: row) ?? item, data: data, showing: data.current(at: feed.canvas.now))
+            }
         }
         if case .programme(let item, let programme) = next, item.kind == .broadcast {
             next = .programme(item, described(programme))
+        } else if case .event(let item, var event) = next, event.overview == nil, let start = event.start, [.live, .upcoming].contains(event.stage(at: Date())),
+                  let programme = store.guide.programme(item.id, at: start), programme.eventChannel != nil, programme.title.title == event.title {
+            event.overview = described(programme).title.overview
+            next = .event(item, event)
         } else {
             awaitedDescription = nil
         }
@@ -724,6 +908,10 @@ final class TVLivePlaylists {
                             words: String(localized: "Press and hold a channel to add it to Favourites.", comment: "Live: under No favourites yet"))
         }
         watchStatus()
+        if isEverythingHidden {
+            return .message(title: sidebar.title(of: section),
+                            words: String(localized: "Every channel here is hidden.", comment: "Live: a playlist or category whose channels have all been hidden"))
+        }
         let status: LiveStore.Status
         switch store.status(of: playlist) {
         case .loading: status = .loading
@@ -731,6 +919,12 @@ final class TVLivePlaylists {
         case .ready: status = .empty
         }
         return .message(title: sidebar.title(of: section), words: LiveGuideText.message(for: status) ?? "")
+    }
+
+    /// Nothing is left to play here because it's all hidden. A line such as
+    /// "##### SPORT #####" can still be there.
+    private var isEverythingHidden: Bool {
+        store.isEverythingHidden(in: section, headingsAside: true)
     }
 
     /// An empty section's words follow its playlist: still being read, read,
@@ -754,6 +948,14 @@ final class TVLivePlaylists {
     }
 
     /// What to say of a channel with nothing on.
+    /// A channel and what's on it, or a later title, or the event in its
+    /// name.
+    private func words(for item: Item, data: LivePlaylistGuideRow?, showing programme: LiveProgramme?) -> Subject {
+        if item.kind == .broadcast, let event = data?.event { return .event(item, event) }
+        if let programme { return .programme(item, programme) }
+        return .channel(item, words: Self.words(for: item, data: data, library: library))
+    }
+
     private static func words(for item: Item, data: LivePlaylistGuideRow?, library: LiveStore) -> String {
         switch item.kind {
         case .own:
@@ -770,10 +972,11 @@ final class TVLivePlaylists {
     func guideFocusChanged(_ focused: Bool) {
         guard focused, zone == .guide, hasFeed else { return }
         if hasLeftForTopBar || focus == nil {
-            // Down from the top bar lands on the first channel.
+            // Down from the top bar lands on the channel it was reached
+            // from.
             let fromBar = hasLeftForTopBar
             hasLeftForTopBar = false
-            land(preferring: fromBar ? nil : playingID, animated: fromBar)
+            land(preferring: fromBar ? leftChannel : playingID, animated: fromBar)
         } else if let focus, feed.canvas.focus != focus {
             show(focus, animated: false)
         }
@@ -787,10 +990,11 @@ final class TVLivePlaylists {
 
     /// The top bar took the remote: the guide's box goes.
     func leftForTopBar() {
-        guard zone == .guide, focus != nil, !isEditingOrder else { return }
+        guard zone == .guide, let focus, !isEditingOrder else { return }
         hasLeftForTopBar = true
+        leftChannel = focus.channelID
         rememberPlace()
-        focus = nil
+        self.focus = nil
         anchor = nil
         feed.canvas.setFocus(nil)
         refreshSubject()
@@ -818,6 +1022,11 @@ final class TVLivePlaylists {
         switch action {
         case .addToFavourites: TVLivePlaylistMenu.setFavourite(item, true, store: store)
         case .removeFromFavourites: TVLivePlaylistMenu.setFavourite(item, false, store: store)
+        case .hideChannel:
+            hide(item)
+            // Its row has gone from under VoiceOver.
+            feed.reload(animated: false)
+            return claimFocus()
         case .sortBy: store.setFavouriteSort(store.favouriteSort.next)
         case .editOrder: break
         }
@@ -854,6 +1063,8 @@ final class TVLivePlaylists {
     /// remote.
     func voiceOverChanged(_ isOn: Bool) {
         guard isOn else { return }
+        // Its list has no picking up either.
+        editing?.settle()
         closeMenu()
         guard isEditingOrder else { return }
         leaveEditOrder(animated: false)
@@ -911,6 +1122,8 @@ final class TVLivePlaylists {
     /// it full screen.
     func select() {
         guard zone == .guide, hasFeed, !isEditingOrder else { return }
+        // A Back before it was for what was playing then.
+        page.dropFirstBack()
         guard let focus, let item = list.item(at: focus.row) else {
             // A playlist that couldn't be read is tried again, as a channel
             // of Vivid's own is.
@@ -937,16 +1150,19 @@ final class TVLivePlaylists {
         feed.canvas.tunedChannelID = playingID
     }
 
-    /// Back reopens full screen while something plays. With nothing playing
-    /// it goes to the top bar.
+    /// Back reopens full screen while something plays. With nothing playing,
+    /// or pressed twice, it goes to the top bar.
     func back() {
         guard zone == .guide else { return }
         if isEditingOrder { return editOrder(.back) }
-        if reopenFullScreen() { return }
-        if own.programme != nil {
-            own.expand()
-        } else {
-            onTopBar()
+        page.pressBack { [weak self] in
+            guard let self, zone == .guide, !isEditingOrder else { return }
+            if reopenFullScreen() { return }
+            if own.programme != nil {
+                own.expand()
+            } else {
+                onTopBar()
+            }
         }
     }
 
@@ -1030,6 +1246,10 @@ final class TVLivePlaylists {
             TVLivePlaylistMenu.setFavourite(item, false, store: store)
             if section == .favourites { feed.reload(animated: true) }
             closeMenu()
+        case .hideChannel:
+            removedRow = list.index(of: item.id, near: focus?.row)
+            if hide(item) { feed.reload(animated: true) }
+            closeMenu()
         case .sortBy:
             // In place: the guide sorts again behind the open menu, and the
             // box stays on the menu's channel.
@@ -1049,6 +1269,16 @@ final class TVLivePlaylists {
             closeMenu()
             startEditOrder(on: item.id)
         }
+    }
+
+    /// Leaves a playlist's channel out of its lists and says so, as its row
+    /// names it. It plays on if it's playing, and it stays in Favourites.
+    @discardableResult
+    private func hide(_ item: Item) -> Bool {
+        let name = store.guide.event(item.id)?.channel
+        guard let hidden = store.hideChannel(item.id, named: item.name) else { return false }
+        say(TVLiveSidebarMenu.hiddenWords(channel: name ?? hidden.name))
+        return true
     }
 
     // MARK: Edit Order

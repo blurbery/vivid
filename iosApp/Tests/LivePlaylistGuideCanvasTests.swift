@@ -253,103 +253,119 @@ final class LivePlaylistGuideCanvasTests: XCTestCase {
         return formatter.string(from: date)
     }
 
-    func testAnEventInAChannelsNameRunsFromTheNowLine() throws {
-        let began = written(start.addingTimeInterval(-3600))
-        let long = "Harbour City Mariners vs. Northlight Lanterns, Multi-Angle Feed 2 with Home Commentary and the Whole of the Second Half Again"
-        let names = ["Kayo AU 12: Cricket Strikers v Stars @ \(began)", "UFC 06: Prelims", "NBA 08: NO EVENT", "Harbour One", "NFL 04: \(long) @ \(began)"]
+    /// One that can't be placed has its name in the row, as it could be on.
+    func testAnEventWithNoTimeIsNamedInItsRow() throws {
+        // A zone that isn't known, so there's no telling when it is.
+        let began = written(start.addingTimeInterval(-3600)).replacingOccurrences(of: "UTC", with: "Atlantis")
+        let names = ["Harbour AU 12: Cricket Mariners v Tides @ \(began)", "UFC 06: Prelims", "NBA 08: NO EVENT", "Harbour One"]
         let items = names.enumerated().map { LivePlaylistGuideItem(id: "c\($0.offset)", name: $0.element) }
         var rows: [String: LivePlaylistGuideRow] = [:]
-        for item in items { rows[item.id] = LivePlaylistGuideRow(state: .listed, event: LiveChannelEvent(name: item.name, now: start)) }
+        for item in items { rows[item.id] = LivePlaylistGuideRow(state: .listed, event: LiveEventReader(now: start).read(item.name)) }
         XCTAssertNil(rows["c3"]?.event, "A name that isn't written that way is left alone")
         let canvas = canvas(items, rows: rows)
-        let guide = metrics.guide
-        let titleTop = guide.lineY + guide.titleDrop - guide.titleLine / 2
-
-        // The channel's line has its short name, and what's on says what it
-        // always did.
-        let row = try XCTUnwrap(canvas.row("c0"))
-        XCTAssertEqual(row.cell.nameLabel.text, "Kayo AU 12")
-        XCTAssertEqual(row.cell.titleLabel.text, String(localized: "No Guide"))
-        // The event stands where a later title at the now line would: in its
-        // type, at its height, with its time over it as written.
-        let words = try XCTUnwrap(row.cell.eventWords)
-        XCTAssertFalse(words.isHidden)
-        XCTAssertEqual(words.titleLabel.text, "Cricket Strikers v Stars")
-        XCTAssertEqual(words.whenLabel.text, began)
-        XCTAssertFalse(words.whenLabel.isHidden)
-        XCTAssertEqual(words.convert(CGPoint.zero, to: canvas).x, guide.pinnedWidth + guide.gap, accuracy: 0.01)
-        XCTAssertEqual(words.titleLabel.frame.minY, titleTop, accuracy: 0.01)
-        XCTAssertEqual(words.whenLabel.frame.maxY, titleTop, accuracy: 0.01)
-        XCTAssertEqual(words.titleLabel.font, row.cell.titleLabel.font)
-        XCTAssertEqual(words.titleLabel.layer.opacity, Float(LiveGuideTone.body), accuracy: 0.001)
-        // Nothing is placed at a time: no later title, and the dim line runs
-        // on under it to the guide's end.
-        XCTAssertTrue(row.blocks.isEmpty)
-        XCTAssertEqual(row.gaps.count, 1)
-        XCTAssertTrue(row.wait.isHidden)
-        // It isn't something to press or to move the box to.
-        XCTAssertNil(canvas.hit(at: CGPoint(x: guide.pinnedWidth + 60, y: 58 + 9 + 40)))
-
-        // No time: the name alone, in its usual place.
-        let untimed = try XCTUnwrap(canvas.row("c1"))
-        XCTAssertEqual(untimed.cell.nameLabel.text, "UFC 06")
-        XCTAssertEqual(untimed.cell.eventWords?.titleLabel.text, "Prelims")
-        XCTAssertEqual(untimed.cell.eventWords?.whenLabel.isHidden, true)
-        XCTAssertEqual(try XCTUnwrap(untimed.cell.eventWords).titleLabel.frame.minY, titleTop, accuracy: 0.01)
-
-        // No event: it says so, with nothing on the right.
+        for (id, channel, title) in [("c0", "Harbour AU 12", "Cricket Mariners v Tides"), ("c1", "UFC 06", "Prelims")] {
+            let row = try XCTUnwrap(canvas.row(id))
+            XCTAssertEqual(row.cell.nameLabel.text, channel)
+            XCTAssertEqual(row.cell.titleLabel.text, title)
+            XCTAssertEqual(row.cell.titleLabel.layer.opacity, Float(LiveGuideTone.primary), accuracy: 0.001)
+            XCTAssertNotEqual(row.cell.liveLabel?.isHidden, false, "Nobody can say it's live")
+            // Nothing is placed at a time, and the dim line runs on.
+            XCTAssertTrue(row.blocks.isEmpty)
+            XCTAssertEqual(row.gaps.count, 1)
+            XCTAssertTrue(row.wait.isHidden)
+        }
+        // No event: it says so.
         let none = try XCTUnwrap(canvas.row("c2"))
         XCTAssertEqual(none.cell.nameLabel.text, "NBA 08")
-        XCTAssertEqual(none.cell.titleLabel.text, LiveChannelEvent.none)
-        XCTAssertNotEqual(none.cell.eventWords?.isHidden, false)
-
+        XCTAssertEqual(none.cell.titleLabel.text, LiveEventText.none)
+        XCTAssertEqual(none.cell.titleLabel.layer.opacity, Float(LiveGuideTone.secondary), accuracy: 0.001)
         // Any other channel is as it was.
         let plain = try XCTUnwrap(canvas.row("c3"))
         XCTAssertEqual(plain.cell.nameLabel.text, "Harbour One")
-        XCTAssertNil(plain.cell.eventWords)
         XCTAssertNil(plain.cell.event)
+        // Once it must be over, wherever it was, it's dim. The clock finds that
+        // without the row being read again. One with no time is never over.
+        let row = try XCTUnwrap(canvas.row("c0")), untimed = try XCTUnwrap(canvas.row("c1"))
+        canvas.tick(start.addingTimeInterval(14 * 3600))
+        XCTAssertEqual(row.cell.titleLabel.layer.opacity, Float(LiveGuideTone.primary), accuracy: 0.001)
+        canvas.tick(start.addingTimeInterval(15 * 3600 + 61))
+        XCTAssertEqual(row.cell.titleLabel.text, "Cricket Mariners v Tides")
+        XCTAssertEqual(row.cell.titleLabel.layer.opacity, Float(LivePlaylistGuideCell.overTone), accuracy: 0.001)
+        XCTAssertEqual(untimed.cell.titleLabel.layer.opacity, Float(LiveGuideTone.primary), accuracy: 0.001)
+    }
 
-        // A long one is cut before the guide's end.
-        let cut = try XCTUnwrap(canvas.row("c4")?.cell.eventWords)
-        XCTAssertLessThan(cut.titleLabel.bounds.width, cut.titleLabel.naturalWidth)
-        XCTAssertLessThanOrEqual(cut.titleLabel.convert(cut.titleLabel.bounds, to: canvas).maxX, canvas.bounds.width - guide.endInset + 0.01)
-        canvas.trailingCover = 100
-        XCTAssertLessThanOrEqual(cut.titleLabel.convert(cut.titleLabel.bounds, to: canvas).maxX, canvas.bounds.width - 100 - guide.endInset + 0.01)
-        canvas.trailingCover = 0
+    /// An event that's placed is a programme like any other: to come, on, and
+    /// then over, as the clock goes by.
+    func testAnEventIsInTheEveningAtItsTime() throws {
+        func event(_ minutes: Double) throws -> (LivePlaylistGuideItem, LivePlaylistGuideRow) {
+            let item = LivePlaylistGuideItem(id: "c\(Int(minutes))", name: "NBA 04: Reds vs. Blues @ \(written(start.addingTimeInterval(minutes * 60)))")
+            let event = try XCTUnwrap(LiveEventReader(now: start).read(item.name)), from = try XCTUnwrap(event.start)
+            var programme = LiveProgramme(channelID: item.id, start: from, end: try XCTUnwrap(event.ends),
+                                          title: LiveTitle(id: item.id, kind: .movie, title: "Reds vs. Blues"), episode: nil)
+            programme.eventChannel = event.channel
+            return (item, LivePlaylistGuideRow(state: .listed, programmes: [programme], event: event))
+        }
+        let starts: [Double] = [-13, 47, 47 + 40 * 60]
+        let all = try starts.map(event), ids = all.map(\.0.id)
+        var rows = Dictionary(uniqueKeysWithValues: all.map { ($0.0.id, $0.1) })
+        rows[ids[2]]?.programmes = []
+        let canvas = canvas(all.map(\.0), rows: rows)
+        let on = try XCTUnwrap(canvas.row(ids[0])), later = try XCTUnwrap(canvas.row(ids[1])), far = try XCTUnwrap(canvas.row(ids[2]))
 
-        // It stays put while the evening is scrolled on.
-        canvas.setOffset(CGPoint(x: 600, y: 0), animated: false)
-        XCTAssertEqual(words.convert(CGPoint.zero, to: canvas).x, guide.pinnedWidth + guide.gap, accuracy: 0.01)
-        canvas.setOffset(.zero, animated: false)
+        // On: its name, a mark after the channel's, and a line that fades
+        // where it's guessed to end, with nothing said after that.
+        XCTAssertEqual(on.cell.nameLabel.text, "NBA 04")
+        XCTAssertEqual(on.cell.titleLabel.text, "Reds vs. Blues")
+        XCTAssertEqual(on.cell.titleLabel.layer.opacity, Float(LiveGuideTone.primary), accuracy: 0.001)
+        let live = try XCTUnwrap(on.cell.liveLabel)
+        XCTAssertFalse(live.isHidden)
+        XCTAssertEqual(live.attributedText?.string, LiveEventText.live)
+        XCTAssertGreaterThan(live.frame.minX, on.cell.nameLabel.frame.maxX)
+        XCTAssertNotNil(on.wait.colors)
+        XCTAssertTrue(on.gaps.isEmpty)
 
-        // Four hours after it began it's over, which the clock finds without
-        // the row being read again.
-        XCTAssertFalse(words.isOver)
-        canvas.tick(start.addingTimeInterval(1))
-        XCTAssertFalse(words.isOver)
-        canvas.tick(start.addingTimeInterval(3 * 3600 + 61))
-        XCTAssertTrue(words.isOver)
-        XCTAssertEqual(words.titleLabel.layer.opacity, Float(LiveGuideTone.body) * 0.45, accuracy: 0.001)
-        XCTAssertEqual(words.whenLabel.layer.opacity, 0.45, accuracy: 0.001)
-        XCTAssertEqual(words.whenLabel.text, began, "Its date still shows")
-        // One with no time is never over.
-        XCTAssertEqual(untimed.cell.eventWords?.isOver, false)
+        // To come: how long until it is, with its name at its time and the
+        // dim line all the way along.
+        XCTAssertEqual(later.cell.titleLabel.text, LiveEventText.wait(until: start.addingTimeInterval(47 * 60), at: start))
+        XCTAssertEqual(later.cell.titleLabel.layer.opacity, Float(LiveGuideTone.secondary), accuracy: 0.001)
+        XCTAssertNotEqual(later.cell.liveLabel?.isHidden, false)
+        let block = try XCTUnwrap(later.blocks.values.first)
+        XCTAssertEqual(block.start, canvas.place(of: try XCTUnwrap(rows[ids[1]]?.event?.start)), accuracy: 0.01)
+        let after = try XCTUnwrap(later.gaps[.infinity])
+        XCTAssertEqual(after.frame.minX, block.start + block.length, accuracy: 0.01)
+        XCTAssertTrue(later.wait.isHidden)
+        // Further off than the guide goes, its name has nowhere else to be.
+        XCTAssertEqual(far.cell.titleLabel.text, "Reds vs. Blues")
+        XCTAssertEqual(far.cell.titleLabel.layer.opacity, Float(LiveGuideTone.secondary), accuracy: 0.001)
+
+        // The minutes count down, it starts, and it ends.
+        canvas.tick(start.addingTimeInterval(61))
+        XCTAssertEqual(later.cell.titleLabel.text, LiveEventText.wait(until: start.addingTimeInterval(47 * 60), at: start.addingTimeInterval(61)))
+        canvas.tick(start.addingTimeInterval(47 * 60 + 1))
+        XCTAssertEqual(later.cell.titleLabel.text, "Reds vs. Blues")
+        XCTAssertEqual(later.cell.liveLabel?.isHidden, false)
+        XCTAssertNil(later.gaps[.infinity])
+        canvas.tick(start.addingTimeInterval((47 + 180) * 60 + 1))
+        XCTAssertEqual(later.cell.titleLabel.text, "Reds vs. Blues")
+        XCTAssertEqual(later.cell.titleLabel.layer.opacity, Float(LivePlaylistGuideCell.overTone), accuracy: 0.001)
+        XCTAssertEqual(later.cell.liveLabel?.isHidden, true)
+        XCTAssertTrue(later.wait.isHidden)
+        XCTAssertNotNil(later.gaps[.infinity], "The dim line is back")
     }
 
     /// A row that's used again for another channel takes nothing with it.
     func testARowUsedAgainLosesItsEvent() throws {
-        let event = LiveChannelEvent(name: "UFC 06: Prelims", now: start)
+        let event = LiveEventReader(now: start).read("UFC 06: Prelims")
         var items = items(60)
         items[0] = LivePlaylistGuideItem(id: "c0", name: "UFC 06: Prelims")
         let canvas = canvas(items, rows: ["c0": LivePlaylistGuideRow(state: .listed, event: event)])
         let cell = try XCTUnwrap(canvas.row("c0")).cell
-        XCTAssertEqual(cell.eventWords?.isHidden, false)
+        XCTAssertEqual(cell.nameLabel.text, "UFC 06")
         canvas.setOffset(CGPoint(x: 0, y: 84 * 40), animated: false)
         canvas.fillNow()
         XCTAssertNil(canvas.row("c0"))
         for row in canvas.near.values {
             XCTAssertNil(row.cell.event)
-            XCTAssertNotEqual(row.cell.eventWords?.isHidden, false)
             XCTAssertEqual(row.cell.nameLabel.text, row.item.name)
         }
     }

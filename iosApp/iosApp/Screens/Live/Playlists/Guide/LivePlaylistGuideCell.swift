@@ -30,20 +30,21 @@ final class LivePlaylistGuideCell: UIView {
     /// A picture that fills the tile, for one of Vivid's own channels whose
     /// title has no logo. Made the first time one is shown.
     private var artView: UIImageView?
-    /// The event in the channel's name, drawn over the evening from the now
-    /// line. Made the first time a channel has one.
-    private(set) var eventWords: LiveGuideEventWords?
     /// The channel's name as the playlist has it, and the event that stands
     /// in for it, if any.
     private var itemName = ""
-    private(set) var event: LiveChannelEvent?
+    private(set) var event: LiveEvent?
+    /// The mark after the name while that event is on. Made the first time
+    /// one is.
+    private(set) var liveLabel: LiveGuideLabel?
+    private(set) var isLive = false
 
     private(set) var isTuned = false
     private(set) var isLit = false
     private(set) var place = Place.usual
     private(set) var logoAddress: String?
     private var isHeading = false
-    private var hasProgramme = false
+    private var tone = LivePlaylistGuideRow.Tone.words
     private var symbolSize: CGFloat = 0
     private let isMirrored: Bool
 
@@ -82,7 +83,7 @@ final class LivePlaylistGuideCell: UIView {
         titleLabel.font = fonts.title
         itemName = item.name
         event = nil
-        eventWords?.isHidden = true
+        isLive = false
         if nameLabel.text != item.name { nameLabel.text = item.name }
         titleLabel.isHidden = isHeading
         let size = metrics.guide.rowHeight
@@ -180,44 +181,36 @@ final class LivePlaylistGuideCell: UIView {
 
     /// What's on, or what the row says when nothing is. Drawn again only when
     /// the words change.
-    func show(title: String?, words: String, metrics: LivePlaylistGuideMetrics) {
+    func show(title: String?, words: String, tone: LivePlaylistGuideRow.Tone = .words, metrics: LivePlaylistGuideMetrics) {
         guard !isHeading else { return }
-        let text = title ?? words
-        let hadProgramme = hasProgramme
-        hasProgramme = title != nil
+        let text = title ?? words, tone = title == nil ? tone : .programme
         if titleLabel.text != text {
             titleLabel.text = text
             layoutTitle(metrics)
         }
-        if hadProgramme != hasProgramme { applyTones(animated: false) }
+        guard tone != self.tone else { return }
+        self.tone = tone
+        applyTones(animated: false)
     }
 
     /// The event in the channel's name, or nil for a channel that has none,
-    /// which is every other one. The channel's line says the event's short
-    /// name for it, and the event's own name runs over the evening from the
-    /// now line in a later title's type, with its time over it as the
-    /// playlist wrote it. `room` is how much of the evening shows.
-    func showEvent(_ next: LiveChannelEvent?, isOver: Bool, room: CGFloat, metrics: LivePlaylistGuideMetrics, fonts: LiveGuideFonts) {
+    /// which is every other one. The channel goes by its short name for it,
+    /// with a mark while it's on.
+    func showEvent(_ next: LiveEvent?, isLive: Bool, metrics: LivePlaylistGuideMetrics) {
         guard next != nil || event != nil else { return }
-        let name = next?.channel ?? itemName
+        let name = next?.channel ?? itemName, wasLive = self.isLive
         event = next
-        if nameLabel.text != name {
+        self.isLive = isLive
+        if isLive, liveLabel == nil {
+            let label = LiveGuideLabel(mirrored: isMirrored)
+            liveLabel = label
+            insertSubview(label, aboveSubview: nameLabel)
+        }
+        if nameLabel.text != name || isLive != wasLive {
             nameLabel.text = name
+            if isLive { liveLabel?.attributedText = LiveEventText.mark(beside: metrics.guide.nameSize) }
             layoutWords(metrics)
         }
-        guard let title = next?.title, !isHeading else {
-            eventWords?.isHidden = true
-            return
-        }
-        let words = eventWords ?? LiveGuideEventWords(mirrored: isMirrored)
-        if eventWords == nil {
-            eventWords = words
-            addSubview(words)
-        }
-        words.isHidden = false
-        words.layer.position = CGPoint(x: metrics.guide.pinnedWidth + metrics.guide.gap, y: 0)
-        words.show(title: title, when: next?.when, room: room, metrics: metrics.guide, fonts: fonts)
-        words.setOver(isOver)
     }
 
     private func layoutWords(_ metrics: LivePlaylistGuideMetrics) {
@@ -226,13 +219,17 @@ final class LivePlaylistGuideCell: UIView {
         let room = max(0, metrics.wordsWidth - (hasGrip ? metrics.gripWidth : 0))
         let glyphSide = hasTiles ? max(Tile.barsSize.width, guide.nameSize * 0.74) : guide.nameSize * 0.62
         let glyphGap = guide.nameSize * 0.45
-        let nameRoom = isTuned ? room - glyphSide - glyphGap : room
+        // The mark comes first, then the one for what's playing.
+        let liveWidth = isLive ? liveLabel?.naturalWidth ?? 0 : 0, liveRoom = liveWidth > 0 ? liveWidth + glyphGap : 0
+        let nameRoom = (isTuned ? room - glyphSide - glyphGap : room) - liveRoom
         let nameWidth = min(nameLabel.naturalWidth, max(0, nameRoom))
         // A heading stands alone on the middle of its row.
         let nameTop = isHeading ? metrics.channelBox.midY - guide.smallLine / 2 : metrics.titleTop - guide.smallLine
         nameLabel.place(x: metrics.wordsX, y: nameTop, width: nameWidth, height: guide.smallLine)
+        liveLabel?.isHidden = liveWidth == 0
+        if liveWidth > 0 { liveLabel?.place(x: metrics.wordsX + nameWidth + glyphGap, y: nameTop, width: liveWidth, height: guide.smallLine) }
         playGlyph.bounds = CGRect(x: 0, y: 0, width: glyphSide, height: glyphSide)
-        playGlyph.center = CGPoint(x: metrics.wordsX + nameWidth + glyphGap + glyphSide / 2, y: nameTop + guide.smallLine / 2)
+        playGlyph.center = CGPoint(x: metrics.wordsX + nameWidth + liveRoom + glyphGap + glyphSide / 2, y: nameTop + guide.smallLine / 2)
         let side = guide.titleSize
         grip.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         grip.center = CGPoint(x: metrics.channelBox.maxX - guide.inset * 0.75 - side / 2, y: metrics.channelBox.midY)
@@ -322,6 +319,9 @@ final class LivePlaylistGuideCell: UIView {
         applyTones(animated: animated)
     }
 
+    /// An event that's over, a little under the words for one to come.
+    static let overTone: CGFloat = 0.39
+
     private func applyTones(animated: Bool) {
         let isOnLight = place == .lifted && panel?.backgroundColor == Self.light
         let name: CGFloat = if isOnLight {
@@ -333,7 +333,11 @@ final class LivePlaylistGuideCell: UIView {
         } else {
             isLit ? LiveGuideTone.strong : LiveGuideTone.secondary
         }
-        let title: CGFloat = if hasProgramme { isOnLight ? 1 : LiveGuideTone.primary } else { isOnLight ? 0.5 : LiveGuideTone.secondary }
+        let title: CGFloat = switch tone {
+        case .programme: isOnLight ? 1 : LiveGuideTone.primary
+        case .words: isOnLight ? 0.5 : LiveGuideTone.secondary
+        case .over: isOnLight ? 0.4 : Self.overTone
+        }
         LiveGuideMotion.fade(nameLabel.layer, to: name, animated: animated)
         LiveGuideMotion.fade(playGlyph.layer, to: name, animated: animated)
         LiveGuideMotion.fade(titleLabel.layer, to: title, animated: false)
@@ -413,86 +417,5 @@ final class LivePlaylistGuideCell: UIView {
         }
         panel.layer.shadowPath = UIBezierPath(roundedRect: panel.bounds, cornerRadius: panel.layer.cornerRadius).cgPath
         panel.isHidden = false
-    }
-}
-
-/// The event a playlist put in a channel's name, where the row's later
-/// titles go: its name in a later title's type and place, starting at the
-/// now line, with its time over it in the playlist's own words. It belongs
-/// to the row's left side, so it stays put while the evening scrolls and the
-/// row's dim line carries on from under it.
-final class LiveGuideEventWords: UIView {
-    /// How much an event that's over is dimmed.
-    static let overTone: Float = 0.45
-
-    private let cover = CALayer()
-    let whenLabel: LiveGuideLabel
-    let titleLabel: LiveGuideLabel
-    private(set) var isOver = false
-    private var shown: Shown?
-
-    private struct Shown: Equatable {
-        let title: String
-        let when: String?
-        let room: CGFloat
-        let metrics: LiveGuideMetrics
-    }
-
-    init(mirrored: Bool) {
-        whenLabel = LiveGuideLabel(mirrored: mirrored)
-        titleLabel = LiveGuideLabel(mirrored: mirrored)
-        super.init(frame: .zero)
-        isUserInteractionEnabled = false
-        liveGuidePin()
-        cover.backgroundColor = UIColor.black.cgColor
-        layer.addSublayer(cover)
-        addSubview(whenLabel)
-        addSubview(titleLabel)
-        whenLabel.textColor = LiveGuideTone.white(LiveGuideTone.tertiary)
-        titleLabel.layer.opacity = Float(LiveGuideTone.body)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    /// Drawn again only when something it shows has changed. The name is cut
-    /// short with an ellipsis where its room ends.
-    func show(title: String, when: String?, room: CGFloat, metrics: LiveGuideMetrics, fonts: LiveGuideFonts) {
-        let next = Shown(title: title, when: when, room: room, metrics: metrics)
-        guard next != shown else { return }
-        shown = next
-        whenLabel.font = fonts.small
-        whenLabel.text = when
-        whenLabel.isHidden = when == nil
-        titleLabel.font = fonts.title
-        titleLabel.text = title
-        // As `LiveGuideBlock` sets a later title's words.
-        let pad = metrics.titleSize * 0.5
-        let titleTop = metrics.lineY + metrics.titleDrop - metrics.titleLine / 2
-        let titleWidth = min(titleLabel.naturalWidth, max(0, room - pad))
-        let whenWidth = when == nil ? 0 : min(whenLabel.naturalWidth, max(0, room))
-        whenLabel.place(x: 0, y: titleTop - metrics.smallLine, width: whenWidth, height: metrics.smallLine)
-        titleLabel.place(x: 0, y: titleTop, width: titleWidth, height: metrics.titleLine)
-        // The row's line stops for whatever words it would run through.
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        cover.frame = metrics.titleDrop > 0
-            ? CGRect(x: 0, y: titleTop - metrics.smallLine, width: max(titleWidth, whenWidth) + pad, height: metrics.smallLine + metrics.titleLine)
-            : CGRect(x: 0, y: titleTop, width: titleWidth + pad, height: metrics.titleLine)
-        CATransaction.commit()
-        bounds = CGRect(x: 0, y: 0, width: max(0, room), height: metrics.rowHeight)
-    }
-
-    /// An event that's over is dimmed. The cover stays, so the line doesn't
-    /// show through the words.
-    func setOver(_ over: Bool) {
-        isOver = over
-        let title = Float(LiveGuideTone.body) * (over ? Self.overTone : 1)
-        guard titleLabel.layer.opacity != title else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        titleLabel.layer.opacity = title
-        whenLabel.layer.opacity = over ? Self.overTone : 1
-        CATransaction.commit()
     }
 }

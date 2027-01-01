@@ -38,6 +38,22 @@ final class LiveTouchSidebarStage {
     private(set) var opens = 0
     /// Live has been seen with no playlist since one was last on the page.
     @ObservationIgnored var sawNoPlaylists = false
+    /// A row of Edit Sidebar, and how far down the panel's list it was when it
+    /// was chosen from its menu.
+    struct EditStart: Equatable {
+        let row: LiveTouchSidebarEditLayout.Row
+        let y: CGFloat
+    }
+
+    /// Edit Sidebar is in the panel, in the sections' place. It's here and not
+    /// in the list, so it stays as it is while the page under it swaps one
+    /// layout for another.
+    private(set) var isEditing = false
+    @ObservationIgnored private(set) var editStart: EditStart?
+    /// Goes up with each row hidden, shown again or moved here, so the
+    /// sections glide to their new places. The page beside the panel changes
+    /// as it always has.
+    private(set) var glides = 0
     /// Add Playlist was chosen. The page shows the form.
     var isAddingPlaylist = false
     @ObservationIgnored weak var controller: LiveTouchSidebarController?
@@ -46,6 +62,28 @@ final class LiveTouchSidebarStage {
 
     func open() { controller?.settle(open: true) }
     func close() { controller?.settle(open: false) }
+
+    @discardableResult
+    func glide<Result>(_ change: () -> Result) -> Result {
+        glides += 1
+        return change()
+    }
+
+    func startEditing(at start: EditStart? = nil) {
+        guard !isEditing else { return }
+        editStart = start
+        isEditing = true
+        controller?.contentsChanged()
+    }
+
+    /// Done, and a panel that has closed. Everything was saved as it was
+    /// changed.
+    func stopEditing() {
+        guard isEditing else { return }
+        isEditing = false
+        editStart = nil
+        controller?.contentsChanged()
+    }
 
     /// Called by the sidebar itself as it turns towards open or closed.
     func turned(open: Bool) {
@@ -73,6 +111,7 @@ final class LiveTouchSidebarStage {
         if next == nil {
             isOpen = false
             isCovered = false
+            stopEditing()
         }
     }
 }

@@ -153,6 +153,7 @@ final class TVLiveModel {
     }
 
     func disappeared() {
+        dropFirstBack()
         store.pageDisappeared()
         posters.stopPrefetching()
         warmed = []
@@ -396,9 +397,9 @@ final class TVLiveModel {
         guard zone == .guide else { return }
         if focused {
             if focus == nil {
-                // Down from the top bar lands on the first channel; opening
-                // Live lands on the channel that's playing.
-                let landing = Navigation.settle(nil, in: guide, preferred: returnChannel ?? (hasLeftForTopBar ? nil : playback.channelID))
+                // Down from the top bar lands on the channel it was reached
+                // from; opening Live lands on the channel that's playing.
+                let landing = Navigation.settle(nil, in: guide, preferred: returnChannel ?? (hasLeftForTopBar ? leftChannel : playback.channelID))
                 returnChannel = nil
                 show(landing, animated: hasLeftForTopBar, jump: !hasLeftForTopBar)
             } else if canvas.focus != focus, let focus {
@@ -408,13 +409,28 @@ final class TVLiveModel {
     }
 
     @ObservationIgnored private var hasLeftForTopBar = false
+    /// The channel the box was on when the top bar took the remote.
+    @ObservationIgnored private var leftChannel: String?
+
+    /// Where VoiceOver's list has the remote again.
+    var rememberedChannel: String? { focus.flatMap(channelID) ?? leftChannel }
+
+    private func channelID(_ focus: Focus) -> String? {
+        switch focus {
+        case .channel(let id): id
+        case .programme(let id): guide.later(id).map { guide.rows[$0.row].id }
+        case .add: nil
+        }
+    }
 
     /// The top bar took the remote: the guide's box goes.
     func leftForTopBar() {
-        guard zone == .guide, focus != nil else { return }
+        dropFirstBack()
+        guard zone == .guide, let focus else { return }
         hasLeftForTopBar = true
+        leftChannel = channelID(focus)
         dropReading()
-        focus = nil
+        self.focus = nil
         anchor = nil
         canvas.setFocus(nil)
     }
@@ -458,6 +474,8 @@ final class TVLiveModel {
     func select() {
         guard zone == .guide, !isLanding, let focus else { return }
         dropReading()
+        // A Back before it was for what was playing then.
+        dropFirstBack()
         switch focus {
         case .add:
             if !store.isFull { openPicker() }
@@ -473,15 +491,45 @@ final class TVLiveModel {
         canvas.tunedChannelID = playback.channelID
     }
 
-    /// Back reopens full screen while something plays. With nothing playing
-    /// it goes to the top bar.
+    /// How long one Back waits for another. Nil in tests that press it once.
+    @ObservationIgnored var secondBackWait: Duration? = .milliseconds(300)
+    @ObservationIgnored private var firstBack: Task<Void, Never>?
+
+    /// Back on either guide. Two quick presses go to the top bar from
+    /// anywhere, however long the list is. One does `single`, once it's
+    /// clear no other is coming: acting at once would leave the second press
+    /// to the top bar, where it leaves Live or the app.
+    func pressBack(single: @escaping @MainActor () -> Void) {
+        guard let secondBackWait else { return single() }
+        guard firstBack == nil else {
+            dropFirstBack()
+            return onTopBar()
+        }
+        firstBack = Task { [weak self] in
+            try? await Task.sleep(for: secondBackWait)
+            guard !Task.isCancelled, let self else { return }
+            self.firstBack = nil
+            single()
+        }
+    }
+
+    func dropFirstBack() {
+        firstBack?.cancel()
+        firstBack = nil
+    }
+
+    /// Back reopens full screen while something plays. With nothing playing,
+    /// or pressed twice, it goes to the top bar.
     func back() {
         guard zone == .guide, !isLanding else { return }
-        if playlistSide?.reopenFullScreen() == true { return }
-        if playback.programme != nil {
-            playback.expand()
-        } else {
-            onTopBar()
+        pressBack { [weak self] in
+            guard let self, zone == .guide else { return }
+            if playlistSide?.reopenFullScreen() == true { return }
+            if playback.programme != nil {
+                playback.expand()
+            } else {
+                onTopBar()
+            }
         }
     }
 
@@ -514,6 +562,9 @@ final class TVLiveModel {
     }
 
     func standDown() {
+        // Back on a playlist's guide waits here too, and this guide has stood
+        // down for that one already.
+        dropFirstBack()
         guard !isStoodDown else { return }
         isStoodDown = true
         dropReading()

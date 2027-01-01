@@ -111,7 +111,7 @@ final class LivePlaylistCloudSync {
     private var usedRemovals: [String: Date] = [:]
     private var identities: Set<String> = []
     private var lastRead: ContinuousClock.Instant?
-    private var pending: Task<Void, Never>?
+    private(set) var pending: Task<Void, Never>?
     private(set) var running: Task<Void, Never>?
     private var runsAgain = false
     /// Something the Keychain refused, or a playlist that was playing.
@@ -224,7 +224,9 @@ final class LivePlaylistCloudSync {
         pending?.cancel()
         pending = Task { [weak self, settle] in
             do { try await Task.sleep(for: settle) } catch { return }
-            self?.synchronize()
+            // Live can be off again by now, with nothing here to send.
+            guard let self, isUsed || owesRemovals else { return }
+            synchronize()
         }
     }
 
@@ -282,14 +284,13 @@ final class LivePlaylistCloudSync {
                 tryAgain(if: isOwed)
             }
             guard after != before else { return finish() }
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            let data = try encoder.encode(after)
-            guard data.count <= LivePlaylistsRecord.sizeLimit else {
+            guard let sent = try after.fitted(after: before) else {
                 Self.logger.notice("The playlists are too large to sync, so they stay on this device.")
                 return
             }
-            if try await cloud.save(data, copy) {
+            if sent.record != after { Self.logger.notice("The sidebar's choices are too large to sync, so they stay on this device.") }
+            guard sent.record != before else { return finish() }
+            if try await cloud.save(sent.data, copy) {
                 if session == self.session { finish() }
                 return
             }
@@ -323,7 +324,7 @@ final class LivePlaylistCloudSync {
         for partition in partitions {
             guard var shared = record.playlists(partition.name), !shared.isEmpty else { continue }
             shared.owners.formUnion(partition.owners)
-            record.entries[partition.name] = .playlists(shared)
+            record.set(shared, for: partition.name)
         }
         // Nobody's playlists have been here, so there's nothing to clear.
         if !record.entries.isEmpty {
@@ -341,7 +342,7 @@ final class LivePlaylistCloudSync {
             var synced = exchanged.synced
             guard !synced.isEmpty else { continue }
             synced.owners.formUnion(partition.owners)
-            record.entries[partition.name] = .playlists(synced)
+            record.set(synced, for: partition.name)
         }
         return (record, isOwed)
     }

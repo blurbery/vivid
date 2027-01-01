@@ -199,6 +199,18 @@ final class LivePlaylistGuideNavigationTests: XCTestCase {
         XCTAssertNil(remote.lifted)
     }
 
+    /// A long list with Up or Down held: it goes by more than a row, and
+    /// stops at either end.
+    func testCarriedByMoreThanARow() {
+        var remote = LiveEditOrderRemote()
+        _ = remote.handle(.selectDown, row: 3, id: "x", count: 20)
+        XCTAssertEqual(remote.handle(.down, row: 3, id: "x", count: 20, by: 4), .carry("x", to: 7))
+        XCTAssertEqual(remote.handle(.down, row: 18, id: "x", count: 20, by: 4), .carry("x", to: 19))
+        XCTAssertEqual(remote.handle(.down, row: 19, id: "x", count: 20, by: 4), .stay)
+        XCTAssertEqual(remote.handle(.up, row: 2, id: "x", count: 20, by: 4), .carry("x", to: 0))
+        XCTAssertEqual(remote.handle(.selectUp, row: 0, id: "x", count: 20), .putDown("x"))
+    }
+
     func testBackTakesItHome() {
         var remote = LiveEditOrderRemote()
         _ = remote.handle(.selectDown, row: 3, id: "x", count: 5)

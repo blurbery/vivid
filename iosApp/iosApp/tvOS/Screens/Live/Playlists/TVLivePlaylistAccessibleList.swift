@@ -79,12 +79,14 @@ struct TVLivePlaylistAccessibleList: View {
             let _ = (side.minute, side.handovers)
             let now = Date()
             let programme = current(at: now)
-            // With no guide, the event in the channel's name stands in for
-            // one: its short name, the event, and its time as written.
-            let event = programme == nil && item.kind == .broadcast ? store.guide.event(item.id) : nil
-            let name = event?.channel ?? item.name
-            let words = programme.map { TVLiveWords.title($0) } ?? event.map { $0.title ?? LiveChannelEvent.none } ?? ""
-            let left = programme.map { LiveGuideText.left(minutes: LiveGuideText.minutesLeft($0, at: now)) } ?? event?.when
+            // The event in the channel's name stands in for a guide: its
+            // short name, the event, and when that is.
+            let event = item.kind == .broadcast ? store.guide.event(item.id) : nil
+            let isLive = event?.stage(at: now) == .live
+            let name = [event?.channel ?? item.name, isLive ? LiveEventText.live : nil].compactMap { $0 }.joined(separator: ", ")
+            let words = event.map { $0.title ?? LiveEventText.none } ?? programme.map { TVLiveWords.title($0) } ?? ""
+            let left = event.map { $0.title == nil ? nil : LiveEventText.line($0, at: now) }
+                ?? programme.map { LiveGuideText.left(minutes: LiveGuideText.minutesLeft($0, at: now)) }
             Button { side.press(listed: item.id) } label: {
                 HStack(spacing: 24) {
                     Text(verbatim: name).font(.system(size: 28, weight: .semibold)).opacity(0.7)

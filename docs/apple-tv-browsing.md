@@ -690,33 +690,60 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
 - A slim grabber stands at the page's leading edge, centred on the guide's rows, and brightens while the box is on a channel.
   Left from a channel, or from Add Channel, opens the sidebar out of it: a Liquid Glass panel over the page, which stays where it is and isn't dimmed.
   With Reduce Motion the panel fades in at its full size.
-- The sidebar lists Sort, My Channels (Vivid's own channels, as above), Favourites, each playlist with its categories exactly as it names them and in its order, and Add Playlist.
-  Sort changes the categories between Playlist Order and A to Z in place.
+- The sidebar lists Sort, My Channels (Vivid's own channels, as above), Favourites, any pinned categories, each playlist with its categories exactly as it names them and in its order, Add Playlist and Edit Sidebar.
+  A category's name starts where the symbols above it do, which leaves room for long ones.
+  Sort changes the categories between Playlist Order and A to Z in place, and Custom Order once the viewer has moved one.
   At the other end of Sort's row a round refresh button reads every playlist and its guide again, the playlist that's showing first.
   Its symbol turns while that runs, or dims with Reduce Motion, the panel stays open and nothing on screen moves, and the note Add to Live shows says Refreshing Playlist and EPG, then Playlist and EPG Updated or why it didn't work.
   Choosing a section shows it and closes the panel; Back and Right close it and leave the guide as it was.
-  Live opens on My Channels at every launch.
+  Live opens on My Channels at every launch, or on the first playlist while My Channels has nothing in it.
   While the app stays open, coming back from another tab shows the section that was chosen, with the box on the channel it was on.
 - A playlist, a category or Favourites has a guide of its own in the same place (`LivePlaylistGuideCanvas`), with the rows My Channels has: the channel's logo on a tile, then its name over what's on, and one box around all three.
   The top half shows the channel's logo in the poster's place, its name as the playlist has it, what's on in words, its times and what it's about; a channel with no guide says so.
-- A channel with no guide whose name carries an event, such as "Kayo AU 12: Cricket Strikers v Stars @ Dec 31 6:00PM AEST", shows the event (`LiveChannelEvent`).
-  Its row says the short channel name ("Kayo AU 12") over No Guide, and the event's name runs across the right from the now line in a later title's type, with its time over it exactly as the playlist wrote it; nothing is placed at a time, and the dim line carries on after it.
-  The name is cut with an ellipsis where the guide ends and stays put while the evening scrolls; an event is dimmed four hours after the start its name gives, with twelve more hours allowed when the name's time zone isn't clear, and a channel whose name says there's no event says No Event with nothing on the right.
-  It isn't a stop for the remote, and the top half shows the short name, the event as the title and its time; VoiceOver says the same three.
+- A channel whose name carries an event, such as "Harbour AU 12: Cricket Mariners v Tides @ Dec 31 6:00PM AEST", shows the event ([Live Events](live-events.md), approved by blurbery, 1 January 2027).
+  Its row goes by the short channel name ("Harbour AU 12").
+  While the event is on, LIVE follows that name in red, the event is the row's title, and its bright line fades out where it's guessed to end.
+  Before then the row says "Starts in 48m" and the event stands at its time on the timeline, as a stop for the remote like any later title.
+  One further off than the 28 hours the guide shows has its name in the row instead.
+  Once it's over its name stays in the row, dim, and a channel with no event says No Event.
+  The top half shows the short name, with LIVE while it's on, the event as the title, and "Started 7:30 pm", "Starts 8:30 pm · in 48m" or that it ended; VoiceOver says the same.
+  One with no time, or a time whose zone isn't known, is named in its row without LIVE, and the top half shows the time as the playlist wrote it.
   The same is drawn on iPad and the open iPhone Duo.
   One of Vivid's own channels among the favourites keeps its poster and its title's logo.
 - The first press plays a playlist's channel in the preview and the second opens it full screen, in the live player (see [Vivid core](cores/vivid.md)).
+  Two quick presses of Back go to the top menu, however far down the list the box is, and Down from there returns to the same channel.
   Back returns to the preview, and from My Channels reopens full screen while a playlist's channel plays.
-- Holding Select on a playlist's channel offers Add to Favourites or Remove from Favourites, with the short note Add to Live shows.
+- Holding Select on a category in the sidebar offers Pin Category, Move to Top, Hide Category and Edit Sidebar, in the channel menu's dark panel beside the glass.
+  The first category has no Move to Top.
+  A playlist's own row offers Edit Sidebar, with Move Up and Move Down when there's more than one playlist.
+  A hidden category's channels leave its playlist's list as well, and a category that was open gives way to its playlist.
+- Pin Category moves a category to just under Favourites, after any pinned before it, and Unpin Category puts it back where it was.
+  It stays there whatever Sort, Hide All or a refresh does, and two with the same name each show their playlist's.
+  In Edit Sidebar the pinned ones come first, under Pinned: a press unpins one and a hold moves it among them.
+- Edit Sidebar, from that menu or the sidebar's last row, lists every category in the same panel, hidden ones dimmed with a closed eye.
+  A press hides or shows a category, and a hold picks it up to move it within its playlist.
+  The small line under the title says what the remote does where the box is.
+  A press on a playlist's name is Hide All, or Show All once anything on it is hidden, and after Hide All a line says New categories stay hidden.
+  Two categories with the same name show how many channels each has.
+  Everything is saved as it's done; Done and Back only leave.
+- Holding Select on a playlist's channel offers Add to Favourites or Remove from Favourites, with the short note Add to Live shows, and Hide Channel.
+  A hidden channel leaves its playlist and category, stays in Favourites, and plays on if it's playing.
+  Hide Channel isn't offered in Favourites, or once 1,000 channels are hidden, when hiding a category is the way.
+- After hiding, the same short note says where to show it again: Edit Sidebar for a category, Settings > Live for a channel.
+  The note can't take focus, so there's no Undo on Apple TV.
+- Settings > Live > a playlist has Hidden Channels, with how many there are, and Reset Sidebar.
+  In Hidden Channels a press shows a channel again, its row stays with an open eye until the page closes, and Show All shows every one.
+  Reset Sidebar asks first, then shows everything, unpins what's pinned and goes back to Playlist Order, for every playlist unless Sort is Custom Order and another has an order of its own; it dims when there's nothing to reset.
   In Favourites the menu also has Edit Order and Sort By, which steps through Custom Order, A to Z and Recently Added behind the open menu without losing the viewer's own order.
   While there is a playlist, the menu of one of Vivid's own channels in My Channels has Add to Favourites after Shuffle Again.
 - In Edit Order the evening steps back and each row gets a grip.
   A press picks the focused channel up; moved while the button is still down, it is put down as the button comes up; let go without moving, it stays up, Up and Down carry it, a press puts it down and Back takes it home.
   With nothing picked up, Back leaves Edit Order.
   If another device changes the favourites while a channel is picked up, it's put down where the order now has it, and Edit Order ends by itself when the last favourite goes or another sort is chosen there.
-- An empty Favourites says No favourites yet, and a playlist that is still being read, couldn't be read or has nothing to play uses the page's own words (Loading…, Couldn’t Load, Nothing to Play); a press tries a playlist that couldn't be read again.
+- An empty Favourites says No favourites yet, and a playlist that is still being read, couldn't be read or has nothing to play uses the page's own words (Loading…, Couldn’t Load, Nothing to Play), and one whose channels are all hidden says so; a press tries a playlist that couldn't be read again.
   Under VoiceOver that press is a Try Again button in the list.
-  When the last playlist goes, Live is back on My Channels, and it still is when another is added.
+  When the last playlist goes, Live is back on My Channels.
+  If that's empty, Live opens the next playlist that's added.
 
 The focus model is described in [Apple TV Focus](apple-tv-focus.md#lives-sidebar-and-playlists).
 

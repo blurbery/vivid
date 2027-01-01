@@ -193,6 +193,9 @@ enum LivePlaylistGuideNavigation {
 /// - Let go without moving, it stays up. Up and Down carry it, a press puts it
 ///   down, and Back takes it home to where it was.
 /// - With nothing picked up, Up and Down move the box and Back leaves.
+///
+/// The sidebar's Edit Sidebar goes by it as well. There a press hides, so it's
+/// a hold that picks up, and `selectDown` is said as the hold lands.
 struct LiveEditOrderRemote: Equatable {
     enum Event: Equatable, Sendable {
         /// The button went down, and came up.
@@ -221,8 +224,9 @@ struct LiveEditOrderRemote: Equatable {
     private var isButtonDown = false
     private var hasMoved = false
 
-    /// `row` and `id` are the box's, and `count` the list's.
-    mutating func handle(_ event: Event, row: Int, id: String, count: Int) -> Action {
+    /// `row` and `id` are the box's, and `count` the list's. `rows` is how far
+    /// one step goes, for a long list with Up or Down held.
+    mutating func handle(_ event: Event, row: Int, id: String, count: Int, by rows: Int = 1) -> Action {
         switch event {
         case .selectDown:
             if let lifted {
@@ -241,8 +245,8 @@ struct LiveEditOrderRemote: Equatable {
             self.lifted = nil
             return .putDown(lifted)
         case .up, .down:
-            let next = row + (event == .down ? 1 : -1)
-            guard next >= 0, next < count else { return .stay }
+            let next = min(max(0, row + (event == .down ? rows : -rows)), count - 1)
+            guard next != row, next >= 0 else { return .stay }
             guard let lifted else { return .moveBox(to: next) }
             if isButtonDown { hasMoved = true }
             return .carry(lifted, to: next)
