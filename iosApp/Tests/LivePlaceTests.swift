@@ -30,6 +30,13 @@ final class LivePlaceTests: XCTestCase {
         var clock = LivePlaceClock(moment: eight, stream: 100)
         XCTAssertEqual(try XCTUnwrap(clock.seek(to: eight + 3)), 103)
         XCTAssertEqual(clock.moment, eight + 3)
+        // A step back too short to tell from the time before by itself.
+        var near = clock
+        _ = near.seek(to: near.moment - 1)
+        let wanted = near.moment, time = try XCTUnwrap(near.stream)
+        near.moved(to: time + 1.1)
+        near.moved(to: time + 0.1)
+        XCTAssertEqual(near.moment.timeIntervalSince(wanted), 0.1, accuracy: 0.001)
         // The old time is still heard for a moment, then where it landed.
         clock.moved(to: 100.1)
         XCTAssertEqual(clock.moment, eight + 3)
