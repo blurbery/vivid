@@ -438,7 +438,8 @@ jobs:
           path: ${{ runner.temp }}/tests
           compression-level: 0
           overwrite: true
-          retention-days: 3
+          # As long as GitHub allows a re-run, which downloads these again.
+          retention-days: 30
       - name: Upload the build log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -765,7 +766,8 @@ jobs:
           path: ${{ runner.temp }}/tests
           compression-level: 0
           overwrite: true
-          retention-days: 3
+          # As long as GitHub allows a re-run, which downloads these again.
+          retention-days: 30
       - name: Upload the build log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

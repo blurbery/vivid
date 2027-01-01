@@ -76,6 +76,14 @@ class TestPartsTests(unittest.TestCase):
             found = parts.classes("VividTests", Path(temp))
         self.assertEqual(found, {"Plain": 2 * parts.SECONDS_PER_TEST, "Marked": parts.SECONDS_PER_TEST})
 
+    def test_an_older_baseline_lists_its_apple_tv_tests_in_the_app_spec(self):
+        with tempfile.TemporaryDirectory() as temp:
+            app = Path(temp) / "iosApp"
+            (app / "Tests").mkdir(parents=True)
+            (app / "Tests/A.swift").write_text("final class Listed: XCTestCase {\n func testA() {}\n}\n")
+            (app / "project.yml").write_text("targets:\n  VividTVTests:\n    sources:\n      - path: Tests/A.swift\n")
+            self.assertEqual(list(parts.classes("VividTVTests", Path(temp))), ["Listed"])
+
 
 if __name__ == "__main__":
     unittest.main()

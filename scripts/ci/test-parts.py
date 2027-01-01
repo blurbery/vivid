@@ -28,9 +28,11 @@ CLASS = re.compile(r"^[ \t]*(?:(?:@\w+(?:\([^)\n]*\))?|final|public|open)\s+)*cl
 
 def sources(bundle, root):
     if bundle == "VividTVTests":
-        spec = (root / "iosApp/project-tv-tests.yml").read_text()
+        spec = root / "iosApp/project-tv-tests.yml"
+        if not spec.exists():  # A baseline from before the target had its own file.
+            spec = root / "iosApp/project.yml"
         return [root / "iosApp" / path
-                for path in re.findall(r"^\s*- path: (Tests/\S+\.swift)\s*$", spec, re.MULTILINE)]
+                for path in re.findall(r"^\s*- path: (Tests/\S+\.swift)\s*$", spec.read_text(), re.MULTILINE)]
     if bundle == "VividTests":
         return sorted((root / "iosApp/Tests").rglob("*.swift"))
     raise ValueError(f"Unknown test bundle {bundle}")
