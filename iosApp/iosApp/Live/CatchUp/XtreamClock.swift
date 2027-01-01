@@ -53,10 +53,12 @@ struct XtreamClock: Codable, Hashable, Sendable {
         guard let place = listings.lastIndex(where: { $0.start <= moment }), moment < listings[place].end,
               let written = accepted(listings[place].offset) else { return offset(at: moment) }
         // Part-way through the one that was on as the clocks changed. Only a
-        // zone that says the same as both programmes knows when that was.
-        if listings.indices.contains(place + 1), let next = accepted(listings[place + 1].offset), next != written,
-           offset(at: listings[place].start) == written, offset(at: moment) == next { return next }
-        return written
+        // zone that says the same as both programmes knows when that was, or,
+        // where the next one says nothing, as this one and the clock measured.
+        let here = offset(at: moment)
+        guard here != written, offset(at: listings[place].start) == written else { return written }
+        let next = listings.indices.contains(place + 1) ? accepted(listings[place + 1].offset) : nil
+        return next == here || (next == nil && measured != nil) ? here : written
     }
 
     /// An hour either way is the clocks changing. Further out, the times were

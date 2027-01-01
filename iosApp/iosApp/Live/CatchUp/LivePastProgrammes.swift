@@ -59,6 +59,9 @@ final class LivePastProgrammes {
     /// The same, once it has failed.
     func tryAgain() { open() }
 
+    /// The viewer's days begin at other moments now.
+    func regroup() { days = LivePast.days(days.flatMap(\.programmes), calendar: calendar) }
+
     func close() {
         reading?.cancel()
         reading = nil

@@ -1670,7 +1670,8 @@ It keeps none of it itself, and for a channel without catch-up it asks for nothi
 
 - **How far back.** As many days as the service says, up to 14, less the last 10 minutes.
   A service that gives no number, or one over 31, which can't be days, counts as one day.
-- **What has been on.** One channel's table is asked for when its past is opened, and stays in memory for 5 minutes.
+- **What has been on.** One channel's table is asked for when its past is opened, and not again for 5 minutes.
+  The last eight stay in memory after that, only for the service's clock.
   Where the table says nothing, the guide already on the device fills in, and then plain hours.
   It holds only what's over, newest first, by the viewer's own days.
   One table is asked for at a time, and closing the list, switching profile or removing the playlist stops it.

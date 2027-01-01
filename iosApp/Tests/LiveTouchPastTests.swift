@@ -218,6 +218,31 @@ final class LiveTouchPastTests: XCTestCase {
         XCTAssertEqual(Shape.next(after: .sheet, isRegular: false, isWide: false), .sheet)
     }
 
+    func testTheListKeepsItsPlaceInItsOtherShape() {
+        let past = LiveTouchPast(), seen = LiveTouchPastSeen()
+        past.open(channel)
+        past.keepPlace()
+        XCTAssertNil(past.browsed, "Nothing was listed yet")
+        past.seen = seen
+        seen.rows = [Date(timeIntervalSince1970: 7_200), Date(timeIntervalSince1970: 3_600)]
+        past.keepPlace()
+        seen.rows = []
+        XCTAssertEqual(past.browsed, Date(timeIntervalSince1970: 7_200))
+        past.open(channel)
+        XCTAssertNil(past.browsed, "Another list opens as it always has")
+        past.close()
+    }
+
+    func testWhatsPlayingGoesByTheMoment() {
+        func date(_ minutes: Double) -> Date { Date(timeIntervalSince1970: minutes * 60) }
+        let hours = [LivePastProgramme(start: date(480), end: date(540), title: nil, overview: nil), LivePastProgramme(start: date(420), end: date(480), title: nil, overview: nil)]
+        let days = [LivePastDay(date: date(0), programmes: hours)]
+        XCTAssertEqual(LiveTouchPastRowList.playing(in: days, at: date(495)), date(480), "Though the guide's began in the hour before")
+        XCTAssertEqual(LiveTouchPastRowList.playing(in: days, at: date(479)), date(420))
+        XCTAssertNil(LiveTouchPastRowList.playing(in: days, at: date(540)))
+        XCTAssertNil(LiveTouchPastRowList.playing(in: days, at: nil))
+    }
+
     /// The row a popover points at is the guide's on the page, and a layout
     /// that's gone has no say.
     func testTheOpenListFollowsTheGuideOnThePage() async throws {

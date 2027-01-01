@@ -154,7 +154,7 @@ final class LiveBroadcastPlayback {
     /// so one the viewer went back on goes there first. One that's behind only
     /// because they paused it keeps their place.
     func press(_ channel: LiveBroadcast) {
-        if channelID == channel.id { return player?.isInPast == true && player?.wentBack == true ? backToLive() : expand() }
+        if channelID == channel.id { return player?.wentBack == true ? backToLive() : expand() }
         tune(to: channel, startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()))
     }
 

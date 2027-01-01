@@ -642,7 +642,7 @@ This holds whatever triggers the reload: a reconnect, audio recovery or a header
 A new title or version, a full stop of the player, or a memory warning during the title makes the next load measure afresh.
 A failed load keeps the split, so a retry of the same title gets it too.
 A memory warning during playback sets `demuxer-donate-buffer=no` and `demuxer-max-back-bytes` to 16 MiB, which drops the rest of the back buffer and leaves the read-ahead alone, so playback doesn't stall.
-A live TV playlist's channel has no back buffer to drop, so it doesn't watch for one.
+A live TV playlist's channel doesn't use this: its own player answers a memory warning, by letting go of a paused channel or holding less of a past programme.
 mpv applies demuxer options only when its demuxer thread next runs, and nothing wakes it for an option change: while playing that's the next packet read, so the cut is immediate, but while paused, or once the whole file has been read, it waits until playback resumes or the next seek.
 The cut lasts until the next load, and because unused read-ahead is no longer lent to it, the back buffer then stays at 16 MiB even on Apple TV at low bitrates, where it used to hold minutes.
 The trace records the split as `mpv_cache_budget`, with the memory it was chosen from and whether a reload reused it, and a memory warning's cut as `mpv_cache_shed_requested`.

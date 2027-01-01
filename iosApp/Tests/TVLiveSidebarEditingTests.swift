@@ -256,7 +256,7 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(.section(category("3"))))
         try perform(.pin, on: category("2"), in: side)
         XCTAssertEqual(TVLiveSidebarMenu.actions(for: try row(category("2"), in: side), in: side.sidebar), [[.unpin, .rename], [.edit]])
-        XCTAssertEqual(TVLiveSidebarMenu.spokenActions(for: try row(category("2"), in: side), in: side.sidebar), [.unpin, .moveUp, .edit])
+        XCTAssertEqual(TVLiveSidebarMenu.spokenActions(for: try row(category("2"), in: side), in: side.sidebar), [.unpin, .rename, .moveUp, .edit])
         try perform(.unpin, on: category("3"), in: side)
         XCTAssertEqual(side.sidebar.rows.filter(\.isPinned).map(\.section), [category("2")])
         XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(.section(category("3"))))

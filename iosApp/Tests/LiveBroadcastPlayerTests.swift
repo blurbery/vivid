@@ -549,9 +549,12 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         room.reach = 86_400
         room.playback.press(news(7_200), on: channel(1))
         try await settle("a picture") { room.hasPicture }
+        try await Task.sleep(for: .seconds(3))
+        let place = try XCTUnwrap(room.player.moment)
         room.server.dropAll()
         try await settle("opened again", within: 15) { room.server.opened.count == 2 && room.hasPicture }
         XCTAssertEqual(room.server.opened, ["1-past.ts", "1-past.ts"], "and not the channel at live")
+        XCTAssertGreaterThan(try XCTUnwrap(room.player.moment), place - 1.5, "and not from its start")
         XCTAssertEqual(room.server.mostOpen, 1)
         XCTAssertFalse(room.player.isLive)
     }
@@ -570,6 +573,21 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(now.timeIntervalSince(place), -2, accuracy: 1.2)
         XCTAssertTrue(room.player.isPlaying)
         XCTAssertEqual(room.server.opened, ["1-past.ts"])
+    }
+
+    /// The viewer went back on it, though the service was never asked.
+    func testAPressAfterASkipBackInWhatsHeldIsAtLive() async throws {
+        let room = try await Room(self)
+        room.reach = 86_400
+        try await watch(1, in: room)
+        try await Task.sleep(for: .seconds(6))
+        room.player.jump(to: try XCTUnwrap(room.player.standing?.now) - 4)
+        try await settle("behind") { !room.player.isLive }
+        XCTAssertFalse(room.player.isInPast)
+        XCTAssertEqual(room.server.opened, ["1.ts"])
+        room.playback.press(channel(1))
+        try await settle("live") { room.player.isLive && room.hasPicture }
+        XCTAssertEqual(room.playback.phase, .preview)
     }
 
     /// Behind only because it was paused, so its press opens it where it is,
