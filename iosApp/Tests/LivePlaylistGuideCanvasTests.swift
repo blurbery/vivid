@@ -305,7 +305,8 @@ final class LivePlaylistGuideCanvasTests: XCTestCase {
             programme.eventChannel = event.channel
             return (item, LivePlaylistGuideRow(state: .listed, programmes: [programme], event: event))
         }
-        let all = try [-13, 47, 47 + 40 * 60].map(event), ids = all.map(\.0.id)
+        let starts: [Double] = [-13, 47, 47 + 40 * 60]
+        let all = try starts.map(event), ids = all.map(\.0.id)
         var rows = Dictionary(uniqueKeysWithValues: all.map { ($0.0.id, $0.1) })
         rows[ids[2]]?.programmes = []
         let canvas = canvas(all.map(\.0), rows: rows)
