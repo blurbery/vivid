@@ -663,12 +663,19 @@ final class LiveBroadcastPlayback {
     /// without what it held.
     func leftApp() {
         multiview?.leftApp()
+        multiviewMemory?.closeLeavers()
+        defer { finishClosing() }
+        guard let player else { return }
         #if os(iOS)
-        if let player, !PictureInPictureCoordinator.shared.ownsEngagedSession(player) { player.leftTheScreen() }
+        let isInWindow = PictureInPictureCoordinator.shared.ownsEngagedSession(player)
         #else
-        player?.leftTheScreen()
+        let isInWindow = false
         #endif
-        guard let player, let channel, !player.isPaused, !player.isPausedOnPurpose, player.failure == nil else { return }
+        if !isInWindow { player.leftTheScreen() }
+        guard let channel, !player.isPaused, !player.isPausedOnPurpose, player.failure == nil else {
+            if !isInWindow { player.letGoWhileAway() }
+            return
+        }
         // A picture on its way counts as where it's going.
         let isFullScreen = phase == .fullScreen || phase == .expanding
         let left = Left(channel: channel, account: feed.account(channel), isFullScreen: isFullScreen, at: .now, played: player.played,
@@ -682,9 +689,27 @@ final class LiveBroadcastPlayback {
         #if os(iOS)
         // The engine pauses what it has loaded. A channel that's still opening
         // isn't loaded, and would start playing when nobody can see it.
-        if isFullScreen, !player.hasPicture, !PictureInPictureCoordinator.shared.ownsEngagedSession(player) { player.pauseWhileAway() }
+        if isFullScreen, !player.hasPicture, !isInWindow { player.pauseWhileAway() }
         #endif
+        if isFullScreen, !isInWindow, !player.playsWhileAway { player.letGoWhileAway() }
         self.left = left
+    }
+
+    /// The system stops Vivid soon after it's left, and a stream that's still
+    /// closing then stays open at the service, which goes on counting it.
+    private func finishClosing() {
+        let app = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            guard id != .invalid else { return }
+            app.endBackgroundTask(id)
+            id = .invalid
+        }
+        id = app.beginBackgroundTask(withName: "Vivid live TV closing") { end() }
+        Task {
+            await VividMPVPlayer.retiredStreamsClosed(within: patience.closing)
+            end()
+        }
     }
 
     /// Back where it had got to, or at live.

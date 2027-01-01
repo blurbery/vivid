@@ -166,6 +166,8 @@ The others play on behind it, unseen and unheard, so Back has nothing to wait fo
   Another channel, another profile or closing Vivid forgets them.
   So does taking the others away.
 - **Leaving the app:** the small ones close, and the large one goes by Background Playback as any channel does.
+  Where nothing plays on, as on Apple TV, its stream closes too, and it joins live again on the way back.
+  Vivid asks the system for the time to finish closing them, as one left half open goes on counting at the service.
   They open again one at a time on the way back.
 - **Picture in Picture** has the large one, and starting it closes the small ones.
 - **The sleep timer** is one for them all.

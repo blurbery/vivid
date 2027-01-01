@@ -432,11 +432,17 @@ final class LiveMultiviewTests: XCTestCase {
         room.playback.leftApp()
         XCTAssertNil(room.player(channel(2)))
         XCTAssertNil(room.player(channel(3)))
-        try await settle("only the large one's stream") { room.server.nowOpen == 1 }
+        // Apple TV plays nothing outside Vivid, so there the large one goes too.
+        #if os(tvOS)
+        let playsOn = false
+        #else
+        let playsOn = PlayerSettings.shared.backgroundPlaybackEnabled
+        #endif
+        try await settle("the streams have closed") { room.server.nowOpen == (playsOn ? 1 : 0) }
         room.playback.returnedToApp()
         try await settle("all back") { [1, 2, 3].allSatisfy { room.state(self.channel($0)) == .playing } }
         XCTAssertEqual(try room.multiview.tiles.map(\.id), [1, 2, 3].map { channel($0).id })
-        XCTAssertEqual(room.server.opened, ["1.ts", "2.ts", "3.ts", "2.ts", "3.ts"])
+        XCTAssertEqual(room.server.opened, ["1.ts", "2.ts", "3.ts"] + (playsOn ? [] : ["1.ts"]) + ["2.ts", "3.ts"])
     }
 
     /// From a channel's menu on the page: the one that's playing is large, the
