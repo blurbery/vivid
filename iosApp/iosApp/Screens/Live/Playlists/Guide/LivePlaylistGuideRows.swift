@@ -87,6 +87,13 @@ struct LivePlaylistGuideList: Sendable {
         }
     }
 
+    /// Whether a playlist's is the very list that was here before, told by
+    /// where it's held and not by going through it.
+    func isSameReading(as other: Self) -> Bool {
+        guard case .broadcasts(let list, _) = storage, case .broadcasts(let old, _) = other.storage, list.count == old.count else { return false }
+        return list.withUnsafeBufferPointer { list in old.withUnsafeBufferPointer { list.baseAddress == $0.baseAddress } }
+    }
+
     /// Nil past either end.
     func item(at row: Int) -> LivePlaylistGuideItem? { indices.contains(row) ? self[row] : nil }
 

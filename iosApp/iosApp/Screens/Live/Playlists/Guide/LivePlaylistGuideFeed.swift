@@ -151,7 +151,9 @@ final class LivePlaylistGuideFeed {
     private func follow(at now: Date) {
         isListWaiting = false
         let old = canvas.list, new = currentList()
-        previous = old
+        // Something else about the playlist can be what changed, such as how
+        // many channels its guide has. The one before is still the one before.
+        if !new.isSameReading(as: old) { previous = old }
         // Favourites are in the viewer's own order, or one they've just
         // chosen, so it's the place that's kept.
         guard section != .favourites, let row = anchor, let place = new.place(of: row, from: old), place != row else {
