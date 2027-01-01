@@ -84,6 +84,8 @@ struct LiveMultiviewTouchHand: UIViewRepresentable {
                 move()
             case .changed: move()
             case .ended, .cancelled, .failed:
+                // Where it was let go, which can be a step further on.
+                if pan.state == .ended, last != nil { last = place() }
                 guard let last else { return }
                 self.last = nil
                 hand.onDrop(last, pan.state != .ended)
@@ -92,11 +94,15 @@ struct LiveMultiviewTouchHand: UIViewRepresentable {
         }
 
         private func move() {
-            // In the window, as the picture under the finger moves with it.
-            let by = pan.translation(in: window)
-            let move = Move(by: CGSize(width: by.x, height: by.y), finger: pan.location(in: window), from: start)
+            let move = place()
             last = move
             hand.onDrag(move)
+        }
+
+        /// In the window, as the picture under the finger moves with it.
+        private func place() -> Move {
+            let by = pan.translation(in: window)
+            return Move(by: CGSize(width: by.x, height: by.y), finger: pan.location(in: window), from: start)
         }
 
         override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {

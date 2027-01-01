@@ -106,7 +106,7 @@ Where a service gives no number there's nothing to keep to, and the device's lim
 
 - **Replacing one.** A removed channel's place is free at once.
   The next one on that account is asked for only once the old stream has closed.
-- **HLS** is used only with two streams to spare, as a service goes on counting an HLS viewer for about ten seconds after they've gone.
+- **HLS** is used only where the endless stream kept running dry, as on any channel, and a service goes on counting an HLS viewer for about ten seconds after they've gone.
   Where that would put an account over, the next channel waits it out.
 - **A refusal** is the new picture's alone.
   It asks twice more, then says so in its place.

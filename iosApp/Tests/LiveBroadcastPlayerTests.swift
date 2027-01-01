@@ -1436,9 +1436,19 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(room.server.opened, ["1.ts", "1.m3u8", "2.m3u8"])
     }
 
-    func testHLSGoesFirstWhereTheAccountHasStreamsToSpare() async throws {
+    /// It opens sooner, and is never counted after it has closed.
+    func testTheEndlessStreamGoesFirstHoweverManyTheAccountAllows() async throws {
         let room = try await Room(self)
         room.allowance = 5
+        try await watch(1, in: room)
+        try await watch(2, in: room)
+        XCTAssertEqual(room.server.opened, ["1.ts", "2.ts"])
+    }
+
+    func testAnHLSViewerWhoIsStillCountedIsAskedForOnce() async throws {
+        let room = try await Room(self)
+        room.allowance = 5
+        room.paths = [".m3u8", ".ts"]
         try await watch(1, in: room)
         try await watch(2, in: room)
         // The service still counts the last viewer. Not twice, though.
@@ -1453,6 +1463,7 @@ final class LiveBroadcastPlayerTests: XCTestCase {
     func testAServiceThatRefusesHLSPlaysAsOneStream() async throws {
         let room = try await Room(self)
         room.allowance = 5
+        room.paths = [".m3u8", ".ts"]
         room.server.refusals = [403, 403]
         try await watch(1, in: room)
         XCTAssertEqual(room.server.opened, ["1.m3u8", "1.m3u8", "1.ts"], "under both of Vivid's names first")

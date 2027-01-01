@@ -14,11 +14,13 @@ struct LiveStreamLedger: Sendable {
         let account: Account
         /// When it was asked for. Nil for one that was already on, or is only
         /// being opened again.
-        let asked: TimeInterval?
+        var asked: TimeInterval?
         /// The same, and later when its first picture came. Coming back after a
         /// drop doesn't make it new again.
         var fresh: TimeInterval?
         var hasShown = false
+        /// Until its service has been asked, it can't have ended another.
+        var hasAsked = false
         /// When its service was last asked for it, and when it last stopped.
         var lastAsked: TimeInterval
         var stopped: TimeInterval?
@@ -108,6 +110,8 @@ struct LiveStreamLedger: Sendable {
     /// Its service is about to be asked for it, for the first time or again.
     mutating func asks(_ id: String, at now: TimeInterval) {
         guard let place = streams.firstIndex(where: { $0.id == id }) else { return }
+        if !streams[place].hasAsked, !streams[place].hasShown, streams[place].fresh != nil { (streams[place].asked, streams[place].fresh) = (now, now) }
+        streams[place].hasAsked = true
         streams[place].lastAsked = now
     }
 
@@ -134,7 +138,7 @@ struct LiveStreamLedger: Sendable {
         defer { streams[place].stopped = stopped }
         let stream = streams[place]
         let newer = streams.last { other in
-            guard other.id != id, other.account == stream.account, let asked = other.asked, let fresh = other.fresh else { return false }
+            guard other.id != id, other.account == stream.account, other.hasAsked, let asked = other.asked, let fresh = other.fresh else { return false }
             return stopped > asked - Self.piece && stopped <= fresh + Self.cutOff
         }
         guard let newer else { return feud(over: stream, at: stopped) }

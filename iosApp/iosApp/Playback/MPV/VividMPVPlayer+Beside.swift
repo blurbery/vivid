@@ -114,7 +114,14 @@ extension VividMPVPlayer {
         deinterlaces = on
         guard let core else { return }
         core.deinterlacesFrames = on
-        core.setProperty("deinterlace", value: on ? VividPlayerCoreBase.deinterlaceMode(forTracks: rawTracks) : "no")
+        deinterlacesOnceKnown = on && rawTracks.isEmpty
+        if !deinterlacesOnceKnown { core.setProperty("deinterlace", value: on ? VividPlayerCoreBase.deinterlaceMode(forTracks: rawTracks) : "no") }
+    }
+
+    func tracksAreKnown() {
+        guard deinterlacesOnceKnown, !rawTracks.isEmpty else { return }
+        deinterlacesOnceKnown = false
+        core?.setProperty("deinterlace", value: VividPlayerCoreBase.deinterlaceMode(forTracks: rawTracks))
     }
 }
 #endif

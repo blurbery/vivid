@@ -41,6 +41,7 @@ extension VividMPVPlayer {
             observeEndOfFile(value as? Bool ?? false)
         case "track-list":
             rawTracks = value as? [[String: Any]] ?? []
+            tracksAreKnown()
             readTracks()
         case "chapter-list":
             readChapters(value as? [[String: Any]] ?? [])

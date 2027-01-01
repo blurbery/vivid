@@ -572,6 +572,33 @@ final class LiveMultiviewTests: XCTestCase {
         try await settle("paused") { room.players[0].isPaused }
     }
 
+    /// The account was filled by another while it was down.
+    func testARetryAtFullScreenKeepsToTheAccount() async throws {
+        let room = try await Room(self)
+        room.allowances = ["list": 2]
+        try await show([channel(1), channel(2)], in: room)
+        let multiview = try room.multiview
+        multiview.gaveUp(try XCTUnwrap(multiview.large))
+        XCTAssertTrue(multiview.add(channel(3)))
+        try await settle("the new one") { room.state(self.channel(3)) == .playing }
+        room.players[0].retry()
+        try await settle("it says why") { room.state(self.channel(1)) == .closed(.refused) }
+        XCTAssertEqual(room.state(channel(2)), .playing)
+        XCTAssertEqual(room.state(channel(3)), .playing)
+        XCTAssertEqual(room.server.opened, ["1.ts", "2.ts", "3.ts"], "its service was never asked")
+    }
+
+    /// A past programme chosen after multiview is opened as it is.
+    func testAPastProgrammeDoesntBringTheOthersBack() async throws {
+        let room = try await Room(self)
+        try await show([channel(1), channel(2)], in: room)
+        room.playback.leaveMultiview()
+        try await settle("the page") { room.playback.phase == .preview }
+        room.players[0].spot = .past(Date().addingTimeInterval(-7_200))
+        room.playback.expand()
+        XCTAssertNil(room.playback.multiview)
+    }
+
     /// Full screen's Retry asks the player, and its stream counts from then.
     func testARetryAtFullScreenCountsBeforeItsPicture() async throws {
         let room = try await Room(self)
@@ -713,7 +740,9 @@ final class LiveStreamLedgerTests: XCTestCase {
         ledger.opens("3", on: away, isNew: true, at: 120)
         XCTAssertNil(ledger.lost("1", at: 80), "it had stopped long before the other was asked for")
         XCTAssertNil(ledger.lost("1", at: 121), "another account's")
-        ledger.opens("4", on: home, isNew: true, at: 130)
+        ledger.opens("4", on: home, isNew: true, at: 125)
+        XCTAssertNil(ledger.lost("1", at: 127), "its service hasn't been asked for it yet")
+        ledger.asks("4", at: 130)
         XCTAssertEqual(ledger.lost("1", at: 133), "4")
         XCTAssertEqual(ledger.allowed(home, saying: nil), 2)
         XCTAssertEqual(ledger.allowed(home, saying: 1), 1)

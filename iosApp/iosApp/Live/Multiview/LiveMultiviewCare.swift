@@ -128,11 +128,16 @@ extension LiveMultiview {
     private func lookAfter(_ player: LiveBroadcastPlayer, in tile: LiveMultiviewTile) {
         let id = tile.id, account = tile.account
         player.waitsForRoom = { [weak self, weak player] channel in
-            guard let self, let player else { return }
-            // Full screen's own Retry comes only here, and has a stream again.
-            if !memory.ledger.isOpen(id), self.tile(id)?.player === player { memory.ledger.opens(id, on: account, isNew: true, at: now) }
+            guard let self, let player else { return false }
+            // Full screen's own Retry comes only here, and has a stream again,
+            // unless another channel has taken its place on the account.
+            if !memory.ledger.isOpen(id), self.tile(id)?.player === player {
+                guard memory.ledger.hasRoom(for: id, on: account, saying: playback?.feed.allowance(channel)) else { return false }
+                memory.ledger.opens(id, on: account, isNew: true, at: now)
+            }
             await waitForRoom(for: id, on: account, channel, player)
             memory.ledger.asks(id, at: now)
+            return true
         }
         player.controller.engine.audioOutputOpened = { [weak self] in
             guard let self, let heardID else { return }
