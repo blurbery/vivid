@@ -12,7 +12,7 @@ extension VividMPVPlayer {
     /// back as nil and are reported as not measured.
     func startSessionSampler(token: UInt64) {
         sessionSampler?.cancel()
-        guard PlaybackSessionRecorder.isEnabled else { return }
+        guard report != nil, PlaybackSessionRecorder.isEnabled else { return }
         sessionSampler = Task { @MainActor [weak self] in
             var tick = 0
             var fillingSamples = 0
@@ -32,10 +32,10 @@ extension VividMPVPlayer {
                 let values = await (decoder: decoder, delayed: delayed, bitrate: bitrate, displayFps: displayFps)
                 guard !Task.isCancelled, generation == token else { return }
                 if let bitrate = values.bitrate, bitrate > 0 {
-                    PlaybackSessionRecorder.shared.updateMedia { $0.videoBitrateKbps = Int(bitrate / 1000) }
+                    report?.updateMedia { $0.videoBitrateKbps = Int(bitrate / 1000) }
                 }
                 fillingSamples = Self.demuxerIsFilling(cacheSnapshot) ? fillingSamples + 1 : 0
-                PlaybackSessionRecorder.shared.sample(
+                report?.sample(
                     dropped: diagnostics.liveTelemetry?.droppedFrameCount,
                     decoderDropped: values.decoder.map(Int.init),
                     delayed: values.delayed.map(Int.init),
@@ -88,7 +88,7 @@ extension VividMPVPlayer {
         let profile = sourceDVProfile
         let selectedAudio = rawTracks.first { $0["type"] as? String == "audio" && $0["selected"] as? Bool == true }
         let audioChannels = (selectedAudio?["demux-channel-count"] as? Int64).map(Int.init)
-        PlaybackSessionRecorder.shared.updateMedia {
+        report?.updateMedia {
             if let codec { $0.videoCodec = codec }
             if width > 0, height > 0 {
                 $0.width = width

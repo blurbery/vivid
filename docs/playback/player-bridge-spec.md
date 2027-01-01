@@ -365,6 +365,8 @@ Exactly two pieces of state are process-wide, both main-thread only:
    Sharing it is what lets a replacement core recognise that the criteria already on the HDMI link are the ones it wants, so consecutive episodes of the same format cause no renegotiation.
 2. On iOS, the external-display coordinator's single weak "active core" slot (section 9.2).
    Attaching replaces it; detaching clears it only when the same core is passed.
+   A core with `staysOnDevice` set never attaches and is never placed on an external screen.
+   Only the players of Live's [multiview](../live-multiview.md) set it.
 
 Everything else is per core.
 

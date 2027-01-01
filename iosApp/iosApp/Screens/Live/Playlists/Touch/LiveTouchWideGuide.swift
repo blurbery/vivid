@@ -136,6 +136,7 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         let centre = NotificationCenter.default
         centre.addObserver(self, selector: #selector(clockChanged), name: UIApplication.significantTimeChangeNotification, object: nil)
         centre.addObserver(self, selector: #selector(clockChanged), name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+        centre.addObserver(self, selector: #selector(guideIsFree), name: .livePlaylistGuideIsFree, object: nil)
     }
 
     @available(*, unavailable)
@@ -274,6 +275,11 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         clock = nil
         edgeScroll.stop()
         feed.stop()
+    }
+
+    /// Multiview has finished with the playlists' guide.
+    @objc private func guideIsFree() {
+        if window != nil { canvas.reportAgain() }
     }
 
     @objc private func clockChanged() {

@@ -539,6 +539,8 @@ struct LoadOptions: Equatable, Sendable {
     var isLiveBroadcast = false
     /// That channel's HLS playlist, nil when it's one endless stream.
     var broadcastPlaylist: LiveBroadcastPlaylist?
+    /// It's a small picture beside another, and holds less of the channel.
+    var isSmallBroadcast = false
 }
 
 /// Volume Boost, Enhanced Dialogue and Night Mode, as the player applies them.

@@ -83,6 +83,9 @@ struct LiveBroadcastHost<Page: View>: View {
             .onChange(of: playback.hasLostItsPlaylist) { _, lost in
                 if lost { playback.stop() }
             }
+            .onChange(of: playback.hasPicturesWithoutPlaylist) { _, lost in
+                if lost { playback.removePicturesWithoutPlaylist() }
+            }
             .onDisappear {
                 let wasPlaying = playback.phase != .idle
                 // Why the last channel failed isn't news when the page is back.
@@ -133,6 +136,11 @@ struct LiveBroadcastHost<Page: View>: View {
 }
 
 /// The player's picture and controls, once there is one, or why there isn't.
+///
+/// In multiview it draws every picture, each where `LiveMultiviewLayout` says,
+/// with the screen that goes over them. A picture keeps its view for as long as
+/// its player lives. A swap, full screen and the page only change where that
+/// view is, all in one animation, so nothing is built, loaded or faded.
 private struct LiveBroadcastStage: View {
     let playback: LiveBroadcastPlayback
     let slot: CGRect?
@@ -143,18 +151,54 @@ private struct LiveBroadcastStage: View {
     /// Where the preview last was. A page can take its slot away for a
     /// moment, and full screen still has to know where it came from.
     @State private var lastSlot: CGRect?
+    /// What multiview was last laid out in. The screen can turn under it on the
+    /// way back to the page, and it stays as it was until it has gone.
+    @State private var lastRoom: LiveMultiviewLayout.Room?
     #if os(iOS)
+    @State private var tabletop: DuoTabletop?
+    @State private var brightness = MobilePlayerBrightness()
     @Environment(\.duoSideStrip) private var duoSideStrip
     #endif
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let player = playback.player, let place = slot ?? lastSlot {
-                LiveBroadcastPicture(playback: playback, player: player, slot: place, cornerRadius: cornerRadius,
-                                     screen: screen, insets: insets, direction: direction)
-                    .id(ObjectIdentifier(player))
-                    .frame(width: screen.width, height: screen.height)
-                    .opacity(slot == nil && !playback.fillsScreen ? 0 : 1)
+                let room = room, places = places(in: room)
+                presence(of: player)
+                if let multiview = playback.multiview {
+                    Color.black
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.asymmetric(insertion: playback.phase == .fullScreen ? .identity : .opacity, removal: .opacity))
+                        .zIndex(-1)
+                    // It stays at full screen, unseen and out of reach: what it
+                    // has over the pictures leaves with them and comes back with
+                    // them. It stays on the way back to the page as well, where
+                    // it fades on iPhone and iPad, and where focus has somewhere
+                    // to be on Apple TV.
+                    #if os(tvOS)
+                    LiveMultiviewScreen(playback: playback, multiview: multiview, room: room, places: places, direction: direction)
+                        .frame(width: screen.width, height: screen.height)
+                        .allowsHitTesting(multiview.stage != .fullScreen && playback.phase != .returning)
+                        .transition(.asymmetric(insertion: playback.phase == .fullScreen ? .identity : .opacity, removal: .opacity))
+                        .zIndex(3)
+                    #else
+                    // Several layers, each just over what it belongs to, so
+                    // nothing of a picture that's behind another is drawn over
+                    // that one.
+                    LiveMultiviewScreen(playback: playback, multiview: multiview, room: room, places: places, direction: direction)
+                    #endif
+                }
+                ForEach(pictures) { picture in
+                    self.picture(picture, slot: place, places: places, in: room)
+                        .frame(width: screen.width, height: screen.height)
+                        .opacity(slot == nil && !playback.fillsScreen ? 0 : 1)
+                        // One that's still opening is black, and under the
+                        // others while they make room for it.
+                        .zIndex(picture.seat == 0 || picture.id == carriedID || picture.player.hasPicture
+                            ? LiveMultiviewLayout.depth(picture.seat, isCarried: picture.id == carriedID) : -0.4)
+                        .transition(.opacity)
+                }
             } else if let slot, let failure = playback.failure {
                 Text(verbatim: failure)
                     .vividFont(size: Self.failureSize, weight: .medium)
@@ -170,9 +214,90 @@ private struct LiveBroadcastStage: View {
         .onChange(of: slot, initial: true) { _, slot in
             if let slot { lastSlot = slot }
         }
+        .onChange(of: playback.multiview == nil ? nil : room) { _, room in
+            if let room, playback.phase != .returning { lastRoom = room }
+        }
         #if os(iOS)
         .onChange(of: screen, initial: true) { _, screen in playback.screen = screen }
         #endif
+    }
+
+    // MARK: The pictures
+
+    private struct Picture: Identifiable {
+        let player: LiveBroadcastPlayer
+        /// Its place in multiview, from the large one on.
+        let seat: Int
+        let channelID: String?
+        var id: ObjectIdentifier { ObjectIdentifier(player) }
+    }
+
+    /// Always in the order they were made, so a swap moves nothing in the list.
+    private var pictures: [Picture] {
+        guard let multiview = playback.multiview else {
+            return playback.player.map { [Picture(player: $0, seat: 0, channelID: nil)] } ?? []
+        }
+        return multiview.tiles.enumerated().compactMap { seat, tile in
+            tile.player.map { Picture(player: $0, seat: seat, channelID: tile.id) }
+        }.sorted { $0.player.number < $1.player.number }
+    }
+
+    private var carriedID: ObjectIdentifier? {
+        guard let multiview = playback.multiview, let carried = multiview.carried else { return nil }
+        return multiview.tile(carried.id)?.player.map(ObjectIdentifier.init)
+    }
+
+    private func picture(_ picture: Picture, slot: CGRect, places: [LiveMultiviewLayout.Place], in room: LiveMultiviewLayout.Room) -> some View {
+        let multiview = playback.multiview
+        // At full screen the large one is the ordinary player's picture.
+        let isOrdinary = multiview == nil || (picture.seat == 0 && (multiview?.stage == .fullScreen || places.isEmpty))
+        let place = isOrdinary || !places.indices.contains(picture.seat) ? nil : places[picture.seat]
+        let carried = multiview?.carried.flatMap { $0.id == picture.channelID ? $0.by : nil } ?? .zero
+        #if os(iOS)
+        let view = LiveBroadcastPicture(playback: playback, player: picture.player, isLarge: picture.seat == 0, place: place, room: room.size,
+                                        slot: slot, cornerRadius: cornerRadius, screen: screen, insets: insets, direction: direction,
+                                        tabletop: tabletop, brightness: brightness)
+        #else
+        let view = LiveBroadcastPicture(playback: playback, player: picture.player, isLarge: picture.seat == 0, place: place,
+                                        slot: slot, cornerRadius: cornerRadius, screen: screen, insets: insets, direction: direction)
+        #endif
+        // One with no place to go to isn't seen.
+        return view
+            .offset(carried)
+            .opacity((isOrdinary || place != nil) && multiview?.isFading != true ? 1 : 0)
+    }
+
+    private func presence(of player: LiveBroadcastPlayer) -> some View {
+        #if os(iOS)
+        LiveBroadcastPresence(playback: playback, player: player, tabletop: $tabletop, brightness: brightness)
+            .id(playback.sitting)
+            .frame(width: screen.width, height: screen.height)
+        #else
+        LiveBroadcastPresence(playback: playback, player: player)
+            .id(playback.sitting)
+        #endif
+    }
+
+    // MARK: Multiview
+
+    private var room: LiveMultiviewLayout.Room {
+        if playback.phase == .returning, let lastRoom { return lastRoom }
+        let isRightToLeft = direction == .rightToLeft
+        var room = LiveMultiviewLayout.Room(size: screen)
+        room.top = insets.top
+        room.bottom = insets.bottom
+        room.left = isRightToLeft ? insets.trailing : insets.leading
+        room.right = isRightToLeft ? insets.leading : insets.trailing
+        room.isRightToLeft = isRightToLeft
+        #if os(iOS)
+        room.crease = tabletop?.crease
+        #endif
+        return room
+    }
+
+    private func places(in room: LiveMultiviewLayout.Room) -> [LiveMultiviewLayout.Place] {
+        guard let multiview = playback.multiview else { return [] }
+        return LiveMultiviewLayout.places(multiview.tiles.count, multiview.stage, in: room)
     }
 
     /// On the closed iPhone Duo the preview runs under the strip with the clock,

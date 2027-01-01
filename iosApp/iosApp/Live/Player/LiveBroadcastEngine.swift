@@ -5,10 +5,11 @@ import Foundation
 enum LiveBroadcastEngine {
     typealias Option = (name: String, value: String)
 
-    /// `playlist` is nil for a stream that never ends (`.ts`).
-    static func options(for playlist: LiveBroadcastPlaylist?) -> [Option] {
+    /// `playlist` is nil for a stream that never ends (`.ts`). `isSmall` for a
+    /// small picture beside another.
+    static func options(for playlist: LiveBroadcastPlaylist?, isSmall: Bool = false) -> [Option] {
         if let playlist, let past = playlist.past { return opening + Self.past(past) }
-        return usualRoom + opening + (playlist.map(segments) ?? endless)
+        return (isSmall ? smallRoom : usualRoom) + opening + (playlist.map(segments) ?? endless)
     }
 
     /// The most it holds ahead of the picture: half a minute of a 1080p
@@ -22,6 +23,17 @@ enum LiveBroadcastEngine {
         ("demuxer-max-back-bytes", String(memory.backBytes)),
         ("demuxer-donate-buffer", "no"),
     ]
+
+    /// A small picture's in multiview: eleven seconds at 25 Mbps. A stream that
+    /// never ends arrives only as fast as it plays, so it's seldom full.
+    static let smallRoom = room(small: 32)
+    /// After a memory warning.
+    static let leastRoom = room(small: 16)
+
+    private static func room(small mebibytes: Int) -> [Option] {
+        [("demuxer-max-bytes", String(mebibytes * VividDemuxerCacheBudget.mebibyte)), ("demuxer-max-back-bytes", "0"),
+         ("demuxer-donate-buffer", "no")]
+    }
 
     /// The last minute or so of a channel whose past can be played, as its
     /// service hasn't got that yet. Less where a film would have less.
@@ -101,6 +113,35 @@ enum LiveBroadcastEngine {
         guard let prefix = line?["prefix"] as? String, prefix.hasPrefix("ffmpeg"), let text = line?["text"] as? String,
               let found = text.range(of: #"HTTP error [45][0-9]{2}\b"#, options: .regularExpression) else { return nil }
         return Int(text[found].suffix(3))
+    }
+}
+
+/// The refusals the channels have met, for the ones playing beside others.
+///
+/// FFmpeg has one log for the whole app, and mpv gives it to the engine that was
+/// there first (`init_libav` in its `common/av_log.c`). So with several channels
+/// on, the line that says why one was refused goes to another one's player. It's
+/// noted here, and the channel whose load fails next takes it.
+@MainActor
+final class LiveBroadcastRefusals {
+    static let shared = LiveBroadcastRefusals()
+
+    /// Goes up with each.
+    private(set) var last = 0
+    private var noted: [(number: Int, status: Int, at: TimeInterval)] = []
+
+    func note(_ status: Int) {
+        last += 1
+        // Two at once is already rare.
+        noted = noted.suffix(7) + [(last, status, ProcessInfo.processInfo.systemUptime)]
+    }
+
+    /// The first since a load began that no other has taken. One from a while
+    /// ago was for a piece of a channel that has played on.
+    func take(after number: Int) -> Int? {
+        let recent = ProcessInfo.processInfo.systemUptime - 3
+        guard let place = noted.firstIndex(where: { $0.number > number && $0.at > recent }) else { return nil }
+        return noted.remove(at: place).status
     }
 }
 

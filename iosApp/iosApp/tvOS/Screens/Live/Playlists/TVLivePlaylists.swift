@@ -1053,6 +1053,7 @@ final class TVLivePlaylists {
     func perform(listed action: TVLivePlaylistMenu.Action, on item: Item) {
         guard zone == .guide else { return }
         switch action {
+        case .addToMultiview: addToMultiview(item)
         case .startOver: startOver(item)
         case .backToLive: backToLive(item)
         case .pastProgrammes: openPast(item)
@@ -1282,6 +1283,9 @@ final class TVLivePlaylists {
     /// One of a channel's menu rows.
     func perform(_ action: TVLivePlaylistMenu.Action, on item: Item) {
         switch action {
+        case .addToMultiview:
+            closeMenu()
+            addToMultiview(item)
         case .startOver:
             closeMenu()
             startOver(item)
@@ -1338,6 +1342,19 @@ final class TVLivePlaylists {
     /// What a channel's menu offers now.
     func actions(for item: Item) -> [[TVLivePlaylistMenu.Action]] {
         TVLivePlaylistMenu.actions(for: item, in: section, store: store, playback: broadcasts)
+    }
+
+    /// Beside the channel that's playing, which is the large one.
+    private func addToMultiview(_ item: Item) {
+        // Something else may be playing since the menu opened.
+        guard TVLivePlaylistMenu.canAddToMultiview(item, store: store, playback: broadcasts), let channel = store.broadcast(item.id) else { return }
+        broadcasts.openMultiview(adding: channel)
+    }
+
+    /// Back from full screen, where multiview may have had the guide say what's
+    /// on other channels.
+    func returnedFromFullScreen() {
+        if hasFeed, feed.isRunning { feed.canvas.reportAgain() }
     }
 
     // MARK: A channel's past

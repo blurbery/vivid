@@ -168,6 +168,13 @@ final class LivePlaylistGuide {
         return event
     }
 
+    /// The event in a channel's name by itself, for looking through a whole
+    /// playlist: it makes no row, and asks nobody for anything.
+    func named(_ channel: LiveBroadcast) -> LiveEvent? {
+        let listed = source.listedAt(channel)
+        return LiveEventReader(now: source.now(), listed: listed?.lowerBound, again: listed?.upperBound).read(channel.name)
+    }
+
     func programme(_ id: String, at date: Date) -> LiveProgramme? {
         programmes(id, from: date, to: date.addingTimeInterval(1)).first { $0.isOn(at: date) }
     }

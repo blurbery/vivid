@@ -185,6 +185,7 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         for name in [NSLocale.currentLocaleDidChangeNotification, .NSSystemTimeZoneDidChange] {
             centre.addObserver(self, selector: #selector(timeFormatChanged), name: name, object: nil)
         }
+        centre.addObserver(self, selector: #selector(guideIsFree), name: .livePlaylistGuideIsFree, object: nil)
     }
 
     @available(*, unavailable)
@@ -749,6 +750,12 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
     private func tellShowing(_ ids: [String], isMoving: Bool) {
         isShowingRows = true
         source.showing(ids, isMoving)
+    }
+
+    /// Multiview has finished with the playlists' guide. A list that's moving
+    /// says so itself as it stops.
+    @objc private func guideIsFree() {
+        if isShowingRows, window != nil, !list.isDragging, !list.isDecelerating { settled() }
     }
 
     /// No row of a playlist's is on screen any more.

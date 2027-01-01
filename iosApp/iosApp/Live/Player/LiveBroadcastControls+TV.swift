@@ -8,12 +8,15 @@ import SwiftUI
 /// show what's on, and Down opens the options. Otherwise every control is a
 /// real button and the focus engine moves between them.
 ///
-/// A channel whose service keeps its past has a timeline over the circles, one
+/// A channel whose service keeps its past has a timeline under the circles, one
 /// focusable control, and a circle for Past Programmes. Back to Live is there
-/// on any channel that's behind.
+/// on any channel that's behind. The first of the circles opens multiview, on a
+/// device that has it. While its pictures are on screen nothing of this is, and
+/// Back from a full screen that was reached from them returns there.
 struct LiveBroadcastTVControls: View {
     let playback: LiveBroadcastPlayback
     let player: LiveBroadcastPlayer
+    /// To the page, or to the pictures full screen was reached from.
     let onBack: () -> Void
     /// The picture is on its way back to the page, which has the remote next.
     let isLeaving: Bool
@@ -25,22 +28,28 @@ struct LiveBroadcastTVControls: View {
     @State private var picker = TVPlayerInfoHUD.HUDPickerState<Field>()
     /// What has been on the channel, from when its panel was last opened.
     @State private var past: LivePastProgrammes?
-    /// The control Up was pressed on, which Down from the timeline returns to.
-    @State private var underTimeline: Control?
+    /// The control Down was pressed on, which Up from the timeline returns to.
+    @State private var overTimeline: Control?
     /// Goes up with each skip, so the timeline shows one that hasn't gone yet.
     @State private var skips = 0
     @State private var isSkipping = false
     @FocusState private var control: Control?
     @FocusState private var field: Field?
 
-    private enum Panel: Hashable { case past, subtitles, options }
+    private enum Panel: Hashable {
+        /// Its circle opens the pictures, and never a panel.
+        case multiview
+        case past, subtitles, options
+    }
     /// What can take focus while the bar shows.
     private enum Control: Hashable { case timeline, backToLive, circle(Panel) }
     private enum Field: Hashable { case aspect, delay, sleep, stats, off, track(Int64), pastStatus, past(Date) }
 
     var body: some View {
         ZStack {
-            if let failure = player.failure {
+            if isInPictures {
+                EmptyView()
+            } else if let failure = player.failure {
                 PlaybackFailurePanel(error: failure, onRetry: player.retry, onBack: onBack,
                                      onBackToLive: player.isInPast ? { player.backToLive() } : nil)
             } else {
@@ -58,11 +67,11 @@ struct LiveBroadcastTVControls: View {
         }
         .animation(.easeOut(duration: VividTheme.fastDuration), value: panel)
         .animation(.easeOut(duration: VividTheme.fastDuration), value: state.isShown)
-        .onPlayPauseCommand { if !isLeaving { player.togglePause() } }
+        .onPlayPauseCommand { if !isLeaving, !isInPictures { player.togglePause() } }
         .onExitCommand(perform: back)
         .onChange(of: control) { _, control in
             if control != nil { show() }
-            if control != .timeline, control != nil { underTimeline = control }
+            if control != .timeline, control != nil { overTimeline = control }
         }
         .onChange(of: player.isPaused) { _, paused in
             if panel == nil { state.show(staying: paused) }
@@ -76,8 +85,33 @@ struct LiveBroadcastTVControls: View {
             state.isHeld = false
         }
         // It says what's on, and goes again by itself.
-        .onAppear { show() }
+        .onAppear {
+            if TVLiveMultiviewReturn.take() || playback.multiview != nil { lastCircle = .multiview }
+            show()
+        }
+        .onChange(of: isInPictures) { _, isIn in
+            if isIn {
+                _ = picker.close()
+                closePast()
+                panel = nil
+                state.isHeld = false
+                state.hide()
+            } else if !isLeaving {
+                // Back from them, the remote is on the button that returns.
+                _ = TVLiveMultiviewReturn.take()
+                lastCircle = .multiview
+                show()
+            }
+        }
         .onDisappear { closePast() }
+    }
+
+    /// Multiview has the screen and the remote.
+    private var isInPictures: Bool { playback.multiview.map { $0.stage != .fullScreen } ?? false }
+
+    private func openMultiview() {
+        lastCircle = .multiview
+        if let multiview = playback.multiview, multiview.tiles.count > 1 { multiview.returnToPictures() } else { playback.openMultiview() }
     }
 
     private func show() { state.show(staying: player.isPaused) }
@@ -85,6 +119,7 @@ struct LiveBroadcastTVControls: View {
     /// Back closes one thing at a time: a list, the options, the bar, and then
     /// full screen. Paused, it leaves rather than hide the bar over a still.
     private func back() {
+        guard !isInPictures else { return }
         if player.failure != nil {
             onBack()
         } else if picker.isPresented {
@@ -153,10 +188,15 @@ struct LiveBroadcastTVControls: View {
     private var isBehind: Bool { TVLivePastText.Place(player, showing: nil)?.isBehind ?? false }
     private var showsBackToLive: Bool { isBehind || control == .backToLive }
     /// Past Programmes goes with the channel's past.
-    private var firstCircle: Control { .circle(lastCircle == .past && !player.hasPast ? .options : lastCircle) }
-    /// Down from the timeline.
-    private var controlUnderTimeline: Control {
-        switch underTimeline {
+    private var firstCircle: Control {
+        switch lastCircle {
+        case .past where !player.hasPast, .multiview where !playback.offersMultiview: .circle(.options)
+        default: .circle(lastCircle)
+        }
+    }
+    /// Up from the timeline.
+    private var controlOverTimeline: Control {
+        switch overTimeline {
         case .backToLive? where !showsBackToLive, .circle(.past)? where !player.hasPast, .timeline?, nil: firstCircle
         case let known?: known
         }
@@ -172,16 +212,18 @@ struct LiveBroadcastTVControls: View {
             }
             .ignoresSafeArea()
             caption
-            VStack(spacing: 14) {
-                if showsTimeline { timeline }
+            // The buttons over the line, as they are over a film's. There's room
+            // between them for the time over the puck.
+            VStack(spacing: 24) {
                 buttons
+                if showsTimeline { timeline }
             }
             .padding(.horizontal, 80)
             .padding(.bottom, 48)
         }
         .defaultFocus($control, firstCircle)
         .onAppear {
-            underTimeline = nil
+            overTimeline = nil
             control = firstCircle
         }
         // What had focus stays until focus has somewhere else.
@@ -206,6 +248,13 @@ struct LiveBroadcastTVControls: View {
             }
             HStack(spacing: 14) {
                 if showsBackToLive { backToLive }
+                if playback.offersMultiview {
+                    round(.multiview) { lit in
+                        Image(systemName: "rectangle.grid.2x2").font(.system(size: 24, weight: .medium))
+                            .foregroundStyle(lit ? .black : .white)
+                    }
+                    .accessibilityLabel(Text(verbatim: LiveMultiviewText.title))
+                }
                 if player.hasPast || control == .circle(.past) {
                     round(.past) { lit in
                         Image(systemName: TVLivePastText.symbol).font(.system(size: 26, weight: .medium))
@@ -226,8 +275,8 @@ struct LiveBroadcastTVControls: View {
                 .accessibilityLabel("Info and playback options")
             }
             .focusSection()
-            // Down from the timeline lands where Up left from.
-            .defaultFocus($control, controlUnderTimeline, priority: .userInitiated)
+            // Up from the timeline lands where Down left from.
+            .defaultFocus($control, controlOverTimeline, priority: .userInitiated)
         }
     }
 
@@ -334,6 +383,7 @@ struct LiveBroadcastTVControls: View {
 
     private func open(_ wanted: Panel) {
         guard !isLeaving else { return }
+        if wanted == .multiview { return openMultiview() }
         if wanted == .past {
             guard let channel = player.channel, player.hasPast else { return }
             let list = LivePastProgrammes(channel)
@@ -388,6 +438,7 @@ struct LiveBroadcastTVControls: View {
         ZStack {
             HStack(alignment: .top, spacing: 48) {
                 switch panel {
+                case .multiview: EmptyView()
                 case .past:
                     if let past { pastColumn(past) }
                 case .subtitles:
@@ -436,6 +487,7 @@ struct LiveBroadcastTVControls: View {
         .modifier(PanelGlass())
         .onAppear {
             switch panel {
+            case .multiview: break
             case .past: field = firstPast
             case .subtitles: field = player.subtitleID.map { .track($0) } ?? .off
             case .options: field = .aspect
@@ -506,19 +558,27 @@ struct LiveBroadcastTVControls: View {
             close(.past)
             playback.press(programme, among: list, on: past.channel)
         } label: {
-            PastLabel(time: time, title: title, detail: detail)
+            PastLabel(time: time, title: title, detail: detail, isPlaying: isPlaying(programme, on: past.channel))
         }
         .buttonStyle(TVPlayerInfoHUD.HUDRowButtonStyle())
+        .accessibilityAddTraits(isPlaying(programme, on: past.channel) ? .isSelected : [])
         .opacity(programme.isKept || field == .past(programme.start) ? 1 : 0.35)
         .focused($field, equals: .past(programme.start))
         .accessibilityLabel(Text(verbatim: "\(time), \(title)"))
         .accessibilityValue(Text(verbatim: "\(detail), \(LiveGuideText.length(seconds: programme.end.timeIntervalSince(programme.start)))"))
     }
 
+    /// By the Live page's own rule for its list.
+    private func isPlaying(_ programme: LivePastProgramme, on channel: LiveBroadcast) -> Bool {
+        guard player.channel?.id == channel.id, player.isInPast, let moment = player.moment else { return false }
+        return programme.start <= moment && moment < programme.end
+    }
+
     private struct PastLabel: View {
         let time: String?
         let title: String
         let detail: String
+        var isPlaying = false
         @Environment(\.isFocused) private var isFocused
 
         var body: some View {
@@ -530,6 +590,15 @@ struct LiveBroadcastTVControls: View {
                         .frame(width: 130, alignment: .leading)
                 }
                 Text(verbatim: title).foregroundStyle(isFocused ? .black : .white)
+                if isPlaying {
+                    Image(uiImage: LivePlaylistGuideCell.Tile.bars)
+                        .renderingMode(.template)
+                        .resizable()
+                        .frame(width: 17, height: 14)
+                        .foregroundStyle(isFocused ? .black.opacity(0.78) : .white)
+                        .padding(.leading, 14)
+                        .accessibilityHidden(true)
+                }
                 Spacer(minLength: 18)
                 Text(verbatim: detail).fontWeight(.semibold).foregroundStyle(isFocused ? .black.opacity(0.78) : .white.opacity(0.72))
             }

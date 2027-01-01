@@ -23,7 +23,7 @@ extension VividMPVPlayer {
             if broadcastRefusal != nil, let holds = cacheSnapshot["cache-end"] as? NSNumber, holds != held { broadcastRefusal = nil }
         case "paused-for-cache":
             isBuffering = value as? Bool ?? false
-            PlaybackSessionRecorder.shared.setBuffering(isBuffering)
+            report?.setBuffering(isBuffering)
             trace?.event("mpv_buffering", fields: "active=\(isBuffering)")
             recordPipelineSnapshot()
             updatePhase()
@@ -31,7 +31,7 @@ extension VividMPVPlayer {
             isSeeking = value as? Bool ?? false
             if isSeeking {
                 endAirPlayStartHold()
-                PlaybackSessionRecorder.shared.seeked()
+                report?.seeked()
             }
             updatePhase()
         case "pause":
@@ -64,7 +64,7 @@ extension VividMPVPlayer {
             // same video comes back, so subtitles keep its brightness.
             if !info.isEmpty { setSubtitleVideoRange(SubtitleVideoRange(videoFormat)) }
             // The record corrects this label by what the display can show.
-            PlaybackSessionRecorder.shared.setOutputDynamicRange(
+            report?.setOutputDynamicRange(
                 Self.dynamicRangeToken(videoFormat),
                 base: Self.dynamicRangeToken(Self.format(info, dolbyVision: false)))
         case "audio-out-params":
@@ -72,16 +72,16 @@ extension VividMPVPlayer {
         case "audio-codec-name":
             audioDecoder = value as? String
             let codec = audioDecoder.flatMap(Self.formatToken)
-            PlaybackSessionRecorder.shared.updateMedia { $0.audioCodec = codec }
+            report?.updateMedia { $0.audioCodec = codec }
         case "hwdec-current":
             let hwdec = value as? String
             videoDecoder = hwdec.map { "Lucid (\($0))" }
             let decoderToken = hwdec.flatMap(Self.formatToken)
-            PlaybackSessionRecorder.shared.updateMedia { $0.hardwareDecoding = decoderToken }
+            report?.updateMedia { $0.hardwareDecoding = decoderToken }
         case "container-fps":
             sourceVideoFrameRate = value as? Double
             let fps = sourceVideoFrameRate
-            PlaybackSessionRecorder.shared.updateMedia { $0.contentFps = fps }
+            report?.updateMedia { $0.contentFps = fps }
         case "avsync":
             throttleAvSyncGap((value as? Double).map { $0 * 1000 })
         case "demuxer-cache-duration", "frame-drop-count":
@@ -130,13 +130,14 @@ extension VividMPVPlayer {
     private func readAudioOutput(_ info: [String: Any]) {
         outputChannels = (info["channel-count"] as? Int64).map(Int.init)
         outputAudioFormat = info["format"] as? String
+        audioOutputChanged()
         let (format, channels) = (outputAudioFormat, outputChannels)
-        PlaybackSessionRecorder.shared.updateMedia {
+        report?.updateMedia {
             $0.audioOutputFormat = format.flatMap(Self.formatToken)
             $0.audioOutputChannels = channels
             $0.audioPassthrough = format.map { $0.hasPrefix("spdif") }
         }
-        PlaybackSessionRecorder.shared.refreshAudioRoute()
+        report?.refreshAudioRoute()
         trace?.event("mpv_audio_output", fields: "format=\(outputAudioFormat ?? "unknown") "
             + "channels=\(outputChannels ?? 0) apple_mode=\(Self.appleRenderingMode)")
     }
@@ -173,7 +174,7 @@ extension VividMPVPlayer {
         guard let gap = pendingAvSyncGapMs else { return }
         pendingAvSyncGapMs = nil
         lastAvSyncPublishUptime = ProcessInfo.processInfo.systemUptime
-        PlaybackSessionRecorder.shared.avSync(ms: gap)
+        report?.avSync(ms: gap)
         var stats = diagnostics.liveTelemetry ?? LiveTelemetry()
         stats.avSyncGapMs = gap
         diagnostics.liveTelemetry = stats
@@ -194,11 +195,11 @@ extension VividMPVPlayer {
         case "display-criteria-prepared":
             trace?.mark("mpv_display_criteria_prepared")
         case "display-switch-started":
-            PlaybackSessionRecorder.shared.settling()
+            report?.settling()
             trace?.event("mpv_display_switch_started")
             recordPipelineSnapshot()
         case "display-switch-ended":
-            PlaybackSessionRecorder.shared.displaySwitched()
+            report?.displaySwitched()
             trace?.event("mpv_display_switch_ended")
             recordPipelineSnapshot()
         case "file-loaded":
@@ -231,14 +232,15 @@ extension VividMPVPlayer {
     private func recordLogMessage(_ data: [String: Any]?) {
         if source?.options.isLiveBroadcast == true, let status = LiveBroadcastEngine.refusedStatus(from: data) {
             broadcastRefusal = status
+            LiveBroadcastRefusals.shared.note(status)
         }
         guard let fields = LucidLogDiagnostics.fields(from: data) else { return }
         if fields.hasPrefix("fault=") {
             let fault = String(fields.dropFirst("fault=".count))
-            PlaybackSessionRecorder.shared.audioFault(fault)
+            report?.audioFault(fault)
             if fault == LucidLogDiagnostics.recoverySeek { holdAirPlayStart() }
         } else if let state = LucidLogDiagnostics.passthroughPlayerState(from: fields) {
-            PlaybackSessionRecorder.shared.audioStartEvent(state)
+            report?.audioStartEvent(state)
         }
         trace?.event("mpv_audio_diagnostic", fields: fields)
         let snapshotEvents = ["raw_s=", "event=audio_transport ", "event=pcm_transport ", "event=audio_edge "]
@@ -292,7 +294,15 @@ extension VividMPVPlayer {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(80))
             guard let self, generation == token, errorInfo == nil else { return }
-            guard let status = refusal ?? broadcastRefusal else {
+            var status = refusal ?? broadcastRefusal
+            // Beside other channels the line goes to one of their players,
+            // which can have a picture to see to first.
+            for wait in [0, 80, 160] where status == nil && isBesideOthers {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard generation == token, errorInfo == nil else { return }
+                status = LiveBroadcastRefusals.shared.take(after: refusalsBefore)
+            }
+            guard let status else {
                 return fail(PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid playback failed (\(code))."))
             }
             fail(PlaybackErrorInfo(kind: .sourceRefused, message: "The channel's server answered with status \(status).",
@@ -316,7 +326,7 @@ extension VividMPVPlayer {
         }
         // The playhead stops at the end, and keep-open holds the last frame
         // under Next Up; neither is playback for the latest-playback record.
-        PlaybackSessionRecorder.shared.setPlaying(false)
+        report?.setPlaying(false)
         guard errorInfo == nil, state != .ended, endConfirmationTask == nil else { return }
         let token = generation
         let seekToken = seekGeneration

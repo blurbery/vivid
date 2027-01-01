@@ -645,11 +645,13 @@ They haven't been tried on a physical Apple TV or with VoiceOver.
 
 `LiveBroadcastTVControls` is a native focus graph: the circles are buttons, and with nothing showing one press sink has the remote.
 
-- On a channel with a past, the timeline stands over the circles as one focusable view, and there's a circle for Past Programmes.
+- On a channel with a past, the timeline stands under the circles as one focusable view, as a film's does, and there's a circle for Past Programmes.
   Back to Live, a button with its words, is there on any channel that's behind.
+- On an Apple TV that has multiview, the first circle opens it.
+  The controls are gone while its pictures are on screen, and a full screen reached from them opens on that circle, where Back returns to the pictures.
 - The controls open on the circle whose panel was opened last, never on the timeline.
-  Up from any circle goes to the timeline, and Down returns to the control Up left from, through the circles' own default focus.
-  Nothing is above the timeline, so Up does nothing there.
+  Down from any circle goes to the timeline, and Up returns to the control Down left from, through the circles' own default focus.
+  Nothing is below the timeline, so Down does nothing there.
 - On the timeline Left skips back 10 seconds and Right goes on 30.
   The player adds quick presses up and goes half a second after the last.
   Select pauses and plays, or sends a skip that's still waiting at once.
@@ -658,6 +660,45 @@ They haven't been tried on a physical Apple TV or with VoiceOver.
   Each stays until focus has moved to the options circle.
 - In the Past Programmes panel every row is a button, and the row that says what it's waiting for, or Try Again, keeps its place until the list has focus.
 - Back closes the panel, then the bar, then full screen, as it does without any of this.
+
+#### Multiview
+
+`LiveMultiviewTVScreen` is a native focus graph: a real button over each picture, one under them, the categories, the cards and the hold menu's rows.
+The focus engine makes every move.
+`TVLiveMultiviewNavigation` decides which stops can take focus from the one that has it, as plain values, and the rest are disabled, so there's only ever one place to land where geometry could mean several.
+
+- Right from the large picture lands on the small one used last, and Left from any small one goes back to the large one.
+  Up and Down go through the small ones and stop at the top.
+- Down from the last small one or the large one reaches the channels button while watching, and the category that's shown while choosing.
+  Up from the button returns to the picture it was reached from.
+  Up from any category goes to the large picture and puts the channels away, as Back does (approved by blurbery, 1 January 2027).
+- Down from the categories lands on the card that was left, or the first of another category's.
+  The cards follow the ring along the categories once it has rested for 0.2 seconds; Down or Select before that takes the remote to the new category's first card.
+- The pictures, their buttons and the button under them each have a focus section as wide as the screen's row of them, so a move finds one that isn't straight ahead.
+- The buttons are invisible and never animate.
+  The ring, the speaker and what stands in a missing picture's place are drawn in another layer, one for each picture, and move with it on Live's curve.
+  A swap therefore moves the rings and not the focus: the remote stays at the place pressed, and the next press swaps back.
+  What's drawn on a picture fades by its opacity alone (`animation(_:body:)`).
+  With `animation(_:value:)` a fade that starts in the same moment as a swap takes the ring's size and place along at its own, shorter time.
+- While the pictures are only being watched, the ring, the name and the button go after 5 seconds.
+  Any arrow shows them again and moves, Select and a hold only show them, and Back goes to the Live page.
+  The arrows are heard by a recogniser that never recognises, as on the guide, because one with nowhere to go moves no focus.
+- Back goes one step: the hold menu, the channels, the ring, then the Live page.
+  With nothing pressed for 15 seconds the channels go by themselves.
+  Play/Pause does nothing but start every picture again after something outside Vivid, such as a call, stopped them.
+- Holding Select for 0.45 seconds on a picture opens its menu, which has the remote to itself.
+  Back or Left closes it with the ring where it was.
+
+The screen puts focus somewhere itself only when what had it has gone or the page has changed: on the first channel that can be added as the channels open, or the first that can be removed at a limit; on the large picture as they go, or back from full screen; and after Remove on the picture that took its place, or the one above.
+It's offered again for a moment, as on the rest of Live, because a card far along the row has only just been made.
+Until it lands, where the focus engine leaves focus meanwhile isn't taken for a move.
+
+With VoiceOver every stop can take focus, nothing goes by itself and one Back leaves.
+Each picture says its channel, what's on, which picture it is and whether it's heard, and carries the hold menu's rows as named actions.
+
+The rules and the pictures' places have tests in `iosApp/Tests/TVLiveMultiviewTests.swift`.
+They were used in the tvOS 27.2 simulator on 1 January 2027 with real remote button presses, sent by a UI test to the app on a stand-in playlist.
+They haven't been tried with swipes, on a physical Apple TV or with VoiceOver.
 
 ## References
 

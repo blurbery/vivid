@@ -41,15 +41,15 @@ extension VividMPVPlayer {
         // A reload of the same source (audio recovery, header refresh)
         // continues the latest-playback session; a different source starts
         // a new one and replaces the previous session.
-        let continuesSession = source?.url == url && PlaybackSessionRecorder.shared.isRecording
+        let continuesSession = source?.url == url && report?.isRecording == true
         let replacesPlayer = core != nil
         stop(resetDisplayCriteria: false, endsSessionRecording: false)
-        if continuesSession {
-            PlaybackSessionRecorder.shared.reloaded()
+        if continuesSession, !isBesideOthers {
+            report?.reloaded()
         } else {
-            PlaybackSessionRecorder.shared.end(reason: "replaced")
-            PlaybackSessionRecorder.shared.begin(matchContentEnabled: options.matchContentEnabled,
-                                                 audioOnly: options.audioOnly)
+            report?.end(reason: "replaced")
+            openedBesideOthers = isBesideOthers
+            report?.begin(matchContentEnabled: options.matchContentEnabled, audioOnly: options.audioOnly)
         }
         if replacesPlayer { recordPreviousPlayerClose() }
         let token = generation
@@ -91,9 +91,7 @@ extension VividMPVPlayer {
                                             message: "Audio output isn't available right now. Try again in a moment.",
                                             underlyingDomain: native.domain, underlyingCode: native.code))
         }
-        let sessionToken = UUID()
-        audioSessionToken = sessionToken
-        Self.audioSessionOwner = sessionToken
+        if !isBesideOthers { ownAudioSession() }
         trace?.mark("mpv_audio_session_ready")
 
         let instance = makeCore(url: url, startPosition: startPosition, options: options,
@@ -156,7 +154,7 @@ extension VividMPVPlayer {
     /// Notes in the latest-playback record when the player this load
     /// replaced finished closing. Recording only.
     private func recordPreviousPlayerClose() {
-        let id = PlaybackSessionRecorder.shared.sessionID
+        guard let id = report?.sessionID else { return }
         Self.audioTeardown.notify(queue: .main) {
             MainActor.assumeIsolated {
                 PlaybackSessionRecorder.shared.audioStartEvent("previous_player_closed", sessionID: id)
@@ -190,7 +188,11 @@ extension VividMPVPlayer {
         instance.audioOnly = options.audioOnly
         instance.initialRate = requestedRate
         appliedRate = requestedRate
-        instance.initialVolume = volume
+        holdsVolumeDown = isSilenced
+        instance.initialVolume = volumeForEngine
+        instance.soundStaysStereo = openedBesideOthers
+        instance.staysOnDevice = isBesideOthers
+        instance.deinterlacesFrames = deinterlaces
         audioEnhancement = PlayerSettings.shared.audioEnhancement.supported(by: audioCapabilities)
         appliedAudioEnhancement = audioEnhancement
         audioEnhancementWritesIncomplete = false
@@ -210,7 +212,7 @@ extension VividMPVPlayer {
         cacheBudgetMemo = choice.memo
         instance.cacheBudget = choice.memo.budget
         if options.isLiveBroadcast {
-            instance.broadcastOptions = LiveBroadcastEngine.options(for: options.broadcastPlaylist)
+            instance.broadcastOptions = LiveBroadcastEngine.options(for: options.broadcastPlaylist, isSmall: options.isSmallBroadcast)
             recordCacheBudget(.init(source: url, target: choice.memo.target, budget: LiveBroadcastEngine.memory,
                                     availableMemory: choice.memo.availableMemory), reused: false)
         } else {

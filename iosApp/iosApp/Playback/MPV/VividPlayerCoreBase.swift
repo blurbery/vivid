@@ -61,6 +61,7 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         /// Whether the audio track is chosen in `on_preloaded`, fixed when the
         /// context starts (`selectsAudioWhilePreloading` at that moment).
         var selectsAudioWhilePreloading = false
+        var deinterlaces = true
     }
 
     private let livenessLock = NSLock()
@@ -161,6 +162,19 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         set {
             livenessLock.lock(); defer { livenessLock.unlock() }
             liveness.backgrounded = newValue
+        }
+    }
+
+    /// Whether interlaced pictures are deinterlaced, from the next file on.
+    /// Read on the event queue. Off only for a small picture beside others.
+    final var deinterlacesFrames: Bool {
+        get {
+            livenessLock.lock(); defer { livenessLock.unlock() }
+            return liveness.deinterlaces
+        }
+        set {
+            livenessLock.lock(); defer { livenessLock.unlock() }
+            liveness.deinterlaces = newValue
         }
     }
 
@@ -626,7 +640,8 @@ class VividPlayerCoreBase: NSObject, @unchecked Sendable {
         let tracks = fetchMaps("track-list")
         // Always set, so a file never inherits the previous file's mode; when
         // the tracks can't be read, that's `auto`, the option's own value.
-        checkError(mpv_set_property_string(handle, "deinterlace", Self.deinterlaceMode(forTracks: tracks ?? [])),
+        let mode = deinterlacesFrames ? Self.deinterlaceMode(forTracks: tracks ?? []) : "no"
+        checkError(mpv_set_property_string(handle, "deinterlace", mode),
                    option: "deinterlace")
         livenessLock.lock()
         let selectsAudio = liveness.selectsAudioWhilePreloading

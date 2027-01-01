@@ -44,7 +44,7 @@ struct LiveBroadcastLine: Equatable {
     }
 }
 
-/// The line over the bottom row of a channel whose past can be played: the
+/// The line under the bottom row of a channel whose past can be played: the
 /// programme from its start to its end, the part that has been broadcast
 /// brighter, and filled as far as the viewer is. The whole bar is the handle,
 /// as it is for a film.

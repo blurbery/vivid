@@ -23,6 +23,8 @@ struct LiveBroadcastFeed {
     /// The addresses for a stretch of its past, in the order to try them. Each
     /// one holds the account's password: never logged, shown or kept.
     var archive: @MainActor (LiveBroadcast, LiveArchiveSpan) async -> [URL] = { _, _ in [] }
+    /// Whose Live it is. Multiview's last set is theirs alone.
+    var viewer: @MainActor () -> [String] = { [] }
     /// Its playlist is still the viewer's.
     var isListed: @MainActor (LiveBroadcast) -> Bool = { _ in true }
 
@@ -36,6 +38,7 @@ struct LiveBroadcastFeed {
         hasPlaylists: { !LivePlaylistStore.shared.playlists.isEmpty },
         reach: { LivePlaylistStore.shared.reach(of: $0) },
         archive: { await LivePlaylistStore.shared.archive(for: $0, $1) },
+        viewer: { LiveScope.current.map { [$0.server, $0.profile] } ?? [] },
         isListed: { LivePlaylistStore.shared.playlist($0.playlistID) != nil }
     )
 }

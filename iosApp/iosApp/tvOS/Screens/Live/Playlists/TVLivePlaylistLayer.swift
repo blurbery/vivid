@@ -72,6 +72,7 @@ struct TVLivePlaylistLayer: View {
             // Back from full screen: the guide has the remote again.
             guard !isFullScreen else { return }
             page.claimFocusForPlaylists()
+            side.returnedFromFullScreen()
             // Full screen's own list of them may have stopped this one's.
             if side.past?.past.state == .empty { side.past?.refresh() }
         }

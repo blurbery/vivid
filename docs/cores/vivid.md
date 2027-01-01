@@ -74,6 +74,7 @@ Each watched mark a server accepts, on Live or anywhere else in Vivid, is told t
 A playlist's real channels don't use the player above.
 They have their own in `iosApp/iosApp/Live/Player/`, on the same engine, so work on live TV can't reach films, episodes or Vivid's own channels.
 `LiveBroadcastPlayer` owns a `VividPlaybackController` and never a `PlayerViewModel`, `LiveBroadcastPlayback` decides what plays and where, and `LiveBroadcastHost` goes round the Live page to show it.
+Several channels at once, one large and up to three small, are in [Multiview](../live-multiview.md); each has a `LiveBroadcastPlayer` of its own, and the rules below hold for every one of them unless that guide says otherwise.
 The host is always there, because Vivid's own channels play inside it and playlists come and go with sync while they do.
 Without a playlist it draws nothing and changes nothing on the page.
 

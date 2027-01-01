@@ -64,7 +64,8 @@ enum LiveTouchChannels {
     ///
     /// A playlist's channel: Add to Favourites, or Remove once it is one, and
     /// Hide Channel. In Favourites: Remove, then Edit Order and Sort By. A
-    /// channel whose past can be played has that over all of it.
+    /// channel whose past can be played has that over all of it, and Add to
+    /// Multiview is over that while another channel plays.
     /// `onHidden` is told once a channel has gone from the list.
     static func menu(for item: LivePlaylistGuideItem, in section: LiveSection, onHidden: @escaping () -> Void = {},
                      onEditOrder: @escaping () -> Void) -> UIMenu {
@@ -74,7 +75,7 @@ enum LiveTouchChannels {
             LiveFavouriteMark.set(item.id, name: item.name, !isFavourite)
         }
         let past = LiveTouchPastOffer.rows(for: item).map(action)
-        let earlier = past.isEmpty ? [] : [UIMenu(options: .displayInline, children: past)]
+        let earlier = multiview(item) + (past.isEmpty ? [] : [UIMenu(options: .displayInline, children: past)])
         guard section == .favourites else {
             guard item.kind == .broadcast, section.playlistID != nil else { return UIMenu(children: [mark]) }
             let leave = UIAction(title: LiveTouchSidebarWords.hideChannel, image: UIImage(systemName: LiveTouchSidebarWords.hideSymbol)) { _ in
@@ -96,6 +97,12 @@ enum LiveTouchChannels {
             UIMenu(options: .displayInline, children: [mark]),
             UIMenu(options: .displayInline, children: [edit, sortBy])
         ])
+    }
+
+    private static func multiview(_ item: LivePlaylistGuideItem) -> [UIMenu] {
+        guard offersMultiview(item) else { return [] }
+        let add = UIAction(title: LiveMultiviewText.add, image: UIImage(systemName: "rectangle.grid.2x2")) { _ in addToMultiview(item) }
+        return [UIMenu(options: .displayInline, children: [add])]
     }
 
     private static func action(_ offer: LiveTouchPastOffer) -> UIAction {

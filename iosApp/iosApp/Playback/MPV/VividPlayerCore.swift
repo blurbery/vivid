@@ -46,6 +46,20 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
     final var hdrEnabled: Bool { true }
     final var matchContentEnabled = true
     final var onEnterBackground: (() -> Void)?
+    /// Never on an external screen, as other pictures are beside this one.
+    final var staysOnDevice = false {
+        didSet {
+            #if os(iOS)
+            guard isInitialised, staysOnDevice != oldValue else { return }
+            if staysOnDevice {
+                VividExternalDisplay.shared.detach(self)
+                refreshPlacement()
+            } else {
+                VividExternalDisplay.shared.attach(self)
+            }
+            #endif
+        }
+    }
 
     final var sampleBufferDisplayLayer: VividSampleBufferLayer? { surface?.layer }
 
@@ -87,7 +101,7 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
                 self?.delegate?.onEvent(name: started ? "display-switch-started" : "display-switch-ended", data: nil)
             })
         #if os(iOS)
-        VividExternalDisplay.shared.attach(self)
+        if !staysOnDevice { VividExternalDisplay.shared.attach(self) }
         #endif
         isInitialised = true
         return true
@@ -179,7 +193,7 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
     private func refreshPlacement() {
         guard let surface, surface.hasContainer else { return }
         #if os(iOS)
-        let externalTarget = presentsVideo && !isPipActive ? VividExternalDisplay.shared.externalRootView : nil
+        let externalTarget = presentsVideo && !isPipActive && !staysOnDevice ? VividExternalDisplay.shared.externalRootView : nil
         #else
         let externalTarget: UIView? = nil
         #endif

@@ -97,7 +97,7 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     }
     var ownsVideoNowPlayingSession = false
     var volume: Float = 1 {
-        didSet { core?.setProperty("volume", value: String(volume * 100)) }
+        didSet { core?.setProperty("volume", value: String(volumeForEngine * 100)) }
     }
     var videoGravity: AVLayerVideoGravity = .resizeAspect {
         didSet { core?.sampleBufferDisplayLayer?.videoGravity = videoGravity }
@@ -109,6 +109,24 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     private(set) var displayMatching = DisplayMatching.automatic
     /// The persistent host view, kept across loads.
     let surface = VividMPVHostView()
+
+    // MARK: Beside other players (`VividMPVPlayer+Beside.swift`)
+
+    /// Other players have a picture on the screen as well, as in Live's
+    /// multiview. Off for everything else, and then none of this does anything.
+    var isBesideOthers = false {
+        didSet { if isBesideOthers != oldValue { companyChanged() } }
+    }
+    /// How the load that's open was opened, or the next one will be.
+    var openedBesideOthers = false
+    /// Silenced at the output (`setSilenced(_:)`).
+    var isSilenced = false
+    /// Nothing is played until the output has taken that.
+    var holdsVolumeDown = false
+    /// Whether interlaced pictures are deinterlaced (`setDeinterlacing(_:)`).
+    var deinterlaces = true
+    /// An audio output has opened, or changed what it plays.
+    var audioOutputOpened: (() -> Void)?
 
     #if DEBUG
     /// Simulates an audio session refusal before a core exists.
@@ -126,6 +144,9 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     /// The subtitle style last sent to Lucid, for tests.
     var debugSubtitleStyle: [String: String] { subtitleStyleOptions }
     var debugEngineSubtitleBrightness: String { engineSubtitleBrightness }
+
+    /// Whether stopping this player for good gives the audio session back.
+    var debugOwnsAudioSession: Bool { audioSessionToken != nil && audioSessionToken == Self.audioSessionOwner }
 
     /// Whether Lucid itself is asked to play, apart from the controller's intent.
     var debugWantsPlay: Bool { wantsPlay }
@@ -175,6 +196,9 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     /// The HTTP status a playlist's server refused this load with, read from
     /// Lucid's log. Only for `LoadOptions.isLiveBroadcast`.
     var broadcastRefusal: Int?
+    /// The last refusal any channel had met as this load began
+    /// (`LiveBroadcastRefusals`).
+    var refusalsBefore = 0
     var source: LoadedSource?
     /// The source Vivid reads on Lucid's behalf for this load, if any.
     var managedSource: VividManagedStreamSource?
@@ -290,6 +314,8 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var audioSessionToken: UUID?
     /// Entered for each retired core until its disposal completes.
     static let audioTeardown = DispatchGroup()
+    /// The same for this player's own.
+    let ownTeardown = DispatchGroup()
 
     // MARK: Derived state
 
@@ -350,7 +376,7 @@ final class VividMPVPlayer: NSObject, ObservableObject {
 
     private func pictureInPictureDidChange() {
         core?.isPipActive = pictureInPictureActive
-        PlaybackSessionRecorder.shared.setPictureInPicture(pictureInPictureActive)
+        report?.setPictureInPicture(pictureInPictureActive)
         core?.setPipSubtitleCompositing(pictureInPictureActive)
         core?.externalDisplayDidChange()
         core?.updateFrame()
@@ -428,6 +454,9 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     var audioLanguages: [String] = []
     var plannedAudio: (streamIndex: Int32?, ordinal: Int?) = (nil, nil)
     var airPlayPCM = false
+    /// Two channels and nothing passed through, for a sound beside others. It
+    /// keeps one output, which a mute stays on.
+    var soundStaysStereo = false
     var cacheBudget = VividDemuxerCacheBudget.floor
     /// Empty for everything but a playlist's channel.
     var broadcastOptions: [LiveBroadcastEngine.Option] = []
@@ -444,10 +473,10 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     /// The options every load sets, each reported by name if Lucid refuses it.
     private var loadOptions: [(name: String, value: String)] {
         [("ao", "avfoundation"),
-         ("audio-spdif", VividMPVAudio.spdifCodecs(rate: initialRate, enhancement: audioEnhancement)),
+         ("audio-spdif", soundStaysStereo ? "" : VividMPVAudio.spdifCodecs(rate: initialRate, enhancement: audioEnhancement)),
          ("ao-avfoundation-manage-audio-session", "no"),
          ("audio-exclusive", "yes"),
-         ("audio-channels", airPlayPCM ? "7.1,5.1,stereo" : "auto-safe"),
+         ("audio-channels", soundStaysStereo ? "stereo" : airPlayPCM ? "7.1,5.1,stereo" : "auto-safe"),
          ("audio-delay", VividMPVAudio.audioDelay(milliseconds: audioDelayMs)),
          ("config", "no"),
          ("load-scripts", "no"),

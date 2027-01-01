@@ -64,6 +64,22 @@ extension LiveBroadcastPlayer {
         goElsewhere(hadPicture: hadPicture)
     }
 
+    /// The same for one that's already there, unless it isn't playing. Always
+    /// at live is what multiview is.
+    func joinLive() {
+        guard channel != nil, !isClosed else { return }
+        // A skip that was still waiting for another press.
+        pressing?.cancel()
+        pressing = nil
+        if pressed != nil {
+            pressed = nil
+            showWhereItIs()
+        }
+        if isInPast || clock != nil || isParked { return backToLive() }
+        guard failure == nil, isStale || !controller.shouldPlayWhenReady else { return }
+        play()
+    }
+
     // MARK: Where it is
 
     /// The time by the clock, as `now` tells it.
@@ -217,8 +233,13 @@ extension LiveBroadcastPlayer {
     // MARK: A picture
 
     func opened(isPaused: Bool) {
+        // It may have been a small one when it was asked for.
+        if role != .alone, !isSmall, !isInPast { set(LiveBroadcastEngine.usualRoom) }
         if isInPast {
             settleOnTheSecond()
+        } else if isSmall {
+            // It may have become one while it opened.
+            set(LiveBroadcastEngine.smallRoom)
         } else if hasPast {
             set([("demuxer-max-back-bytes", String(LiveBroadcastEngine.roomBehind(LiveBroadcastEngine.film())))])
         }
@@ -319,12 +340,14 @@ extension LiveBroadcastPlayer {
         showWhereItIs()
     }
 
-    private func takePicture() -> LiveBroadcastStill? {
+    func takePicture() -> LiveBroadcastStill? {
         controller.engine.surface.core?.sampleBufferDisplayLayer?.sampleBufferRenderer.displayedPixelBuffer().map(LiveBroadcastStill.init)
     }
 
     /// Everything being held goes at once, before the system closes Vivid.
     func memoryIsShort() {
+        // What multiview closes for it is its own to choose.
+        if isSmall { return set(LiveBroadcastEngine.leastRoom) }
         guard !isClosed, run == nil, !isParked, hasPicture else { return }
         guard clock != nil else {
             if hasPast { set(LiveBroadcastEngine.usualRoom) }
@@ -349,14 +372,20 @@ extension LiveBroadcastPlayer {
         isOutOfSight = false
     }
 
-    private func set(_ options: [LiveBroadcastEngine.Option]) {
+    func set(_ options: [LiveBroadcastEngine.Option]) {
         guard let core = controller.engine.surface.core else { return }
         for option in options { core.setProperty(option.name, value: option.value) }
     }
 
+    /// Beside others, once a second.
+    func noteWhatArrived() {
+        let end = LiveHeld(controller.engine.cacheSnapshot).end
+        if arrival == nil || arrival?.end != end { arrival = (end, ProcessInfo.processInfo.systemUptime) }
+    }
+
     // MARK: Keeping time
 
-    private var keepsTime: Bool { !isClosed && channel != nil && failure == nil && (clock != nil || isInPast || hasPast) }
+    private var keepsTime: Bool { !isClosed && channel != nil && failure == nil && !isSmall && (clock != nil || isInPast || hasPast) }
 
     /// Looks after a viewer who isn't at live, or could go back, about once a
     /// second.

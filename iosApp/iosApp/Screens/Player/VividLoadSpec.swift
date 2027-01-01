@@ -451,11 +451,12 @@ struct VividLoadSpec {
     /// A real channel from a playlist: an endless stream with no saved place.
     /// `agent` is how Vivid names itself, nil for Lucid's own name.
     /// `playlist` is what's known of an HLS channel's, nil for any other.
+    /// `isSmall` for a small picture beside another.
     ///
     /// The address holds the account's password, so an error never carries it.
     @MainActor
-    init(broadcast address: URL, agent: String?, playlist: LiveBroadcastPlaylist? = nil, preferredAudioLanguages: [String] = [],
-         panelIsInHDRMode: Bool? = nil) throws {
+    init(broadcast address: URL, agent: String?, playlist: LiveBroadcastPlaylist? = nil, isSmall: Bool = false,
+         preferredAudioLanguages: [String] = [], panelIsInHDRMode: Bool? = nil) throws {
         guard ["http", "https"].contains(address.scheme?.lowercased() ?? "") else {
             throw ValidationError.invalidStreamURL("")
         }
@@ -470,6 +471,7 @@ struct VividLoadSpec {
         )
         options.isLiveBroadcast = true
         options.broadcastPlaylist = playlist
+        options.isSmallBroadcast = isSmall
     }
 
     /// A validated Silo Protocol V3 plan.

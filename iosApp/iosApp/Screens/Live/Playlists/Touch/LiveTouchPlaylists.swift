@@ -199,7 +199,9 @@ private struct LiveTouchPreviewButton: View {
                     .foregroundStyle(.white)
                     .frame(width: VividTheme.topBarIconHitSize, height: VividTheme.topBarIconHitSize)
             }
-            .buttonStyle(MobilePlayerGlassButtonStyle())
+            // Without a size the glass takes a tap only near its middle, and
+            // any other goes to the picture.
+            .buttonStyle(MobilePlayerGlassButtonStyle(hitSize: Self.buttonSide))
         } else {
             LivePhoneRoundButton(symbol: symbol, isOverVideo: true, action: action)
         }

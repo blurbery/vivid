@@ -396,6 +396,25 @@ final class PlayerOrientationCoordinator {
         applyPolicy(preferring: savedLock ?? currentDeviceMask())
     }
 
+    /// Live's multiview has a layout for each way up, so the screen follows the
+    /// device there whatever lock full screen opens with. It stays as it is
+    /// until the device is turned, and the saved lock is left alone.
+    func followDevice() {
+        refreshInterfaceOrientation()
+        if isPlayerActive {
+            rotationState.releaseLock()
+        } else {
+            turnsOnReturn = false
+            rotationState.activate()
+        }
+        guard requestsGeometryToFollowDevice else {
+            invalidateAllScenes()
+            return
+        }
+        beginMotionTracking()
+        applyPolicy(preferring: interfaceOrientation?.exactMask ?? currentDeviceMask())
+    }
+
     func deactivatePlayer() {
         if !isPlayerActive { return }
         rotationState.deactivate()

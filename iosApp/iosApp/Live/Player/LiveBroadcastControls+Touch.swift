@@ -32,6 +32,9 @@ struct LiveBroadcastTouchControls: View {
     @State private var past: LivePastProgrammes?
     /// A finger is on the line, and everything else steps back.
     @State private var isDragging = false
+    /// How wide the bottom row is, and Back to Live at its own size.
+    @State private var rowWidth: CGFloat = 0
+    @State private var backWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Panel: Hashable { case past, audio, subtitles, more }
@@ -41,7 +44,7 @@ struct LiveBroadcastTouchControls: View {
     var body: some View {
         ZStack {
             if let failure = player.failure {
-                PlaybackFailurePanel(error: failure, onRetry: player.retry, onBack: onBack,
+                PlaybackFailurePanel(error: failure, onRetry: player.retry, onBack: leave,
                                      onBackToLive: player.isInPast ? { player.backToLive() } : nil)
             } else {
                 Color.clear
@@ -101,7 +104,7 @@ struct LiveBroadcastTouchControls: View {
         .onDisappear { past?.close() }
         // They say what's on, and go again by themselves.
         .onAppear { state.show(staying: player.isPaused) }
-        .accessibilityAction(.escape, onBack)
+        .accessibilityAction(.escape, leave)
     }
 
     private var overlay: some View {
@@ -155,7 +158,7 @@ struct LiveBroadcastTouchControls: View {
 
     private var buttons: some View {
         HStack(spacing: 12) {
-            button("xmark", size: 14, weight: .semibold, action: onBack)
+            button("xmark", size: 14, weight: .semibold, action: leave)
                 .accessibilityLabel("Close Player")
                 .accessibilityIdentifier("player.close")
             if !isTall { caption }
@@ -249,41 +252,80 @@ struct LiveBroadcastTouchControls: View {
         .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
     }
 
+    /// The buttons over the line, as a film has them (blurbery, 1 January 2027).
     private var bottom: some View {
         VStack(spacing: 10) {
+            if backNeedsItsOwnLine {
+                HStack(spacing: 8) { pillsAndBack }
+                    .opacity(receding)
+            }
+            row
+                .opacity(receding)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+                .background {
+                    if playback.offersMultiview {
+                        LiveTouchBackToLive {}
+                            .fixedSize()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { backWidth = $0 }
+                            .hidden()
+                            .accessibilityHidden(true)
+                    }
+                }
             if player.hasPast {
                 LiveBroadcastTimeline(player: player, isDeck: tabletop != nil, isDragging: $isDragging) { held in
                     state.isPressed = held
                     if !held { state.show(staying: player.isPaused) }
                 }
             }
-            row.opacity(receding)
         }
+    }
+
+    /// On an upright iPhone a channel with a past has five round buttons, which
+    /// leave too little beside them for its words.
+    private var backNeedsItsOwnLine: Bool {
+        isBehind && Self.backNeedsItsOwnLine(row: rowWidth, back: backWidth, buttons: 3 + (playback.offersMultiview ? 1 : 0) + (player.hasPast ? 1 : 0))
+    }
+
+    static func backNeedsItsOwnLine(row: CGFloat, back: CGFloat, buttons: Int) -> Bool {
+        // Each button has a gap before it, and so does Back to Live.
+        row > 0 && back > 0 && back + 8 + CGFloat(buttons) * (VividTheme.topBarIconHitSize + 8) > row
+    }
+
+    @ViewBuilder
+    private var pillsAndBack: some View {
+        // Back to Live needs the room more, so the pills go where they don't
+        // fit beside it in one line.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                LiveBroadcastPills(player: player).fixedSize()
+                Spacer(minLength: 0)
+                if player.sleepTimer.isActive { sleepChip.fixedSize() }
+            }
+            if player.sleepTimer.isActive { sleepChip.fixedSize().frame(maxWidth: .infinity, alignment: .trailing) }
+            Color.clear.frame(height: 1)
+        }
+        .frame(maxWidth: .infinity)
+        LiveTouchBackToLive { player.backToLive() }
+            // Before the space beside it, or its words are cut.
+            .layoutPriority(1)
     }
 
     private var row: some View {
         HStack(spacing: 8) {
-            if isBehind {
-                // Back to Live needs the room more, so the pills go where
-                // they don't fit beside it in one line.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        LiveBroadcastPills(player: player).fixedSize()
-                        Spacer(minLength: 0)
-                        if player.sleepTimer.isActive { sleepChip.fixedSize() }
-                    }
-                    if player.sleepTimer.isActive { sleepChip.fixedSize().frame(maxWidth: .infinity, alignment: .trailing) }
-                    Color.clear.frame(height: 1)
-                }
-                .frame(maxWidth: .infinity)
-                LiveTouchBackToLive { player.backToLive() }
-                    // Before the space beside it, or its words are cut.
-                    .layoutPriority(1)
+            if backNeedsItsOwnLine {
+                Spacer(minLength: 0)
+            } else if isBehind {
+                pillsAndBack
             } else {
                 LiveBroadcastPills(player: player)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .alignmentGuide(VerticalAlignment.center, computeValue: { LiveBroadcastPills.besideButtons($0) })
                 if player.sleepTimer.isActive { sleepChip }
+            }
+            if playback.offersMultiview {
+                button("rectangle.grid.2x2", size: 17, weight: .medium, action: openMultiview)
+                    .accessibilityLabel(Text(verbatim: LiveMultiviewText.title))
+                    .accessibilityIdentifier("live.multiview")
             }
             if player.hasPast {
                 button(LivePlaylistGuideCell.pastSymbol, size: 19, weight: .medium, action: openPast)
@@ -327,7 +369,7 @@ struct LiveBroadcastTouchControls: View {
     private var keys: some View {
         Group {
             Button("Play") { player.togglePause() }.keyboardShortcut(.space, modifiers: [])
-            Button("Close Player", action: onBack).keyboardShortcut(.escape, modifiers: [])
+            Button("Close Player", action: leave).keyboardShortcut(.escape, modifiers: [])
         }
         .opacity(0)
         .frame(width: 0, height: 0)
@@ -338,6 +380,16 @@ struct LiveBroadcastTouchControls: View {
 
     private func isOpen(_ wanted: Panel) -> Binding<Bool> {
         Binding(get: { panel == wanted }, set: { if !$0, panel == wanted { panel = nil } })
+    }
+
+    /// Back to the pictures, for a channel that was opened full screen from
+    /// them, and to the Live page for any other.
+    private func leave() {
+        if let multiview = playback.multiview, multiview.stage == .fullScreen { multiview.returnToPictures() } else { onBack() }
+    }
+
+    private func openMultiview() {
+        if let multiview = playback.multiview, multiview.stage == .fullScreen { multiview.returnToPictures() } else { playback.openMultiview() }
     }
 
     private func openPast() {

@@ -601,6 +601,20 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         XCTAssertEqual(room.server.opened, ["1.ts", "1-past.ts"])
     }
 
+    /// Multiview is always live, so a skip that was still waiting goes nowhere.
+    func testASkipThatIsWaitingIsForgottenAsItJoinsLive() async throws {
+        let room = try await Room(self)
+        room.reach = 86_400
+        try await watch(1, in: room)
+        room.player.skip(by: -3_600)
+        XCTAssertNotNil(room.player.pressed)
+        room.player.joinLive()
+        XCTAssertNil(room.player.pressed)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertTrue(room.player.isLive)
+        XCTAssertEqual(room.server.opened, ["1.ts"])
+    }
+
     /// A second jump, made before the first has a picture, is still a paused
     /// viewer's.
     func testJumpsWhilePausedStayPaused() async throws {
@@ -1543,6 +1557,19 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         }
     }
 
+    /// A player beside others, and what it goes back to on its own.
+    func testAPlayerBesideOthersIsStereoAndLeavesWhatTheyShareAlone() async throws {
+        let address = try XCTUnwrap(URL(string: "http://127.0.0.1:9/1.ts"))
+        let small = try VividLoadSpec(broadcast: address, agent: nil, isSmall: true, panelIsInHDRMode: false)
+        let beside = try await engineOptions(after: small, besideOthers: true)
+        XCTAssertEqual(beside["audio-spdif"], "")
+        XCTAssertEqual(beside["audio-channels"], "stereo")
+        let alone = try await engineOptions(after: VividLoadSpec(broadcast: address, agent: nil, panelIsInHDRMode: false))
+        XCTAssertEqual(alone["audio-spdif"], "ac3,eac3")
+        XCTAssertEqual(alone["audio-channels"], "auto-safe")
+        XCTAssertEqual(LiveBroadcastEngine.options(for: nil).map(\.name), LiveBroadcastEngine.options(for: nil, isSmall: true).map(\.name))
+    }
+
     private static let titleOptions: [String: String] = {
         var options = [
             "network-timeout": "30.000000",
@@ -1569,6 +1596,7 @@ final class LiveBroadcastPlayerTests: XCTestCase {
             "rebase-start-time": "yes",
             "hls-bitrate": "max",
             "audio-spdif": "ac3,eac3",
+            "audio-channels": "auto-safe",
         ]
         #if os(tvOS)
         options["cache-secs"] = "60.000000"
@@ -1578,8 +1606,9 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         return options
     }()
 
-    private func engineOptions(after spec: VividLoadSpec) async throws -> [String: String] {
+    private func engineOptions(after spec: VividLoadSpec, besideOthers: Bool = false) async throws -> [String: String] {
         let controller = try VividPlaybackController()
+        controller.engine.isBesideOthers = besideOthers
         defer { controller.stop() }
         controller.setMuted(true)
         let window = UIWindow(windowScene: try await TestWindowScene.connected())
@@ -1591,6 +1620,7 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         let epoch = controller.beginLoad(spec, shouldPlayWhenReady: false)
         // Nothing listens there. The engine keeps the options it opened with.
         try? await controller.finishLoad(epoch)
+        XCTAssertEqual(controller.engine.debugOwnsAudioSession, !besideOthers)
         let core = try XCTUnwrap(controller.engine.surface.core)
         var values: [String: String] = [:]
         for name in Self.titleOptions.keys {
@@ -1613,11 +1643,12 @@ private final class Shelf {
 /// A loopback server whose every path is one short clip, over and over with
 /// its clock moved on each time, about as fast as it plays. It counts how many
 /// it has open. Unchecked because its state is only touched on `queue`.
-private final class StreamServer: @unchecked Sendable {
+final class StreamServer: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "VividTests.broadcasts")
     private let clip: Data
     private var open: [ObjectIdentifier: NWConnection] = [:]
+    private var names: [ObjectIdentifier: String] = [:]
     private var state = (opened: [String](), agents: [String](), kept: 0, most: 0, ends: 0, refusals: [Int?](), isHeld: false,
                          late: Set<Int>(), pieces: [Int](), pieceRanges: [String](), began: Date?.none, isSlow: false, passwords: [String](), ranges: [String?]())
 
@@ -1706,6 +1737,13 @@ private final class StreamServer: @unchecked Sendable {
         queue.sync { open.values.forEach { $0.cancel() }; open = [:] }
     }
 
+    /// Ends one channel's streams, such as `1.ts`.
+    func drop(_ name: String) {
+        queue.sync {
+            for (id, _) in names where names[id] == name { open.removeValue(forKey: id)?.cancel() }
+        }
+    }
+
     private func receive(_ connection: NWConnection, _ soFar: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, complete, error in
             guard let self else { return connection.cancel() }
@@ -1733,6 +1771,7 @@ private final class StreamServer: @unchecked Sendable {
         }
         state.opened.append(name)
         state.passwords.append(path.components(separatedBy: "/").dropLast().last ?? "")
+        names[ObjectIdentifier(connection)] = name
         let agent = request.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("user-agent:") }
         state.ranges.append(request.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("range:") })
         state.agents.append(agent.map { String($0.dropFirst("user-agent:".count)).trimmingCharacters(in: .whitespaces) } ?? "")

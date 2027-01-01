@@ -5,10 +5,12 @@ import SwiftUI
 /// Favourites: the channel menu's own dark panel, with Add to Favourites or
 /// Remove from Favourites, then Hide Channel in a playlist, and in Favourites
 /// the two ways to order it. Over those, a channel whose service keeps its past
-/// has Start Over, Past Programmes and Back to Live.
+/// has Start Over, Past Programmes and Back to Live. Add to Multiview is over all
+/// of it, while another channel is playing that it can go beside.
 /// Ordinary buttons, with the guide disabled while it's open.
 struct TVLivePlaylistMenu: View {
     enum Action: Hashable, Identifiable {
+        case addToMultiview
         case startOver, pastProgrammes, backToLive
         case addToFavourites, removeFromFavourites, hideChannel, editOrder, sortBy
 
@@ -16,6 +18,7 @@ struct TVLivePlaylistMenu: View {
 
         var title: String {
             switch self {
+            case .addToMultiview: LiveMultiviewText.add
             case .startOver: LiveChannelMenu.Action.startOver.title
             case .pastProgrammes: TVLivePastText.title
             case .backToLive: LiveChannelMenu.Action.backToLive.title
@@ -30,6 +33,7 @@ struct TVLivePlaylistMenu: View {
         /// An SF Symbol. Sort By shows the order it's in instead.
         var symbol: String? {
             switch self {
+            case .addToMultiview: "rectangle.grid.2x2"
             case .startOver: LiveChannelMenu.Action.startOver.symbol
             case .pastProgrammes: TVLivePastText.symbol
             case .backToLive: LiveChannelMenu.Action.backToLive.symbol
@@ -49,10 +53,21 @@ struct TVLivePlaylistMenu: View {
     @MainActor
     static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, store: LivePlaylistStore,
                         playback: LiveBroadcastPlayback = .shared) -> [[Action]] {
-        let past = pastActions(for: item, store: store, playback: playback)
+        let past = (canAddToMultiview(item, store: store, playback: playback) ? [[.addToMultiview]] : []) + pastActions(for: item, store: store, playback: playback)
         let mark: Action = store.isFavourite(item.id) ? .removeFromFavourites : .addToFavourites
         if section == .favourites { return past + [[mark], [.editOrder, .sortBy]] }
         return past + [item.kind == .broadcast && store.canHideChannels ? [mark, .hideChannel] : [mark]]
+    }
+
+    /// Another playlist's channel is playing, the device can show two, and so
+    /// can the account when it's the same one for both.
+    @MainActor
+    static func canAddToMultiview(_ item: LivePlaylistGuideItem, store: LivePlaylistStore, playback: LiveBroadcastPlayback) -> Bool {
+        guard item.kind == .broadcast, playback.offersMultiview, let playing = playback.channel, playing.id != item.id, playback.player?.failure == nil,
+              let channel = store.broadcast(item.id), !channel.isHeading else { return false }
+        let account = { (channel: LiveBroadcast) in store.playlist(channel.playlistID).map { [$0.server.absoluteString, $0.username] } }
+        guard account(channel) == account(playing), let most = store.maxConnections(of: channel.playlistID), most > 0 else { return true }
+        return most > 1
     }
 
     /// Nothing for a channel with no past. Start Over is there when a press on
