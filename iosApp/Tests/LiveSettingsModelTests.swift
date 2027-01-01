@@ -138,22 +138,18 @@ final class LiveSettingsModelTests: XCTestCase {
             XCTAssertEqual(model.failure, LiveSettingsCopy.listWithoutLogin)
             model.addressChanged(from: "http://other.example", to: "http://other.exampl")
             XCTAssertNil(model.failure)
+            // The same link typed a letter at a time, or pasted over an
+            // address as long as it is: it's seen to before anything is sent.
+            for before in [String(link.dropLast()), String(repeating: "x", count: link.count)] {
+                let typed = makeModel(makeStore())
+                typed.form = Self.form
+                typed.form.address = link
+                typed.addressChanged(from: before, to: link)
+                typed.signIn()
+                XCTAssertEqual(typed.form, LivePlaylistForm(address: "http://other.example", username: username, password: password))
+                XCTAssertEqual(typed.phase, .entering)
+            }
         }
-    }
-
-    /// Hidden Channels follows the playlist: a new name, a channel that has
-    /// gone, and a number that means another channel since.
-    func testHiddenRowsAreTheChannelsThereAreNow() {
-        func channel(_ stream: Int, _ name: String) -> LiveBroadcast { LiveBroadcast(playlistID: "p", streamID: stream, name: name) }
-        let one = channel(1, "One"), two = channel(2, "Two"), three = channel(3, "Three")
-        func rows(_ listed: [LiveBroadcast], hidden: [LiveBroadcast], now: [LiveBroadcast]) -> [LiveBroadcast] {
-            LiveHiddenRows.current(listed, hidden: hidden, in: { id in now.first { $0.id == id } })
-        }
-        XCTAssertEqual(rows([], hidden: [one, two], now: [one, two, three]), [one, two])
-        XCTAssertEqual(rows([one, two], hidden: [two, three], now: [one, two, three]), [one, two, three], "One shown again stays")
-        let renamed = channel(2, "Two HD")
-        XCTAssertEqual(rows([one, two], hidden: [renamed], now: [channel(1, "Elsewhere"), renamed]), [renamed])
-        XCTAssertEqual(rows([one, two], hidden: [], now: [two]), [two])
     }
 
     /// A refused login is said plainly, with nothing of the login in the

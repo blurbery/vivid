@@ -380,16 +380,33 @@ final class LiveAddPlaylistModel {
         if new == cleaned { return }
         cleaned = nil
         if failure == LiveSettingsCopy.listWithoutLogin { failure = nil }
-        guard abs(new.count - old.count) > 1, !takeLink(new) else { return }
-        if let partial = XtreamLogin.partialFields(in: new) {
-            cleaned = partial.address
-            form = partial
-        }
+        guard !Self.isOneLetter(from: old, to: new), !takeLink(new) else { return }
+        takePartOfALogin(new)
         refuseListWithoutLogin(new)
     }
 
     func addressSubmitted() {
-        if !takeLink(form.address) { refuseListWithoutLogin(form.address) }
+        let address = form.address
+        guard !takeLink(address) else { return }
+        takePartOfALogin(address)
+        refuseListWithoutLogin(address)
+    }
+
+    /// A link that names a login and has only part of one says all there is:
+    /// what was typed before may be another service's, and never goes to this
+    /// one's server.
+    private func takePartOfALogin(_ text: String) {
+        guard let partial = XtreamLogin.partialFields(in: text) else { return }
+        cleaned = partial.address
+        form = partial
+    }
+
+    /// Whether a letter was typed or taken out, and nothing more.
+    private static func isOneLetter(from old: String, to new: String) -> Bool {
+        let short = old.count < new.count ? old : new, long = old.count < new.count ? new : old
+        guard long.count - short.count <= 1 else { return false }
+        let start = zip(short, long).prefix { $0 == $1 }.count, end = zip(short.reversed(), long.reversed()).prefix { $0 == $1 }.count
+        return start + end >= long.count - 1
     }
 
     /// Says why a list with no login in its link can't be added, unless the
@@ -409,7 +426,7 @@ final class LiveAddPlaylistModel {
     /// saves the new login as soon as it works.
     func signIn() {
         guard phase == .entering, !isOrphaned else { return }
-        takeLink(form.address)
+        if !takeLink(form.address) { takePartOfALogin(form.address) }
         let form = form
         guard (try? XtreamLogin.logins(from: form)) != nil else {
             failure = LiveSettingsCopy.failure(LivePlaylistError.notALogin)
