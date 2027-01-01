@@ -555,6 +555,18 @@ final class LiveMultiviewTests: XCTestCase {
         try await settle("paused") { room.players[0].isPaused }
     }
 
+    /// Full screen's Retry asks the player, and its stream counts from then.
+    func testARetryAtFullScreenCountsBeforeItsPicture() async throws {
+        let room = try await Room(self)
+        try await show([channel(1), channel(2)], in: room)
+        let multiview = try room.multiview
+        multiview.gaveUp(try XCTUnwrap(multiview.large))
+        XCTAssertFalse(multiview.memory.ledger.isOpen(channel(1).id))
+        room.players[0].retry()
+        try await settle("counted") { multiview.memory.ledger.isOpen(self.channel(1).id) }
+        XCTAssertNotEqual(room.state(channel(1)), .playing)
+    }
+
     /// The page says why, as it does of a channel on its own.
     func testTheLargeOneThatFailsOnItsWayBackSaysWhy() async throws {
         let room = try await Room(self)
