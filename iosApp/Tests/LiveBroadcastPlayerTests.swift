@@ -960,8 +960,8 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         let engine = room.player.controller.engine
         XCTAssertFalse(engine.backgroundPlaybackEnabled)
 
-        room.playback.leftApp()
         engine.pictureInPictureActive = true
+        room.playback.leftApp()
         engine.windowTransportRequested(playing: false)
         try await settle("paused in the window") { room.player.isPaused }
         engine.pictureInPictureActive = false
