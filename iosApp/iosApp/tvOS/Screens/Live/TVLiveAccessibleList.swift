@@ -101,6 +101,9 @@ struct TVLiveAccessibleList: View {
                     // playlist, as there.
                     if sections[index].contains(.edit), TVLivePlaylists.isOffered {
                         Button(TVLivePlaylistMenu.mark(for: channel.id).title) { model.markFavourite(channel) }
+                        ForEach(Array(TVLiveGroupMenu.actions(for: channel.id, in: .shared).joined())) { action in
+                            Button(action.spoken) { model.perform(action, on: channel) }
+                        }
                     }
                 }
             }

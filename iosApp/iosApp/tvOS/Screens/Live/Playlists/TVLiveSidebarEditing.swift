@@ -35,7 +35,7 @@ final class TVLiveSidebarEditing {
 
             @MainActor init?(_ section: LiveSection, in sidebar: LiveSidebarModel) {
                 switch section {
-                case .library, .favourites: return nil
+                case .library, .favourites, .channelGroup: return nil
                 case .playlist(let id): self = .playlist(id)
                 case .group:
                     guard let place = sidebar.editingPlace(of: section) else { return nil }

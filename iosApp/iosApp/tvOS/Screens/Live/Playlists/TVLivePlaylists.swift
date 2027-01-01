@@ -83,6 +83,8 @@ final class TVLivePlaylists {
         let rowTop: CGFloat
         /// Its rows, a section at a time.
         let actions: [[TVLivePlaylistMenu.Action]]
+        /// Its second step, the viewer's groups.
+        var isGroups = false
     }
 
     /// The sidebar's own menu, over one of its rows.
@@ -583,6 +585,20 @@ final class TVLivePlaylists {
         case .moveUp: Self.sliding { sidebar.move(section, by: -1) }
         case .moveDown: Self.sliding { sidebar.move(section, by: 1) }
         case .edit: return startEditing(on: section)
+        case .renameGroup:
+            land(on: row.id)
+            guard case .channelGroup(let id) = section else { return }
+            return LiveGroups.askToRename(id, store: store, saving: { Self.sliding($0) }, ended: { [weak self] in
+                if let self, zone == .sidebar, editing == nil { land(on: row.id) }
+            })
+        case .deleteGroup:
+            land(on: row.id)
+            guard case .channelGroup(let id) = section else { return }
+            return LiveGroups.askToDelete(id, store: store, deleting: { Self.sliding($0) }, ended: { [weak self] in
+                guard let self, zone == .sidebar, editing == nil else { return }
+                showOpenSection()
+                land(on: heir(of: row.id, from: before, to: sidebar.rows))
+            })
         case .rename:
             land(on: row.id)
             return LiveRename.ask(sidebar.renaming(section), saving: { Self.sliding($0) }, ended: { [weak self] in
@@ -952,10 +968,20 @@ final class TVLivePlaylists {
         return fresh ?? programme
     }
 
+    /// Over the words of a section with nothing in it.
+    var emptySymbol: String {
+        switch section {
+        case .favourites: "heart"
+        case .channelGroup: LiveSidebarModel.groupSymbol
+        case .library, .playlist, .group: LiveSidebarModel.librarySymbol
+        }
+    }
+
     /// What to say of a section with nothing in it: the page's own plain
     /// words for loading, for something that couldn't be read and for
     /// nothing to play.
     private func emptyWords() -> Subject {
+        if case .channelGroup = section { return .message(title: LiveGroups.emptyTitle, words: LiveGroups.emptyWords) }
         guard let playlist = section.playlistID else {
             return .message(title: String(localized: "No favourites yet", comment: "Live: the Favourites section with no channels in it"),
                             words: String(localized: "Press and hold a channel to add it to Favourites.", comment: "Live: under No favourites yet"))
@@ -1082,8 +1108,13 @@ final class TVLivePlaylists {
         case .rename:
             return LiveRename.ask(store.renaming(channel: item.id), ended: { [weak self] in
                 guard let self, zone == .guide, hasFeed else { return }
-                if section == .favourites { feed.reload(animated: false) }
+                if section.isPicked { feed.reload(animated: false) }
                 claimFocus()
+            })
+        case .addToGroup, .removeFromGroup, .group: group(action, item)
+        case .newGroup:
+            return LiveGroups.askForNew(with: item.id, name: item.name, store: store, ended: { [weak self] in
+                if let self, zone == .guide { claimFocus() }
             })
         case .hideChannel:
             hide(item)
@@ -1093,7 +1124,23 @@ final class TVLivePlaylists {
         case .sortBy: store.setFavouriteSort(store.favouriteSort.next)
         case .editOrder: break
         }
-        if section == .favourites { feed.reload(animated: false) }
+        if section.isPicked { feed.reload(animated: false) }
+    }
+
+    /// The same rows for VoiceOver, which has no second step: the groups are
+    /// in Add to Group's place.
+    func spokenActions(for item: Item) -> [TVLivePlaylistMenu.Action] {
+        actions(for: item).joined().flatMap { $0 == .addToGroup ? Array(TVLiveGroupMenu.actions(for: item.id, in: store).joined()) : [$0] }
+    }
+
+    /// Puts a channel in a group or takes it out.
+    private func group(_ action: TVLivePlaylistMenu.Action, _ item: Item) {
+        switch action {
+        case .group(let group, let isIn): LiveGroups.set(item.id, name: item.name, in: group, !isIn, store: store)
+        case .removeFromGroup:
+            if case .channelGroup(let id) = section, let group = store.channelGroup(id) { LiveGroups.set(item.id, name: item.name, in: group, false, store: store) }
+        default: break
+        }
     }
 
     /// Favourites' order by a step, for VoiceOver.
@@ -1338,6 +1385,21 @@ final class TVLivePlaylists {
                 // Favourites can be in A to Z.
                 feed.reload(animated: true)
                 land(backOn: item.id, animated: true)
+            })
+        case .addToGroup:
+            guard let menu else { return }
+            self.menu = Menu(item: menu.item, rowTop: menu.rowTop, actions: TVLiveGroupMenu.actions(for: item.id, in: store), isGroups: true)
+            claimFocus()
+        case .group, .removeFromGroup:
+            // Out of the group that's showing, its row goes.
+            removedRow = list.index(of: item.id, near: focus?.row)
+            group(action, item)
+            if section.isPicked { feed.reload(animated: true) }
+            closeMenu()
+        case .newGroup:
+            closeMenu()
+            LiveGroups.askForNew(with: item.id, name: item.name, store: store, ended: { [weak self] in
+                if let self, zone == .guide, hasFeed { claimFocus() }
             })
         case .hideChannel:
             removedRow = list.index(of: item.id, near: focus?.row)

@@ -41,6 +41,8 @@ final class TVLiveModel {
         let channel: LiveChannel
         /// The row's top on screen, where the menu opens.
         let rowTop: CGFloat
+        /// Add to Group's rows, once that has been chosen.
+        var groups: [[TVLivePlaylistMenu.Action]]?
     }
 
     struct Setup {
@@ -606,6 +608,27 @@ final class TVLiveModel {
     /// has while there's a playlist.
     func markFavourite(_ channel: LiveChannel) {
         playlistSide?.markFavourite(channel)
+        closeMenu()
+    }
+
+    /// Add to Group: the viewer's groups in the menu's place.
+    func showGroups() {
+        guard zone == .menu, let menu else { return }
+        self.menu = Menu(channel: menu.channel, rowTop: menu.rowTop, groups: TVLiveGroupMenu.actions(for: menu.channel.id, in: .shared))
+        focusClaim &+= 1
+    }
+
+    /// One of those, or the same as a named action for VoiceOver.
+    func perform(_ action: TVLivePlaylistMenu.Action, on channel: LiveChannel) {
+        switch action {
+        case .group(let group, let isIn): LiveGroups.set(channel.id, name: channel.name, in: group, !isIn)
+        case .newGroup:
+            closeMenu()
+            return LiveGroups.askForNew(with: channel.id, name: channel.name, ended: { [weak self] in
+                if let self, zone == .guide { focusClaim &+= 1 }
+            })
+        default: break
+        }
         closeMenu()
     }
 

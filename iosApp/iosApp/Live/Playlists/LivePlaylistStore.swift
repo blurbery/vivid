@@ -395,9 +395,7 @@ final class LivePlaylistStore {
             if case .group(let id, let group) = old, let shelf = shelves[id], shelf.filter?.hides(group) == true { arrange(id, shelf) }
         }
         if let id = section.playlistID { open(id) }
-        if section == .favourites {
-            for id in Set(document.favourites.compactMap { $0.broadcast?.playlistID }) { open(id) }
-        }
+        for id in Set(members(of: section).compactMap { $0.broadcast?.playlistID }) { open(id) }
     }
 
     /// Live is opening. A viewer with a playlist and no channels of Vivid's
@@ -453,6 +451,7 @@ final class LivePlaylistStore {
     }
 
     private func isKnown(_ section: LiveSection) -> Bool {
+        if case .channelGroup(let id) = section { return document.channelGroups.contains { $0.id == id } }
         guard let id = section.playlistID else { return true }
         return document.entries.contains { $0.playlist.id == id }
     }
@@ -488,7 +487,7 @@ final class LivePlaylistStore {
     func broadcasts(in section: LiveSection) -> [LiveBroadcast] {
         switch section {
         case .library: []
-        case .favourites: favourites.compactMap { if case .broadcast(let broadcast) = $0 { broadcast } else { nil } }
+        case .favourites, .channelGroup: channels(in: section).compactMap { if case .broadcast(let broadcast) = $0 { broadcast } else { nil } }
         case .playlist(let id): shelf(id).flatMap { $0.filter?.shown(in: nil)?.channels ?? $0.contents?.channels } ?? []
         case .group(let id, let group): shelf(id).flatMap { $0.filter?.shown(in: group)?.channels ?? $0.contents?.byGroup[group] } ?? []
         }
@@ -496,7 +495,7 @@ final class LivePlaylistStore {
 
     func broadcast(_ id: String) -> LiveBroadcast? {
         guard let (playlistID, streamID) = LiveBroadcast.parts(of: id), let shelf = shelf(playlistID) else { return nil }
-        return shelf.contents?.channel(streamID) ?? document.favourites.first { $0.id == id }?.broadcast
+        return shelf.contents?.channel(streamID) ?? (document.favourites + document.channelGroups.flatMap(\.channels)).first { $0.id == id }?.broadcast
     }
 
     /// Only from its playlist's list, and not a favourite that has left it.
@@ -654,7 +653,7 @@ final class LivePlaylistStore {
     func channelNames(in section: LiveSection) -> [String: String] {
         followScope()
         var names: [String: String] = [:]
-        for entry in document.entries where section == .favourites || section.playlistID == entry.playlist.id {
+        for entry in document.entries where section.isPicked || section.playlistID == entry.playlist.id {
             for (stream, name) in entry.sidebar?.channelNames ?? [:] {
                 if let text = name.value?.text { names["\(LiveBroadcast.prefix)\(entry.playlist.id).\(stream)"] = text }
             }
@@ -1717,13 +1716,7 @@ final class LivePlaylistStore {
     /// removed isn't listed, and is again if it's added back.
     var favourites: [LiveFavourite] {
         followScope()
-        guard !document.favourites.isEmpty else { return [] }
-        let hasOwn = document.favourites.contains { LiveBroadcast.parts(of: $0.id) == nil }
-        let own = hasOwn ? Dictionary(environment.library().map { ($0.id, $0) }) { first, _ in first } : [:]
-        let listed = document.favourites.compactMap { favourite -> (item: LiveFavourite, addedAt: Date)? in
-            let item = favourite.broadcast.map(LiveFavourite.broadcast) ?? own[favourite.id].map(LiveFavourite.channel)
-            return item.map { ($0, favourite.addedAt ?? .distantPast) }
-        }
+        let listed = listed(document.favourites)
         // Two that are level stay in the viewer's own order.
         let isBefore: ((item: LiveFavourite, addedAt: Date), (item: LiveFavourite, addedAt: Date)) -> Bool
         switch document.favouriteSort ?? .custom {
@@ -1737,6 +1730,16 @@ final class LivePlaylistStore {
         return listed.enumerated().sorted { lhs, rhs in
             isBefore(lhs.element, rhs.element) || (!isBefore(rhs.element, lhs.element) && lhs.offset < rhs.offset)
         }.map(\.element.item)
+    }
+
+    private func listed(_ channels: [Document.Favourite]) -> [(item: LiveFavourite, addedAt: Date)] {
+        guard !channels.isEmpty else { return [] }
+        let hasOwn = channels.contains { LiveBroadcast.parts(of: $0.id) == nil }
+        let own = hasOwn ? Dictionary(environment.library().map { ($0.id, $0) }) { first, _ in first } : [:]
+        return channels.compactMap { channel in
+            let item = channel.broadcast.map(LiveFavourite.broadcast) ?? own[channel.id].map(LiveFavourite.channel)
+            return item.map { ($0, channel.addedAt ?? .distantPast) }
+        }
     }
 
     /// Remembered for this server and profile on this device. The viewer's own
@@ -1801,6 +1804,97 @@ final class LivePlaylistStore {
         let listed = favourites.map(\.id)
         guard let place = listed.firstIndex(of: id), listed.indices.contains(place + offset) else { return }
         moveFavourite(id, to: place + offset)
+    }
+
+    // MARK: Groups
+
+    /// The viewer's own, in their order.
+    var channelGroups: [LiveChannelGroup] {
+        followScope()
+        return document.channelGroups.map { LiveChannelGroup(id: $0.id, name: $0.name) }
+    }
+
+    func channelGroup(_ id: String) -> LiveChannelGroup? { channelGroups.first { $0.id == id } }
+
+    /// What Favourites or a group lists, channels of either kind. Empty for
+    /// any other section.
+    func channels(in section: LiveSection) -> [LiveFavourite] {
+        section == .favourites ? favourites : listed(members(of: section)).map(\.item)
+    }
+
+    private func members(of section: LiveSection) -> [Document.Favourite] {
+        followScope()
+        switch section {
+        case .favourites: return document.favourites
+        case .channelGroup(let id): return document.channelGroups.first { $0.id == id }?.channels ?? []
+        case .library, .playlist, .group: return []
+        }
+    }
+
+    func isInGroup(_ groupID: String, _ id: String) -> Bool { members(of: .channelGroup(id: groupID)).contains { $0.id == id } }
+
+    /// Makes one under the others, with its first channel in it.
+    @discardableResult
+    func addGroup(named typed: String, with id: String) -> LiveGroupResult {
+        followScope()
+        let name = LiveSidebarChoices.Name.tidied(typed)
+        guard !name.isEmpty else { return .nothing }
+        guard document.channelGroups.count < LiveChannelGroup.limit, hasRoomInGroups else { return .tooMany }
+        let broadcast = broadcast(id)
+        // One of a playlist's has to be in it.
+        guard broadcast != nil || !id.hasPrefix(LiveBroadcast.prefix) else { return .nothing }
+        let groupID = UUID().uuidString.lowercased()
+        document.addGroup(groupID, name: name, now: environment.now())
+        document.add(id, broadcast, toGroup: groupID, now: environment.now())
+        saveEdit()
+        return .done
+    }
+
+    private var hasRoomInGroups: Bool { document.channelGroups.reduce(0) { $0 + $1.channels.count } < LiveChannelGroup.channelLimit }
+
+    /// Puts a channel of either kind in a group, after the ones that are
+    /// there, or takes it out.
+    @discardableResult
+    func setInGroup(_ groupID: String, _ id: String, _ isIn: Bool) -> LiveGroupResult {
+        followScope()
+        guard document.channelGroups.contains(where: { $0.id == groupID }), isInGroup(groupID, id) != isIn else { return .nothing }
+        if isIn {
+            guard hasRoomInGroups else { return .tooMany }
+            let broadcast = broadcast(id)
+            guard broadcast != nil || !id.hasPrefix(LiveBroadcast.prefix) else { return .nothing }
+            document.add(id, broadcast, toGroup: groupID, now: environment.now())
+        } else {
+            document.remove(id, fromGroup: groupID, now: environment.now())
+        }
+        saveEdit()
+        return .done
+    }
+
+    /// An empty name changes nothing.
+    func renameGroup(_ id: String, to typed: String) {
+        followScope()
+        let name = LiveSidebarChoices.Name.tidied(typed)
+        guard !name.isEmpty, channelGroup(id).map({ $0.name != name }) == true else { return }
+        document.renameGroup(id, to: name, now: environment.now())
+        saveEdit()
+    }
+
+    /// Its channels stay in their playlists and in Favourites. If it's open,
+    /// Favourites is shown instead.
+    func deleteGroup(_ id: String) {
+        guard channelGroup(id) != nil else { return }
+        document.removeGroup(id, now: environment.now())
+        if chosen == .channelGroup(id: id) { chosen = .favourites }
+        saveEdit()
+    }
+
+    func moveGroup(_ id: String, by offset: Int) {
+        var groups = document.channelGroups
+        guard channelGroup(id) != nil, let old = groups.firstIndex(where: { $0.id == id }), groups.indices.contains(old + offset) else { return }
+        groups.insert(groups.remove(at: old), at: old + offset)
+        document.channelGroups = groups
+        document.groupOrderEdited(now: environment.now())
+        saveEdit()
     }
 
     // MARK: Guide, player and search
@@ -2223,6 +2317,8 @@ final class LivePlaylistStore {
                 if let contents = shelf.contents { document.describeFavourites(of: playlistID, contents.channel) }
             }
             if self.document != document { self.document = document }
+            // A group that was open was deleted elsewhere.
+            if case .channelGroup = chosen, !isKnown(chosen) { chosen = .favourites }
         }
         save(document, scope)
         for playlistID in arrival.removed { forget(playlistID, scope) }
@@ -2318,9 +2414,17 @@ struct LivePlaylistPlaces: Sendable {
 }
 
 extension LiveSection {
+    /// Channels the viewer has put there, from anywhere.
+    var isPicked: Bool {
+        switch self {
+        case .favourites, .channelGroup: true
+        case .library, .playlist, .group: false
+        }
+    }
+
     var playlistID: String? {
         switch self {
-        case .library, .favourites: nil
+        case .library, .favourites, .channelGroup: nil
         case .playlist(let id), .group(let id, _): id
         }
     }

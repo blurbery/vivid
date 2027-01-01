@@ -105,6 +105,10 @@ struct SyncedPlaylists: Equatable, Sendable {
     /// The playlists' own order, by shared ID. Nil until one is moved. It's
     /// written with the sidebar's choices.
     var playlistOrder: Dated<[String]>?
+    /// The viewer's own groups, and their order. Nil until one is moved. They
+    /// aren't written with the rest: see `SyncedGroups`.
+    var groups: [String: Group] = [:]
+    var groupOrder: Dated<[String]>?
 
     /// The same on every device that adds the same account, so adding it on
     /// two gives one playlist.
@@ -116,7 +120,7 @@ struct SyncedPlaylists: Equatable, Sendable {
 
     /// Nothing in it that another device needs.
     var isEmpty: Bool {
-        playlists.isEmpty && favourites.isEmpty && order == nil && favouriteSort == nil && resetAt == nil
+        playlists.isEmpty && favourites.isEmpty && groups.isEmpty && order == nil && favouriteSort == nil && resetAt == nil
     }
 
     /// The favourites in the viewer's order.
@@ -140,6 +144,8 @@ struct SyncedPlaylists: Equatable, Sendable {
         for id in rhs.playlists.keys { rhs.playlists[id]?.setSidebarApart() }
         for (id, playlist) in rhs.playlists { result.playlists[id] = result.playlists[id].map { merged($0, playlist) } ?? playlist }
         for (id, favourite) in rhs.favourites { result.favourites[id] = later(result.favourites[id], favourite) }
+        for (id, group) in rhs.groups { result.groups[id] = result.groups[id].map { merged($0, group) } ?? group }
+        result.groupOrder = later(lhs.groupOrder, rhs.groupOrder)
         result.favouriteSort = later(lhs.favouriteSort, rhs.favouriteSort)
         result.joined.merge(rhs.joined, uniquingKeysWith: Joined.merged)
         result.resetAt = [lhs.resetAt, rhs.resetAt].compactMap { $0 }.max()
@@ -241,6 +247,7 @@ struct SyncedPlaylists: Equatable, Sendable {
             let home = home(ofFavourite: id)
             favourites[home] = Self.later(favourites[home], other)
         }
+        moveGroupChannels()
     }
 
     private func moved(_ order: Dated<[String]>?) -> Dated<[String]>? {
@@ -292,6 +299,7 @@ struct SyncedPlaylists: Equatable, Sendable {
             return favourite.at > max(reset, removed) && (favourite.value != nil || favourite.at > oldest)
         }
         if let at = favouriteSort?.at, at <= reset { favouriteSort = nil }
+        dropGroups(oldest: oldest, reset: reset)
         for (id, other) in joined where other.removedAt ?? .max <= reset { joined[id]?.removedAt = nil }
     }
 }
@@ -517,12 +525,14 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
         case sidebars(SyncedSidebars)
         /// Under the playlists' name and `namesSuffix`.
         case names(SyncedNames)
+        /// Under the playlists' name and `groupsSuffix`.
+        case groups(SyncedGroups)
         case unknown(SettingJSONValue)
 
         /// What stays behind when there isn't room for everything.
         fileprivate var isChoices: Bool {
             switch self {
-            case .sidebars, .names: true
+            case .sidebars, .names, .groups: true
             case .playlists, .unknown: false
             }
         }
@@ -532,7 +542,7 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
     static let recordName = "live-playlists-v1"
     /// iCloud refuses a record over 1 MB. That's thousands of favourites.
     static let sizeLimit = 700 * 1024
-    static let sidebarSuffix = ".sidebar", namesSuffix = ".names"
+    static let sidebarSuffix = ".sidebar", namesSuffix = ".names", groupsSuffix = ".groups"
     /// Room the sidebars always leave, out of `limit`. Vivid 1.50 and earlier
     /// can't take them out to make some, and would stop sending favourites
     /// and logins.
@@ -550,21 +560,26 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
         guard case .playlists(var playlists)? = entries[name] else { return nil }
         if case .sidebars(let sidebars)? = entries[name + Self.sidebarSuffix] { playlists.join(sidebars) }
         if case .names(let names)? = entries[name + Self.namesSuffix] { playlists.join(names) }
+        if case .groups(let groups)? = entries[name + Self.groupsSuffix] { playlists.join(groups) }
         return playlists
     }
 
     /// An entry of choices that only a later version can read stays as it is.
     mutating func set(_ playlists: SyncedPlaylists, for name: String) {
         var playlists = playlists
-        let names = playlists.splitNames(), sidebars = playlists.splitSidebars()
+        let names = playlists.splitNames(), sidebars = playlists.splitSidebars(), groups = playlists.splitGroups()
         entries[name] = .playlists(playlists)
         switch entries[name + Self.sidebarSuffix] {
         case nil, .sidebars?: entries[name + Self.sidebarSuffix] = sidebars.map(Entry.sidebars)
-        case .playlists?, .names?, .unknown?: break
+        case .playlists?, .names?, .groups?, .unknown?: break
         }
         switch entries[name + Self.namesSuffix] {
         case nil, .names?: entries[name + Self.namesSuffix] = names.map(Entry.names)
-        case .playlists?, .sidebars?, .unknown?: break
+        case .playlists?, .sidebars?, .groups?, .unknown?: break
+        }
+        switch entries[name + Self.groupsSuffix] {
+        case nil, .groups?: entries[name + Self.groupsSuffix] = groups.map(Entry.groups)
+        case .playlists?, .sidebars?, .names?, .unknown?: break
         }
     }
 
@@ -572,7 +587,7 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
     func isReadable(_ name: String) -> Bool {
         switch entries[name] {
         case nil, .playlists?: true
-        case .sidebars?, .names?, .unknown?: false
+        case .sidebars?, .names?, .groups?, .unknown?: false
         }
     }
 
@@ -587,8 +602,14 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
                     names.playlists = names.playlists.filter { playlists.playlists[playlists.home(of: $0.key)]?.isHere == true }
                     names.accounts = names.accounts.filter { names.playlists[$0.key] != nil }
                     entries[name] = names == SyncedNames() ? nil : .names(names)
-                case .sidebars?, .names?, .unknown?: break
+                case .sidebars?, .names?, .groups?, .unknown?: break
                 }
+                continue
+            }
+            if case .groups = entry, name.hasSuffix(Self.groupsSuffix) {
+                // A group can have Vivid's own channels, so it goes with the
+                // profile and not with a playlist.
+                if entries[String(name.dropLast(Self.groupsSuffix.count))] == nil { entries[name] = nil }
                 continue
             }
             guard case .sidebars(var sidebars) = entry, name.hasSuffix(Self.sidebarSuffix) else { continue }
@@ -599,7 +620,7 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
                 sidebars.accounts = sidebars.accounts.filter { sidebars.playlists[$0.key] != nil }
                 if !playlists.playlists.values.contains(where: \.isHere) { sidebars.order = nil }
                 entries[name] = sidebars == SyncedSidebars() ? nil : .sidebars(sidebars)
-            case .sidebars?, .names?, .unknown?: break
+            case .sidebars?, .names?, .groups?, .unknown?: break
             }
         }
     }
@@ -679,6 +700,8 @@ extension LivePlaylistsRecord.Entry: Codable {
             self = .sidebars(sidebars)
         } else if let names = try? SyncedNames(from: decoder) {
             self = .names(names)
+        } else if let groups = try? SyncedGroups(from: decoder) {
+            self = .groups(groups)
         } else {
             self = .unknown(try SettingJSONValue(from: decoder))
         }
@@ -689,6 +712,7 @@ extension LivePlaylistsRecord.Entry: Codable {
         case .playlists(let playlists): try playlists.encode(to: encoder)
         case .sidebars(let sidebars): try sidebars.encode(to: encoder)
         case .names(let names): try names.encode(to: encoder)
+        case .groups(let groups): try groups.encode(to: encoder)
         case .unknown(let value): try value.encode(to: encoder)
         }
     }

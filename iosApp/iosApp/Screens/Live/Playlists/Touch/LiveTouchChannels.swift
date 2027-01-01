@@ -62,8 +62,9 @@ enum LiveTouchChannels {
     /// Favourites, as the system's own menu. Build it as the menu opens, so
     /// it shows the channel as it is then.
     ///
-    /// A playlist's channel: Add to Favourites, or Remove once it is one,
-    /// Rename Channel and Hide Channel. In Favourites: Remove, Rename Channel,
+    /// A playlist's channel: Add to Favourites, or Remove once it is one, Add
+    /// to Group, Rename Channel and Hide Channel. In a group: Remove from Group
+    /// in place of hiding. In Favourites: Remove, Add to Group, Rename Channel,
     /// then Edit Order and Sort By. One of Vivid's own channels has its Name in
     /// Edit Channel instead. A
     /// channel whose past can be played has that over all of it, and Add to
@@ -81,14 +82,22 @@ enum LiveTouchChannels {
         }
         let past = LiveTouchPastOffer.rows(for: item).map(action)
         let earlier = multiview(item) + (past.isEmpty ? [] : [UIMenu(options: .displayInline, children: past)])
+        let group = LiveGroups.menu(for: item.id, name: item.name)
+        if case .channelGroup(let id) = section {
+            let out = UIAction(title: LiveGroups.removeTitle, image: UIImage(systemName: LiveGroups.removeSymbol)) { _ in
+                if let group = store.channelGroup(id) { LiveGroups.set(item.id, name: item.name, in: group, false) }
+            }
+            let rows: [UIMenuElement] = [mark, group, out] + (item.kind == .broadcast ? [rename] : [])
+            return earlier.isEmpty ? UIMenu(children: rows) : UIMenu(children: earlier + [UIMenu(options: .displayInline, children: rows)])
+        }
         guard section == .favourites else {
-            guard item.kind == .broadcast, section.playlistID != nil else { return UIMenu(children: [mark]) }
+            guard item.kind == .broadcast, section.playlistID != nil else { return UIMenu(children: [mark, group]) }
             let leave = UIAction(title: LiveTouchSidebarWords.hideChannel, image: UIImage(systemName: LiveTouchSidebarWords.hideSymbol)) { _ in
                 hide(item.id, named: item.ownName)
                 onHidden()
             }
-            return earlier.isEmpty ? UIMenu(children: [mark, rename, leave])
-                : UIMenu(children: earlier + [UIMenu(options: .displayInline, children: [mark, rename, leave])])
+            return earlier.isEmpty ? UIMenu(children: [mark, group, rename, leave])
+                : UIMenu(children: earlier + [UIMenu(options: .displayInline, children: [mark, group, rename, leave])])
         }
         let current = store.favouriteSort
         let sorts = LiveFavouriteSort.allCases.map { sort in
@@ -100,7 +109,7 @@ enum LiveTouchChannels {
             onEditOrder()
         }
         return UIMenu(children: earlier + [
-            UIMenu(options: .displayInline, children: item.kind == .broadcast ? [mark, rename] : [mark]),
+            UIMenu(options: .displayInline, children: item.kind == .broadcast ? [mark, group, rename] : [mark, group]),
             UIMenu(options: .displayInline, children: [edit, sortBy])
         ])
     }
@@ -119,7 +128,12 @@ enum LiveTouchChannels {
     /// follow it by name.
     static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, onHidden: @escaping () -> Void = {},
                         onEditOrder: @escaping () -> Void) -> [UIAccessibilityCustomAction] {
-        flat(menu(for: item, in: section, onHidden: onHidden, onEditOrder: onEditOrder), under: nil).map { name, action in
+        actions(of: menu(for: item, in: section, onHidden: onHidden, onEditOrder: onEditOrder))
+    }
+
+    /// Any menu's rows as VoiceOver actions, a submenu's with its name.
+    static func actions(of menu: UIMenu) -> [UIAccessibilityCustomAction] {
+        flat(menu, under: menu.title.isEmpty ? nil : menu.title).map { name, action in
             UIAccessibilityCustomAction(name: name) { _ in
                 MainActor.assumeIsolated { action.performWithSender(nil, target: nil) }
                 return true

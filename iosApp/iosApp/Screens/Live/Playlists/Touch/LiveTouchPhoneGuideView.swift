@@ -258,6 +258,7 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         let scope = source.scope()
         switch section {
         case .favourites: return "\(scope)|favourites"
+        case .channelGroup(let id): return "\(scope)|own|\(id)"
         case .playlist(let id): return "\(scope)|playlist|\(id)"
         case .group(let id, let group): return "\(scope)|group|\(id)|\(group)"
         case .library: return "\(scope)|library"
@@ -342,10 +343,10 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
             startAgain(at: source.clock(), appears: isAnotherSection && previous != nil, at: kept)
         } else if previous?.listKey != next.listKey || previous?.bottomRoom != next.bottomRoom {
             // Read again while it's moving, the list is taken once it stops.
-            if previous?.listKey != next.listKey, next.section != .favourites, next.section != .library, list.isDragging || list.isDecelerating {
+            if previous?.listKey != next.listKey, !next.section.isPicked, next.section != .library, list.isDragging || list.isDecelerating {
                 isListWaiting = true
             } else {
-                relist(animated: lifted == nil && next.section == .favourites && previous?.listKey != next.listKey)
+                relist(animated: lifted == nil && next.section.isPicked && previous?.listKey != next.listKey)
             }
         }
         if previous?.isEditing != next.isEditing { applyEditing(next.isEditing) }
@@ -450,7 +451,7 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         sizeList(glides: true)
         if input.section == .library, height > 0 {
             reorder(rowHeight: height)
-        } else if input.section == .favourites || height <= 0 {
+        } else if input.section.isPicked || height <= 0 {
             for (index, row) in rows {
                 guard let item = items.item(at: index) else {
                     rows[index] = nil
@@ -1639,8 +1640,8 @@ struct LiveTouchPhoneGuide: View {
             let airing = LivePlayback.shared.airing
             return library.channels.map { "\($0.id).\($0.seed).\(library.status($0.id)).\(library.revision($0.id))\u{1F}\($0.name)" }
                 .joined(separator: "|") + "|\(airing?.id ?? "")"
-        case .favourites:
-            return favouritesKey(store.favourites) + namesKey(section, in: store)
+        case .favourites, .channelGroup:
+            return favouritesKey(store.channels(in: section)) + namesKey(section, in: store)
         case .playlist(let id), .group(let id, _):
             return "\(id)|\(store.listVersion(of: id))" + namesKey(section, in: store)
         }

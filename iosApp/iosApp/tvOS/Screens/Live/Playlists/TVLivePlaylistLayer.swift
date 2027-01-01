@@ -40,10 +40,16 @@ struct TVLivePlaylistLayer: View {
             }
             TVLiveSidebar(side: side, focus: focus, isNear: isNear, isHidden: isGrabberHidden)
             if let menu = side.menu {
-                let view = TVLivePlaylistMenu(side: side, menu: menu, focus: focus)
-                view
-                    .padding(.leading, TVLivePlaylistMenu.leading)
-                    .padding(.top, max(40, min(menu.rowTop, Self.screen.height - 40 - view.height)))
+                if menu.isGroups {
+                    TVLiveGroupMenu(actions: menu.actions, focus: focus) { side.perform($0, on: menu.item) } close: { side.closeMenu() }
+                        .padding(.leading, TVLivePlaylistMenu.leading)
+                        .padding(.top, max(40, min(menu.rowTop, Self.screen.height - 40 - TVLiveGroupMenu.height(menu.actions))))
+                } else {
+                    let view = TVLivePlaylistMenu(side: side, menu: menu, focus: focus)
+                    view
+                        .padding(.leading, TVLivePlaylistMenu.leading)
+                        .padding(.top, max(40, min(menu.rowTop, Self.screen.height - 40 - view.height)))
+                }
             }
         }
         .frame(width: Self.screen.width, height: Self.screen.height, alignment: .topLeading)

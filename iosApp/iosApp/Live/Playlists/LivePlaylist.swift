@@ -56,6 +56,8 @@ enum LiveSection: Codable, Hashable, Sendable {
     case library
     /// Channels of either kind marked as favourites.
     case favourites
+    /// A group the viewer has made, with channels of either kind.
+    case channelGroup(id: String)
     case playlist(id: String)
     case group(playlistID: String, groupID: String)
 }

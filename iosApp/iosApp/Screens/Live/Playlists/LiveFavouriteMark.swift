@@ -18,7 +18,7 @@ enum LiveFavouriteMark {
         let mark = UIAction(title: isFavourite ? removeTitle : addTitle, image: UIImage(systemName: isFavourite ? "heart.slash" : "heart")) { _ in
             set(channel.id, name: channel.name, !isFavourite)
         }
-        return UIMenu(options: .displayInline, children: [mark])
+        return UIMenu(options: .displayInline, children: [mark, LiveGroups.menu(for: channel.id, name: channel.name)])
     }
 
     /// The same for VoiceOver, among a channel's other actions and after
@@ -35,7 +35,7 @@ enum LiveFavouriteMark {
         let sections = LiveChannelMenu.sections(for: channel)
         let through = sections.firstIndex { $0.contains(.edit) }.map { sections[...$0].joined().count } ?? actions.count
         var all = actions
-        all.insert(mark, at: min(through, all.count))
+        all.insert(contentsOf: [mark] + LiveTouchChannels.actions(of: LiveGroups.menu(for: channel.id, name: channel.name)), at: min(through, all.count))
         return all
     }
     #endif

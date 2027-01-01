@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What pressing and holding a channel shows in a playlist or in
 /// Favourites: the channel menu's own dark panel, with Add to Favourites or
-/// Remove from Favourites, then Rename Channel, then Hide Channel in a playlist,
+/// Remove from Favourites, then Add to Group and Rename Channel, then Hide Channel in a playlist,
 /// and in Favourites the two ways to order it. Over those, a channel whose service keeps its past
 /// has Start Over, Past Programmes and Back to Live. Add to Multiview is over all
 /// of it, while another channel is playing that it can go beside.
@@ -13,6 +13,12 @@ struct TVLivePlaylistMenu: View {
         case addToMultiview
         case startOver, pastProgrammes, backToLive
         case addToFavourites, removeFromFavourites, rename, hideChannel, editOrder, sortBy
+        /// Opens the groups in the menu's place.
+        case addToGroup
+        case removeFromGroup
+        /// One of those, which takes the channel out when it's ticked.
+        case group(LiveChannelGroup, isIn: Bool)
+        case newGroup
 
         var id: Self { self }
 
@@ -28,8 +34,23 @@ struct TVLivePlaylistMenu: View {
             case .hideChannel: String(localized: "Hide Channel", comment: "Live: leaves a channel out of its playlist's lists")
             case .editOrder: String(localized: "Edit Order", comment: "Live: lets the viewer put their favourite channels in their own order")
             case .sortBy: String(localized: "Sort By")
+            case .addToGroup: LiveGroups.addTitle
+            case .removeFromGroup: LiveGroups.removeTitle
+            case .group(let group, _): group.name
+            case .newGroup: LiveGroups.newTitle
             }
         }
+
+        /// A group by itself doesn't say what a press does.
+        var spoken: String {
+            switch self {
+            case .group(_, let isIn): "\(isIn ? LiveGroups.removeTitle : LiveGroups.addTitle), \(title)"
+            case .newGroup: "\(LiveGroups.addTitle), \(title)"
+            default: title
+            }
+        }
+
+        var isTicked: Bool { if case .group(_, true) = self { true } else { false } }
 
         /// An SF Symbol. Sort By shows the order it's in instead.
         var symbol: String? {
@@ -44,6 +65,10 @@ struct TVLivePlaylistMenu: View {
             case .hideChannel: "eye.slash"
             case .editOrder: "arrow.up.arrow.down"
             case .sortBy: nil
+            case .addToGroup: LiveGroups.addSymbol
+            case .removeFromGroup: LiveGroups.removeSymbol
+            case .group(_, let isIn): isIn ? "checkmark" : nil
+            case .newGroup: LiveGroups.newSymbol
             }
         }
     }
@@ -57,10 +82,11 @@ struct TVLivePlaylistMenu: View {
                         playback: LiveBroadcastPlayback = .shared) -> [[Action]] {
         let past = (canAddToMultiview(item, store: store, playback: playback) ? [[.addToMultiview]] : []) + pastActions(for: item, store: store, playback: playback)
         let mark: Action = store.isFavourite(item.id) ? .removeFromFavourites : .addToFavourites
-        if section == .favourites { return past + [item.kind == .broadcast ? [mark, .rename] : [mark], [.editOrder, .sortBy]] }
+        if section == .favourites { return past + [item.kind == .broadcast ? [mark, .addToGroup, .rename] : [mark, .addToGroup], [.editOrder, .sortBy]] }
+        if case .channelGroup = section { return past + [[mark, .addToGroup, .removeFromGroup] + (item.kind == .broadcast ? [.rename] : [])] }
         // One of Vivid's own has its Name in Edit Channel.
-        guard item.kind == .broadcast else { return past + [[mark]] }
-        return past + [store.canHideChannels ? [mark, .rename, .hideChannel] : [mark, .rename]]
+        guard item.kind == .broadcast else { return past + [[mark, .addToGroup]] }
+        return past + [store.canHideChannels ? [mark, .addToGroup, .rename, .hideChannel] : [mark, .addToGroup, .rename]]
     }
 
     /// Another playlist's channel is playing, the device can show two, and so

@@ -111,6 +111,10 @@ struct LivePlaylistDocument: Codable, Equatable {
         var resetAt: Int64?
         /// When a playlist was last moved among the others.
         var playlistOrderEditedAt: Int64?
+        /// Groups that were deleted, and when one was last moved. Nil in what
+        /// was saved before there were any.
+        var removedGroups: [String: Int64]?
+        var groupOrderEditedAt: Int64?
     }
 
     var entries: [Entry] = []
@@ -118,13 +122,15 @@ struct LivePlaylistDocument: Codable, Equatable {
     var favourites: [Favourite] = []
     /// Nil for the viewer's own order.
     var favouriteSort: LiveFavouriteSort?
+    /// The viewer's own groups: see `channelGroups`. Nil without any.
+    var groups: [Group]?
     var shared: Shared?
 
     // MARK: Changes made here
 
     /// Later than anything it has to beat, so a change made on a device whose
     /// clock is behind still counts.
-    private func stamp(after times: Int64?..., now: Date) -> Int64 {
+    func stamp(after times: Int64?..., now: Date) -> Int64 {
         let previous = (times + [shared?.resetAt]).compactMap { $0 }.max() ?? 0
         return max(SyncedPlaylists.milliseconds(now), previous + 1)
     }
@@ -160,7 +166,7 @@ struct LivePlaylistDocument: Codable, Equatable {
         guard let place = place(of: playlistID) else { return }
         let id = sharedID(at: place)
         let times = Part.allCases.compactMap { entries[place].editedAt($0) }
-            + favourites.filter { LiveBroadcast.parts(of: $0.id)?.playlistID == playlistID }.compactMap(\.editedAt)
+            + (favourites + channelGroups.flatMap(\.channels)).filter { LiveBroadcast.parts(of: $0.id)?.playlistID == playlistID }.compactMap(\.editedAt)
             + [entries[place].sidebar?.latest].compactMap { $0 }
         var shared = shared ?? Shared()
         shared.removed[id] = stamp(after: times.max(), shared.removed[id], now: now)
@@ -170,7 +176,9 @@ struct LivePlaylistDocument: Codable, Equatable {
 
     private mutating func drop(_ playlistID: String) {
         entries.removeAll { $0.playlist.id == playlistID }
-        favourites.removeAll { LiveBroadcast.parts(of: $0.id)?.playlistID == playlistID }
+        func isGone(_ channel: Favourite) -> Bool { LiveBroadcast.parts(of: channel.id)?.playlistID == playlistID }
+        favourites.removeAll(where: isGone)
+        for place in channelGroups.indices { channelGroups[place].channels.removeAll(where: isGone) }
     }
 
     mutating func addFavourite(_ id: String, _ broadcast: LiveBroadcast?, now: Date) {
@@ -230,7 +238,7 @@ struct LivePlaylistDocument: Codable, Equatable {
     }
 
     /// A favourite's ID with its playlist's shared ID in it.
-    private mutating func sharedFavourite(_ id: String) -> String? {
+    mutating func sharedFavourite(_ id: String) -> String? {
         guard let (playlistID, stream) = LiveBroadcast.parts(of: id) else { return id }
         guard let place = place(of: playlistID) else { return nil }
         return LiveBroadcast.prefix + sharedID(at: place) + "." + String(stream)
@@ -348,12 +356,13 @@ struct LivePlaylistDocument: Codable, Equatable {
         if let sort = favouriteSort?.rawValue ?? (shared?.sortEditedAt == nil ? nil : LiveFavouriteSort.custom.rawValue) {
             synced.favouriteSort = .init(value: sort, at: shared?.sortEditedAt ?? SyncedPlaylists.undated)
         }
+        (synced.groups, synced.groupOrder) = syncedGroups(with: record)
         return synced
     }
 
     /// Whether two orders agree on what's in both. Either can have some the
     /// other doesn't: a playlist that isn't here yet, or one just joined.
-    private static func isSame(_ one: [String], _ other: [String]) -> Bool {
+    static func isSame(_ one: [String], _ other: [String]) -> Bool {
         let first = Set(one), second = Set(other)
         return one.filter(second.contains) == other.filter(first.contains)
     }
@@ -365,6 +374,7 @@ struct LivePlaylistDocument: Codable, Equatable {
         shared?.removedFavourites = [:]
         shared?.joined = [:]
         shared?.resetAt = nil
+        outliveGroups(record)
         guard let record else { return }
         if let at = shared?.playlistOrderEditedAt, let reset = record.resetAt, at <= reset { shared?.playlistOrderEditedAt = reset + 1 }
         for place in entries.indices {
@@ -498,7 +508,14 @@ struct LivePlaylistDocument: Codable, Equatable {
             let name = synced.home(ofFavourite: name)
             if favourite.value != nil, let id = LiveBroadcast.parts(of: name)?.playlistID, waiting.contains(id) { kept.favourites[name] = favourite }
         }
+        for (id, group) in mine.groups {
+            for (name, channel) in group.channels where channel.value != nil {
+                let name = synced.home(ofFavourite: name)
+                if let playlist = LiveBroadcast.parts(of: name)?.playlistID, waiting.contains(playlist) { kept.groups[id]?.channels[name] = channel }
+            }
+        }
         takeFavourites(kept, local)
+        takeGroups(kept, local)
         if let order = synced.playlistOrder?.value {
             // Those that aren't in it follow, as they were.
             let places = Dictionary(order.enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
@@ -513,6 +530,9 @@ struct LivePlaylistDocument: Codable, Equatable {
         shared.sortEditedAt = synced.favouriteSort?.at
         shared.resetAt = synced.resetAt
         shared.playlistOrderEditedAt = synced.playlistOrder?.at
+        let removedGroups = synced.groups.compactMapValues { $0.name?.value == nil ? $0.name?.at : nil }
+        shared.removedGroups = removedGroups.isEmpty ? nil : removedGroups
+        shared.groupOrderEditedAt = synced.groupOrder?.at
         favouriteSort = synced.favouriteSort?.value.flatMap(LiveFavouriteSort.init).flatMap { $0 == .custom ? nil : $0 }
         self.shared = shared == Shared() ? nil : shared
         return arrival
@@ -615,40 +635,51 @@ struct LivePlaylistDocument: Codable, Equatable {
 
     /// The favourites among a playlist's channels, as its list has them now.
     mutating func describeFavourites(of playlistID: String, _ channel: (Int) -> LiveBroadcast?) {
-        for place in favourites.indices {
-            guard let (owner, streamID) = LiveBroadcast.parts(of: favourites[place].id), owner == playlistID, let known = channel(streamID),
-                  favourites[place].broadcast != known else { continue }
-            favourites[place].broadcast = known
+        func describe(_ channels: inout [Favourite]) {
+            for place in channels.indices {
+                guard let (owner, streamID) = LiveBroadcast.parts(of: channels[place].id), owner == playlistID, let known = channel(streamID),
+                      channels[place].broadcast != known else { continue }
+                channels[place].broadcast = known
+            }
         }
+        describe(&favourites)
+        for place in channelGroups.indices { describe(&channelGroups[place].channels) }
     }
 
     private mutating func adoptFavourites(of other: String, into kept: String) {
-        for place in favourites.indices {
-            guard let (playlistID, stream) = LiveBroadcast.parts(of: favourites[place].id), playlistID == other else { continue }
-            let old = favourites[place], broadcast = old.broadcast.map {
-                LiveBroadcast(playlistID: kept, streamID: stream, name: $0.name, groupID: $0.groupID, logoURL: $0.logoURL, catchUpDays: $0.catchUpDays)
+        func adopt(_ channels: inout [Favourite]) {
+            for place in channels.indices {
+                guard let (playlistID, stream) = LiveBroadcast.parts(of: channels[place].id), playlistID == other else { continue }
+                let old = channels[place], broadcast = old.broadcast.map {
+                    LiveBroadcast(playlistID: kept, streamID: stream, name: $0.name, groupID: $0.groupID, logoURL: $0.logoURL, catchUpDays: $0.catchUpDays)
+                }
+                channels[place] = Favourite(id: LiveBroadcast.prefix + kept + "." + String(stream), broadcast: broadcast, addedAt: old.addedAt,
+                                            editedAt: old.editedAt)
             }
-            favourites[place] = Favourite(id: LiveBroadcast.prefix + kept + "." + String(stream), broadcast: broadcast, addedAt: old.addedAt,
-                                          editedAt: old.editedAt)
         }
+        adopt(&favourites)
+        for place in channelGroups.indices { adopt(&channelGroups[place].channels) }
     }
 
     private mutating func takeFavourites(_ synced: SyncedPlaylists, _ local: [String: String]) {
         let known = Dictionary(favourites.map { ($0.id, $0) }) { first, _ in first }
-        favourites = synced.orderedFavourites.compactMap { name, favourite, at in
-            var id = name, broadcast: LiveBroadcast?
-            if let (sharedID, stream) = LiveBroadcast.parts(of: name) {
-                // Its playlist isn't here yet. It's still the others'.
-                guard let playlistID = local[sharedID] else { return nil }
-                let made = LiveBroadcast(playlistID: playlistID, streamID: stream, name: favourite.name ?? "")
-                id = made.id
-                broadcast = known[id]?.broadcast ?? made
-            }
-            // Taken away and added again since, it was added when they say.
-            let here = known[id], theirs = favourite.addedAt.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
-            let isSame = (here?.editedAt ?? SyncedPlaylists.undated) == at
-            return Favourite(id: id, broadcast: broadcast, addedAt: isSame ? here?.addedAt ?? theirs : theirs ?? here?.addedAt, editedAt: at)
+        favourites = synced.orderedFavourites.compactMap { taken($0.id, $0.favourite, at: $0.at, known, local) }
+    }
+
+    /// One favourite, or one channel of a group, as this device calls it.
+    func taken(_ name: String, _ favourite: SyncedPlaylists.Favourite, at: Int64, _ known: [String: Favourite], _ local: [String: String]) -> Favourite? {
+        var id = name, broadcast: LiveBroadcast?
+        if let (sharedID, stream) = LiveBroadcast.parts(of: name) {
+            // Its playlist isn't here yet. It's still the others'.
+            guard let playlistID = local[sharedID] else { return nil }
+            let made = LiveBroadcast(playlistID: playlistID, streamID: stream, name: favourite.name ?? "")
+            id = made.id
+            broadcast = known[id]?.broadcast ?? made
         }
+        // Taken away and added again since, it was added when they say.
+        let here = known[id], theirs = favourite.addedAt.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
+        let isSame = (here?.editedAt ?? SyncedPlaylists.undated) == at
+        return Favourite(id: id, broadcast: broadcast, addedAt: isSame ? here?.addedAt ?? theirs : theirs ?? here?.addedAt, editedAt: at)
     }
 }
 

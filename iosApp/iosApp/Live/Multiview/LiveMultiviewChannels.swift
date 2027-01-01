@@ -182,7 +182,8 @@ final class LiveMultiviewChannels {
     /// taken off.
     private var currentVersions: [String] {
         let lists = store.playlists.map { "\($0.id) \(store.listVersion(of: $0.id))" }
-        return chosen == .section(.favourites) ? lists + store.favourites.map(\.id) : lists
+        guard case .section(let section) = chosen, section.isPicked else { return lists }
+        return lists + store.channels(in: section).map(\.id)
     }
 
     private func follow(at now: Date) {

@@ -7,6 +7,7 @@ import SwiftUI
 struct TVLiveSidebarMenu: View {
     enum Action: Hashable, Identifiable {
         case pin, unpin, moveToTop, rename, hide, moveUp, moveDown, edit
+        case renameGroup, deleteGroup
 
         var id: Self { self }
 
@@ -20,6 +21,8 @@ struct TVLiveSidebarMenu: View {
             case .moveUp: String(localized: "Move Up")
             case .moveDown: String(localized: "Move Down")
             case .edit: String(localized: "Edit Sidebar", comment: "Live: hide, show and order the categories in the sidebar")
+            case .renameGroup: LiveGroups.renameTitle
+            case .deleteGroup: LiveGroups.deleteTitle
             }
         }
 
@@ -33,6 +36,8 @@ struct TVLiveSidebarMenu: View {
             case .moveUp: "arrow.up"
             case .moveDown: "arrow.down"
             case .edit: "slider.horizontal.3"
+            case .renameGroup: LiveRename.symbol
+            case .deleteGroup: LiveGroups.deleteSymbol
             }
         }
     }
@@ -45,6 +50,8 @@ struct TVLiveSidebarMenu: View {
         let canRise = sidebar.canMove(section, by: -1)
         switch section {
         case .library, .favourites: return []
+        case .channelGroup:
+            return [[.renameGroup] + (canRise ? [.moveUp] : []) + (sidebar.canMove(section, by: 1) ? [.moveDown] : []), [.deleteGroup]]
         case .group where row.isPinned: return [[.unpin, .rename], [.edit]]
         case .group: return [(sidebar.canPin(section) ? [.pin] : []) + (canRise ? [.moveToTop] : []) + [.rename, .hide], [.edit]]
         case .playlist:

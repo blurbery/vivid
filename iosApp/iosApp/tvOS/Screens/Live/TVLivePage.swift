@@ -92,11 +92,17 @@ struct TVLivePage: View {
                     .transition(.opacity)
             }
             if let menu = model.menu {
-                let view = TVLiveChannelMenu(model: model, menu: menu, focus: $target)
-                view
-                    // A little inside the row's words, as a playlist's is.
-                    .padding(.leading, TVLivePlaylistMenu.leading)
-                    .padding(.top, max(0, min(menu.rowTop, Self.screen.height - 40 - view.height)))
+                if let groups = menu.groups {
+                    TVLiveGroupMenu(actions: groups, focus: $target) { model.perform($0, on: menu.channel) } close: { model.closeMenu() }
+                        .padding(.leading, TVLivePlaylistMenu.leading)
+                        .padding(.top, max(40, min(menu.rowTop, Self.screen.height - 40 - TVLiveGroupMenu.height(groups))))
+                } else {
+                    let view = TVLiveChannelMenu(model: model, menu: menu, focus: $target)
+                    view
+                        // A little inside the row's words, as a playlist's is.
+                        .padding(.leading, TVLivePlaylistMenu.leading)
+                        .padding(.top, max(0, min(menu.rowTop, Self.screen.height - 40 - view.height)))
+                }
             }
             // The sidebar and the playlists' sections. Without a playlist
             // there is nothing here, and the page is as it was.
@@ -207,6 +213,7 @@ struct TVLivePage: View {
             if let id = model.rememberedChannel, store.channel(id) != nil { return .list(id) }
             return .list(store.channels.first?.id ?? "add")
         case .menu:
+            if let first = model.menu?.groups?.first?.first { return .playlists(.menu(first)) }
             return .menu(.startOver)
         case .setup:
             return .option(.commit)
