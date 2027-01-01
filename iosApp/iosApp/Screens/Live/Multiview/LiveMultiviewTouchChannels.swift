@@ -78,7 +78,7 @@ final class LiveMultiviewTouchDesk {
         Task { [weak self] in
             guard let self else { return }
             self.isTelling = false
-            if !self.onScreen.isEmpty { self.channels?.show(Array(self.onScreen.keys)) }
+            self.channels?.show(Array(self.onScreen.keys))
         }
     }
 

@@ -148,7 +148,8 @@ extension LiveMultiview {
         let going = memory.going(on: account) + memory.ledger.lingering(on: account, at: now)
         guard (memory.ledger.share(of: id, on: account, saying: said) ?? 1) - going < 2 else { return }
         let wereAny = await memory.streamsClosed(on: account, within: patience.closing)
-        await player.controller.engine.streamsClosed(within: patience.closing)
+        // And any other's that's opening again, whose old one still counts.
+        await VividMPVPlayer.retiredStreamsClosed(within: patience.closing)
         if wereAny { try? await Task.sleep(for: .seconds(patience.settling)) }
         let wait = memory.ledger.wait(for: id, on: account, saying: said, at: now)
         if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }

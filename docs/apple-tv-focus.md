@@ -693,7 +693,7 @@ The screen puts focus somewhere itself only when what had it has gone or the pag
 It's offered again for a moment, as on the rest of Live, because a card far along the row has only just been made.
 Until it lands, where the focus engine leaves focus meanwhile isn't taken for a move.
 
-With VoiceOver every stop can take focus, nothing goes by itself and one Back leaves.
+With VoiceOver every stop can take focus, nothing goes by itself and one Back leaves, once any menu or the channels have been closed by one of their own.
 Each picture says its channel, what's on, which picture it is and whether it's heard, and carries the hold menu's rows as named actions.
 
 The rules and the pictures' places have tests in `iosApp/Tests/TVLiveMultiviewTests.swift`.

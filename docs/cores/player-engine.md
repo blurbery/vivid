@@ -49,7 +49,7 @@ A keyframe still reader that calls Lucid Engine's FFmpeg directly, outside the p
 
 ### Interlaced video
 
-Every player sets mpv's `deinterlace` option to `auto` (`VividPlayerCoreBase.videoFilterOptions`), and in mpv's `on_preloaded` hook, before any decoder exists, each file gets `auto`, or `no` when it has HEVC video (`VividPlayerCoreBase.deinterlaceMode(forTracks:)`).
+Every player sets mpv's `deinterlace` option to `auto` (`VividPlayerCoreBase.videoFilterOptions`), and in mpv's `on_preloaded` hook, before any decoder exists, each file gets `auto`, or `no` when it has HEVC video (`VividPlayerCoreBase.deinterlaceMode(forTracks:)`) or is a small picture in [multiview](../live-multiview.md).
 With `auto`, mpv deinterlaces only pictures the decoder flags as interlaced: broadcast and Live TV recordings, DVDs and interlaced VC-1, with FFmpeg's `bwdif` at the field rate, so 1080i50 and 576i play at 50 frames a second and 1080i59.94 at 59.94.
 HEVC is left out because it codes interlaced video as separate field pictures, which FFmpeg outputs one at a time, each flagged interlaced; deinterlacing those would treat every field as a woven frame, so interlaced HEVC plays as before.
 Progressive pictures never enter the filter, so progressive playback, every Dolby Vision path included, is unchanged.

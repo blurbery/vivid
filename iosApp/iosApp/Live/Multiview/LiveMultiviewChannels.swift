@@ -86,6 +86,8 @@ final class LiveMultiviewChannels {
     /// one that's shown puts it in order again, as when the row opens.
     func choose(_ kind: Category.Kind, at now: Date = .now) {
         chosen = categories.contains { $0.kind == kind } ? kind : .liveNow
+        // The cards before stop asking what's on.
+        if !shown.isEmpty { store.guide.show([]) }
         shown = []
         versions = currentVersions
         reading?.cancel()
@@ -194,7 +196,9 @@ final class LiveMultiviewChannels {
         let known = Dictionary(listed.map { ($0.id, $0) }) { first, _ in first }, here = Set(cards.map(\.id))
         let kept = cards.compactMap { known[$0.id] }
         let added = listed.filter { !here.contains($0.id) && (chosen != .liveNow || rank($0, at: now) == 0) }
-        cards = (kept + inOrder(added, at: now)).prefix(Self.most).map { card($0, at: now, asks: shown.contains($0.id)) }
+        // What's live always has room.
+        let live = min(Self.most, added.count { rank($0, at: now) == 0 })
+        cards = (kept.prefix(Self.most - live) + inOrder(added, at: now)).prefix(Self.most).map { card($0, at: now, asks: shown.contains($0.id)) }
     }
 
     /// Lays the row out, in its order.

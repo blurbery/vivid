@@ -224,7 +224,7 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
   Vivid's mute is `volume` 0, which has no effect during passthrough (3.4.14).
 - `ao-mute` `yes` or `no`, and `deinterlace` `no` or `auto`, only for a channel in Live's [multiview](../live-multiview.md).
   A silenced one is told again each time its audio output parameters change, and has `volume` 0 until the output takes the mute.
-  No other load writes either of them at run time.
+  No other load writes either of them while it plays; every file still has its `deinterlace` set as it preloads (14.1).
 - `hr-seek` `default` at the first `playback-restart` of a resumed load.
 - `vid` `no` on entering the background without Picture in Picture, and `vid` `auto` on every return to the foreground and, on iOS, on every scene activation (Control Centre, banners, alerts, app-switcher peeks), whether or not the load is audio-only.
 - Commands: `loadfile`; `seek <t> absolute+exact`; `seek 0 relative+exact` (the paused redraw, and before some `audio-spdif` changes, below); `sub-add <path> auto` for external subtitle files added during playback (ASS sidecars, and on iOS an unselected copy of a plain-text sidecar once it's chosen, for Picture in Picture).

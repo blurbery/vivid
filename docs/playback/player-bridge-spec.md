@@ -762,7 +762,7 @@ Purpose: when the playback plan names an audio track, select it inside `on_prelo
 Selecting it any later makes a resume seek twice.
 
 - The hook is registered for every core (section 6.2); the audio choice runs only when `selectsAudioWhilePreloading` was true during set-up.
-- On the hook, on the event queue, while the handle is live: read `track-list` as a list of maps and set `deinterlace` synchronously to `deinterlaceMode(forTracks:)` of it (`no` when a video track that is not cover art is HEVC, otherwise `auto`), or to `auto` when the read fails, status through the error check with option name `deinterlace` (patch specification 14.1).
+- On the hook, on the event queue, while the handle is live: read `track-list` as a list of maps and set `deinterlace` synchronously to `deinterlaceMode(forTracks:)` of it (`no` when a video track that is not cover art is HEVC, otherwise `auto`), or to `auto` when the read fails, or to `no` whatever the tracks while `deinterlacesFrames` is false, as it is for a small picture in [multiview](../live-multiview.md), status through the error check with option name `deinterlace` (patch specification 14.1).
 - Then, only for a core that chooses audio and only when the read succeeded: ask `preloadedAudioTrackID(tracks:)` for an id; if it gives one, set `aid` synchronously with `mpv_set_property_string` to the id rendered with Swift's default decimal `String` conversion, status through the error check with option name `aid`.
   Any nil along the way leaves mpv's own choice.
 - The hook is always continued afterwards (section 6.6).
@@ -1061,7 +1061,7 @@ Rotation produces one snap per layout pass, never an animated stretch.
 | `tone-mapping`, `target-peak`, `target-trc`, `target-prim`, `hdr-compute-peak` | The video output passes decoded pixels through with colour tags and does not tone map. HDR is handled by the display (tvOS) or EDR (iOS). |
 | `gpu-api`, `gpu-context` | Not used by this video output. |
 | `video-zoom`, `video-pan-x`, `video-pan-y`, `video-scale-x`, `video-scale-y`, `panscan`, `video-aspect-override` | See section 7.2. |
-| `deinterlace` | `auto` at set-up, then per file in `on_preloaded`: `no` for HEVC video, `auto` otherwise (section 6.15, patch specification 14.1). |
+| `deinterlace` | `auto` at set-up, then per file in `on_preloaded`: `no` for HEVC video and for a small picture in multiview, `auto` otherwise (section 6.15, patch specification 14.1). |
 | `vf`, `hwdec-image-format`, `vd-lavc-*` | Engine defaults. |
 | `avfoundation-queue-lead-ms` | Video output default. |
 | `avfoundation-presentation` on iOS | The default `media` is what Picture in Picture needs. |

@@ -101,11 +101,12 @@ enum LiveMultiviewText {
     /// After a picture's words: "Large picture, playing sound", or "Small
     /// picture 1 of 3". `place` is 0 for the large one.
     static func place(_ place: Int, of count: Int, isHeard: Bool) -> String {
-        let size = place == 0
-            ? String(localized: "Large picture", comment: "Multiview with VoiceOver: the large one of the channels on screen")
-            : String(localized: "Small picture \(place) of \(count - 1)", comment: "Multiview with VoiceOver: one of the small channels beside the large one, for example Small picture 1 of 3")
-        guard isHeard else { return size }
-        return size + ", " + String(localized: "playing sound", comment: "Multiview with VoiceOver: after Large picture or Small picture 1 of 3, the one that's heard")
+        switch (place == 0, isHeard) {
+        case (true, false): String(localized: "Large picture", comment: "Multiview with VoiceOver: the large one of the channels on screen")
+        case (true, true): String(localized: "Large picture, playing sound", comment: "Multiview with VoiceOver: the large one of the channels on screen, and the one that's heard")
+        case (false, false): String(localized: "Small picture \(place) of \(count - 1)", comment: "Multiview with VoiceOver: one of the small channels beside the large one, for example Small picture 1 of 3")
+        case (false, true): String(localized: "Small picture \(place) of \(count - 1), playing sound", comment: "Multiview with VoiceOver: one of the small channels beside the large one, and the one that's heard, for example Small picture 1 of 3, playing sound")
+        }
     }
 
     static var makeLarge: String { String(localized: "Make Large", comment: "Multiview with VoiceOver: what a press on a small picture does") }
