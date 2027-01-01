@@ -588,6 +588,22 @@ final class LiveMultiviewTests: XCTestCase {
         XCTAssertEqual(room.server.opened, ["1.ts", "2.ts", "3.ts"], "its service was never asked")
     }
 
+    /// So is one that was paused in the preview, where it was.
+    func testAPausedPreviewDoesntBringTheOthersBack() async throws {
+        let room = try await Room(self)
+        try await show([channel(1), channel(2)], in: room)
+        room.playback.leaveMultiview()
+        try await settle("the page") { room.playback.phase == .preview }
+        room.playback.togglePause()
+        try await settle("paused") { room.players[0].isPaused }
+        try await Task.sleep(for: .seconds(3))
+        room.playback.expand()
+        try await settle("full screen") { room.playback.phase == .fullScreen }
+        XCTAssertTrue(room.players[0].isPaused)
+        XCTAssertFalse(room.players[0].isLive)
+        XCTAssertNil(room.playback.multiview)
+    }
+
     /// A past programme chosen after multiview is opened as it is.
     func testAPastProgrammeDoesntBringTheOthersBack() async throws {
         let room = try await Room(self)
@@ -729,6 +745,17 @@ final class LiveStreamLedgerTests: XCTestCase {
         XCTAssertNil(ledger.allowed(home, saying: nil))
     }
 
+    /// It stood still before the other was asked for, and was only noticed after.
+    func testAStreamThatHadAlreadyStoppedWasntCutOff() {
+        var ledger = LiveStreamLedger()
+        ledger.opens("1", on: home, isNew: false, at: 0)
+        ledger.opens("2", on: home, isNew: true, at: 100)
+        ledger.asks("2", at: 100)
+        XCTAssertNil(ledger.lost("1", at: 96))
+        XCTAssertNil(ledger.allowed(home, saying: nil))
+        XCTAssertEqual(ledger.lost("1", at: 96, isHLS: true), "2", "an HLS channel's last piece can be that old")
+    }
+
     func testOnlyAStreamLostJustAfterAnotherOpenedWasCutOff() {
         var ledger = LiveStreamLedger()
         ledger.opens("1", on: home, isNew: false, at: 0)
@@ -771,6 +798,20 @@ final class LiveMultiviewGuardTests: XCTestCase {
         XCTAssertNil(look(410, at: 25))
         XCTAssertEqual(look(510, at: 30), .init(close: "2", why: .drops), "whichever drops them")
         XCTAssertNil(guarding.look([picture("1", dropped: 900)], newest: [], heat: .critical, at: 35), "never the large one")
+    }
+
+    /// Nor do three bad looks that aren't in a row.
+    func testAPauseInTheLooksBeginsAgain() {
+        var guarding = LiveMultiviewGuard()
+        func look(_ dropped: Int?, at time: TimeInterval) -> LiveMultiviewGuard.Order? {
+            guarding.look([picture("1", dropped: dropped), picture("2")], newest: ["2"], heat: .nominal, at: time)
+        }
+        for (dropped, time) in [(0, 0.0), (100, 5), (200, 10)] { XCTAssertNil(look(dropped, at: time)) }
+        XCTAssertNil(look(nil, at: 15), "it's reconnecting")
+        for (dropped, time) in [(300, 60.0), (400, 65), (500, 70)] { XCTAssertNil(look(dropped, at: time)) }
+        XCTAssertNil(look(10, at: 75), "its count began again")
+        for (dropped, time) in [(110, 80.0), (210, 85)] { XCTAssertNil(look(dropped, at: time)) }
+        XCTAssertEqual(look(310, at: 90)?.why, .drops)
     }
 
     func testHeatTakesThemOneAtATime() {

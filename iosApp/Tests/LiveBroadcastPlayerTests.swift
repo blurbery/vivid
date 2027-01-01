@@ -598,7 +598,8 @@ final class LiveBroadcastPlayerTests: XCTestCase {
         try await watch(1, in: room)
         room.playback.togglePause()
         try await settle("paused") { room.player.isPaused }
-        try await Task.sleep(for: .milliseconds(400))
+        // Well past a pause too short to count, for a slow machine as well.
+        try await Task.sleep(for: .milliseconds(1_500))
         room.playback.togglePause()
         try await settle("carries on") { room.player.isPlaying }
         XCTAssertFalse(room.player.isLive)

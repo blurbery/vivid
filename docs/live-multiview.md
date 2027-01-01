@@ -20,7 +20,8 @@ This guide is about how it works.
 
 ## The parts
 
-Everything is in `iosApp/iosApp/Live/Multiview/`, apart from the players and the page's host in `iosApp/iosApp/Live/Player/`.
+What both kinds of screen share is in `iosApp/iosApp/Live/Multiview/`, with the players and the page's host in `iosApp/iosApp/Live/Player/`.
+The screens are in `iosApp/iosApp/Screens/Live/Multiview/` for iPhone and iPad and `iosApp/iosApp/tvOS/Screens/Live/Multiview/` for Apple TV.
 
 | Part | What it does |
 | --- | --- |
@@ -106,7 +107,7 @@ Where a service gives no number there's nothing to keep to, and the device's lim
 
 - **Replacing one.** A removed channel's place is free at once.
   The next one on that account is asked for only once the old stream has closed.
-- **HLS** is used only where the endless stream kept running dry, as on any channel, and a service goes on counting an HLS viewer for about ten seconds after they've gone.
+- **HLS** is used only where the service has nothing else, or the endless stream wouldn't open or kept running dry, as on any channel, and a service goes on counting an HLS viewer for about ten seconds after they've gone.
   Where that would put an account over, the next channel waits it out.
 - **A refusal** is the new picture's alone.
   It asks twice more, then says so in its place.
@@ -137,6 +138,7 @@ What it closes is always the small one added last, and never the large one.
 Its place stays and says why.
 
 - **Dropping more than 15% of its pictures**, any of them, for three looks in a row: the newest goes.
+  A look that can't be read, as while one reconnects, begins the count again.
   A channel drops some as it opens, as the sound moves to another and when its service stutters, so less than that closes nothing.
 - **Seriously hot**: nothing can be added, and after 30 seconds one goes, then another every 30.
   At critical heat every small one goes at once.
@@ -161,8 +163,9 @@ The others play on behind it, unseen and unheard, so Back has nothing to wait fo
 ## Leaving and coming back
 
 - **Back to the Live page:** the large one shrinks into the preview and the others close.
-  Opening full screen again brings the same channels back to the same places.
-  Another channel, another profile or closing Vivid forgets them.
+  Opening full screen again brings the same channels back to the same places, and choosing another of them makes that one large.
+  One that has been paused or gone back on is opened by itself, where it was.
+  A channel that wasn't among them, another profile or closing Vivid forgets them.
   So does taking the others away.
 - **Leaving the app:** the small ones close, and the large one goes by Background Playback as any channel does.
   Where nothing plays on, as on Apple TV, its stream closes too, and it joins live again on the way back.

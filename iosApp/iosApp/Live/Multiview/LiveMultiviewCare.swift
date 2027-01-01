@@ -234,7 +234,7 @@ extension LiveMultiview {
     /// A service that ends one stream for another would go on doing so for as
     /// long as both asked. The newer one goes, and the older one comes back.
     func wasCutOff(_ tile: LiveMultiviewTile, at lastArrived: TimeInterval) {
-        guard let newer = memory.ledger.lost(tile.id, at: lastArrived).flatMap(self.tile) else { return }
+        guard let newer = memory.ledger.lost(tile.id, at: lastArrived, isHLS: tile.player?.isHLS == true).flatMap(self.tile) else { return }
         LiveBroadcastPlayer.logger.warning("Multiview: a stream was cut off for another on its account")
         // Never the large one: the newest small one on its account goes instead.
         let going = [newer, tile].first { $0 !== large } ?? newest.compactMap(self.tile).first { $0.account == tile.account }
@@ -242,9 +242,9 @@ extension LiveMultiview {
     }
 
     func read(_ tile: LiveMultiviewTile) {
-        guard tiles.contains(where: \.is4K) else { return }
         let most = LiveMultiviewGuard.mostWithFourK(deviceShows: Self.deviceLimit ?? 1)
-        for id in newest where open.count > most { self.tile(id).map { close($0, because: .eased) } }
+        // Once the 4K one has gone there's room for the rest.
+        for id in newest where open.count > most && tiles.contains(where: \.is4K) { self.tile(id).map { close($0, because: .eased) } }
     }
 
     /// The channels' names and programmes, as the guide has them now.

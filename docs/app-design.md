@@ -971,7 +971,8 @@ My Channels have no multiview, and a device that shows fewer than four says so.
 
 All of it was checked in the simulator on iPhone Duo (closed, open and half folded, both ways up) and iPad (both ways up and in a narrow window), with a stand-in playlist, right to left, in German, at larger text and with Reduce Motion.
 The layouts, the limits and VoiceOver's words have automated tests.
-It hasn't been used on a physical device, on an iPhone, with VoiceOver in use or with a hardware keyboard, and calls and mobile data weren't tried.
+It was also used on a physical iPhone Duo on 1 January 2027.
+It hasn't been used on a physical iPad, with VoiceOver in use or with a hardware keyboard, and calls and mobile data weren't tried.
 
 ### Add to Live
 

@@ -778,7 +778,7 @@ Apple TV 4K (2nd generation) shows two and later models four; Apple TV HD and Ap
 - **Choosing:** the pictures move up and the channels stand under them: the categories, with Live Now first (every event that's on, in any playlist), then Favourites, pinned categories and the rest in the sidebar's order, without hidden ones.
   Under those is a row of cards, each with the channel's logo on Live's grey tile, its short name with LIVE, a start time or Ended after it, and what's on.
   What's live comes first, then channels with programmes, events to come, and what's over or empty; the order is set as the row opens and doesn't move.
-  A category shows at most 1,000 cards, with what's live always among them.
+  A category shows at most 1,000 cards, with what was live as the row opened always among them.
 - A press adds a channel, whose tile flies up from its card, and a press on one that's on removes it, marked by the plus or minus in its corner.
   The only one on has neither.
 - At a limit the channels that can't be added dim and a line beside the categories says why: four are on, what the playlist allows, or what this Apple TV can show.
@@ -798,7 +798,8 @@ With right-to-left languages the large picture is at the right and the rest is m
 Increase Contrast dims the channels that can't be added less.
 The remote's rules are in [Apple TV Focus](apple-tv-focus.md#multiview).
 It was checked in the tvOS 27.2 simulator on 1 January 2027, on a stand-in playlist with up to four channels on, and the swap was looked at frame by frame in a recording.
-It hasn't been used on a physical Apple TV, which is the only judge of how smoothly four channels play.
+It was also used on a physical Apple TV 4K (3rd generation) with HomePods that day, with four channels on.
+How many pictures it drops there hasn't been measured.
 
 ## Startup and Settings
 

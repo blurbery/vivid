@@ -41,6 +41,9 @@ struct LiveStreamLedger: Sendable {
     static let cutOff: TimeInterval = 5
     /// An HLS channel's last piece can have come this long before it was.
     private static let piece: TimeInterval = 7
+    /// What an endless stream sends is looked for once a second. One that had
+    /// stopped longer before than this wasn't ended by the other.
+    private static let glance: TimeInterval = 1.5
 
     private var streams: [Stream] = []
     private var leaving: [(account: Account, until: TimeInterval)] = []
@@ -133,13 +136,13 @@ struct LiveStreamLedger: Sendable {
     /// the service cut it off for, when another has only just opened on the
     /// same account. That one has to go, and the account allows one fewer than
     /// were open.
-    mutating func lost(_ id: String, at stopped: TimeInterval) -> String? {
+    mutating func lost(_ id: String, at stopped: TimeInterval, isHLS: Bool = false) -> String? {
         guard let place = streams.firstIndex(where: { $0.id == id }) else { return nil }
         defer { streams[place].stopped = stopped }
         let stream = streams[place]
         let newer = streams.last { other in
             guard other.id != id, other.account == stream.account, other.hasAsked, let asked = other.asked, let fresh = other.fresh else { return false }
-            return stopped > asked - Self.piece && stopped <= fresh + Self.cutOff
+            return stopped > asked - (isHLS ? Self.piece : Self.glance) && stopped <= fresh + Self.cutOff
         }
         guard let newer else { return feud(over: stream, at: stopped) }
         // One that was itself only just added says nothing of the others.
