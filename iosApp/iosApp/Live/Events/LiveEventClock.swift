@@ -96,6 +96,8 @@ enum LiveEventClock {
     /// that's known by name and not by its clock. "UFC" and "AEW" aren't.
     static func mayBeZone(_ word: Substring) -> Bool {
         let name = word.uppercased()
+        // "GMT-1".
+        if let zone = name.wholeMatch(of: #/([A-Z]{2,4})[+\-]\d{1,2}(?::?\d\d)?/#)?.1 { return places[String(zone)] != nil || offsets[String(zone)] != nil }
         return places[name] != nil || (word == Substring(name) && others.contains(name))
     }
 

@@ -107,7 +107,7 @@ final class LiveEventTests: XCTestCase {
         for name in ["Tide 02: Reds v Blues @ 31 Dec 10:40 PM Atlantis", "Tide 02: Reds v Blues @ 31 Dec 10:40 PM", "Tide 03: Reds v Blues @ 31 Dec 12:40 PM GMT-1",
                      "TIDE BE 01 : Reds - Blues (2026-12-31 13:30:00)", "Dock 02 | 14:00 Reds vs Blues", "Gridiron 04: 1pm Reds at Blues", "UFC 06: Prelims",
                      "Court Men's Basketball 01: Men's Basketball (Semifinals) @ 06:30 pm", "LIVE EVENT 28 - 7PM Saturday Brawl",
-                     "LIVE EVENT 02 - 8pm London Harbour Slam", "LIVE EVENT 02 - 8pm IST Harbour Slam", "PPV 08: Final @ 13:30 AM", "PPV 08: Final @ 0:30 PM"] {
+                     "LIVE EVENT 02 - 8pm London Harbour Slam", "LIVE EVENT 02 - 8pm IST Harbour Slam", "LIVE EVENT 02 - 8pm GMT-1 Harbour Slam", "LIVE EVENT 02 - 8pm UTC+10 Harbour Slam", "PPV 08: Final @ 13:30 AM", "PPV 08: Final @ 0:30 PM"] {
             XCTAssertEqual(event(name)?.stage(at: Self.evening), .unplaced, name)
         }
         // Still in the list a day after it was first there, nobody knows.
@@ -128,6 +128,7 @@ final class LiveEventTests: XCTestCase {
         let east = try XCTUnwrap(format.date(from: "2027-01-01T00:00:00Z"))
         XCTAssertEqual(LiveEventReader(now: east, listed: east).read("LIVE EVENT 01 - 8am AEST Friday Slam")?.stage(at: east), .live)
         XCTAssertEqual(LiveEventReader(now: east, listed: east).read("LIVE EVENT 01 - 8am AEST Thursday Slam")?.stage(at: east), .unplaced)
+        XCTAssertEqual(event("LIVE EVENT 02 - 8pm GMT Harbour Slam")?.start, format.date(from: "2026-12-31T20:00:00Z"))
         // What only looks like a zone is the event's own name.
         for name in ["LIVE EVENT 02 - 8pm UFC 300", "LIVE EVENT 02 - 8pm AEW Slam", "LIVE EVENT 02 - 8pm Ist Slam"] { XCTAssertNotNil(event(name)?.start, name) }
         // Less than 30 days ahead by its own time, and not by noon's.

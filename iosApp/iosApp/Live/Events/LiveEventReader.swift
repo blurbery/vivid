@@ -171,7 +171,7 @@ struct LiveEventReader {
 
     /// "8pm Harbour Slam".
     private static let hourFirst =
-        #/(?<words>(?<hour>\d{1,2})(?::(?<minute>\d\d))?\s?(?<half>[AaPp][Mm])(?:\s+(?<zone>(?i:[ECMP][SD]?T|GMT|UTC|BST|CES?T|A[EW][SD]T|NZ[SD]T))\b)?)[\s:\-]+(?<title>\S.*)/#
+        #/(?<words>(?<hour>\d{1,2})(?::(?<minute>\d\d))?\s?(?<half>[AaPp][Mm])(?:\s+(?<zone>(?i:[ECMP][SD]?T|GMT|UTC|BST|CES?T|A[EW][SD]T|NZ[SD]T))\b(?![+\-]\d))?)[\s:\-]+(?<title>\S.*)/#
     /// At the very end, with no day: "@ 06:30 pm".
     private static let hourLast =
         #/\s*@\s*(?<words>(?<hour>\d{1,2})(?::(?<minute>\d\d))?\s*(?<half>[AaPp][Mm])\s*(?<zone>[A-Za-z]{2,12})?)\s*$/#
