@@ -555,6 +555,19 @@ final class LiveMultiviewTests: XCTestCase {
         try await settle("paused") { room.players[0].isPaused }
     }
 
+    /// A small one that was still trying gives up while it fades out.
+    func testOneThatFailsOnItsWayOutLeavesTheLargeOnePlaying() async throws {
+        let room = try await Room(self)
+        try await show([channel(1), channel(2)], in: room)
+        room.playback.leaveMultiview()
+        XCTAssertNil(room.playback.multiview)
+        room.players[1].listener.gaveUp("It didn't answer")
+        try await settle("the page") { room.playback.phase == .preview }
+        XCTAssertNil(room.playback.failure)
+        XCTAssertTrue(room.playback.player === room.players[0])
+        XCTAssertTrue(room.playback.hasPicture, "it played on")
+    }
+
     /// Heat says no to one that's asked for again, as it does to a new one.
     func testAHotDeviceOpensNothingAgain() async throws {
         let room = try await Room(self)
