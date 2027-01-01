@@ -75,25 +75,6 @@ final class AppHealthFreezeTests: XCTestCase {
 
     // MARK: - Reading the stack
 
-    @inline(never)
-    private func freezeTheMainThreadHere(for seconds: TimeInterval) {
-        Thread.sleep(forTimeInterval: seconds)
-        XCTAssertTrue(Thread.isMainThread)
-    }
-
-    /// The same until `done`, so what looks at it can't be too late.
-    @inline(never)
-    private func freezeTheMainThreadHere(until done: DispatchSemaphore) {
-        XCTAssertEqual(done.wait(timeout: .now() + 10), .success)
-        XCTAssertTrue(Thread.isMainThread)
-    }
-
-    private func symbol(at address: UInt) -> String? {
-        var info = Dl_info()
-        guard let pointer = UnsafeRawPointer(bitPattern: address), dladdr(pointer, &info) != 0 else { return nil }
-        return info.dli_sname.map { String(cString: $0) }
-    }
-
     func testAFrozenMainThreadIsFoundInTheFunctionBlockingIt() throws {
         let target = try XCTUnwrap(MainThreadStackSampler.Target.main())
         let taken = DispatchSemaphore(value: 0)
@@ -130,47 +111,6 @@ final class AppHealthFreezeTests: XCTestCase {
             found.fulfill()
         }
         wait(for: [found], timeout: 5)
-    }
-
-    func testTheWatchdogSamplesLongFreezesAndIgnoresShortOnes() {
-        let recovered = OSAllocatedUnfairLock(initialState: [(Int?, [Raw])]())
-        let events = OSAllocatedUnfairLock(initialState: [String]())
-        let ongoing = OSAllocatedUnfairLock(initialState: [Raw]())
-        let watchdog = MainThreadWatchdog(
-            onStall: { _ in events.withLock { $0.append("stall") } },
-            onStallSampled: { samples in
-                events.withLock { $0.append("sampled") }
-                ongoing.withLock { $0 = samples }
-            },
-            onRecovered: { duration, samples in recovered.withLock { $0.append((duration, samples)) } })
-        watchdog.start()
-        defer { watchdog.stop() }
-        func letTheMainThreadRun(_ seconds: TimeInterval) {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
-        }
-        letTheMainThreadRun(1)
-        // Anything reported so far was the test host starting up.
-        recovered.withLock { $0.removeAll() }
-        events.withLock { $0.removeAll() }
-        freezeTheMainThreadHere(for: 0.6)
-        letTheMainThreadRun(0.3)
-        XCTAssertTrue(recovered.withLock { $0.isEmpty }, "too short to report")
-        XCTAssertTrue(events.withLock { $0.isEmpty })
-
-        let longFreezeStart = DispatchTime.now().uptimeNanoseconds
-        freezeTheMainThreadHere(for: 4)
-        let deadline = Date(timeIntervalSinceNow: 10)
-        while recovered.withLock({ $0.isEmpty }), Date() < deadline { letTheMainThreadRun(0.1) }
-        let reported = recovered.withLock { $0 }
-        XCTAssertEqual(reported.count, 1)
-        XCTAssertGreaterThanOrEqual(reported.first?.0 ?? 0, 2_500)
-        XCTAssertEqual(reported.first?.1.count, MainThreadStackSampler.maxSamples)
-        XCTAssertEqual(events.withLock { $0 }, ["stall", "sampled"], "the exit marker is written first")
-        XCTAssertGreaterThanOrEqual(ongoing.withLock { $0.count }, 3)
-        for sample in reported.first?.1 ?? [] {
-            XCTAssertGreaterThan(sample.takenAt, longFreezeStart, "left over from the short freeze")
-            XCTAssertTrue(sample.addresses.compactMap(symbol).contains { $0.contains("freezeTheMainThreadHere") })
-        }
     }
 
     func testADamagedStackEndsTheWalk() {
@@ -236,63 +176,6 @@ final class AppHealthFreezeTests: XCTestCase {
         XCTAssertFalse(sampler.sample(
             .init(port: 0, stackBottom: 0x1000, stackTop: 0x2000), takenAt: 0, stalledMs: 0))
         XCTAssertTrue(sampler.samples().isEmpty)
-    }
-
-    /// Sampling as fast as it can while the main thread allocates, builds
-    /// views and runs its run loop. The app has to keep going throughout.
-    @MainActor
-    func testSamplingABusyMainThreadNeverStopsIt() throws {
-        let target = try XCTUnwrap(MainThreadStackSampler.Target.main())
-        let stop = OSAllocatedUnfairLock(initialState: false)
-        let done = expectation(description: "finished")
-        let outcome = OSAllocatedUnfairLock(initialState: (samples: 0, frames: 0, nanoseconds: UInt64(0), slowest: UInt64(0)))
-        DispatchQueue.global(qos: .utility).async {
-            let sampler = MainThreadStackSampler()
-            while !stop.withLock({ $0 }) {
-                sampler.reset()
-                let start = DispatchTime.now().uptimeNanoseconds
-                let worked = sampler.sample(target, takenAt: start, stalledMs: 0)
-                let took = DispatchTime.now().uptimeNanoseconds - start
-                let frames = sampler.samples().first?.addresses.count ?? 0
-                if worked {
-                    outcome.withLock {
-                        $0.samples += 1
-                        $0.frames += frames
-                        $0.nanoseconds += took
-                        $0.slowest = max($0.slowest, took)
-                    }
-                }
-            }
-            done.fulfill()
-        }
-        let end = Date(timeIntervalSinceNow: 5)
-        var rounds = 0
-        while Date() < end {
-            autoreleasepool {
-                var kept: [String: [Int]] = [:]
-                for index in 0..<200 { kept["key \(index)", default: []].append(contentsOf: 0..<(index % 50)) }
-                let view = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
-                for _ in 0..<20 {
-                    let label = UILabel()
-                    label.text = "Round \(rounds)"
-                    label.sizeToFit()
-                    view.addSubview(label)
-                }
-                view.layoutIfNeeded()
-                RunLoop.main.run(until: Date())
-                XCTAssertEqual(kept.count, 200)
-            }
-            rounds += 1
-        }
-        stop.withLock { $0 = true }
-        wait(for: [done], timeout: 10)
-        let result = outcome.withLock { $0 }
-        XCTAssertGreaterThan(result.samples, 100)
-        XCTAssertGreaterThan(rounds, 10)
-        let average = Double(result.nanoseconds) / Double(max(result.samples, 1)) / 1_000
-        print("FREEZE COST samples=\(result.samples) rounds=\(rounds) "
-            + "averageFrames=\(result.frames / max(result.samples, 1)) "
-            + "averageMicroseconds=\(average) slowestMicroseconds=\(Double(result.slowest) / 1_000)")
     }
 
     // MARK: - What is kept
@@ -470,4 +353,130 @@ final class AppHealthFreezeTests: XCTestCase {
         XCTAssertEqual(merged.freezes, [freeze])
         XCTAssertEqual(merged.withoutStoreMarkers.freezes, [freeze])
     }
+}
+
+/// The watchdog and the sampler on the real clock. They need the system to run
+/// low priority work on time, which it doesn't in a simulator's first minute on
+/// a slow Mac. Classes run in order of name, so this one comes well after that.
+final class MainThreadWatchdogTests: XCTestCase {
+    private typealias Raw = MainThreadStackSampler.RawSample
+
+    func testTheWatchdogSamplesLongFreezesAndIgnoresShortOnes() {
+        let recovered = OSAllocatedUnfairLock(initialState: [(Int?, [Raw])]())
+        let events = OSAllocatedUnfairLock(initialState: [String]())
+        let ongoing = OSAllocatedUnfairLock(initialState: [Raw]())
+        let watchdog = MainThreadWatchdog(
+            onStall: { _ in events.withLock { $0.append("stall") } },
+            onStallSampled: { samples in
+                events.withLock { $0.append("sampled") }
+                ongoing.withLock { $0 = samples }
+            },
+            onRecovered: { duration, samples in recovered.withLock { $0.append((duration, samples)) } })
+        watchdog.start()
+        defer { watchdog.stop() }
+        func letTheMainThreadRun(_ seconds: TimeInterval) {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+        }
+        letTheMainThreadRun(1)
+        // Anything reported so far was the test host starting up.
+        recovered.withLock { $0.removeAll() }
+        events.withLock { $0.removeAll() }
+        freezeTheMainThreadHere(for: 0.6)
+        letTheMainThreadRun(0.3)
+        XCTAssertTrue(recovered.withLock { $0.isEmpty }, "too short to report")
+        XCTAssertTrue(events.withLock { $0.isEmpty })
+
+        let longFreezeStart = DispatchTime.now().uptimeNanoseconds
+        freezeTheMainThreadHere(for: 4)
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while recovered.withLock({ $0.isEmpty }), Date() < deadline { letTheMainThreadRun(0.1) }
+        let reported = recovered.withLock { $0 }
+        XCTAssertEqual(reported.count, 1)
+        XCTAssertGreaterThanOrEqual(reported.first?.0 ?? 0, 2_500)
+        XCTAssertEqual(reported.first?.1.count, MainThreadStackSampler.maxSamples)
+        XCTAssertEqual(events.withLock { $0 }, ["stall", "sampled"], "the exit marker is written first")
+        XCTAssertGreaterThanOrEqual(ongoing.withLock { $0.count }, 3)
+        for sample in reported.first?.1 ?? [] {
+            XCTAssertGreaterThan(sample.takenAt, longFreezeStart, "left over from the short freeze")
+            XCTAssertTrue(sample.addresses.compactMap(symbol).contains { $0.contains("freezeTheMainThreadHere") })
+        }
+    }
+
+    /// Sampling as fast as it can while the main thread allocates, builds
+    /// views and runs its run loop. The app has to keep going throughout.
+    @MainActor
+    func testSamplingABusyMainThreadNeverStopsIt() throws {
+        let target = try XCTUnwrap(MainThreadStackSampler.Target.main())
+        let stop = OSAllocatedUnfairLock(initialState: false)
+        let done = expectation(description: "finished")
+        let outcome = OSAllocatedUnfairLock(initialState: (samples: 0, frames: 0, nanoseconds: UInt64(0), slowest: UInt64(0)))
+        DispatchQueue.global(qos: .utility).async {
+            let sampler = MainThreadStackSampler()
+            while !stop.withLock({ $0 }) {
+                sampler.reset()
+                let start = DispatchTime.now().uptimeNanoseconds
+                let worked = sampler.sample(target, takenAt: start, stalledMs: 0)
+                let took = DispatchTime.now().uptimeNanoseconds - start
+                let frames = sampler.samples().first?.addresses.count ?? 0
+                if worked {
+                    outcome.withLock {
+                        $0.samples += 1
+                        $0.frames += frames
+                        $0.nanoseconds += took
+                        $0.slowest = max($0.slowest, took)
+                    }
+                }
+            }
+            done.fulfill()
+        }
+        let end = Date(timeIntervalSinceNow: 5)
+        var rounds = 0
+        while Date() < end {
+            autoreleasepool {
+                var kept: [String: [Int]] = [:]
+                for index in 0..<200 { kept["key \(index)", default: []].append(contentsOf: 0..<(index % 50)) }
+                let view = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+                for _ in 0..<20 {
+                    let label = UILabel()
+                    label.text = "Round \(rounds)"
+                    label.sizeToFit()
+                    view.addSubview(label)
+                }
+                view.layoutIfNeeded()
+                RunLoop.main.run(until: Date())
+                XCTAssertEqual(kept.count, 200)
+            }
+            rounds += 1
+        }
+        stop.withLock { $0 = true }
+        wait(for: [done], timeout: 10)
+        let result = outcome.withLock { $0 }
+        XCTAssertGreaterThan(result.samples, 100)
+        XCTAssertGreaterThan(rounds, 10)
+        let average = Double(result.nanoseconds) / Double(max(result.samples, 1)) / 1_000
+        print("FREEZE COST samples=\(result.samples) rounds=\(rounds) "
+            + "averageFrames=\(result.frames / max(result.samples, 1)) "
+            + "averageMicroseconds=\(average) slowestMicroseconds=\(Double(result.slowest) / 1_000)")
+    }
+}
+
+// MARK: - Shared by both
+
+@inline(never)
+private func freezeTheMainThreadHere(for seconds: TimeInterval) {
+    Thread.sleep(forTimeInterval: seconds)
+    XCTAssertTrue(Thread.isMainThread)
+}
+
+/// The same until `done`, so what looks at it can't be too late.
+@inline(never)
+private func freezeTheMainThreadHere(until done: DispatchSemaphore) {
+    XCTAssertEqual(done.wait(timeout: .now() + 10), .success)
+    XCTAssertTrue(Thread.isMainThread)
+}
+
+private func symbol(at address: UInt) -> String? {
+    var info = Dl_info()
+    guard let pointer = UnsafeRawPointer(bitPattern: address), dladdr(pointer, &info) != 0 else { return nil }
+    return info.dli_sname.map { String(cString: $0) }
 }

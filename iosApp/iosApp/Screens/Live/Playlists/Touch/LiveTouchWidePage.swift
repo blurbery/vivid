@@ -19,6 +19,7 @@ struct LiveTouchWidePage: View {
     @State private var ownGuide = LiveWideGuideController()
     /// Moves on as the words about what's on need to change.
     @State private var now = Date.now
+    @State private var behind = LiveTouchBehind()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.duoSideStrip) private var duoSideStrip
@@ -70,6 +71,7 @@ struct LiveTouchWidePage: View {
                     .padding(.top, layout.previewOrigin.y)
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .background { LiveTouchBehindReader(behind: $behind) }
         }
         .ignoresSafeArea(.container, edges: .vertical)
         .background(Color.black.ignoresSafeArea())
@@ -88,8 +90,12 @@ struct LiveTouchWidePage: View {
             if !isEditing { now = .now }
         }
         .task(id: LiveTouchSubjectKey(subject: subject, now: now)) {
+            // What's over has nothing left to count down, but an event that's
+            // started over can end meanwhile.
+            let isInPast = LiveBroadcastPlayback.shared.player?.isInPast == true
+            if isInPast, !subject.hasEvent { return }
             // A title that's playing brings its own minutes.
-            let next = subject.nextChange(after: .now)
+            let next = (isInPast ? .nothing : subject).nextChange(after: .now)
             guard next != .distantFuture else { return }
             try? await Task.sleep(for: .seconds(max(0.05, next.timeIntervalSinceNow)))
             guard !Task.isCancelled else { return }
@@ -98,6 +104,7 @@ struct LiveTouchWidePage: View {
         // Another one's words are for the time it came, as an event's are the
         // moment it starts.
         .onChange(of: subject) { now = .now }
+        .onChange(of: LiveBroadcastPlayback.shared.player?.isInPast) { now = .now }
     }
 
     // MARK: The top of the page
@@ -122,7 +129,7 @@ struct LiveTouchWidePage: View {
             .padding(.top, layout.posterFrame.minY)
             // The event in the channel's name stands in for a guide: its
             // short name, the event, then when it is.
-            let event = LivePlaylistStore.shared.guide.event(channel.id), name = event?.channel ?? channel.name
+            let event = LiveTouchSubject.event(of: channel, programme: programme, isPlaying: isPlaying), name = event?.channel ?? (isPlaying && behind.isOver ? LiveBroadcastCaption.channelAlone(channel) : channel.shownName())
             let title = event.map(\.title) ?? programme?.title.title
             LiveTouchWideWords(who: title == nil ? "" : name, isLive: event?.stage(at: now) == .live, title: title ?? name,
                                line: line(programme, event: event, isPlaying: isPlaying), overview: event.map(\.overview) ?? programme?.title.overview,
@@ -165,9 +172,14 @@ struct LiveTouchWidePage: View {
 
     private func line(_ programme: LiveProgramme?, event: LiveEvent?, isPlaying: Bool) -> String {
         let playback = LiveBroadcastPlayback.shared
-        if isPlaying, playback.state == .paused { return String(localized: "Paused") }
-        if let event { return LiveEventText.line(event, at: now, isWhole: true) ?? "" }
-        guard let programme else { return LiveTouchText.noGuide }
+        let place = isPlaying ? behind.words : nil
+        func placed(_ words: String) -> String { [words, place].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
+        if isPlaying, playback.state == .paused { return placed(String(localized: "Paused")) }
+        // An hour nothing is known about has its times.
+        if isPlaying, behind.isOver, let on = playback.programme { return LiveTouchPastText.when(on, now: .now) }
+        if let event { return placed(LiveEventText.line(event, at: now, isWhole: true) ?? "") }
+        guard let programme else { return place ?? LiveTouchText.noGuide }
+        guard place == nil else { return placed(LiveGuideText.range(programme)) }
         return LiveTouchText.when(programme, minutesLeft: isPlaying ? playback.minutesLeft : nil, at: now)
     }
 
@@ -203,6 +215,28 @@ struct LiveTouchWidePage: View {
         case .add:
             desk.sheet = .add
         }
+    }
+}
+
+/// Where the viewer is on the channel that's playing, when that isn't live.
+private struct LiveTouchBehind: Equatable {
+    var words: String?
+    /// It's a programme that's over.
+    var isOver = false
+}
+
+/// The player says where it is every second, and the page's words change about
+/// once a minute, so only this looks at the one to find the other.
+private struct LiveTouchBehindReader: View {
+    @Binding var behind: LiveTouchBehind
+
+    private var current: LiveTouchBehind {
+        guard let player = LiveBroadcastPlayback.shared.player, let standing = player.standing, !standing.isLive else { return LiveTouchBehind() }
+        return LiveTouchBehind(words: LiveBehindText.words(player), isOver: standing.reach != nil && (player.programme?.end ?? .distantFuture) <= standing.now)
+    }
+
+    var body: some View {
+        Color.clear.onChange(of: current, initial: true) { _, current in behind = current }
     }
 }
 

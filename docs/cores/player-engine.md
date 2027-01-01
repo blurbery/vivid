@@ -49,7 +49,7 @@ A keyframe still reader that calls Lucid Engine's FFmpeg directly, outside the p
 
 ### Interlaced video
 
-Every player sets mpv's `deinterlace` option to `auto` (`VividPlayerCoreBase.videoFilterOptions`), and in mpv's `on_preloaded` hook, before any decoder exists, each file gets `auto`, or `no` when it has HEVC video (`VividPlayerCoreBase.deinterlaceMode(forTracks:)`).
+Every player sets mpv's `deinterlace` option to `auto` (`VividPlayerCoreBase.videoFilterOptions`), and in mpv's `on_preloaded` hook, before any decoder exists, each file gets `auto`, or `no` when it has HEVC video (`VividPlayerCoreBase.deinterlaceMode(forTracks:)`) or is a small picture in [multiview](../live-multiview.md).
 With `auto`, mpv deinterlaces only pictures the decoder flags as interlaced: broadcast and Live TV recordings, DVDs and interlaced VC-1, with FFmpeg's `bwdif` at the field rate, so 1080i50 and 576i play at 50 frames a second and 1080i59.94 at 59.94.
 HEVC is left out because it codes interlaced video as separate field pictures, which FFmpeg outputs one at a time, each flagged interlaced; deinterlacing those would treat every field as a woven frame, so interlaced HEVC plays as before.
 Progressive pictures never enter the filter, so progressive playback, every Dolby Vision path included, is unchanged.
@@ -612,7 +612,7 @@ An 80 Mbps remux needs about 9.5 MiB a second, so a 10 second skip back needs ab
 Until December 2026 every device kept 256 MiB ahead and 16 MiB behind, about 1 second of such a remux once the forward buffer filled, so every skip back fetched from the server again.
 
 `VividDemuxerCacheBudget` picks the split at each load from the device's memory.
-A live TV playlist's channel is the exception: it always gets 96 MiB ahead and nothing behind (see [Live TV's own player](vivid.md#live-tvs-own-player)).
+A live TV playlist's channel is the exception: at live it gets 96 MiB ahead and nothing behind, or up to 64 MiB behind where its past can be played, and more once the viewer pauses it; a small picture in [multiview](../live-multiview.md) gets 32 MiB ahead and nothing behind (see [Live TV's own player](vivid.md#live-tvs-own-player)).
 
 | Device memory | Ahead | Behind | Ceiling | Measured behind at 80 Mbps |
 | --- | --- | --- | --- | --- |
@@ -642,7 +642,7 @@ This holds whatever triggers the reload: a reconnect, audio recovery or a header
 A new title or version, a full stop of the player, or a memory warning during the title makes the next load measure afresh.
 A failed load keeps the split, so a retry of the same title gets it too.
 A memory warning during playback sets `demuxer-donate-buffer=no` and `demuxer-max-back-bytes` to 16 MiB, which drops the rest of the back buffer and leaves the read-ahead alone, so playback doesn't stall.
-A live TV playlist's channel has no back buffer to drop, so it doesn't watch for one.
+A live TV playlist's channel doesn't use this: its own player answers a memory warning, by letting go of a paused channel or holding less of a past programme.
 mpv applies demuxer options only when its demuxer thread next runs, and nothing wakes it for an option change: while playing that's the next packet read, so the cut is immediate, but while paused, or once the whole file has been read, it waits until playback resumes or the next seek.
 The cut lasts until the next load, and because unused read-ahead is no longer lent to it, the back buffer then stays at 16 MiB even on Apple TV at low bitrates, where it used to hold minutes.
 The trace records the split as `mpv_cache_budget`, with the memory it was chosen from and whether a reload reused it, and a memory warning's cut as `mpv_cache_shed_requested`.

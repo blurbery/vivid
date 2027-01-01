@@ -6,7 +6,7 @@ import SwiftUI
 /// buttons, with the sidebar's list disabled while it's open.
 struct TVLiveSidebarMenu: View {
     enum Action: Hashable, Identifiable {
-        case pin, unpin, moveToTop, hide, moveUp, moveDown, edit
+        case pin, unpin, moveToTop, rename, hide, moveUp, moveDown, edit
 
         var id: Self { self }
 
@@ -15,6 +15,7 @@ struct TVLiveSidebarMenu: View {
             case .pin: String(localized: "Pin Category", comment: "Live's sidebar: puts a playlist's category under Favourites, where it stays")
             case .unpin: String(localized: "Unpin Category", comment: "Live's sidebar: puts a pinned category back in its playlist")
             case .moveToTop: String(localized: "Move to Top", comment: "Live: puts a category first in the sidebar")
+            case .rename: LiveRename.category
             case .hide: String(localized: "Hide Category", comment: "Live: leaves a playlist's category out of the sidebar and its channels out of the playlist's list")
             case .moveUp: String(localized: "Move Up")
             case .moveDown: String(localized: "Move Down")
@@ -27,6 +28,7 @@ struct TVLiveSidebarMenu: View {
             case .pin: LiveSidebarModel.pinSymbol
             case .unpin: "pin.slash"
             case .moveToTop: "arrow.up.to.line"
+            case .rename: LiveRename.symbol
             case .hide: "eye.slash"
             case .moveUp: "arrow.up"
             case .moveDown: "arrow.down"
@@ -43,8 +45,8 @@ struct TVLiveSidebarMenu: View {
         let canRise = sidebar.canMove(section, by: -1)
         switch section {
         case .library, .favourites: return []
-        case .group where row.isPinned: return [[.unpin], [.edit]]
-        case .group: return [(sidebar.canPin(section) ? [.pin] : []) + (canRise ? [.moveToTop] : []) + [.hide], [.edit]]
+        case .group where row.isPinned: return [[.unpin, .rename], [.edit]]
+        case .group: return [(sidebar.canPin(section) ? [.pin] : []) + (canRise ? [.moveToTop] : []) + [.rename, .hide], [.edit]]
         case .playlist:
             let moves: [Action] = (canRise ? [.moveUp] : []) + (sidebar.canMove(section, by: 1) ? [.moveDown] : [])
             return moves.isEmpty ? [[.edit]] : [moves, [.edit]]

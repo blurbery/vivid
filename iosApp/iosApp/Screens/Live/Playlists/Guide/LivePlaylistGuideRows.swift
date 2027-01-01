@@ -14,20 +14,24 @@ struct LivePlaylistGuideItem: Identifiable, Hashable, Sendable {
     }
 
     let id: String
-    /// As the playlist has it.
+    /// What it's shown as: the viewer's name for it, or the playlist's.
     let name: String
+    /// As the playlist has it, which is how anything is known to be the same.
+    let ownName: String
     var logoURL: String?
     var kind = Kind.broadcast
 
-    init(id: String, name: String, logoURL: String? = nil, kind: Kind = .broadcast) {
+    init(id: String, name: String, ownName: String? = nil, logoURL: String? = nil, kind: Kind = .broadcast) {
         self.id = id
         self.name = name
+        self.ownName = ownName ?? name
         self.logoURL = logoURL
         self.kind = kind
     }
 
-    init(_ broadcast: LiveBroadcast) {
-        self.init(id: broadcast.id, name: broadcast.name, logoURL: broadcast.logoURL, kind: broadcast.isHeading ? .heading : .broadcast)
+    /// `name` is the viewer's own for it, if they've given it one.
+    init(_ broadcast: LiveBroadcast, name: String? = nil) {
+        self.init(id: broadcast.id, name: name ?? broadcast.name, ownName: broadcast.name, logoURL: broadcast.logoURL, kind: broadcast.isHeading ? .heading : .broadcast)
     }
 
     init(_ channel: LiveChannel) {
@@ -46,21 +50,34 @@ struct LivePlaylistGuideList: Sendable {
     }
 
     private let storage: Storage
+    /// The viewer's names, by channel ID.
+    private let names: [String: String]
 
     static let empty = LivePlaylistGuideList(items: [])
 
     /// `places` finds a channel by its ID without looking through the list.
-    init(broadcasts: [LiveBroadcast], places: LivePlaylistPlaces? = nil) { storage = .broadcasts(broadcasts, places) }
-    init(favourites: [LiveFavourite]) { storage = .favourites(favourites) }
-    init(items: [LivePlaylistGuideItem]) { storage = .items(items) }
+    init(broadcasts: [LiveBroadcast], places: LivePlaylistPlaces? = nil, names: [String: String] = [:]) {
+        storage = .broadcasts(broadcasts, places)
+        self.names = names
+    }
+
+    init(favourites: [LiveFavourite], names: [String: String] = [:]) {
+        storage = .favourites(favourites)
+        self.names = names
+    }
+
+    init(items: [LivePlaylistGuideItem]) {
+        storage = .items(items)
+        names = [:]
+    }
 
     /// Empty for Vivid's own channels, which have their own guide.
     @MainActor
     init(_ section: LiveSection, in store: LivePlaylistStore) {
         switch section {
         case .library: self = .empty
-        case .favourites: self.init(favourites: store.favourites)
-        case .playlist, .group: self.init(broadcasts: store.broadcasts(in: section), places: store.places(in: section))
+        case .favourites: self.init(favourites: store.favourites, names: store.channelNames(in: section))
+        case .playlist, .group: self.init(broadcasts: store.broadcasts(in: section), places: store.places(in: section), names: store.channelNames(in: section))
         }
     }
 
@@ -77,14 +94,19 @@ struct LivePlaylistGuideList: Sendable {
 
     subscript(_ row: Int) -> LivePlaylistGuideItem {
         switch storage {
-        case .broadcasts(let list, _): return LivePlaylistGuideItem(list[row])
+        case .broadcasts(let list, _): return item(list[row])
         case .favourites(let list):
             switch list[row] {
             case .channel(let channel): return LivePlaylistGuideItem(channel)
-            case .broadcast(let broadcast): return LivePlaylistGuideItem(broadcast)
+            case .broadcast(let broadcast): return item(broadcast)
             }
         case .items(let list): return list[row]
         }
+    }
+
+    /// Most people have renamed nothing, and then no ID is made to look for.
+    private func item(_ broadcast: LiveBroadcast) -> LivePlaylistGuideItem {
+        LivePlaylistGuideItem(broadcast, name: names.isEmpty ? nil : names[broadcast.id])
     }
 
     /// Whether a playlist's is the very list that was here before, told by
@@ -175,9 +197,14 @@ struct LivePlaylistGuideRow: Equatable, Sendable {
     /// The event in the channel's name, for a channel that has one. Once it's
     /// placed it's in `programmes` too, by itself.
     var event: LiveEvent?
+    /// Its service keeps what it has broadcast, which a mark at the end of its
+    /// name's line says.
+    var hasPast = false
 
-    init(state: State = .reading, programmes: [LiveProgramme] = [], revision: Int = 0, isContinuous: Bool = false, event: LiveEvent? = nil) {
+    init(state: State = .reading, programmes: [LiveProgramme] = [], revision: Int = 0, isContinuous: Bool = false, event: LiveEvent? = nil,
+         hasPast: Bool = false) {
         self.event = event
+        self.hasPast = hasPast
         self.state = state
         self.programmes = programmes.contains(where: \.isFiller) ? programmes.filter { !$0.isFiller } : programmes
         self.revision = revision

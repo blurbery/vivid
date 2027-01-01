@@ -30,7 +30,7 @@ extension VividMPVPlayer {
 
     func stop(resetDisplayCriteria: Bool, endsSessionRecording: Bool) {
         if endsSessionRecording {
-            PlaybackSessionRecorder.shared.end(reason: state == .ended ? "ended" : "stopped")
+            report?.end(reason: state == .ended ? "ended" : "stopped")
             // The playback session is over, so the next load measures again.
             cacheBudgetMemo = nil
         }
@@ -68,11 +68,16 @@ extension VividMPVPlayer {
     private func retireCore(resetDisplayCriteria: Bool) {
         core?.delegate = nil
         if let core {
-            let teardown = Self.audioTeardown
+            let teardown = Self.audioTeardown, own = ownTeardown
             teardown.enter()
-            core.dispose(preserveDisplayCriteria: !resetDisplayCriteria) { teardown.leave() }
+            own.enter()
+            core.dispose(preserveDisplayCriteria: !resetDisplayCriteria) {
+                own.leave()
+                teardown.leave()
+            }
         }
-        guard deactivatesAudioSessionOnStop, let sessionToRelease = audioSessionToken else { return }
+        // The others are still being heard.
+        guard deactivatesAudioSessionOnStop, !isBesideOthers, let sessionToRelease = audioSessionToken else { return }
         audioSessionToken = nil
         Self.audioTeardown.notify(queue: .main) {
             MainActor.assumeIsolated {
@@ -88,8 +93,17 @@ extension VividMPVPlayer {
     /// of its connection, or after `limit`. A playlist's account may allow
     /// only one at a time.
     static func retiredStreamsClosed(within limit: TimeInterval) async {
+        await closed(audioTeardown, within: limit)
+    }
+
+    /// The same for this player's own streams, whatever any other is doing.
+    func streamsClosed(within limit: TimeInterval) async {
+        await Self.closed(ownTeardown, within: limit)
+    }
+
+    private static func closed(_ teardown: DispatchGroup, within limit: TimeInterval) async {
         let (closed, continuation) = AsyncStream.makeStream(of: Void.self)
-        audioTeardown.notify(queue: .main) { continuation.finish() }
+        teardown.notify(queue: .main) { continuation.finish() }
         let timer = Task {
             try? await Task.sleep(for: .seconds(limit))
             continuation.finish()
@@ -100,6 +114,7 @@ extension VividMPVPlayer {
 
     private func resetLoadState() {
         broadcastRefusal = nil
+        refusalsBefore = LiveBroadcastRefusals.shared.last
         state = .idle
         playbackPhase = .idle
         videoRoute = .none

@@ -76,6 +76,9 @@ struct LiveTouchPhoneMetrics: Equatable {
 
     var textStart: CGFloat { tileFrame.maxX + Self.textGap }
     var textEnd: CGFloat { width - Self.trailing }
+    /// Where the mark for a channel's past ends. It keeps clear of the closed
+    /// iPhone Duo's strip, as the tabs in it would hide it.
+    var pastMarkEnd: CGFloat { width - max(Self.trailing, trailingStrip) }
     /// In Edit Order the name stops before the grip.
     var editEnd: CGFloat { width - trailingStrip - 60 }
     var gripFrame: CGRect { CGRect(x: width - trailingStrip - 18 - 22, y: (rowHeight - 22) / 2, width: 22, height: 22) }
@@ -133,6 +136,8 @@ final class LiveTouchPhoneRow: UIView {
     private var chosenText: String?
     /// The event in the channel's name, for a channel that has one.
     private(set) var event: Event?
+    /// Its service keeps what it has broadcast.
+    private(set) var hasPast = false
 
     /// What a row says of the event in its channel's name.
     struct Event: Equatable {
@@ -168,6 +173,10 @@ final class LiveTouchPhoneRow: UIView {
     private let bars = UIImageView()
     /// After the name while its event is on.
     private let live = UILabel()
+    /// At the far end of the name's line on a channel whose past can be
+    /// played, so down the list they make one straight column.
+    private let past = UIImageView()
+    private var pastType: CGFloat = 0
     private let title = UILabel()
     private let later = UILabel()
     private let grip = UIImageView()
@@ -221,6 +230,9 @@ final class LiveTouchPhoneRow: UIView {
         text.addSubview(bars)
         live.isHidden = true
         text.addSubview(live)
+        past.contentMode = .center
+        past.isHidden = true
+        text.addSubview(past)
         text.isUserInteractionEnabled = false
         addSubview(text)
         title.textColor = LiveTouchPhoneMetrics.titleTone
@@ -257,6 +269,7 @@ final class LiveTouchPhoneRow: UIView {
         isWaiting = item.kind != .heading
         chosenText = nil
         event = nil
+        hasPast = false
         isTuned = false
         backing.alpha = 0
         tile.backgroundColor = LiveTouchPhoneMetrics.tileTone
@@ -281,17 +294,19 @@ final class LiveTouchPhoneRow: UIView {
     ///   - chosen: the chosen time's words when it isn't now.
     ///   - event: the event its name carries, which the row then says at
     ///     every time, as it has no other.
-    func show(_ content: LiveTouchNowNext, message: String, isWaiting: Bool, chosen: String?, event: Event? = nil, animated: Bool) {
+    ///   - hasPast: its past can be played, which is so at every time too.
+    func show(_ content: LiveTouchNowNext, message: String, isWaiting: Bool, chosen: String?, event: Event? = nil, hasPast: Bool = false, animated: Bool) {
         chosenText = chosen
         // The whole programme, as a guide that's corrected keeps a title's
         // place and time and changes its words.
         let isSame = content.on == self.content.on && content.next == self.content.next
-            && message == self.message && isWaiting == self.isWaiting && event == self.event
+            && message == self.message && isWaiting == self.isWaiting && event == self.event && hasPast == self.hasPast
         self.content = content
         guard !isSame else { return }
         self.message = message
         self.isWaiting = isWaiting
         self.event = event
+        self.hasPast = hasPast
         if animated, window != nil, !UIAccessibility.isReduceMotionEnabled {
             UIView.transition(with: text, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState]) {
                 self.showWords()
@@ -392,10 +407,21 @@ final class LiveTouchPhoneRow: UIView {
         live.isHidden = isBare || event?.isLive != true
         if !live.isHidden { live.attributedText = LiveEventText.mark(beside: name.font.pointSize) }
         let liveWidth = live.isHidden ? 0 : ceil(live.intrinsicContentSize.width), liveRoom = live.isHidden ? 0 : liveWidth + 6
-        let nameWidth = min(ceil(name.intrinsicContentSize.width), max(0, room - barsRoom - liveRoom))
+        past.isHidden = isBare || !hasPast
+        if !past.isHidden, pastType != fonts.name.pointSize {
+            pastType = fonts.name.pointSize
+            let size = UIImage.SymbolConfiguration(pointSize: pastType * 0.94, weight: .medium)
+            past.image = UIImage(systemName: LivePlaylistGuideCell.pastSymbol, withConfiguration: size)
+        }
+        past.tintColor = name.textColor
+        let pastWidth = past.isHidden ? 0 : ceil(past.image?.size.width ?? 0), pastStart = metrics.pastMarkEnd - start - pastWidth
+        // A long name is cut before it, and every other runs on as it always has.
+        let nameRoom = past.isHidden ? room : min(room, pastStart - 8)
+        let nameWidth = min(ceil(name.intrinsicContentSize.width), max(0, nameRoom - barsRoom - liveRoom))
         name.frame = inText(x: 0, y: top, width: nameWidth, height: nameHeight, room: room)
         live.frame = inText(x: nameWidth + 6, y: top, width: liveWidth, height: nameHeight, room: room)
         bars.frame = inText(x: nameWidth + liveRoom + 6, y: top + ((nameHeight - barsSize.height) / 2).rounded(), width: barsSize.width, height: barsSize.height, room: room)
+        past.frame = inText(x: pastStart, y: top, width: pastWidth, height: nameHeight, room: room)
         top += nameHeight + gap
         if hasTitle {
             setFrame(title, CGRect(x: 0, y: top, width: room, height: titleHeight))
@@ -532,6 +558,12 @@ final class LiveTouchPhoneRow: UIView {
     /// For tests: whether the event in its name is marked as on.
     var isMarkedLive: Bool { !live.isHidden }
 
+    /// For tests: where the mark for its past stands, and where the name ends,
+    /// in the row. Nil with no mark.
+    var pastMark: (frame: CGRect, nameEnd: CGFloat)? {
+        past.isHidden ? nil : (past.frame.offsetBy(dx: text.frame.minX, dy: text.frame.minY), name.frame.maxX + text.frame.minX)
+    }
+
     /// For tests: around the words, in the row.
     var wordsFrame: CGRect {
         [title, later].filter { !$0.isHidden }.reduce(name.frame) { $0.union($1.frame) }.offsetBy(dx: text.frame.minX, dy: text.frame.minY)
@@ -552,7 +584,8 @@ final class LiveTouchPhoneRow: UIView {
             guard !isBare else { return nil }
             if let event {
                 // The channel, its event and when that is.
-                return [event.isLive ? LiveEventText.live : nil, event.title, event.line].compactMap { $0 }.joined(separator: ", ")
+                return [event.isLive ? LiveEventText.live : nil, event.title, event.line, hasPast ? LiveTouchPastText.catchUp : nil]
+                    .compactMap { $0 }.joined(separator: ", ")
             }
             var parts: [String] = []
             if let programme = content.on {
@@ -566,6 +599,7 @@ final class LiveTouchPhoneRow: UIView {
                 let title = guide?.spokenTitle(programme, in: item) ?? programme.title.title
                 parts.append(LiveTouchText.next(LivePhoneText.time(programme.start), title))
             }
+            if hasPast { parts.append(LiveTouchPastText.catchUp) }
             return parts.isEmpty ? nil : parts.joined(separator: ", ")
         }
         set { super.accessibilityValue = newValue }

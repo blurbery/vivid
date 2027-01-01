@@ -3,19 +3,28 @@ import SwiftUI
 
 /// What pressing and holding a channel shows in a playlist or in
 /// Favourites: the channel menu's own dark panel, with Add to Favourites or
-/// Remove from Favourites, then Hide Channel in a playlist, and in Favourites
-/// the two ways to order it.
+/// Remove from Favourites, then Rename Channel, then Hide Channel in a playlist,
+/// and in Favourites the two ways to order it. Over those, a channel whose service keeps its past
+/// has Start Over, Past Programmes and Back to Live. Add to Multiview is over all
+/// of it, while another channel is playing that it can go beside.
 /// Ordinary buttons, with the guide disabled while it's open.
 struct TVLivePlaylistMenu: View {
     enum Action: Hashable, Identifiable {
-        case addToFavourites, removeFromFavourites, hideChannel, editOrder, sortBy
+        case addToMultiview
+        case startOver, pastProgrammes, backToLive
+        case addToFavourites, removeFromFavourites, rename, hideChannel, editOrder, sortBy
 
         var id: Self { self }
 
         var title: String {
             switch self {
+            case .addToMultiview: LiveMultiviewText.add
+            case .startOver: LiveChannelMenu.Action.startOver.title
+            case .pastProgrammes: TVLivePastText.title
+            case .backToLive: LiveChannelMenu.Action.backToLive.title
             case .addToFavourites: LiveFavouriteMark.addTitle
             case .removeFromFavourites: LiveFavouriteMark.removeTitle
+            case .rename: LiveRename.channel
             case .hideChannel: String(localized: "Hide Channel", comment: "Live: leaves a channel out of its playlist's lists")
             case .editOrder: String(localized: "Edit Order", comment: "Live: lets the viewer put their favourite channels in their own order")
             case .sortBy: String(localized: "Sort By")
@@ -25,8 +34,13 @@ struct TVLivePlaylistMenu: View {
         /// An SF Symbol. Sort By shows the order it's in instead.
         var symbol: String? {
             switch self {
+            case .addToMultiview: "rectangle.grid.2x2"
+            case .startOver: LiveChannelMenu.Action.startOver.symbol
+            case .pastProgrammes: TVLivePastText.symbol
+            case .backToLive: LiveChannelMenu.Action.backToLive.symbol
             case .addToFavourites: "heart"
             case .removeFromFavourites: "heart.slash"
+            case .rename: LiveRename.symbol
             case .hideChannel: "eye.slash"
             case .editOrder: "arrow.up.arrow.down"
             case .sortBy: nil
@@ -37,11 +51,39 @@ struct TVLivePlaylistMenu: View {
     /// A channel's rows, a section at a time. Hiding is for a playlist's own
     /// lists: a channel in Favourites was marked, and taking the mark off is
     /// the way out. It's left out once as many are hidden as there can be.
+    /// The channel's past comes first, on a channel that has one.
     @MainActor
-    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, store: LivePlaylistStore) -> [[Action]] {
+    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, store: LivePlaylistStore,
+                        playback: LiveBroadcastPlayback = .shared) -> [[Action]] {
+        let past = (canAddToMultiview(item, store: store, playback: playback) ? [[.addToMultiview]] : []) + pastActions(for: item, store: store, playback: playback)
         let mark: Action = store.isFavourite(item.id) ? .removeFromFavourites : .addToFavourites
-        if section == .favourites { return [[mark], [.editOrder, .sortBy]] }
-        return [item.kind == .broadcast && store.canHideChannels ? [mark, .hideChannel] : [mark]]
+        if section == .favourites { return past + [item.kind == .broadcast ? [mark, .rename] : [mark], [.editOrder, .sortBy]] }
+        // One of Vivid's own has its Name in Edit Channel.
+        guard item.kind == .broadcast else { return past + [[mark]] }
+        return past + [store.canHideChannels ? [mark, .rename, .hideChannel] : [mark, .rename]]
+    }
+
+    /// Another playlist's channel is playing, the device can show two, and so
+    /// can the account when it's the same one for both.
+    @MainActor
+    static func canAddToMultiview(_ item: LivePlaylistGuideItem, store: LivePlaylistStore, playback: LiveBroadcastPlayback) -> Bool {
+        guard item.kind == .broadcast, playback.offersMultiview, let playing = playback.channel, playing.id != item.id, playback.player?.failure == nil,
+              let channel = store.broadcast(item.id), !channel.isHeading else { return false }
+        let account = { (channel: LiveBroadcast) in store.playlist(channel.playlistID).map { [$0.server.absoluteString, $0.username] } }
+        guard account(channel) == account(playing), let most = store.maxConnections(of: channel.playlistID), most > 0 else { return true }
+        return most > 1
+    }
+
+    /// Nothing for a channel with no past. Start Over is there when a press on
+    /// it would do something, and Back to Live when the channel is behind.
+    @MainActor
+    private static func pastActions(for item: LivePlaylistGuideItem, store: LivePlaylistStore, playback: LiveBroadcastPlayback) -> [[Action]] {
+        guard item.kind == .broadcast, let channel = store.broadcast(item.id), store.reach(of: channel) != nil else { return [] }
+        var actions: [Action] = playback.canStartOver(channel) ? [.startOver, .pastProgrammes] : [.pastProgrammes]
+        if playback.channelID == item.id, let player = playback.player, TVLivePastText.Place(player, showing: playback.programme)?.isBehind == true {
+            actions.append(.backToLive)
+        }
+        return [actions]
     }
 
     /// The row one of Vivid's own channels has in its menu in My Channels,
@@ -79,7 +121,8 @@ struct TVLivePlaylistMenu: View {
     /// Where it stands: a little inside the box's words.
     static let leading: CGFloat = TVLiveModel.canvasFrame.minX + LivePlaylistGuideMetrics.television.wordsX + 4
 
-    private var groups: [[Action]] { Self.actions(for: menu.item, in: side.section, store: store) }
+    /// As the menu opened, so no row goes from under the remote.
+    private var groups: [[Action]] { menu.actions }
 
     var height: CGFloat {
         let groups = groups

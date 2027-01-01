@@ -140,7 +140,7 @@ Do not look at the previous bridge's code or the previous engine's patches to se
 | `PlaybackSessionRecorder.swift` | iOS only, on the main actor: calls the static external-display role test on every connected scene's session role to fill the latest-playback report's `externalScreen` field. |
 | `iosApp/Tests/VividPlayerCoreTests.swift` | Among its tests, conforms a recorder to the delegate protocol, creates bare base instances, assigns `delegate`, calls `dispatchDelegateProperty` and `dispatchDelegateEvent` from a private serial queue entered with `sync` from the main actor, and calls `beginDisposal()`. |
 | `iosApp/Tests/PlayerSurfaceLayoutTests.swift` | Through the adapter, with real media in the simulator, asserts that the PiP source's layer is the core's `sampleBufferDisplayLayer`; that `layer.superlayer?.superlayer` is the host view's layer; that the layer reports `isReadyForDisplay` within 15 seconds; that layout and preview cycles leave the paused state and position unchanged; that the same layer survives presentation changes within one load; that a successor load has a different layer; and that the video route is the sample-buffer route with no `AVPlayer`. |
-| `scripts/tests/mpv-track-tests.py` | Copies the adapter's private `retireCore(resetDisplayCriteria:)` method, which `stop()` calls to clear the core's delegate, dispose it and release the audio session, and runs it against a stand-in. The stand-in provides everything the method uses: `core` with its `delegate` and `dispose(preserveDisplayCriteria:completion:)`, `audioSessionToken`, `deactivatesAudioSessionOnStop`, the `audioTeardown` and `audioSessionOwner` statics and `AVAudioSession.sharedInstance()`. A new member used in the method needs a matching stand-in. |
+| `scripts/tests/mpv-track-tests.py` | Copies the adapter's private `retireCore(resetDisplayCriteria:)` method, which `stop()` calls to clear the core's delegate, dispose it and release the audio session, and runs it against a stand-in. The stand-in provides everything the method uses: `core` with its `delegate` and `dispose(preserveDisplayCriteria:completion:)`, `audioSessionToken`, `deactivatesAudioSessionOnStop`, `ownTeardown`, `isBesideOthers`, the `audioTeardown` and `audioSessionOwner` statics and `AVAudioSession.sharedInstance()`. A new member used in the method needs a matching stand-in. |
 
 No other file, script, plist or workflow names anything the bridge declares.
 `VividPlaybackBoundaryTests` and `VividPlaybackStatsProjectionTests` also drive real media through the bridge, via the adapter (section 16.1).
@@ -365,6 +365,8 @@ Exactly two pieces of state are process-wide, both main-thread only:
    Sharing it is what lets a replacement core recognise that the criteria already on the HDMI link are the ones it wants, so consecutive episodes of the same format cause no renegotiation.
 2. On iOS, the external-display coordinator's single weak "active core" slot (section 9.2).
    Attaching replaces it; detaching clears it only when the same core is passed.
+   A core with `staysOnDevice` set never attaches and is never placed on an external screen.
+   Only the players of Live's [multiview](../live-multiview.md) set it.
 
 Everything else is per core.
 
@@ -760,7 +762,7 @@ Purpose: when the playback plan names an audio track, select it inside `on_prelo
 Selecting it any later makes a resume seek twice.
 
 - The hook is registered for every core (section 6.2); the audio choice runs only when `selectsAudioWhilePreloading` was true during set-up.
-- On the hook, on the event queue, while the handle is live: read `track-list` as a list of maps and set `deinterlace` synchronously to `deinterlaceMode(forTracks:)` of it (`no` when a video track that is not cover art is HEVC, otherwise `auto`), or to `auto` when the read fails, status through the error check with option name `deinterlace` (patch specification 14.1).
+- On the hook, on the event queue, while the handle is live: read `track-list` as a list of maps and set `deinterlace` synchronously to `deinterlaceMode(forTracks:)` of it (`no` when a video track that is not cover art is HEVC, otherwise `auto`), or to `auto` when the read fails, or to `no` whatever the tracks while `deinterlacesFrames` is false, as it is for a small picture in [multiview](../live-multiview.md), status through the error check with option name `deinterlace` (patch specification 14.1).
 - Then, only for a core that chooses audio and only when the read succeeded: ask `preloadedAudioTrackID(tracks:)` for an id; if it gives one, set `aid` synchronously with `mpv_set_property_string` to the id rendered with Swift's default decimal `String` conversion, status through the error check with option name `aid`.
   Any nil along the way leaves mpv's own choice.
 - The hook is always continued afterwards (section 6.6).
@@ -1059,7 +1061,7 @@ Rotation produces one snap per layout pass, never an animated stretch.
 | `tone-mapping`, `target-peak`, `target-trc`, `target-prim`, `hdr-compute-peak` | The video output passes decoded pixels through with colour tags and does not tone map. HDR is handled by the display (tvOS) or EDR (iOS). |
 | `gpu-api`, `gpu-context` | Not used by this video output. |
 | `video-zoom`, `video-pan-x`, `video-pan-y`, `video-scale-x`, `video-scale-y`, `panscan`, `video-aspect-override` | See section 7.2. |
-| `deinterlace` | `auto` at set-up, then per file in `on_preloaded`: `no` for HEVC video, `auto` otherwise (section 6.15, patch specification 14.1). |
+| `deinterlace` | `auto` at set-up, then per file in `on_preloaded`: `no` for HEVC video and for a small picture in multiview, `auto` otherwise (section 6.15, patch specification 14.1). |
 | `vf`, `hwdec-image-format`, `vd-lavc-*` | Engine defaults. |
 | `avfoundation-queue-lead-ms` | Video output default. |
 | `avfoundation-presentation` on iOS | The default `media` is what Picture in Picture needs. |

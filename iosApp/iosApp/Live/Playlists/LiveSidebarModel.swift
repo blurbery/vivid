@@ -18,7 +18,8 @@ final class LiveSidebarModel {
         }
 
         let id: ID
-        /// A playlist's and a category's are exactly as they're named.
+        /// A playlist's and a category's are exactly as they're named, by the
+        /// viewer if they've renamed it.
         let title: String
         /// Nil for a category, whose name starts where the symbols do: playlists
         /// give them long ones.
@@ -33,6 +34,10 @@ final class LiveSidebarModel {
         var isPinned = false
         /// A pinned one's playlist, when another that's pinned has its name.
         var playlist: String?
+        /// What the playlist calls a category the viewer has renamed.
+        var ownTitle: String?
+        /// What tells a category from another with its number: see `isStill`.
+        var unchangingTitle: String { ownTitle ?? title }
 
         /// Nil for Add Playlist.
         var section: LiveSection? {
@@ -69,16 +74,18 @@ final class LiveSidebarModel {
                 symbol: Self.librarySymbol),
             Row(id: .section(.favourites), title: String(localized: "Favourites"), symbol: "heart")
         ]
-        let pins = store.pins, names = Dictionary(pins.map { ($0.group.name, 1) }, uniquingKeysWith: +)
-        for pin in pins {
-            rows.append(Row(id: .section(.group(playlistID: pin.playlistID, groupID: pin.group.id)), title: pin.group.name, symbol: Self.pinSymbol,
-                            isEmpty: pin.group.count == 0, isPinned: true, playlist: names[pin.group.name] == 1 ? nil : store.playlist(pin.playlistID)?.name))
+        let pins = store.pins.map { (pin: $0, name: store.name(of: $0.group, in: $0.playlistID)) }, names = Dictionary(pins.map { ($0.name, 1) }, uniquingKeysWith: +)
+        for (pin, name) in pins {
+            rows.append(Row(id: .section(.group(playlistID: pin.playlistID, groupID: pin.group.id)), title: name, symbol: Self.pinSymbol,
+                            isEmpty: pin.group.count == 0, isPinned: true, playlist: names[name] == 1 ? nil : store.playlist(pin.playlistID)?.name,
+                            ownTitle: name == pin.group.name ? nil : pin.group.name))
         }
         for playlist in playlists {
             rows.append(Row(id: .section(.playlist(id: playlist.id)), title: playlist.name, symbol: "tv", hasGapAbove: true))
             for group in store.groups(in: playlist.id) {
-                rows.append(Row(id: .section(.group(playlistID: playlist.id, groupID: group.id)), title: group.name, symbol: nil,
-                                isCategory: true, isEmpty: group.count == 0))
+                let name = store.name(of: group, in: playlist.id)
+                rows.append(Row(id: .section(.group(playlistID: playlist.id, groupID: group.id)), title: name, symbol: nil,
+                                isCategory: true, isEmpty: group.count == 0, ownTitle: name == group.name ? nil : group.name))
             }
         }
         rows.append(Row(id: .addPlaylist, title: String(localized: "Add Playlist"), symbol: "plus", hasGapAbove: true))
@@ -244,11 +251,15 @@ final class LiveSidebarModel {
                comment: "Live: a short note when a channel can't be hidden because the viewer has hidden as many as Vivid keeps")
     }
 
-    /// Whether a section still has the name a menu opened with. On another
-    /// account its number can be another category's.
+    /// Whether a section is still the one a menu opened on, by the playlist's
+    /// own name for it. On another account its number can be another
+    /// category's.
     func isStill(_ section: LiveSection, _ title: String) -> Bool {
-        if case .group = section { self.title(of: section) == title } else { true }
+        if case .group = section { rows.first { $0.section == section }?.unchangingTitle == title } else { true }
     }
+
+    /// What's needed to rename a category. Nil for any other section.
+    func renaming(_ section: LiveSection) -> LiveRenaming? { store.renaming(section) }
 
     /// Whether the sidebar has a row for a section, so a change that wasn't
     /// made to it was one too many.

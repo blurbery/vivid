@@ -43,7 +43,7 @@ struct TVLivePlaylistPoster: View {
         switch subject {
         case .none: ""
         case .programme(let item, let programme): item.kind == .own ? "t." + programme.title.id : "c." + item.id
-        case .channel(let item, _), .event(let item, _): "c." + item.id
+        case .channel(let item, _), .event(let item, _), .past(let item, _): "c." + item.id
         case .message(let title, _): "m." + title
         case .editOrder: "edit"
         }
@@ -56,7 +56,7 @@ struct TVLivePlaylistPoster: View {
             EmptyView()
         case .programme(let item, let programme) where item.kind == .own:
             poster(programme.title)
-        case .programme(let item, _), .channel(let item, _), .event(let item, _):
+        case .programme(let item, _), .channel(let item, _), .event(let item, _), .past(let item, _):
             if item.kind == .own {
                 symbol(LiveSidebarModel.librarySymbol, size: 60)
             } else {
@@ -174,6 +174,7 @@ struct TVLivePlaylistInfo: View {
 
     @State private var playback = LivePlayback.shared
     @State private var library = LiveStore.shared
+    @State private var playlists = LivePlaylistStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -200,6 +201,8 @@ struct TVLivePlaylistInfo: View {
         case .programme(_, let programme): "p." + programme.id
         case .channel(let item, let words): "c.\(item.id).\(words)"
         case .event(let item, let event): "e.\(item.id).\(event.title ?? "").\(event.when ?? "")"
+        case .past(let item, .programme(let programme)): "p.\(item.id).\(programme.start)"
+        case .past(let item, .words(let words)): "c.\(item.id).\(words)"
         case .message(let title, let words): "m.\(title).\(words)"
         case .editOrder: "edit"
         }
@@ -213,26 +216,34 @@ struct TVLivePlaylistInfo: View {
         case .programme(let item, let programme):
             if item.kind == .own {
                 ownWords(programme)
+            } else if programme.isOn(at: Date()), let place = place(on: item) {
+                // An hour nothing is known about is called by the channel.
+                let isFiller = place.programme?.isFiller == true
+                broadcastWords(isFiller ? nil : item.name, place.programme ?? programme, titled: isFiller ? item.name : nil, when: place.words)
             } else {
-                eyebrow(item.name, lines: 2)
-                big(programme.title.title)
-                line(when(programme), topGap: 10)
-                if let overview = programme.title.overview, !overview.isEmpty {
-                    paragraph(overview, topGap: 10)
-                }
+                broadcastWords(item.name, programme, when: when(programme))
             }
         case .channel(let item, let words):
             big(item.name)
-            if !words.isEmpty { paragraph(words, topGap: 14) }
-        case .event(_, let event):
+            if let place = place(on: item) {
+                line(place.words, topGap: 10)
+            } else if !words.isEmpty {
+                paragraph(words, topGap: 14)
+            }
+        case .past(let item, let subject):
+            past(subject, on: item)
+        case .event(let item, let event):
             // Its short name, the event, then when it is. A channel kept for
             // events that has none says so.
             let _ = side.minute
             let now = Date()
-            if let title = event.title {
+            if let place = place(on: item), let past = place.programme, past.eventChannel == nil {
+                // Something else that has been on is playing there.
+                broadcastWords(past.isFiller ? nil : event.channel, past, titled: past.isFiller ? event.channel : nil, when: place.words)
+            } else if let title = event.title {
                 eyebrow(event.channel, lines: 2, isLive: event.stage(at: now) == .live)
                 big(title)
-                if let when = LiveEventText.line(event, at: now, isWhole: true) { line(when, topGap: 10) }
+                if let when = place(on: item)?.words ?? LiveEventText.line(event, at: now, isWhole: true) { line(when, topGap: 10) }
                 if let overview = event.overview, !overview.isEmpty { paragraph(overview, topGap: 10) }
             } else {
                 big(event.channel)
@@ -251,6 +262,61 @@ struct TVLivePlaylistInfo: View {
     }
 
     // MARK: A playlist's channel
+
+    @ViewBuilder
+    private func broadcastWords(_ name: String?, _ programme: LiveProgramme, titled title: String? = nil, when: String) -> some View {
+        if let name { eyebrow(name, lines: 2) }
+        big(title ?? programme.title.title)
+        line(when, topGap: 10)
+        if let overview = programme.title.overview, !overview.isEmpty {
+            paragraph(overview, topGap: 10)
+        }
+    }
+
+    /// Where the viewer is on the channel that's playing, once they've paused
+    /// it or gone back on it, and what's on there when that has ended. Nil for
+    /// every other channel, and at live.
+    private func place(on item: LivePlaylistGuideItem) -> (programme: LiveProgramme?, words: String)? {
+        let broadcasts = side.broadcasts
+        guard item.kind == .broadcast, broadcasts.channelID == item.id, let player = broadcasts.player,
+              let place = TVLivePastText.Place(player, showing: broadcasts.programme), !place.standing.isLive else { return nil }
+        let shown = broadcasts.programme, paused = place.isPaused ? String(localized: "Paused") : nil
+        if place.isPast, let shown, shown.eventChannel == nil {
+            return (shown, [paused, TVLivePastText.when(start: shown.start, end: shown.end, now: place.standing.now)].compactMap { $0 }.joined(separator: " · "))
+        }
+        let words = place.words
+        guard paused != nil || words != nil else { return nil }
+        let range = shown.flatMap { $0.isFiller || $0.eventChannel != nil ? nil : LiveGuideText.range($0) }
+        return (shown, [paused ?? range, words].compactMap { $0 }.joined(separator: " · "))
+    }
+
+    /// Something that has been on, or why nothing is listed.
+    @ViewBuilder
+    private func past(_ subject: TVLivePastList.Subject, on item: LivePlaylistGuideItem) -> some View {
+        let name = playlists.guide.event(item.id)?.channel ?? item.name
+        switch subject {
+        case .programme(let programme):
+            let _ = side.minute
+            if let title = programme.title {
+                eyebrow(name, lines: 2)
+                big(title)
+            } else {
+                big(name)
+            }
+            line(isPaused(programme, on: item) ? String(localized: "Paused")
+                 : TVLivePastText.when(start: programme.start, end: programme.end, isKept: programme.isKept, now: Date()), topGap: 10)
+            if let overview = programme.overview, !overview.isEmpty { paragraph(overview, topGap: 10) }
+        case .words(let words):
+            big(name)
+            if !words.isEmpty { paragraph(words, topGap: 14) }
+        }
+    }
+
+    private func isPaused(_ programme: LivePastProgramme, on item: LivePlaylistGuideItem) -> Bool {
+        let broadcasts = side.broadcasts
+        guard broadcasts.channelID == item.id, let player = broadcasts.player, player.isPaused, let moment = player.standing?.moment else { return false }
+        return programme.start <= moment && moment < programme.end
+    }
 
     /// "6:45 pm to 8:45 pm · 1h 3m left", or its length for a later title.
     private func when(_ programme: LiveProgramme) -> String {

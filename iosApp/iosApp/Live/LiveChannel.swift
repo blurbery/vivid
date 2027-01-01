@@ -154,7 +154,8 @@ struct LiveProgramme: Identifiable, Hashable, Sendable {
     /// Time on a playlist's channel its guide says nothing about. Its title
     /// is the channel's name.
     var isFiller = false
-    /// The short name of the channel whose name this event was read from.
+    /// The short name of the channel whose name this event was read from, or
+    /// what the viewer calls it.
     /// Nothing says when one ends, so `end` is a guess and isn't shown.
     var eventChannel: String?
 

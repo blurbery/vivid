@@ -97,7 +97,7 @@ extension VividMPVPlayer {
 
     func selectAudioTrack(index: Int) {
         guard let id = mpvTrackID(sourceID: index, type: "audio") else { return }
-        PlaybackSessionRecorder.shared.settling()
+        report?.settling()
         core?.setProperty("aid", value: String(id))
     }
 }

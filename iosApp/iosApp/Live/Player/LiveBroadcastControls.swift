@@ -42,15 +42,22 @@ struct LiveBroadcastCaption {
 
     @MainActor
     init(_ player: LiveBroadcastPlayer) {
-        let name = player.channel?.name ?? ""
+        let name = player.channel?.shownName() ?? ""
         if let show = player.programme, !show.isFiller {
             // An event's channel goes by its short name.
-            channel = show.eventChannel ?? name
+            channel = player.channel?.shownName(show.eventChannel)
             title = show.title.title
         } else {
             channel = nil
-            title = name
+            // The match in its name wasn't on at an earlier hour.
+            title = player.isInPast ? player.channel.map(Self.channelAlone) ?? name : name
         }
+    }
+
+    /// A channel named for an event, without the event.
+    @MainActor
+    static func channelAlone(_ channel: LiveBroadcast) -> String {
+        channel.shownName(LivePlaylistStore.shared.guide.event(channel.id)?.channel)
     }
 }
 

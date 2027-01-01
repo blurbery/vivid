@@ -162,6 +162,13 @@ enum LiveRefreshProblem: Equatable, Sendable {
     case guide(LivePlaylistRefresh.GuideProblem)
 }
 
+extension LivePlaylistContents {
+    /// A to Z by what each is shown as.
+    fileprivate func groupsByName(_ choices: LiveSidebarChoices?) -> [LivePlaylistGroup] {
+        groups(by: .name) { choices?.name(ofCategory: $0.id) ?? $0.name }
+    }
+}
+
 /// A category or channel that was just hidden, for a note that can take it
 /// back.
 struct LiveSidebarUndo: Equatable, Sendable {
@@ -347,6 +354,7 @@ final class LivePlaylistStore {
     @ObservationIgnored private var checked: (form: Int, scope: LiveScope?)?
     @ObservationIgnored private var guideStore: LivePlaylistGuide?
     @ObservationIgnored private var libraryStore: LiveGuideLibrary?
+    @ObservationIgnored private let pastTables = LivePastTables()
     @ObservationIgnored private var everythingTask: Task<Void, Never>?
     /// Pages showing Live, which look once a minute for what's due.
     @ObservationIgnored private var pages = 0
@@ -504,8 +512,8 @@ final class LivePlaylistStore {
         if sorts {
             shelf.ordered = switch sort(of: playlistID) {
             case .playlist: contents.groups
-            case .name: contents.groups(by: .name)
-            case .custom: entry?.sort == .name && choices?.hasOrder != true ? contents.groups(by: .name) : contents.groups(in: choices?.order?.value?.ids ?? [])
+            case .name: contents.groupsByName(choices)
+            case .custom: entry?.sort == .name && choices?.hasOrder != true ? contents.groupsByName(choices) : contents.groups(in: choices?.order?.value?.ids ?? [])
             }
         }
         let filter = choices.flatMap { LiveSidebarFilter(contents, $0) }
@@ -528,6 +536,7 @@ final class LivePlaylistStore {
         guard document.editSidebar(playlistID, now: environment.now(), change) else { return false }
         saveEdit()
         if let shelf = shelf(playlistID) { arrange(playlistID, shelf, sorts: sorts) }
+        guideStore?.namesChanged()
         return true
     }
 
@@ -542,7 +551,7 @@ final class LivePlaylistStore {
         guard let group = group(groupID, playlistID), let scope, !isPinned(groupID, in: playlistID) else { return nil }
         let wasOpen = chosen == .group(playlistID: playlistID, groupID: groupID)
         guard setCategory(groupID, in: playlistID, isHidden: true) else { return nil }
-        return LiveSidebarUndo(name: group.name, hidden: .category(playlistID: playlistID, groupID: groupID), scope: scope,
+        return LiveSidebarUndo(name: name(of: group, in: playlistID), hidden: .category(playlistID: playlistID, groupID: groupID), scope: scope,
                                account: account(of: playlistID), wasOpen: wasOpen)
     }
 
@@ -568,6 +577,98 @@ final class LivePlaylistStore {
         guard areHidden || entry.sidebar.map({ $0.hidesNew || $0.categories.values.contains { $0.value?.isHidden == true } }) == true else { return }
         editSidebar(playlistID) { $0.setAll(isHidden: areHidden, at: $1) }
     }
+
+    // MARK: Names
+
+    // The playlist's own names stay in `LiveBroadcast` and `LivePlaylistGroup`,
+    // as hiding, guides, events and another sign-in all go by them. The
+    // viewer's are only looked up here to be shown.
+
+    /// Nil when it goes by the playlist's.
+    func viewerName(ofCategory groupID: String, in playlistID: String) -> String? { entry(playlistID)?.sidebar?.name(ofCategory: groupID) }
+
+    /// The same for a playlist's channel, by its ID.
+    func viewerName(ofChannel id: String) -> String? {
+        LiveBroadcast.parts(of: id).flatMap { entry($0.playlistID)?.sidebar?.name(ofChannel: $0.streamID) }
+    }
+
+    /// What a category is shown as.
+    func name(of group: LivePlaylistGroup, in playlistID: String) -> String { viewerName(ofCategory: group.id, in: playlistID) ?? group.name }
+
+    /// What a channel is shown as, with any event in the playlist's name.
+    func name(of channel: LiveBroadcast) -> String { viewerName(ofChannel: channel.id) ?? channel.name }
+
+    /// What the playlist calls a channel, without the event in its name.
+    func ownName(of channel: LiveBroadcast) -> String { Self.ownName(channel, environment.now()) }
+
+    private static func ownName(_ channel: LiveBroadcast, _ now: Date) -> String {
+        LiveEventReader(now: now).read(channel.name)?.channel ?? channel.name
+    }
+
+    /// The viewer's names for the channels a section can list, by ID.
+    func channelNames(in section: LiveSection) -> [String: String] {
+        followScope()
+        var names: [String: String] = [:]
+        for entry in document.entries where section == .favourites || section.playlistID == entry.playlist.id {
+            for (stream, name) in entry.sidebar?.channelNames ?? [:] {
+                if let text = name.value?.text { names["\(LiveBroadcast.prefix)\(entry.playlist.id).\(stream)"] = text }
+            }
+        }
+        return names
+    }
+
+    /// What's needed to rename a category or a channel. Nil for a section or
+    /// a row that has no name to change, and for one that has gone.
+    func renaming(_ section: LiveSection) -> LiveRenaming? {
+        guard case .group(let playlistID, let groupID) = section, let group = group(groupID, playlistID), let playlist = entry(playlistID)?.playlist else { return nil }
+        return LiveRenaming(subject: .category(playlistID: playlistID, groupID: groupID), name: name(of: group, in: playlistID), ownName: group.name,
+                            playlist: playlist.name, scope: scope, account: account(of: playlistID))
+    }
+
+    func renaming(channel id: String) -> LiveRenaming? {
+        guard let channel = broadcast(id), !channel.isHeading, let playlist = entry(channel.playlistID)?.playlist else { return nil }
+        let own = ownName(of: channel)
+        return LiveRenaming(subject: .channel(id: id), name: viewerName(ofChannel: id) ?? own, ownName: own, playlist: playlist.name, scope: scope,
+                            account: account(of: channel.playlistID))
+    }
+
+    /// Whether there's room for another name of its kind. One that has the
+    /// viewer's name already can always be changed.
+    func hasRoom(for renaming: LiveRenaming) -> Bool {
+        followScope()
+        let isNamed = switch renaming.subject {
+        case .category(let playlistID, let groupID): viewerName(ofCategory: groupID, in: playlistID) != nil
+        case .channel(let id): viewerName(ofChannel: id) != nil
+        }
+        return isNamed || LiveSidebarChoices.canName(document.entries.compactMap(\.sidebar), isChannel: !renaming.isCategory)
+    }
+
+    /// Saves what was typed. Empty, or the same as the playlist's, goes back to
+    /// the playlist's. False when there's no room for it. One that has gone
+    /// meanwhile, or is another account's now, is left alone.
+    @discardableResult
+    func rename(_ renaming: LiveRenaming, to typed: String) -> Bool {
+        followScope()
+        guard renaming.scope == scope else { return true }
+        let text = LiveSidebarChoices.Name.tidied(typed)
+        func name(_ own: String...) -> LiveSidebarChoices.Name? {
+            text.isEmpty || own.contains { LiveSidebarChoices.Name.tidied($0) == text } ? nil : .init(text: text, own: LiveSidebarChoices.hash(of: own[0]))
+        }
+        switch renaming.subject {
+        case .category(let playlistID, let groupID):
+            guard let group = group(groupID, playlistID), account(of: playlistID) == renaming.account else { return true }
+            let name = name(group.name)
+            guard name?.text != viewerName(ofCategory: groupID, in: playlistID) else { return true }
+            return editSidebar(playlistID, sorts: true) { $0.rename(category: groupID, name, at: $1) }
+        case .channel(let id):
+            guard let channel = broadcast(id), account(of: channel.playlistID) == renaming.account else { return true }
+            let name = name(ownName(of: channel), channel.name)
+            guard name?.text != viewerName(ofChannel: id) else { return true }
+            return editSidebar(channel.playlistID) { $0.rename(channel: channel.streamID, name, at: $1) }
+        }
+    }
+
+    // MARK: Hide All
 
     /// Whether categories the service adds later stay hidden, which is what
     /// Hide All does.
@@ -651,10 +752,12 @@ final class LivePlaylistStore {
     /// as the sidebar has them. The pinned ones are apart from these.
     func categories(in playlistID: String, withPinned: Bool = false) -> [LiveSidebarCategory] {
         let choices = entry(playlistID)?.sidebar, groups = editable(playlistID)
-        let names = Dictionary(groups.map { ($0.name, 1) }, uniquingKeysWith: +)
+        func name(_ group: LivePlaylistGroup) -> String { choices?.name(ofCategory: group.id) ?? group.name }
+        let names = Dictionary(groups.map { (name($0), 1) }, uniquingKeysWith: +)
         return groups.filter { withPinned || choices?.isPinned($0.id) != true }.map { group in
-            LiveSidebarCategory(id: group.id, name: group.name, isHidden: choices?.isHidden(category: group.id) ?? false,
-                                count: names[group.name] == 1 ? nil : group.count)
+            let shown = name(group)
+            return LiveSidebarCategory(id: group.id, name: shown, isHidden: choices?.isHidden(category: group.id) ?? false,
+                                       count: names[shown] == 1 ? nil : group.count)
         }
     }
 
@@ -770,7 +873,7 @@ final class LivePlaylistStore {
         guard let (playlistID, stream) = LiveBroadcast.parts(of: id), let channel = shelf(playlistID)?.contents?.channel(stream), !channel.isHeading,
               name == nil || name == channel.name, let scope, isHidden(id) || canHideChannels else { return nil }
         guard isHidden(id) || editSidebar(playlistID, { $0.hide(channel: stream, channel.name, at: $1) }) else { return nil }
-        return LiveSidebarUndo(name: channel.name, hidden: .channel(id: id), scope: scope, account: account(of: playlistID))
+        return LiveSidebarUndo(name: self.name(of: channel), hidden: .channel(id: id), scope: scope, account: account(of: playlistID))
     }
 
     func showChannel(_ id: String) {
@@ -825,7 +928,7 @@ final class LivePlaylistStore {
     /// Whether Reset Sidebar would change anything.
     func isSidebarChanged(_ playlistID: String) -> Bool {
         guard let entry = entry(playlistID) else { return false }
-        if let choices = entry.sidebar, choices.hidesNew || choices.hasPins || choices.hasOrder || !choices.hiddenChannels.isEmpty
+        if let choices = entry.sidebar, choices.hidesNew || choices.hasNames || choices.hasPins || choices.hasOrder || !choices.hiddenChannels.isEmpty
             || choices.categories.values.contains(where: { $0.value?.isHidden == true }) { return true }
         // It's in the A to Z it had before another took its own order.
         if entry.isCustomOrder == true, entry.sort == .name { return true }
@@ -835,7 +938,8 @@ final class LivePlaylistStore {
     /// Whether any playlist has an order of the viewer's own.
     private var hasOrders: Bool { document.entries.contains { $0.sidebar?.hasOrder == true } }
 
-    /// Shows everything on a playlist again, in the playlist's order. The sort
+    /// Shows everything on a playlist again, under its own name and in the
+    /// playlist's order. The sort
     /// is one setting, so it only stays with the viewer's own order when
     /// another playlist has one.
     func resetSidebar(_ playlistID: String) {
@@ -985,6 +1089,7 @@ final class LivePlaylistStore {
     private func forget(_ playlistID: String, _ scope: LiveScope) {
         if scope == self.scope {
             shelves.removeValue(forKey: playlistID)?.cancel()
+            pastTables.forget(playlistID)
             if chosen.playlistID == playlistID { chosen = .library }
         }
         environment.removePassword(playlistID)
@@ -1009,6 +1114,7 @@ final class LivePlaylistStore {
                 shelf.failedGuides = []
             }
             libraryStore?.accountChanged(playlistID)
+            pastTables.forget(playlistID)
             guideStore?.forget(playlistID)
             if case .group(playlistID, _) = chosen { chosen = .playlist(id: playlistID) }
         }
@@ -1517,7 +1623,11 @@ final class LivePlaylistStore {
         guard entry(playlistID)?.sidebar != nil else { return }
         let before = document
         document.editSidebar(playlistID, now: environment.now()) {
-            if channels { $0.check(channels: contents.channel, at: $1) }
+            if channels {
+                let now = environment.now()
+                $0.check(channels: contents.channel, at: $1)
+                $0.check(channelNames: { contents.channel($0).map { Self.ownName($0, now) } }, at: $1)
+            }
             $0.check(contents.groups, at: $1)
         }
         change(playlistID) { $0.isUnchecked = contents.groups.isEmpty ? true : nil }
@@ -1544,7 +1654,7 @@ final class LivePlaylistStore {
     /// here: it keeps the A to Z it was in, as an order of its own.
     private func keepOrder(_ playlistID: String, _ contents: LivePlaylistContents) {
         guard let entry = entry(playlistID), entry.isCustomOrder == true, entry.sort == .name, entry.sidebar?.hasOrder != true, !contents.groups.isEmpty else { return }
-        let groups = contents.groups(by: .name)
+        let groups = contents.groupsByName(entry.sidebar)
         var document = document
         // With more than an order can hold it stays in the A to Z it's in.
         guard document.editSidebar(playlistID, now: environment.now(), { $0.setOrder(groups, at: $1) }), keeps(groups, playlistID, in: document) else { return }
@@ -1570,7 +1680,10 @@ final class LivePlaylistStore {
         let isBefore: ((item: LiveFavourite, addedAt: Date), (item: LiveFavourite, addedAt: Date)) -> Bool
         switch document.favouriteSort ?? .custom {
         case .custom: return listed.map(\.item)
-        case .name: isBefore = { $0.item.name.localizedStandardCompare($1.item.name) == .orderedAscending }
+        case .name:
+            let names = channelNames(in: .favourites)
+            func name(_ favourite: LiveFavourite) -> String { names[favourite.id] ?? favourite.name }
+            isBefore = { name($0.item).localizedStandardCompare(name($1.item)) == .orderedAscending }
         case .added: isBefore = { $0.addedAt > $1.addedAt }
         }
         return listed.enumerated().sorted { lhs, rhs in
@@ -1676,7 +1789,8 @@ final class LivePlaylistStore {
             version: { [weak self] in self?.libraryStore?.version($0, $1) ?? 0 },
             brief: { [weak self] in self?.libraryStore?.brief($0, $1, from: $2) ?? [] },
             listings: { [weak self] in await self?.libraryStore?.listings($0, $1) ?? [] },
-            isOpening: { [weak self] in self?.shelves[$0.playlistID]?.isOpening ?? false }
+            isOpening: { [weak self] in self?.shelves[$0.playlistID]?.isOpening ?? false },
+            viewerName: { [weak self] in self?.viewerName(ofChannel: $0) }
         ))
         guideStore = guide
         return guide
@@ -1797,6 +1911,107 @@ final class LivePlaylistStore {
         return XtreamClient.streams(login, streamID: broadcast.streamID, formats: entry.formats)
     }
 
+    // MARK: Catch-up
+
+    /// What has been on a channel, for `LivePastProgrammes`.
+    struct Past: Sendable {
+        /// The newest first.
+        var programmes: [LivePastProgramme] = []
+        /// Why the service couldn't be asked. What's here is then only what's
+        /// known without it.
+        var problem: LivePlaylistError?
+        /// When what's on now is over.
+        var nextEnd: Date?
+    }
+
+    /// How far back a channel's past can be played. Nil when the service keeps
+    /// none of it, and until the list of a new account is here.
+    func reach(of broadcast: LiveBroadcast) -> TimeInterval? {
+        guard !broadcast.isHeading, let entry = entry(broadcast.playlistID), !entry.isAwaitingList else { return nil }
+        // A favourite can have been saved before its channel kept any.
+        let listed = shelves[broadcast.playlistID]?.contents?.channel(broadcast.streamID) ?? broadcast
+        return LivePast.reach(days: listed.catchUpDays)
+    }
+
+    /// What's on a channel now, for Start Over. Nil when the guide doesn't
+    /// know when it began, or that's further back than the channel keeps.
+    func startOver(of broadcast: LiveBroadcast) -> LiveArchiveSpan? {
+        let now = environment.now()
+        guard let reach = reach(of: broadcast), let programme = guide.programme(broadcast.id, at: now), !programme.isFiller,
+              programme.start < now, programme.start >= now.addingTimeInterval(-reach) else { return nil }
+        return LiveArchiveSpan(start: programme.start, end: programme.end)
+    }
+
+    /// Where a stretch of a channel's past plays, in the order to try. Empty
+    /// when there's none, or the service's clock can't be read. What an
+    /// address holds is as `streams` says.
+    func archive(for broadcast: LiveBroadcast, _ span: LiveArchiveSpan) async -> [URL] {
+        guard span.start < environment.now(), reach(of: broadcast) != nil, let playlist = entry(broadcast.playlistID)?.playlist,
+              let login = try? login(playlist) else { return [] }
+        if entry(broadcast.playlistID)?.clock == nil {
+            // Saved before the clock was kept, or come from another device.
+            // Guessing would play some other programme.
+            guard environment.isOn(), let account = try? await environment.client.account(login), !Task.isCancelled,
+                  entry(broadcast.playlistID).map({ $0.playlist.server == playlist.server && $0.playlist.username == playlist.username }) == true
+            else { return [] }
+            change(broadcast.playlistID) { $0.take(account) }
+        }
+        guard let entry = entry(broadcast.playlistID), let clock = entry.clock, let (start, _) = XtreamArchive.stretch(span) else { return [] }
+        // By the moment wanted: a programme can begin part-way through the
+        // minute it's asked for from.
+        let offset = clock.offset(at: span.from.map { Int($0.timeIntervalSince1970) } ?? start, in: pastTables.listings(broadcast.id))
+        return XtreamArchive.addresses(login, streamID: broadcast.streamID, span, offset: offset, formats: entry.formats)
+    }
+
+    /// What has been on a channel, for someone who has opened its list. The
+    /// service is asked for that one channel, and stops being asked when the
+    /// caller's task is cancelled. Throws only `CancellationError`, when it's
+    /// another profile's turn, another list was opened, or the playlist has
+    /// gone or is for another account.
+    func past(of broadcast: LiveBroadcast) async throws -> Past {
+        guard let reach = reach(of: broadcast), let playlist = entry(broadcast.playlistID)?.playlist, let shelf = shelf(broadcast.playlistID)
+        else { return Past() }
+        func check() throws {
+            let isSame = isCurrent(shelf, broadcast.playlistID) && entry(broadcast.playlistID).map {
+                $0.playlist.server == playlist.server && $0.playlist.username == playlist.username && !$0.isAwaitingList
+            } == true
+            guard isSame, environment.isOn(), !Task.isCancelled else { throw CancellationError() }
+        }
+        try check()
+        var table: [XtreamPastListing] = [], past = Past()
+        do {
+            guard let login = try login(playlist) else { throw LivePlaylistError.wrongLogin }
+            let client = environment.client, stream = broadcast.streamID
+            table = try await pastTables.read(broadcast.id, now: environment.now()) { try await client.table(login, streamID: stream) }
+        } catch XtreamClient.Failure.notXtream {
+            // It has no such page, so the guide here is all there is.
+        } catch {
+            past.problem = try Self.problem(error)
+        }
+        try check()
+        // Nothing of it can be played until they've signed in again.
+        if past.problem == .wrongLogin { return past }
+        await shelf.opening?.value
+        let now = environment.now(), library = library
+        let own = await library.listings(broadcast, .own), external = await library.listings(broadcast, .external)
+        try check()
+        // What the service said channel by channel, where it has no whole one.
+        let rows = guide.programmes(broadcast.id, from: now.addingTimeInterval(-TimeInterval(LiveGuideReader.hoursBack) * 3600), to: now)
+            .filter { !$0.isFiller && $0.eventChannel == nil }
+            .map { XtreamListing(start: Int($0.start.timeIntervalSince1970), end: Int($0.end.timeIntervalSince1970), title: $0.title.title,
+                                 overview: $0.title.overview) }
+        (past.programmes, past.nextEnd) = await Self.past(table, own, external, rows, reach, now)
+        try check()
+        return past
+    }
+
+    /// Off the main actor.
+    private nonisolated static func past(_ table: [XtreamPastListing], _ own: [XtreamListing], _ external: [XtreamListing], _ rows: [XtreamListing],
+                                         _ reach: TimeInterval, _ now: Date) async -> ([LivePastProgramme], nextEnd: Date?) {
+        let guide = LivePlaylistTimeline.filled(LivePlaylistTimeline.filled(own, with: external), with: rows)
+        return (LivePast.programmes(table, guide: guide, reach: reach, now: now), LivePast.nextEnd(table, guide: guide, now: now))
+    }
+
     /// How many streams the account may have open at once. Nil when it
     /// doesn't say.
     func maxConnections(of playlistID: String) -> Int? { entry(playlistID)?.maxConnections }
@@ -1855,6 +2070,7 @@ final class LivePlaylistStore {
         hasChosen = false
         everything = .idle
         guideStore?.reset()
+        pastTables.reset()
         everythingTask?.cancel()
         libraryStore?.reset()
         document = scope.map(document(in:)) ?? Document()
@@ -1872,6 +2088,7 @@ final class LivePlaylistStore {
     func rest() {
         for shelf in shelves.values { shelf.cancel() }
         guideStore?.stop()
+        pastTables.reset()
         libraryStore?.rest()
         everythingTask?.cancel()
         everything = .idle
@@ -2062,6 +2279,11 @@ extension LiveSection {
 }
 
 extension LiveBroadcast {
+    /// What it's shown as: the viewer's name for it, or else `event`, the
+    /// short name of a channel with an event on, or else the playlist's.
+    @MainActor
+    func shownName(_ event: String? = nil) -> String { LivePlaylistStore.shared.viewerName(ofChannel: id) ?? event ?? name }
+
     /// The playlist and stream an ID stands for. Nil for one of Vivid's own.
     static func parts(of id: String) -> (playlistID: String, streamID: Int)? {
         guard id.hasPrefix(prefix), let dot = id.lastIndex(of: "."), let streamID = Int(id[id.index(after: dot)...]) else { return nil }

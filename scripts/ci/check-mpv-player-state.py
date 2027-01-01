@@ -54,7 +54,7 @@ PROTECTED = [
     "activeSubtitleTrackIndex", "activeAudioTrackIndex", "isSeeking",
     "isSessionReady", "sourceVideoWidth", "sourceVideoHeight",
     "sourceVideoPixelAspectRatio", "sourceVideoFrameRate", "sourceVideoBitrate",
-    "sourceDVProfile", "sourceVideoFormat", "videoFormat",
+    "sourceDVProfile", "sourceVideoFormat", "videoFormat", "isSilenced", "deinterlaces",
 ]
 # Members and types that were fully `private` before the split. No code outside
 # the adapter could read or write them, so any use of them through the player
@@ -63,14 +63,15 @@ PROTECTED = [
 PRIVATE_MEMBERS = [
     "activeAudioPassesThrough", "appleRenderingMode", "appliedAudioEnhancement", "appliedRate",
     "applyInitialAudioSelection",
-    "audioCapabilities", "audioChangesHeld", "audioDecoder", "audioDelayMs", "audioEnhancement",
+    "audioCapabilities", "audioChangesHeld", "audioOutputChanged", "audioDecoder", "audioDelayMs", "audioEnhancement",
     "audioEnhancementWritesIncomplete", "audioSessionOwner",
     "audioSessionToken", "audioTeardown", "audioTraceTask",
     "avSyncPublishInterval", "avSyncPublishTask", "cacheSnapshot", "cancelEndConfirmation",
-    "core", "delegateProxy", "dynamicRangeToken", "endConfirmationTask", "event",
-    "externalCues", "externalTracks", "fail", "failure", "generation", "initialAudioApplied",
+    "companyChanged", "core", "delegateProxy", "dynamicRangeToken", "endConfirmationTask", "event",
+    "externalCues", "externalTracks", "fail", "failure", "generation", "holdsVolumeDown", "initialAudioApplied",
     "keyframeResumePending", "lastAvSyncPublishUptime", "managedSource", "managedSourceURL",
-    "nativeExternalFiles", "nextExternalID", "outputAudioFormat", "outputChannels",
+    "nativeExternalFiles", "nextExternalID", "openedBesideOthers", "outputAudioFormat", "outputChannels",
+    "ownAudioSession", "ownTeardown",
     "pendingAvSyncGapMs", "pictureInPictureCopying", "pictureInPictureFiles",
     "pictureInPictureTexts", "primaryCuePublication", "property", "rateTask", "rawTracks",
     "readTracks", "recordSourceVideo", "refreshSubtitleGeometry", "requestedRate",
@@ -78,7 +79,7 @@ PRIVATE_MEMBERS = [
     "seekGeneration", "sessionSampler", "source", "sourceDisplaySize", "sourceTrackID",
     "startAudioTrace", "startSessionSampler", "subtitleAppearance", "subtitleDelaySeconds",
     "subtitleGeometry", "subtitleStyleOptions", "subtitleTasks", "trace",
-    "updateExternalCues", "updatePhase", "videoDecoder", "videoTrack", "wantsPlay",
+    "updateExternalCues", "updatePhase", "videoDecoder", "videoTrack", "volumeForEngine", "wantsPlay",
 ]
 PRIVATE_TYPES = ["CuePublication", "LoadedSource", "VividMPVCore", "VividMPVDelegate"]
 TYPES = r"(?:VividMPVPlayer|VividEngine)"
