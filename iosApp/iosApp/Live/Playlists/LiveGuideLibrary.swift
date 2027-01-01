@@ -403,7 +403,11 @@ final class LiveGuideLibrary {
             case .unchanged:
                 // The same guide as before, and all of it is over: that's no
                 // more of a refresh than reading it again would have been.
-                if let until = source.record(playlistID, kind)?.summary.until, until <= source.now() { throw LiveExternalGuideProblem.outOfDate }
+                // Nor is one with none of the channels there are now.
+                if let summary = source.record(playlistID, kind)?.summary {
+                    if let until = summary.until, until <= source.now() { throw LiveExternalGuideProblem.outOfDate }
+                    if summary.matched == 0 { throw LiveExternalGuideProblem.noMatches }
+                }
                 shelf.problem = nil
                 if var record = source.record(playlistID, kind) {
                     record.readAt = source.now()
@@ -530,8 +534,12 @@ final class LiveGuideLibrary {
     private nonisolated static func map(_ file: LiveGuideFile, _ contents: LivePlaylistContents,
                                         now: Date) async -> (LiveGuideMap, LiveExternalGuideSummary) {
         let matcher = LiveGuideMatcher(contents), map = file.map(matcher)
-        let summary = try? LiveGuideReader.summary(of: file, map, channelCount: matcher.channelCount, now: now)
-        return (map, summary ?? .init(matched: 0, channelCount: matcher.channelCount, until: nil, isPartial: file.isPartial))
+        if let summary = try? LiveGuideReader.summary(of: file, map, channelCount: matcher.channelCount, now: now) { return (map, summary) }
+        // All of it is over, which it says by when it ended, or it has none
+        // of the channels.
+        let ends = map.slots.values.map(file.until).filter { $0 > 0 }
+        return (map, .init(matched: ends.count, channelCount: matcher.channelCount,
+                           until: ends.max().map { Date(timeIntervalSince1970: TimeInterval($0)) }, isPartial: file.isPartial))
     }
 
     private nonisolated static func listings(_ file: LiveGuideFile, _ slot: Int) async -> [XtreamListing] { file.listings(slot) }

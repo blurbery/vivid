@@ -109,6 +109,9 @@ struct LivePlaylistTimeline: Sendable {
         return tidy
     }
 
+    /// How long one with no end can be taken to run, in seconds.
+    static let longestOpen = 6 * hour
+
     /// One with no end runs to the next one's start. The last can't be known,
     /// and nor can one with hours of nothing after it.
     static func closed<Listing: LiveTimed>(_ listings: [Listing]) -> [Listing] {
@@ -119,7 +122,7 @@ struct LivePlaylistTimeline: Sendable {
             if let later, later > listing.start { next = later }
             later = listing.start
             if listing.end == 0 {
-                guard let next, next - listing.start <= 6 * hour else { continue }
+                guard let next, next - listing.start <= longestOpen else { continue }
                 listing.end = next
             }
             closed.append(listing)

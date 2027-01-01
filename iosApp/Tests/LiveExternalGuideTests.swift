@@ -703,6 +703,54 @@ final class LiveExternalGuideTests: XCTestCase {
         store.guide.stop()
     }
 
+    /// The same when the channels were read again in between, which counts
+    /// what the guide has for them.
+    func testAnOverGuideCountedAgainIsStillNotARefresh() async throws {
+        let (store, id) = try await added()
+        guides.etag = "a"
+        now = Self.now + 3600
+        await refreshed(store, id)
+        let read = now, until = try XCTUnwrap(store.externalGuide(of: id)?.summary.until)
+        now = Self.now + 30 * 3600
+        service.channels.reverse()
+        await store.refresh(id)
+        try await Task.sleep(for: .milliseconds(150))
+        await refreshed(store, id)
+        XCTAssertEqual(store.externalGuide(of: id)?.summary.until, until)
+        XCTAssertEqual(store.externalGuide(of: id)?.problem, .outOfDate)
+        XCTAssertEqual(store.externalGuide(of: id)?.readAt, read)
+        // Nor when it has none of the channels there are now.
+        now = Self.now + 2 * 3600
+        service.channels = [["stream_id": 90, "name": "Nobody Knows It", "category_id": "2"]]
+        await store.refresh(id)
+        try await wait("the count") { store.externalGuide(of: id)?.summary.channelCount == 1 }
+        await refreshed(store, id)
+        XCTAssertEqual(store.externalGuide(of: id)?.problem, .noMatches)
+        XCTAssertEqual(store.externalGuide(of: id)?.readAt, read)
+        store.guide.stop()
+    }
+
+    /// What's kept ends three days on. The first programme after that ends
+    /// the last one with no end of its own, however the guide arrives, and
+    /// one that's days later isn't let in for it.
+    func testOnlyAProgrammeThatFollowsEndsTheLastOne() throws {
+        let near = Entry(channel: "one", start: 71 * 60, title: "Last"), next = Entry(channel: "one", start: 73 * 60, end: 74 * 60, title: "Next")
+        let far = Entry(channel: "one", start: 7 * 24 * 60, end: 7 * 24 * 60 + 60, title: "Next Week")
+        let on = Entry(channel: "two", start: 0, end: 60, title: "On")
+        let list = contents([(1, "One", "one"), (2, "Two", "two")])
+        XCTAssertEqual(try read(Self.guide([], [near, next, on]), list).1.listings(1).first?.title, "Last")
+        let (summary, kept) = try read(Self.guide([], [Entry(channel: "one", start: 60, title: "Alone"), far, on]), list)
+        XCTAssertEqual(kept.listings(1).map(\.title), [])
+        XCTAssertEqual(summary.until, now.addingTimeInterval(3600))
+        // Read 128 KB at a time, the cut falls in the middle of the one that
+        // ends it.
+        var data = Self.guide([], [near, next, on])
+        let mark = try XCTUnwrap(data.range(of: Data("Next</title>".utf8))).lowerBound, tv = Data("<tv>".utf8).count
+        data.insert(contentsOf: Data(("<!--" + String(repeating: "x", count: 128 * 1024 - mark - 7) + "-->").utf8), at: tv)
+        XCTAssertEqual(data.range(of: Data("Next</title>".utf8))?.lowerBound, 128 * 1024)
+        XCTAssertEqual(try read(data, list).1.listings(1).first?.title, "Last")
+    }
+
     /// Matching a guide to a list takes a moment, and the playlist can have
     /// another list by then, with other channels under the same numbers. What
     /// was matched to the older one is never shown in the newer one's place.
