@@ -103,6 +103,11 @@ final class LiveBroadcastPlayback {
     /// Whose the channel that's on was when it was chosen.
     @ObservationIgnored private var account: [String]?
     @ObservationIgnored private var isWatchingOwn = false
+    /// What Past Programmes knows of a channel, which goes further back than
+    /// the guide.
+    @ObservationIgnored private var pastProgrammes: (key: [String], list: [LivePastProgramme])?
+    /// The programmes that wouldn't play, by channel, since one last did.
+    private var pastFailures: [[String]: Set<Date>] = [:]
     #if os(tvOS)
     /// The TV's change of mode while the picture grows or shrinks.
     @ObservationIgnored private let displayChange = DisplayModeChange {}
@@ -116,6 +121,9 @@ final class LiveBroadcastPlayback {
         let isFullScreen: Bool
         let at: Date
         let played: TimeInterval
+        /// Where it had got to, nil at live.
+        let moment: Date?
+        let wentBack: Bool
     }
 
     /// Tests give it a playlist, a clock and Live of their own.
@@ -130,13 +138,60 @@ final class LiveBroadcastPlayback {
     // MARK: Choosing what plays
 
     /// A press on a channel, or on what's on it. The first plays it in the
-    /// preview, the second opens it full screen.
+    /// preview, the second opens it full screen. It means the channel at live,
+    /// so one the viewer went back on goes there first. One that's behind only
+    /// because they paused it keeps their place.
     func press(_ channel: LiveBroadcast) {
-        if channelID == channel.id { return expand() }
+        if channelID == channel.id { return player?.isInPast == true && player?.wentBack == true ? backToLive() : expand() }
         tune(to: channel, startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()))
     }
 
-    private func tune(to channel: LiveBroadcast, startOrigin: PlaybackStartOrigin) {
+    /// A press on something that has been on. The first plays it in the
+    /// preview, the second opens it full screen. `list` is the rest of the
+    /// channel's past, which names what comes after it.
+    func press(_ programme: LivePastProgramme, among list: [LivePastProgramme] = [], on channel: LiveBroadcast) {
+        if channelID == channel.id, let player, player.isInPast, let moment = player.moment,
+           programme.start <= moment, moment < programme.end { return expand() }
+        tune(to: channel, startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()), from: programme.start,
+             among: list.contains { $0.id == programme.id } ? list : list + [programme])
+    }
+
+    /// Whether the channel's past can be played.
+    func hasPast(_ channel: LiveBroadcast) -> Bool { feed.reach(channel) != nil }
+
+    /// Whether what's on a channel now can be played from its start.
+    func canStartOver(_ channel: LiveBroadcast) -> Bool {
+        if channelID == channel.id, let player { return player.canStartOver }
+        return startOfWhatsOn(channel) != nil
+    }
+
+    /// Plays what's on a channel from its start, in the preview or wherever it
+    /// already is.
+    func startOver(_ channel: LiveBroadcast) {
+        if channelID == channel.id, let player { return player.startOver() }
+        guard let start = startOfWhatsOn(channel) else { return }
+        tune(to: channel, startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()), from: start)
+    }
+
+    private func startOfWhatsOn(_ channel: LiveBroadcast) -> Date? {
+        guard let reach = feed.reach(channel), let show = feed.programme(channel, .now), !show.isFiller else { return nil }
+        let ago = Date.now.timeIntervalSince(show.start)
+        return ago >= LiveJump.joinsLive && ago <= reach ? show.start : nil
+    }
+
+    func backToLive() { player?.backToLive() }
+
+    /// Two different programmes in a row wouldn't play, so the service may be
+    /// having a bad hour.
+    func pastSeemsDown(_ channel: LiveBroadcast) -> Bool { (pastFailures[Self.key(channel.id, feed.account(channel))]?.count ?? 0) > 1 }
+
+    /// A channel on one account. Its playlist can be signed in to another,
+    /// where the same number is another channel.
+    private static func key(_ channelID: String, _ account: [String]?) -> [String] { [channelID] + (account ?? []) }
+
+    private func tune(to channel: LiveBroadcast, startOrigin: PlaybackStartOrigin, from moment: Date? = nil,
+                      goesBack: Bool = true, among list: [LivePastProgramme]? = nil) {
+        if let list { pastProgrammes = (Self.key(channel.id, feed.account(channel)), list) }
         left = nil
         failure = nil
         programme = nil
@@ -146,7 +201,7 @@ final class LiveBroadcastPlayback {
         if channelID != channel.id { display = LiveBroadcastDisplayPlan() }
         #endif
         let player = player ?? newPlayer()
-        player.tune(to: channel, startOrigin: startOrigin)
+        player.tune(to: channel, startOrigin: startOrigin, from: moment, goesBack: goesBack)
         describe()
         watchClock()
     }
@@ -159,9 +214,19 @@ final class LiveBroadcastPlayback {
         #if os(iOS)
         PictureInPictureCoordinator.shared.endEngagedSession()
         #endif
-        let made = LiveBroadcastPlayer(streams: { [weak self] in await self?.streams($0) ?? [] }, allowance: feed.allowance, patience: patience, better: better)
-        made.listener.gaveUp = { [weak self] message in
-            guard let self, self.phase != .fullScreen else { return }
+        let made = LiveBroadcastPlayer(streams: { [weak self] in await self?.streams($0) ?? [] }, allowance: feed.allowance,
+                                       archive: { [weak self] in await self?.archive($0, $1) ?? [] }, reach: feed.reach, patience: patience, better: better)
+        made.listener.wentElsewhere = { [weak self] in self?.describe() }
+        made.listener.showedPicture = { [weak self, weak made] in
+            guard let self, let made, made.isInPast, let id = made.channel?.id else { return }
+            self.pastFailures[Self.key(id, self.account)] = nil
+        }
+        made.listener.gaveUp = { [weak self, weak made] message in
+            guard let self else { return }
+            if let made, made.isInPast, let id = made.channel?.id, let start = made.programme?.start {
+                self.pastFailures[Self.key(id, self.account), default: []].insert(start)
+            }
+            guard self.phase != .fullScreen else { return }
             // Full screen has Retry and Back. The preview says why.
             self.stop(saying: message)
         }
@@ -182,6 +247,12 @@ final class LiveBroadcastPlayback {
     private func streams(_ channel: LiveBroadcast) async -> [URL] {
         guard feed.account(channel) == account else { return [] }
         let found = await feed.streams(channel)
+        return feed.account(channel) == account ? found : []
+    }
+
+    private func archive(_ channel: LiveBroadcast, _ span: LiveArchiveSpan) async -> [URL] {
+        guard feed.account(channel) == account else { return [] }
+        let found = await feed.archive(channel, span)
         return feed.account(channel) == account ? found : []
     }
 
@@ -266,14 +337,33 @@ final class LiveBroadcastPlayback {
         guard let tuned = channel else { return }
         let channel = feed.current(tuned) ?? tuned
         if channel != tuned { player?.isNow(channel) }
-        let now = Date.now
-        let current = feed.programme(channel, now) ?? Self.unlisted(channel, at: now)
+        // At the place reached, whichever stream it comes from.
+        let now = player?.moment ?? .now
+        let current = player?.isInPast == true ? past(channel, at: now) : feed.programme(channel, now) ?? Self.unlisted(channel, at: now)
         if programme != current {
             programme = current
             player?.programme = current
         }
         let minutes = max(0, Int((current.end.timeIntervalSince(now) / 60).rounded(.up)))
         if minutes != minutesLeft { minutesLeft = minutes }
+    }
+
+    /// What the channel had on at a moment, for a skip that hasn't gone yet.
+    func programme(at date: Date) -> LiveProgramme? { channel.map { past($0, at: date) } }
+
+    private func past(_ channel: LiveBroadcast, at date: Date) -> LiveProgramme {
+        // Past Programmes has already settled which of two lists to believe,
+        // and its programme is the one that was pressed.
+        let known = pastProgrammes.flatMap { $0.key == Self.key(channel.id, feed.account(channel)) ? $0.list : nil }?
+            .first { $0.start <= date && date < $0.end }
+        let listed = known?.title == nil ? feed.programme(channel, date) : nil
+        guard listed?.isFiller != false, let known else { return listed ?? Self.unlisted(channel, at: date) }
+        return LiveProgramme(
+            channelID: channel.id, start: known.start, end: known.end,
+            title: LiveTitle(id: "\(channel.id)@\(Int(known.start.timeIntervalSince1970))", kind: .movie, title: known.title ?? channel.name,
+                             overview: known.overview, logoURL: channel.logoURL),
+            episode: nil, isFiller: known.title == nil
+        )
     }
 
     private static func unlisted(_ channel: LiveBroadcast, at date: Date) -> LiveProgramme {
@@ -487,12 +577,19 @@ final class LiveBroadcastPlayback {
 
     /// Vivid went to the background, or Apple TV to sleep. The preview belongs
     /// to a page nobody can see, so its channel stops. At full screen it plays
-    /// on if the viewer's settings say so. One that was paused stays as it is.
+    /// on if the viewer's settings say so. One that was paused stays paused,
+    /// without what it held.
     func leftApp() {
+        #if os(iOS)
+        if let player, !PictureInPictureCoordinator.shared.ownsEngagedSession(player) { player.leftTheScreen() }
+        #else
+        player?.leftTheScreen()
+        #endif
         guard let player, let channel, !player.isPaused, !player.isPausedOnPurpose, player.failure == nil else { return }
         // A picture on its way counts as where it's going.
         let isFullScreen = phase == .fullScreen || phase == .expanding
-        let left = Left(channel: channel, account: feed.account(channel), isFullScreen: isFullScreen, at: .now, played: player.played)
+        let left = Left(channel: channel, account: feed.account(channel), isFullScreen: isFullScreen, at: .now, played: player.played,
+                        moment: player.moment, wentBack: player.wentBack)
         if !isFullScreen {
             #if os(iOS)
             guard !PictureInPictureCoordinator.shared.ownsEngagedSession(player) else { return }
@@ -507,8 +604,9 @@ final class LiveBroadcastPlayback {
         self.left = left
     }
 
-    /// Always back at live, as there's nowhere else on a real channel.
+    /// Back where it had got to, or at live.
     func returnedToApp() {
+        defer { player?.cameBack() }
         guard let left else { return }
         self.left = nil
         if left.isFullScreen {
@@ -518,6 +616,6 @@ final class LiveBroadcastPlayback {
         // Who's watching is asked first, and may change whose Live this is.
         // The playlist can have been signed in to another account meanwhile.
         guard phase == .idle, !asksWhoIsWatching(), own().phase == .idle, feed.account(left.channel) == left.account else { return }
-        tune(to: left.channel, startOrigin: .automatic)
+        tune(to: left.channel, startOrigin: .automatic, from: left.moment, goesBack: left.wentBack)
     }
 }

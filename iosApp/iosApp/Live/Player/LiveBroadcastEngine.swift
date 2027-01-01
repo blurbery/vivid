@@ -7,18 +7,50 @@ enum LiveBroadcastEngine {
 
     /// `playlist` is nil for a stream that never ends (`.ts`).
     static func options(for playlist: LiveBroadcastPlaylist?) -> [Option] {
-        always + (playlist.map(segments) ?? endless)
+        if let playlist, let past = playlist.past { return opening + Self.past(past) }
+        return usualRoom + opening + (playlist.map(segments) ?? endless)
     }
 
     /// The most it holds ahead of the picture: half a minute of a 1080p
-    /// channel at 25 Mbps fits, and most use a tenth of it. There's nothing to
-    /// skip back to, so nothing is held behind.
+    /// channel at 25 Mbps fits, and most use a tenth of it. Nothing is held
+    /// behind, as most channels have nothing to skip back to.
     static let memory = VividDemuxerCacheBudget(forwardBytes: 96 * VividDemuxerCacheBudget.mebibyte, backBytes: 0)
 
-    private static let always: [Option] = [
+    /// What every channel opens with, and goes back to after a pause.
+    static let usualRoom: [Option] = [
         ("demuxer-max-bytes", String(memory.forwardBytes)),
         ("demuxer-max-back-bytes", String(memory.backBytes)),
         ("demuxer-donate-buffer", "no"),
+    ]
+
+    /// The last minute or so of a channel whose past can be played, as its
+    /// service hasn't got that yet. Less where a film would have less.
+    static func roomBehind(_ film: VividDemuxerCacheBudget) -> Int {
+        min(64 * VividDemuxerCacheBudget.mebibyte, film.backBytes)
+    }
+
+    /// Behind the picture while a paused channel is held. Every return from
+    /// Control Centre seeks to where it is, which has to still be there.
+    static let roomBehindAPause = VividDemuxerCacheBudget.floor.backBytes
+
+    /// What a film may use on this device, measured now. A paused channel gets
+    /// the same, and never less than it already had.
+    static func film() -> VividDemuxerCacheBudget {
+        .make(platform: .current, physicalMemory: ProcessInfo.processInfo.physicalMemory,
+              availableMemory: VividDemuxerCacheBudget.availableMemory())
+    }
+
+    /// Set as a pause begins, while the engine is still reading: it takes up
+    /// a change only as it reads. Apple TV also stops at a minute.
+    static func room(ahead: Int, behind: Int) -> [Option] {
+        [("demuxer-max-bytes", String(ahead)), ("demuxer-max-back-bytes", String(behind)), ("cache-secs", "3600000")]
+    }
+
+    /// The engine's own room for a film, less what a memory warning takes.
+    static let shortOfMemory: [Option] = [("demuxer-max-bytes", String(memory.forwardBytes))]
+        + VividDemuxerCacheBudget.memoryWarningOptions.map { ($0.name, $0.value) }
+
+    private static let opening: [Option] = [
         // Holds the first picture until a second of the channel has arrived.
         // Most servers send that much at once.
         ("cache-pause-initial", "yes"),
@@ -29,6 +61,22 @@ enum LiveBroadcastEngine {
 
     /// It arrives only as fast as it plays, so silence means trouble soon.
     private static let endless: [Option] = [("network-timeout", "12")]
+
+    /// A stretch of a channel's past, in the room a film has. FFmpeg takes it
+    /// for a pipe and never asks for part of it: some services answer that
+    /// with other bytes than were asked for, which freezes the picture. A
+    /// dropped one is Vivid's to ask for again, from the place reached.
+    private static func past(_ kind: LiveBroadcastPlaylist.Past) -> [Option] {
+        switch kind {
+        case .stream: [("network-timeout", "20"), ("stream-lavf-o", "seekable=0,reconnect=0")]
+        // One that's still being added to would otherwise start at its end.
+        // The HLS reader opens the pieces by its own rule, not the stream's.
+        case .pieces:
+            [("network-timeout", "20"),
+             ("stream-lavf-o", "seekable=0,reconnect=0,reconnect_delay_max=3,reconnect_on_network_error=1,reconnect_on_http_error=[408,425,5xx]"),
+             ("demuxer-lavf-o", "live_start_index=0,seg_max_retry=1,http_seekable=0")]
+        }
+    }
 
     /// HLS comes in pieces, each its own request. FFmpeg gives up on a piece
     /// that is late or fails and leaves a hole in the channel, so it's told to
@@ -58,6 +106,10 @@ enum LiveBroadcastEngine {
 
 /// The shape of a channel's HLS playlist, which its service decides.
 struct LiveBroadcastPlaylist: Equatable, Sendable {
+    /// A stretch of the channel's past instead, as one stream or in pieces.
+    enum Past: Equatable, Sendable { case stream, pieces }
+
+    var past: Past?
     /// Seconds in each piece, and how many are listed. Zero when it isn't
     /// known, as when it lists other playlists.
     var piece: TimeInterval = 0
@@ -70,6 +122,8 @@ struct LiveBroadcastPlaylist: Equatable, Sendable {
         self.piece = piece
         self.listed = listed
     }
+
+    init(past: Past) { self.past = past }
 
     init(_ text: String) {
         let lengths = text.split(whereSeparator: \.isNewline).compactMap { line -> Double? in

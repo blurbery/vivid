@@ -719,8 +719,13 @@ final class SampleBufferPiPSource {
         engine?.windowTransportRequested(playing: value)
     }
 
+    /// Where a programme from a live TV channel's past lies in its stream,
+    /// whose own length says nothing. Only live TV's player sets it.
+    var programmeRange: (() -> CMTimeRange?)?
+
     /// The whole duration once it's known, otherwise an open range.
     func timeRange() -> CMTimeRange {
+        if let range = programmeRange?() { return range }
         guard let engine, engine.duration > 0 else {
             return CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
         }

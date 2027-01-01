@@ -61,7 +61,7 @@ struct LiveTouchWideGuide: UIViewRepresentable {
     }
 }
 
-final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate, UIContextMenuInteractionDelegate {
+final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDelegate, UIGestureRecognizerDelegate, UIContextMenuInteractionDelegate {
     let feed: LivePlaylistGuideFeed
     var canvas: LivePlaylistGuideCanvas { feed.canvas }
     let scrollView = UIScrollView()
@@ -242,7 +242,20 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
             feed.start()
             startClock()
             playArrival()
+            LiveTouchPast.shared.stand(by: self)
         }
+    }
+
+    /// Past Programmes points at the channel it's for, whichever layout's
+    /// guide is on the page.
+    func rowInWindow(of channelID: String) -> CGRect? {
+        guard window != nil, let index = feed.list.index(of: channelID) else { return nil }
+        let guide = canvas.guide, lowest = max(guide.headerHeight, bounds.height - guide.rowHeight)
+        // Off screen, it's the nearest place to it that isn't.
+        let top = min(max(guide.headerHeight, guide.rowTop(index) - position.y), lowest)
+        let box = canvas.metrics.playingFrame.offsetBy(dx: 0, dy: top)
+        let placed = isMirrored ? CGRect(x: canvas.bounds.width - box.maxX, y: box.minY, width: box.width, height: box.height) : box
+        return canvas.convert(placed, to: nil)
     }
 
     private func startClock() {
@@ -283,6 +296,7 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
         syncScrollView()
         layoutFocusTargets()
         playArrival()
+        LiveTouchPast.shared.stand(by: self)
     }
 
     /// Notes how far down the guide is, for the next layout and the next
@@ -658,19 +672,21 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
 
     private func spokenValue(_ index: Int) -> String? {
         guard let row = canvas.data(at: index) else { return nil }
-        let now = canvas.now
+        let now = canvas.now, past = row.hasPast ? LiveTouchPastText.catchUp : nil
         if let event = row.event {
             // The event in its name, and when that is.
             let live = event.stage(at: now) == .live ? LiveEventText.live : nil
-            return [live, event.title, LiveEventText.line(event, at: now)].compactMap { $0 }.formatted(.list(type: .and, width: .narrow))
+            return [live, event.title, LiveEventText.line(event, at: now), past].compactMap { $0 }.formatted(.list(type: .and, width: .narrow))
         }
-        guard let programme = row.current(at: spokenMoment ?? now) else { return row.words }
+        guard let programme = row.current(at: spokenMoment ?? now) else {
+            return [row.words, past].compactMap { $0 }.filter { !$0.isEmpty }.formatted(.list(type: .and, width: .narrow))
+        }
         // One that isn't on yet says when it starts, and its day when
         // that's another.
         let when = programme.start > now
             ? [LiveGuideText.dayIfAnother(programme.start, than: now), LiveGuideText.time(programme.start)].compactMap { $0 }.joined(separator: " ")
             : LiveGuideText.left(minutes: LiveGuideText.minutesLeft(programme, at: now))
-        return [LiveGuideText.title(programme), when].formatted(.list(type: .and, width: .narrow))
+        return [LiveGuideText.title(programme), when, past].compactMap { $0 }.formatted(.list(type: .and, width: .narrow))
     }
 
     private func spokenActions(_ item: LivePlaylistGuideItem, at index: Int) -> [UIAccessibilityCustomAction] {

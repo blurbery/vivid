@@ -87,6 +87,7 @@ struct TVLivePlaylistAccessibleList: View {
             let words = event.map { $0.title ?? LiveEventText.none } ?? programme.map { TVLiveWords.title($0) } ?? ""
             let left = event.map { $0.title == nil ? nil : LiveEventText.line($0, at: now) }
                 ?? programme.map { LiveGuideText.left(minutes: LiveGuideText.minutesLeft($0, at: now)) }
+            let hasPast = item.kind == .broadcast && store.broadcast(item.id).flatMap { store.reach(of: $0) } != nil
             Button { side.press(listed: item.id) } label: {
                 HStack(spacing: 24) {
                     Text(verbatim: name).font(.system(size: 28, weight: .semibold)).opacity(0.7)
@@ -97,9 +98,9 @@ struct TVLivePlaylistAccessibleList: View {
             }
             .buttonStyle(RowStyle())
             .focused(focus, equals: .playlists(.list(item.id)))
-            .accessibilityLabel(Text(verbatim: [name, words, left ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")))
+            .accessibilityLabel(Text(verbatim: [name, words, left ?? "", hasPast ? TVLivePastText.catchUp : ""].filter { !$0.isEmpty }.joined(separator: ", ")))
             .accessibilityActions {
-                ForEach(TVLivePlaylistMenu.actions(for: item, in: side.section, store: store).flatMap { $0 }) { action in
+                ForEach(side.actions(for: item).flatMap { $0 }) { action in
                     if action != .editOrder {
                         Button(action.title) { side.perform(listed: action, on: item) }
                     }
@@ -131,7 +132,7 @@ struct TVLivePlaylistAccessibleList: View {
         }
     }
 
-    private struct RowStyle: ButtonStyle {
+    struct RowStyle: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
             Label(label: configuration.label)
         }

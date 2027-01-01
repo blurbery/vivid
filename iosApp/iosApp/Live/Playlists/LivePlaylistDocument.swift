@@ -39,6 +39,9 @@ struct LivePlaylistDocument: Codable, Equatable {
         /// Signed in to another account whose categories haven't been seen,
         /// so what was chosen for the last one's hasn't been checked.
         var isUnchecked: Bool?
+        /// The service's own clock, which its past programmes are asked for
+        /// by. Nil until the account has been read by a version that keeps it.
+        var clock: XtreamClock?
 
         /// What the other devices call the viewer's own order as a sort.
         /// Earlier versions keep the word and show the playlist's order.
@@ -56,6 +59,7 @@ struct LivePlaylistDocument: Codable, Equatable {
             expires = account.expires
             isEndUnknown = account.isEndUnknown ? true : nil
             maxConnections = account.maxConnections
+            clock = account.clock ?? XtreamClock()
         }
 
         /// Signed in to another account, whose channels haven't been read here
@@ -68,6 +72,7 @@ struct LivePlaylistDocument: Codable, Equatable {
             expires = nil
             isEndUnknown = true
             maxConnections = nil
+            clock = nil
             whole = nil
             channelsReadAt = .distantPast
             guideReadAt = nil

@@ -650,6 +650,21 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         XCTAssertEqual(hidden, ["4"])
     }
 
+    /// The same, with Select up again before the rows have been read again:
+    /// the row still says Hide All, which is what was pressed.
+    func testAPressBeforeTheRowsAreReadAgainDoesNothing() async throws {
+        try await add()
+        let editing = try edit(side())
+        editing.move(.up)
+        editing.select(isDown: true)
+        store.setCategory("4", in: playlist.id, isHidden: true)
+        XCTAssertEqual(editing.hint, .hideAll)
+        editing.select(isDown: false)
+        editing.press()
+        XCTAssertEqual(hidden, ["4"])
+        XCTAssertEqual(editing.hint, .showAll)
+    }
+
     /// Another device only hides one: the row that's up stays up.
     func testALiftOutlastsAHideElsewhere() async throws {
         try await add()

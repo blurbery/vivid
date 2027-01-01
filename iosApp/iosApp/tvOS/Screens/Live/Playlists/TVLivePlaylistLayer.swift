@@ -66,10 +66,14 @@ struct TVLivePlaylistLayer: View {
             if inBar { side.leftForTopBar() }
         }
         .onChange(of: broadcasts.channelID) { side.playbackChanged() }
+        .onChange(of: broadcasts.programme) { side.playbackChanged() }
         .onChange(of: own.channelID) { side.playbackChanged() }
         .onChange(of: broadcasts.isFullScreen) { _, isFullScreen in
             // Back from full screen: the guide has the remote again.
-            if !isFullScreen { page.claimFocusForPlaylists() }
+            guard !isFullScreen else { return }
+            page.claimFocusForPlaylists()
+            // Full screen's own list of them may have stopped this one's.
+            if side.past?.past.state == .empty { side.past?.refresh() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { side.becameActive() }
@@ -93,11 +97,19 @@ struct TVLivePlaylistLayer: View {
             .background(Color.black)
             .padding(.leading, 90 + TVLivePoster.size.width + 50)
             .padding(.top, 80)
-        guide
-            .frame(width: TVLiveModel.canvasFrame.width, height: TVLiveModel.canvasFrame.height)
-            .background(Color.black)
-            .padding(.leading, TVLiveModel.canvasFrame.minX)
-            .padding(.top, TVLiveModel.canvasFrame.minY)
+        ZStack(alignment: .topLeading) {
+            // It stays where it is under Past Programmes, for the way back.
+            guide
+                .opacity(side.zone == .past ? 0 : 1)
+                .accessibilityHidden(side.zone == .past)
+            if side.zone == .past, let past = side.past {
+                TVLivePastView(side: side, list: past, focus: focus)
+            }
+        }
+        .frame(width: TVLiveModel.canvasFrame.width, height: TVLiveModel.canvasFrame.height, alignment: .topLeading)
+        .background(Color.black)
+        .padding(.leading, TVLiveModel.canvasFrame.minX)
+        .padding(.top, TVLiveModel.canvasFrame.minY)
     }
 
     @ViewBuilder
@@ -149,10 +161,10 @@ struct TVLivePlaylistLayer: View {
         return true
     }
 
-    /// Choosing and setting up a channel take the guide's place, so there's
-    /// nothing to open the sidebar from.
+    /// Choosing and setting up a channel take the guide's place, and so does
+    /// Past Programmes, so there's nothing to open the sidebar from.
     private var isGrabberHidden: Bool {
-        page.zone == .picker || page.zone == .setup
+        page.zone == .picker || page.zone == .setup || side.zone == .past
     }
 }
 #endif

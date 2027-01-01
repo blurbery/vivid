@@ -3,8 +3,13 @@ import AVFAudio
 import SwiftUI
 
 /// Live TV's controls on iPhone and iPad, in the player's own glass, sizes and
-/// symbols. Plain on purpose, until their final look is chosen.
+/// symbols.
+///
+/// A channel whose past can be played has more of them: a line with the
+/// programme's times, a skip either side of Play, and its Past Programmes. Any
+/// channel that's behind live says so and offers Back to Live.
 struct LiveBroadcastTouchControls: View {
+    let playback: LiveBroadcastPlayback
     let player: LiveBroadcastPlayer
     let brightness: MobilePlayerBrightness
     /// The iPhone Duo half folded: the picture is above the crease, and these
@@ -23,14 +28,21 @@ struct LiveBroadcastTouchControls: View {
     @State private var volume = MobilePlayerSystemVolume()
     @State private var pictureInPicture = PictureInPictureCoordinator.shared
 
-    private enum Panel: Hashable { case audio, subtitles, more }
+    /// What Past Programmes lists, while it's open.
+    @State private var past: LivePastProgrammes?
+    /// A finger is on the line, and everything else steps back.
+    @State private var isDragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private enum Panel: Hashable { case past, audio, subtitles, more }
 
     private var isShown: Bool { state.isShown || tabletop != nil }
 
     var body: some View {
         ZStack {
             if let failure = player.failure {
-                PlaybackFailurePanel(error: failure, onRetry: player.retry, onBack: onBack)
+                PlaybackFailurePanel(error: failure, onRetry: player.retry, onBack: onBack,
+                                     onBackToLive: player.isInPast ? { player.backToLive() } : nil)
             } else {
                 Color.clear
                     .contentShape(Rectangle())
@@ -74,12 +86,19 @@ struct LiveBroadcastTouchControls: View {
             }
             volume.refresh()
         }
-        .onChange(of: panel) { _, panel in
+        .onChange(of: panel) { old, panel in
+            if old == .past {
+                past?.close()
+                past = nil
+            }
             state.isHeld = panel != nil
             state.show(staying: player.isPaused)
             player.showsStats = false
         }
         .onChange(of: player.isPaused) { _, paused in state.show(staying: paused) }
+        // Its button has gone, and the list with it.
+        .onChange(of: player.hasPast && player.failure == nil) { _, has in if !has, panel == .past { panel = nil } }
+        .onDisappear { past?.close() }
         // They say what's on, and go again by themselves.
         .onAppear { state.show(staying: player.isPaused) }
         .accessibilityAction(.escape, onBack)
@@ -87,36 +106,45 @@ struct LiveBroadcastTouchControls: View {
 
     private var overlay: some View {
         ZStack {
+            // Outside the controls' own margins, so it reaches every edge as a
+            // film's does.
             if tabletop == nil {
-                Color.black.opacity(0.4)
+                Color.black.opacity(isDragging ? 0.55 : 0.4)
                     .ignoresSafeArea()
                     .onTapGesture { state.hide() }
                     .accessibilityHidden(true)
             }
-            if !player.isWaiting { playButton }
-            HStack {
-                MobilePlayerLevelControl(title: "Brightness", systemImage: "sun.max.fill",
-                                         value: Binding(get: { brightness.value }, set: { brightness.set($0) }), height: 140)
-                Spacer(minLength: 0)
-                MobilePlayerLevelControl(title: "Volume", systemImage: volume.value == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                                         value: Binding(get: { volume.value }, set: { volume.set($0) }), height: 140)
-                    .disabled(!volume.canAdjust)
+            ZStack {
+                middle.opacity(receding)
+                HStack {
+                    MobilePlayerLevelControl(title: "Brightness", systemImage: "sun.max.fill",
+                                             value: Binding(get: { brightness.value }, set: { brightness.set($0) }), height: 140)
+                    Spacer(minLength: 0)
+                    MobilePlayerLevelControl(title: "Volume", systemImage: volume.value == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                                             value: Binding(get: { volume.value }, set: { volume.set($0) }), height: 140)
+                        .disabled(!volume.canAdjust)
+                }
+                .opacity(receding)
+                VStack(spacing: 0) {
+                    top
+                        .padding(.leading, camera.topLeading)
+                        .padding(.trailing, camera.topTrailing)
+                        .opacity(receding)
+                    Spacer(minLength: 0)
+                    bottom
+                        .padding(.leading, camera.bottomLeading)
+                        .padding(.trailing, camera.bottomTrailing)
+                }
+                .padding(.top)
+                .padding(.bottom, 2)
             }
-            VStack(spacing: 0) {
-                top
-                    .padding(.leading, camera.topLeading)
-                    .padding(.trailing, camera.topTrailing)
-                Spacer(minLength: 0)
-                bottom
-                    .padding(.leading, camera.bottomLeading)
-                    .padding(.trailing, camera.bottomTrailing)
-            }
-            .padding(.top)
-            .padding(.bottom, 2)
+            .padding(.horizontal)
+            .padding(.top, tabletop?.crease.maxY ?? 0)
         }
-        .padding(.horizontal)
-        .padding(.top, tabletop?.crease.maxY ?? 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isDragging)
     }
+
+    private var receding: Double { isDragging ? 0.12 : 1 }
 
     private var top: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -145,13 +173,25 @@ struct LiveBroadcastTouchControls: View {
 
     private var caption: some View {
         let words = LiveBroadcastCaption(player)
+        let behind = LiveBehindText.words(player)
         return VStack(alignment: .leading, spacing: 1) {
-            if let channel = words.channel {
-                Text(verbatim: channel)
-                    .textCase(.uppercase)
-                    .vividFont(size: 10, weight: .semibold)
-                    .tracking(0.8)
-                    .foregroundStyle(.white.opacity(0.65))
+            if words.channel != nil || behind != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    if let channel = words.channel {
+                        Text(verbatim: channel)
+                            .textCase(.uppercase)
+                            .vividFont(size: 10, weight: .semibold)
+                            .tracking(0.8)
+                    }
+                    if let behind {
+                        Text(verbatim: behind)
+                            .vividFont(size: 11, weight: .medium)
+                            .monospacedDigit()
+                            .layoutPriority(1)
+                            .accessibilityLabel(Text(verbatim: LiveBehindText.words(player, isSpoken: true) ?? behind))
+                    }
+                }
+                .foregroundStyle(.white.opacity(0.65))
             }
             Text(verbatim: words.title)
                 .vividFont(size: 13, weight: .semibold)
@@ -160,6 +200,41 @@ struct LiveBroadcastTouchControls: View {
         .lineLimit(1)
         .shadow(color: .black.opacity(0.5), radius: 6, y: 1)
         .layoutPriority(-1)
+    }
+
+    /// Play with a skip either side, where there's a past to skip in. Each
+    /// button's target is its circle and the gap beside it, so they meet and
+    /// the circles stand 36 points apart.
+    @ViewBuilder
+    private var middle: some View {
+        if player.hasPast {
+            HStack(spacing: 0) {
+                skip("gobackward.10", by: -10).accessibilityLabel("Skip Back 10 Seconds")
+                // The skips stay while it opens again, as presses add up.
+                playButton
+                    .opacity(player.isWaiting ? 0 : 1)
+                    .disabled(player.isWaiting)
+                    .accessibilityHidden(player.isWaiting)
+                skip("goforward.30", by: 30)
+                    .accessibilityLabel("Skip Forward 30 Seconds")
+                    .opacity(isBehind ? 1 : 0.4)
+                    .disabled(!isBehind)
+            }
+        } else if !player.isWaiting {
+            playButton
+        }
+    }
+
+    private var isBehind: Bool { player.standing?.isBehind == true }
+
+    private func skip(_ symbol: String, by seconds: TimeInterval) -> some View {
+        Button { player.skip(by: seconds) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: VividTheme.topBarIconHitSize, height: VividTheme.topBarIconHitSize)
+        }
+        .buttonStyle(MobilePlayerGlassButtonStyle(hitSize: VividTheme.topBarIconHitSize + 36))
     }
 
     private var playButton: some View {
@@ -175,11 +250,46 @@ struct LiveBroadcastTouchControls: View {
     }
 
     private var bottom: some View {
+        VStack(spacing: 10) {
+            if player.hasPast {
+                LiveBroadcastTimeline(player: player, isDeck: tabletop != nil, isDragging: $isDragging) { held in
+                    state.isPressed = held
+                    if !held { state.show(staying: player.isPaused) }
+                }
+            }
+            row.opacity(receding)
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 8) {
-            LiveBroadcastPills(player: player)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .alignmentGuide(VerticalAlignment.center, computeValue: { LiveBroadcastPills.besideButtons($0) })
-            if player.sleepTimer.isActive { sleepChip }
+            if isBehind {
+                // Back to Live needs the room more, so the pills go where
+                // they don't fit beside it in one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        LiveBroadcastPills(player: player).fixedSize()
+                        Spacer(minLength: 0)
+                        if player.sleepTimer.isActive { sleepChip.fixedSize() }
+                    }
+                    if player.sleepTimer.isActive { sleepChip.fixedSize().frame(maxWidth: .infinity, alignment: .trailing) }
+                    Color.clear.frame(height: 1)
+                }
+                .frame(maxWidth: .infinity)
+                LiveTouchBackToLive { player.backToLive() }
+                    // Before the space beside it, or its words are cut.
+                    .layoutPriority(1)
+            } else {
+                LiveBroadcastPills(player: player)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .alignmentGuide(VerticalAlignment.center, computeValue: { LiveBroadcastPills.besideButtons($0) })
+                if player.sleepTimer.isActive { sleepChip }
+            }
+            if player.hasPast {
+                button(LivePlaylistGuideCell.pastSymbol, size: 19, weight: .medium, action: openPast)
+                    .accessibilityLabel(Text(verbatim: LiveTouchPastText.programmes))
+                    .popover(isPresented: isOpen(.past), arrowEdge: .bottom) { pastList }
+            }
             button("speaker.wave.2", size: 18, weight: .semibold) { panel = .audio }
                 .disabled(player.audioTracks.isEmpty)
                 .accessibilityLabel("Audio")
@@ -228,6 +338,36 @@ struct LiveBroadcastTouchControls: View {
 
     private func isOpen(_ wanted: Panel) -> Binding<Bool> {
         Binding(get: { panel == wanted }, set: { if !$0, panel == wanted { panel = nil } })
+    }
+
+    private func openPast() {
+        guard let channel = player.channel else { return }
+        let list = LivePastProgrammes(channel)
+        list.open()
+        past?.close()
+        past = list
+        panel = .past
+    }
+
+    @ViewBuilder
+    private var pastList: some View {
+        if let past {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: LiveTouchPastText.programmes)
+                    .vividFont(size: 17, weight: .semibold)
+                    .padding(.horizontal, LiveTouchPastRowList.inset)
+                    .padding(.top, 14)
+                    .padding(.bottom, 12)
+                    .accessibilityAddTraits(.isHeader)
+                Divider()
+                LiveTouchPastRowList(list: past, playback: playback, isOverPicture: true) { programme, _ in
+                    playback.press(programme, among: past.days.flatMap(\.programmes), on: past.channel)
+                    panel = nil
+                }
+            }
+            .frame(width: 320, height: 300)
+            .presentationCompactAdaptation(.popover)
+        }
     }
 
     private var audio: some View {

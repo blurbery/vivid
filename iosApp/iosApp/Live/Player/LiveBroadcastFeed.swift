@@ -18,6 +18,11 @@ struct LiveBroadcastFeed {
     /// Whether there's a playlist at all. Without one the page has no live TV
     /// on it, not even out of sight.
     var hasPlaylists: @MainActor () -> Bool = { true }
+    /// How far back the channel's past can be played, nil when it has none.
+    var reach: @MainActor (LiveBroadcast) -> TimeInterval? = { _ in nil }
+    /// The addresses for a stretch of its past, in the order to try them. Each
+    /// one holds the account's password: never logged, shown or kept.
+    var archive: @MainActor (LiveBroadcast, LiveArchiveSpan) async -> [URL] = { _, _ in [] }
     /// Its playlist is still the viewer's.
     var isListed: @MainActor (LiveBroadcast) -> Bool = { _ in true }
 
@@ -29,6 +34,8 @@ struct LiveBroadcastFeed {
         programme: { LivePlaylistStore.shared.guide.programme($0.id, at: $1) },
         current: { LivePlaylistStore.shared.broadcast($0.id) },
         hasPlaylists: { !LivePlaylistStore.shared.playlists.isEmpty },
+        reach: { LivePlaylistStore.shared.reach(of: $0) },
+        archive: { await LivePlaylistStore.shared.archive(for: $0, $1) },
         isListed: { LivePlaylistStore.shared.playlist($0.playlistID) != nil }
     )
 }

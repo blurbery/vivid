@@ -63,8 +63,10 @@ struct LiveTouchBroadcasts<Page: View>: View {
 /// What stands on the preview while a playlist's channel plays in it. A tap
 /// on the picture never enlarges it: it shows what the channel really is, in
 /// a few small pills at the picture's bottom left, level with Full Screen at
-/// its bottom right, for about four seconds, and another tap puts them away. Full Screen, or a second press on the
-/// channel's row, is what enlarges it.
+/// its bottom right, for about four seconds, and another tap puts them away.
+/// Full Screen, or a second press on the channel's row, is what enlarges it.
+/// Play and Pause stand beside Full Screen, for a channel at live and for
+/// something that has been on.
 private struct LiveTouchPreviewButton: View {
     let slot: CGRect
     let pageWidth: CGFloat
@@ -81,6 +83,7 @@ private struct LiveTouchPreviewButton: View {
     private static let pillsStay: Duration = .seconds(4)
     /// Full Screen's height on every touch layout, which the pills centre on.
     private static let buttonSide: CGFloat = 44
+    private static let buttonGap: CGFloat = 8
 
     private var isWide: Bool { pageWidth >= LivePage.wideWidth }
 
@@ -94,8 +97,13 @@ private struct LiveTouchPreviewButton: View {
     var body: some View {
         let player = playback.phase == .preview ? playback.player : nil
         let shows = player != nil
+        let isBehind = player?.standing?.isBehind == true
         let inset: CGFloat = isWide ? LiveWideLayout.buttonInset : slot.height < 160 ? 6 : 12
         let trailing = trailingInset(inset)
+        // Not while it opens, when there's nothing to pause yet. One that was
+        // paused as it opened waits for Play.
+        let pauses = player.map { $0.hasPicture || $0.isParked || !$0.isWaiting } ?? false
+        let buttons = pauses ? Self.buttonSide * 2 + Self.buttonGap : Self.buttonSide
         ZStack(alignment: .bottomTrailing) {
             // The picture's own taps, taken here over it.
             Color.clear
@@ -106,12 +114,19 @@ private struct LiveTouchPreviewButton: View {
                 .accessibilityValue(Text(verbatim: player?.format.words.joined(separator: ", ") ?? ""))
                 .accessibilityAction(named: Text("Full Screen")) { playback.expand() }
                 .accessibilityHidden(!shows)
-            if let player, showsPills {
+            if isBehind {
+                // Where the pills are for a channel that's at live.
+                LiveTouchBackToLive { playback.backToLive() }
+                    .frame(maxWidth: max(44, slot.width - inset - trailing - buttons - 8), alignment: .leading)
+                    .padding(inset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .transition(.opacity)
+            } else if let player, showsPills {
                 // At the other bottom corner from Full Screen, on its centre
                 // line. They're live TV's own, and take no touches.
                 // On a small preview they're drawn a little smaller, so
                 // they stay clear of Full Screen.
-                let room = max(40, slot.width - inset - trailing - Self.buttonSide - 8)
+                let room = max(40, slot.width - inset - trailing - buttons - 8)
                 LiveBroadcastPills(player: player, size: .preview)
                     .fixedSize()
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillsWidth = $0 }
@@ -124,17 +139,22 @@ private struct LiveTouchPreviewButton: View {
                     .transition(.opacity)
             }
             if shows {
-                button
-                    .padding([.top, .leading, .bottom], inset)
-                    .padding(.trailing, trailing)
-                    .transition(.opacity)
+                HStack(spacing: Self.buttonGap) {
+                    if let player, pauses { playButton(player).transition(.opacity) }
+                    button
+                }
+                .padding([.top, .leading, .bottom], inset)
+                .padding(.trailing, trailing)
+                .transition(.opacity)
             }
         }
         .frame(width: slot.width, height: slot.height)
         .environment(\.layoutDirection, direction)
         .position(x: slot.midX, y: slot.midY)
         .animation(reduceMotion ? nil : .easeOut(duration: VividTheme.normalDuration), value: shows)
+        .animation(reduceMotion ? nil : .easeOut(duration: VividTheme.normalDuration), value: pauses)
         .animation(.easeOut(duration: VividTheme.normalDuration), value: showsPills)
+        .animation(reduceMotion ? nil : .easeOut(duration: VividTheme.normalDuration), value: isBehind)
         .allowsHitTesting(shows)
         // Another channel, or the picture going elsewhere, starts without them.
         .onChange(of: playback.channelID) { _, _ in hidePills() }
@@ -160,20 +180,28 @@ private struct LiveTouchPreviewButton: View {
         showsPills = false
     }
 
-    @ViewBuilder
     private var button: some View {
+        round("arrow.down.left.and.arrow.up.right") { playback.expand() }
+            .accessibilityLabel(Text("Full Screen"))
+    }
+
+    private func playButton(_ player: LiveBroadcastPlayer) -> some View {
+        round(player.isPlaying ? "pause.fill" : "play.fill", action: player.togglePause)
+            .accessibilityLabel(player.isPlaying ? Text("Pause") : Text("Play"))
+    }
+
+    @ViewBuilder
+    private func round(_ symbol: String, action: @escaping () -> Void) -> some View {
         if isWide {
-            Button { playback.expand() } label: {
-                Image(systemName: "arrow.down.left.and.arrow.up.right")
+            Button(action: action) {
+                Image(systemName: symbol)
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(.white)
                     .frame(width: VividTheme.topBarIconHitSize, height: VividTheme.topBarIconHitSize)
             }
             .buttonStyle(MobilePlayerGlassButtonStyle())
-            .accessibilityLabel(Text("Full Screen"))
         } else {
-            LivePhoneRoundButton(symbol: "arrow.down.left.and.arrow.up.right", isOverVideo: true) { playback.expand() }
-                .accessibilityLabel(Text("Full Screen"))
+            LivePhoneRoundButton(symbol: symbol, isOverVideo: true, action: action)
         }
     }
 }
@@ -227,6 +255,8 @@ private struct LiveTouchSections<Library: View>: View {
                 }
             }
         }
+        // Above both layouts, so it follows a fold while it's open.
+        .background { LiveTouchPastPresenter() }
         // Add Playlist, from the end of the sidebar. The new one opens.
         .liveAddPlaylist(isPresented: Bindable(stage).isAddingPlaylist) { stage.model.choose(.playlist(id: $0.id)) }
         .background {

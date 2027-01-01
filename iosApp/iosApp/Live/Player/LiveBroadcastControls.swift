@@ -49,8 +49,15 @@ struct LiveBroadcastCaption {
             title = show.title.title
         } else {
             channel = nil
-            title = name
+            // The match in its name wasn't on at an earlier hour.
+            title = player.isInPast ? player.channel.map(Self.channelAlone) ?? name : name
         }
+    }
+
+    /// A channel named for an event, without the event.
+    @MainActor
+    static func channelAlone(_ channel: LiveBroadcast) -> String {
+        LivePlaylistStore.shared.guide.event(channel.id)?.channel ?? channel.name
     }
 }
 

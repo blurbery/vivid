@@ -4,16 +4,21 @@ import SwiftUI
 /// What pressing and holding a channel shows in a playlist or in
 /// Favourites: the channel menu's own dark panel, with Add to Favourites or
 /// Remove from Favourites, then Hide Channel in a playlist, and in Favourites
-/// the two ways to order it.
+/// the two ways to order it. Over those, a channel whose service keeps its past
+/// has Start Over, Past Programmes and Back to Live.
 /// Ordinary buttons, with the guide disabled while it's open.
 struct TVLivePlaylistMenu: View {
     enum Action: Hashable, Identifiable {
+        case startOver, pastProgrammes, backToLive
         case addToFavourites, removeFromFavourites, hideChannel, editOrder, sortBy
 
         var id: Self { self }
 
         var title: String {
             switch self {
+            case .startOver: LiveChannelMenu.Action.startOver.title
+            case .pastProgrammes: TVLivePastText.title
+            case .backToLive: LiveChannelMenu.Action.backToLive.title
             case .addToFavourites: LiveFavouriteMark.addTitle
             case .removeFromFavourites: LiveFavouriteMark.removeTitle
             case .hideChannel: String(localized: "Hide Channel", comment: "Live: leaves a channel out of its playlist's lists")
@@ -25,6 +30,9 @@ struct TVLivePlaylistMenu: View {
         /// An SF Symbol. Sort By shows the order it's in instead.
         var symbol: String? {
             switch self {
+            case .startOver: LiveChannelMenu.Action.startOver.symbol
+            case .pastProgrammes: TVLivePastText.symbol
+            case .backToLive: LiveChannelMenu.Action.backToLive.symbol
             case .addToFavourites: "heart"
             case .removeFromFavourites: "heart.slash"
             case .hideChannel: "eye.slash"
@@ -37,11 +45,26 @@ struct TVLivePlaylistMenu: View {
     /// A channel's rows, a section at a time. Hiding is for a playlist's own
     /// lists: a channel in Favourites was marked, and taking the mark off is
     /// the way out. It's left out once as many are hidden as there can be.
+    /// The channel's past comes first, on a channel that has one.
     @MainActor
-    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, store: LivePlaylistStore) -> [[Action]] {
+    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, store: LivePlaylistStore,
+                        playback: LiveBroadcastPlayback = .shared) -> [[Action]] {
+        let past = pastActions(for: item, store: store, playback: playback)
         let mark: Action = store.isFavourite(item.id) ? .removeFromFavourites : .addToFavourites
-        if section == .favourites { return [[mark], [.editOrder, .sortBy]] }
-        return [item.kind == .broadcast && store.canHideChannels ? [mark, .hideChannel] : [mark]]
+        if section == .favourites { return past + [[mark], [.editOrder, .sortBy]] }
+        return past + [item.kind == .broadcast && store.canHideChannels ? [mark, .hideChannel] : [mark]]
+    }
+
+    /// Nothing for a channel with no past. Start Over is there when a press on
+    /// it would do something, and Back to Live when the channel is behind.
+    @MainActor
+    private static func pastActions(for item: LivePlaylistGuideItem, store: LivePlaylistStore, playback: LiveBroadcastPlayback) -> [[Action]] {
+        guard item.kind == .broadcast, let channel = store.broadcast(item.id), store.reach(of: channel) != nil else { return [] }
+        var actions: [Action] = playback.canStartOver(channel) ? [.startOver, .pastProgrammes] : [.pastProgrammes]
+        if playback.channelID == item.id, let player = playback.player, TVLivePastText.Place(player, showing: playback.programme)?.isBehind == true {
+            actions.append(.backToLive)
+        }
+        return [actions]
     }
 
     /// The row one of Vivid's own channels has in its menu in My Channels,
@@ -79,7 +102,8 @@ struct TVLivePlaylistMenu: View {
     /// Where it stands: a little inside the box's words.
     static let leading: CGFloat = TVLiveModel.canvasFrame.minX + LivePlaylistGuideMetrics.television.wordsX + 4
 
-    private var groups: [[Action]] { Self.actions(for: menu.item, in: side.section, store: store) }
+    /// As the menu opened, so no row goes from under the remote.
+    private var groups: [[Action]] { menu.actions }
 
     var height: CGFloat {
         let groups = groups

@@ -11,6 +11,8 @@ struct XtreamAccount: Hashable, Sendable {
     var maxConnections: Int?
     /// "ts", "m3u8" and others, in no useful order.
     var formats: [String] = []
+    /// What the service says of its own clock, nil when that's nothing.
+    var clock: XtreamClock?
 }
 
 struct XtreamGroup: Hashable, Sendable {
@@ -40,6 +42,21 @@ struct XtreamListing: Hashable, Sendable {
     var overview: String?
 }
 
+/// A programme from a channel's whole guide, which may have been on already.
+struct XtreamPastListing: Hashable, Sendable, LiveTimed {
+    var start: Int
+    var end: Int
+    /// Empty when the service gives the times and no title.
+    var title: String
+    var overview: String?
+    /// How far ahead of UTC the clock was that its start is written by. Nil
+    /// when the text and the stamp don't go together.
+    var offset: Int?
+    /// What the service says of this one. A few say no of everything they
+    /// keep, so one alone means nothing.
+    var isKept: Bool?
+}
+
 /// Reads what services really send: numbers as text, text as numbers, `null`
 /// or `false` or `[]` for nothing, lists sent as objects, and the odd entry
 /// that isn't what it should be. One bad entry never costs the rest.
@@ -58,6 +75,7 @@ enum XtreamReply {
         account.isEndUnknown = info.isEndUnknown
         account.maxConnections = info.maxConnections.int.flatMap { $0 > 0 ? $0 : nil }
         account.formats = info.formats.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }
+        account.clock = reply.clock
         // The service's own word comes before the date, as this device's
         // clock may be wrong.
         if let status, !status.isEmpty {
@@ -86,12 +104,23 @@ enum XtreamReply {
 
     static func guide(_ data: Data) throws -> [XtreamListing] {
         if data.isEmpty { return [] }
-        let reply = try decode(GuideReply.self, data)
+        let reply = try decode(GuideReply<XtreamListing>.self, data)
         // Asked for with a password that no longer works, or answered with
         // something else altogether: neither says the channel has no guide,
         // so it's a failure, and the row is asked for again before long.
         if reply.isAccount { throw XtreamClient.Failure.wrongLogin }
         if reply.isSomethingElse { throw XtreamClient.Failure.notXtream }
+        return reply.listings
+    }
+
+    /// The same for a channel's whole guide. A service that doesn't know the
+    /// request answers it as it does a sign-in, which is no table and not a
+    /// wrong password. Anything else that isn't a table is a refusal.
+    static func table(_ data: Data) throws -> [XtreamPastListing] {
+        if data.isEmpty { return [] }
+        guard let reply = try? decode(GuideReply<XtreamPastListing>.self, data) else { throw XtreamClient.Failure.refused }
+        if reply.saysNo { throw XtreamClient.Failure.wrongLogin }
+        if reply.isSomethingElse, !reply.isAccount { throw XtreamClient.Failure.refused }
         return reply.listings
     }
 
@@ -128,19 +157,33 @@ enum XtreamReply {
             }
         }
 
+        struct Server: Decodable {
+            let clock: XtreamClock?
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: Key.self)
+                clock = XtreamClock(zone: values.loose("timezone").text, timeNow: values.loose("time_now").text,
+                                    timestampNow: values.loose("timestamp_now").int)
+            }
+        }
+
         var isAccount = false
         var info: Info?
+        var clock: XtreamClock?
 
         init(from decoder: Decoder) throws {
             guard let values = try? decoder.container(keyedBy: Key.self) else { return }
             isAccount = values.contains("user_info")
             info = try? values.decode(Info.self, forKey: "user_info")
+            clock = (try? values.decode(Server.self, forKey: "server_info"))?.clock
         }
     }
 
-    private struct GuideReply: Decodable {
-        var listings: [XtreamListing] = []
+    private struct GuideReply<Entry: XtreamEntry>: Decodable {
+        var listings: [Entry] = []
         var isAccount = false
+        /// It answers for the login, and the answer is no.
+        var saysNo = false
         /// It has something in it, and none of that is a guide.
         var isSomethingElse = false
 
@@ -149,9 +192,9 @@ enum XtreamReply {
             let hasGuide = values.contains("epg_listings")
             // Beside a guide, only one that says no in so many words.
             let auth = (try? values.decode(AccountReply.Info.self, forKey: "user_info"))?.auth
-            let saysNo = auth.map { $0.isFalse || ["0", "false"].contains($0.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) } ?? false
+            saysNo = auth.map { $0.isFalse || ["0", "false"].contains($0.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) } ?? false
             isAccount = saysNo || (!hasGuide && values.contains("user_info"))
-            let list = try? values.decode(LooseList<Kept<XtreamListing>>.self, forKey: "epg_listings")
+            let list = try? values.decode(LooseList<Kept<Entry>>.self, forKey: "epg_listings")
             // Words where the programmes should be are the service saying why
             // there are none, as they are where a list should be. `false`,
             // `null` and "" say there are none, and anything else that isn't
@@ -255,13 +298,27 @@ extension XtreamListing: XtreamEntry {
     /// own zone, which it doesn't always say. Nothing is on for more than two
     /// days, so a longer one is a mistake.
     init?(_ values: KeyedDecodingContainer<XtreamReply.Key>) {
+        self.init(values, needsTitle: true)
+    }
+
+    fileprivate init?(_ values: KeyedDecodingContainer<XtreamReply.Key>, needsTitle: Bool) {
         guard let start = values.loose("start_timestamp").int, let end = values.loose("stop_timestamp").int, start > 0, end > start,
               end - start <= 48 * 3600 else { return nil }
         let packedTitle = values.loose("title").text ?? "", packedOverview = values.loose("description").text ?? ""
         let title = XtreamReply.unwrapped(packedTitle, beside: packedOverview)
-        guard !title.isEmpty else { return nil }
+        guard !needsTitle || !title.isEmpty else { return nil }
         let overview = XtreamReply.unwrapped(packedOverview, beside: packedTitle)
         self.init(start: start, end: end, title: title, overview: overview.isEmpty ? nil : overview)
+    }
+}
+
+extension XtreamPastListing: XtreamEntry {
+    init?(_ values: KeyedDecodingContainer<XtreamReply.Key>) {
+        guard let listing = XtreamListing(values, needsTitle: false) else { return nil }
+        let isKept = values.loose("has_archive")
+        self.init(start: listing.start, end: listing.end, title: listing.title, overview: listing.overview,
+                  offset: values.loose("start").text.flatMap { XtreamClock.offset(of: $0, at: listing.start) },
+                  isKept: isKept.isFalse ? false : isKept.int.map { $0 > 0 })
     }
 }
 

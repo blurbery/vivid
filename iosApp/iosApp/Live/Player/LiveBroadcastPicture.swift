@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// Live TV's picture, moved between its place on the page and the whole
@@ -70,6 +71,7 @@ struct LiveBroadcastPicture: View {
     private var surface: some View {
         VividPlayerSurface(engine: player.controller.engine)
             .background(Color.black)
+            .overlay { if let still = player.still { LiveBroadcastStillView(still: still, gravity: player.settings.videoGravity.avGravity) } }
             .opacity(player.hasPicture ? 1 : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(backdrop)
@@ -126,7 +128,7 @@ struct LiveBroadcastPicture: View {
 
     private var controls: some View {
         #if os(tvOS)
-        LiveBroadcastTVControls(player: player, onBack: { playback.returnToPreview() },
+        LiveBroadcastTVControls(playback: playback, player: player, onBack: { playback.returnToPreview() },
                                 isLeaving: playback.phase == .returning)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaPadding(insets)
@@ -138,7 +140,7 @@ struct LiveBroadcastPicture: View {
         let camera = PlayerCameraInsets(safeArea: insets, isLandscape: screen.width > screen.height,
                                         isRightToLeft: direction == .rightToLeft, runsUnderStrip: PhoneDuo.isDuo)
         let safe = PhoneDuo.isDuo ? EdgeInsets(top: insets.top, leading: 0, bottom: insets.bottom, trailing: 0) : insets
-        return LiveBroadcastTouchControls(player: player, brightness: brightness, tabletop: tabletop, camera: camera,
+        return LiveBroadcastTouchControls(playback: playback, player: player, brightness: brightness, tabletop: tabletop, camera: camera,
                                    isTall: PhoneDuo.isDuo && screen.width < screen.height, onBack: { playback.returnToPreview() })
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .safeAreaPadding(safe)
@@ -206,4 +208,44 @@ struct LiveBroadcastPicture: View {
         UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && !player.allowsSleep
     }
     #endif
+}
+
+/// The last picture of a paused channel that has let go of its stream, in a
+/// layer like the one it came from, so its colours and range are the same.
+private struct LiveBroadcastStillView: UIViewRepresentable {
+    let still: LiveBroadcastStill
+    let gravity: AVLayerVideoGravity
+
+    func makeUIView(context: Context) -> Screen {
+        let screen = Screen()
+        screen.isUserInteractionEnabled = false
+        screen.show(still)
+        return screen
+    }
+
+    func updateUIView(_ screen: Screen, context: Context) {
+        screen.show(still)
+        screen.picture.videoGravity = gravity
+    }
+
+    final class Screen: UIView {
+        override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+        var picture: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
+        private var shown: LiveBroadcastStill?
+
+        func show(_ still: LiveBroadcastStill) {
+            guard still !== shown else { return }
+            shown = still
+            var format: CMVideoFormatDescription?
+            CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: still.picture, formatDescriptionOut: &format)
+            guard let format else { return }
+            var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: .zero, decodeTimeStamp: .invalid)
+            var sample: CMSampleBuffer?
+            CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: still.picture, formatDescription: format,
+                                                     sampleTiming: &timing, sampleBufferOut: &sample)
+            guard let sample else { return }
+            sample.sampleAttachments[0][.displayImmediately] = true
+            picture.sampleBufferRenderer.enqueue(sample)
+        }
+    }
 }

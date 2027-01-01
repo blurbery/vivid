@@ -1248,6 +1248,8 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         XCTAssertEqual(key("One", nil), key("One", nil))
         XCTAssertNotEqual(key("One", nil), key("One HD", nil))
         XCTAssertNotEqual(key("One", nil), key("One", "http://logos.example/one.png"))
+        let days: [Int?] = [nil, 0, 7]
+        XCTAssertEqual(Set(days.map { LiveTouchPhoneGuide.favouritesKey([.broadcast(LiveBroadcast(playlistID: "p", streamID: 1, name: "One", catchUpDays: $0))]) }).count, 3)
     }
 
     /// A favourite that's picked up is moved only while it's still where

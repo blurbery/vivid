@@ -481,6 +481,7 @@ final class LivePlaylistGuideCanvas: UIView {
         let words = row.data.words(at: now)
         row.cell.show(title: current.map(titleFor), words: words.text, tone: words.tone, metrics: metrics)
         showEvent(row)
+        row.cell.showPast(row.data.hasPast, metrics: metrics)
     }
 
     /// The event in the channel's name, for the few channels that have one.

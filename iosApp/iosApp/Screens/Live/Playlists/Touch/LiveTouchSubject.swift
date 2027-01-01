@@ -54,6 +54,15 @@ enum LiveTouchSubject: Equatable {
         }
     }
 
+    /// What a playlist's channel has on, for the words at the top: the event
+    /// in its name stands in for a guide, until something else it has been
+    /// showing is what plays.
+    @MainActor
+    static func event(of channel: LiveBroadcast, programme: LiveProgramme?, isPlaying: Bool) -> LiveEvent? {
+        if isPlaying, LiveBroadcastPlayback.shared.player?.isInPast == true, programme?.eventChannel == nil { return nil }
+        return LivePlaylistStore.shared.guide.event(channel.id)
+    }
+
     /// When its words next change: as a minute goes by on what's on, or soon,
     /// for a guide that may yet arrive.
     func nextChange(after date: Date) -> Date {

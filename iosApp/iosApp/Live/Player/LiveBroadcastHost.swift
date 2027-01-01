@@ -143,6 +143,9 @@ private struct LiveBroadcastStage: View {
     /// Where the preview last was. A page can take its slot away for a
     /// moment, and full screen still has to know where it came from.
     @State private var lastSlot: CGRect?
+    #if os(iOS)
+    @Environment(\.duoSideStrip) private var duoSideStrip
+    #endif
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -157,7 +160,7 @@ private struct LiveBroadcastStage: View {
                     .vividFont(size: Self.failureSize, weight: .medium)
                     .foregroundStyle(.white.opacity(0.6))
                     .multilineTextAlignment(.center)
-                    .padding(Self.failureInset)
+                    .padding(failureInsets(in: slot))
                     .environment(\.layoutDirection, direction)
                     .frame(width: slot.width, height: slot.height)
                     .offset(x: slot.minX, y: slot.minY)
@@ -170,6 +173,20 @@ private struct LiveBroadcastStage: View {
         #if os(iOS)
         .onChange(of: screen, initial: true) { _, screen in playback.screen = screen }
         #endif
+    }
+
+    /// On the closed iPhone Duo the preview runs under the strip with the clock,
+    /// and the words keep beside it.
+    private func failureInsets(in slot: CGRect) -> EdgeInsets {
+        let inset = Self.failureInset
+        #if os(iOS)
+        if let strip = duoSideStrip {
+            let isOnRight = (strip.edge == .trailing) == (direction == .leftToRight)
+            let room = max(inset, strip.width + 8 - (isOnRight ? screen.width - slot.maxX : slot.minX))
+            return EdgeInsets(top: inset, leading: strip.edge == .leading ? room : inset, bottom: inset, trailing: strip.edge == .trailing ? room : inset)
+        }
+        #endif
+        return EdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset)
     }
 
     #if os(tvOS)

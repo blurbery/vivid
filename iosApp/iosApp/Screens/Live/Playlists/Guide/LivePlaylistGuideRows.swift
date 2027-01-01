@@ -175,9 +175,14 @@ struct LivePlaylistGuideRow: Equatable, Sendable {
     /// The event in the channel's name, for a channel that has one. Once it's
     /// placed it's in `programmes` too, by itself.
     var event: LiveEvent?
+    /// Its service keeps what it has broadcast, which a mark at the end of its
+    /// name's line says.
+    var hasPast = false
 
-    init(state: State = .reading, programmes: [LiveProgramme] = [], revision: Int = 0, isContinuous: Bool = false, event: LiveEvent? = nil) {
+    init(state: State = .reading, programmes: [LiveProgramme] = [], revision: Int = 0, isContinuous: Bool = false, event: LiveEvent? = nil,
+         hasPast: Bool = false) {
         self.event = event
+        self.hasPast = hasPast
         self.state = state
         self.programmes = programmes.contains(where: \.isFiller) ? programmes.filter { !$0.isFiller } : programmes
         self.revision = revision

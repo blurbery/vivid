@@ -63,7 +63,8 @@ enum LiveTouchChannels {
     /// it shows the channel as it is then.
     ///
     /// A playlist's channel: Add to Favourites, or Remove once it is one, and
-    /// Hide Channel. In Favourites: Remove, then Edit Order and Sort By.
+    /// Hide Channel. In Favourites: Remove, then Edit Order and Sort By. A
+    /// channel whose past can be played has that over all of it.
     /// `onHidden` is told once a channel has gone from the list.
     static func menu(for item: LivePlaylistGuideItem, in section: LiveSection, onHidden: @escaping () -> Void = {},
                      onEditOrder: @escaping () -> Void) -> UIMenu {
@@ -72,13 +73,15 @@ enum LiveTouchChannels {
         let mark = UIAction(title: isFavourite ? LiveFavouriteMark.removeTitle : LiveFavouriteMark.addTitle, image: UIImage(systemName: isFavourite ? "heart.slash" : "heart")) { _ in
             LiveFavouriteMark.set(item.id, name: item.name, !isFavourite)
         }
+        let past = LiveTouchPastOffer.rows(for: item).map(action)
+        let earlier = past.isEmpty ? [] : [UIMenu(options: .displayInline, children: past)]
         guard section == .favourites else {
             guard item.kind == .broadcast, section.playlistID != nil else { return UIMenu(children: [mark]) }
             let leave = UIAction(title: LiveTouchSidebarWords.hideChannel, image: UIImage(systemName: LiveTouchSidebarWords.hideSymbol)) { _ in
                 hide(item.id, named: item.name)
                 onHidden()
             }
-            return UIMenu(children: [mark, leave])
+            return earlier.isEmpty ? UIMenu(children: [mark, leave]) : UIMenu(children: earlier + [UIMenu(options: .displayInline, children: [mark, leave])])
         }
         let current = store.favouriteSort
         let sorts = LiveFavouriteSort.allCases.map { sort in
@@ -89,10 +92,14 @@ enum LiveTouchChannels {
             beginEditingOrder()
             onEditOrder()
         }
-        return UIMenu(children: [
+        return UIMenu(children: earlier + [
             UIMenu(options: .displayInline, children: [mark]),
             UIMenu(options: .displayInline, children: [edit, sortBy])
         ])
+    }
+
+    private static func action(_ offer: LiveTouchPastOffer) -> UIAction {
+        UIAction(title: offer.title, image: UIImage(systemName: offer.symbol)) { _ in offer.perform() }
     }
 
     /// The same menu, item for item, as VoiceOver actions. Sort By's choices

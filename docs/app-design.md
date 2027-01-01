@@ -838,6 +838,48 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
 - **The preview:** a playlist's channel plays in the same preview through live TV's own player.
   A tap on the picture shows its quality pills for about four seconds, at the bottom corner opposite Full Screen: resolution, frame rate, sound, and the HDR type when there is one.
   The tap never enlarges it; Full Screen, or a second tap on the channel's row, does.
+  Play and Pause stand beside Full Screen once there's a picture, for a channel at live and for a past programme (approved by blurbery, 1 January 2027).
+  Skips and the timeline are only at full screen, and Apple TV has no button, as the remote's Play/Pause does it.
+- **Catch-up:** a channel whose service keeps what it has broadcast has a small clock with an arrow running back at the far end of its name's line (approved by blurbery, 1 January 2027).
+  [Catch-up](server-connections.md#catch-up) says which channels those are and what Vivid asks for.
+  No other channel has a mark, a menu row or a timeline.
+  A tap on a channel plays it live, even while something from its past is playing.
+  One that's behind only because it was paused keeps its place, and the tap opens it full screen from there (approved by blurbery, 1 January 2027).
+  - **The mark** is `clock.arrow.circlepath` in the name's own shade, 11 to 12 points on touch and 20 on Apple TV, and grows with larger text.
+    Down the list the marks make one straight column, at the row's trailing edge on iPhone and beside the now line on iPad, the open Duo and Apple TV.
+    On the closed Duo they stand clear of the side strip.
+    A long name is cut before it, LIVE stays right after the name, and it's away in Edit Order, where the grip stands.
+  - **The channel's menu** starts with Start Over, when the guide knows when what's on began and that's at least two minutes ago, then Past Programmes, then Back to Live when the viewer is behind on that channel.
+    A divider separates them from the rows the menu always had.
+  - **Past Programmes** lists what has been on that one channel, newest first, under Earlier Today, Yesterday and then the day and date, such as Wednesday 30 December.
+    On iPhone, the closed Duo and the open Duo held upright it's a sheet at half height that can be pulled up, as their rows are as wide as the screen.
+    On iPad and the open Duo on its side it's a popover from the channel's row.
+    One changes into the other when the Duo folds or turns or a window gets narrower, and the list stays as it was.
+    A press plays the programme in the preview, and a second one opens it full screen.
+    The sheet closes as it starts, and the popover stays for that second press.
+    An hour nothing is known about says No Guide and still plays, and one the service didn't keep is dim, says Unavailable and can't be pressed.
+    When the service can't be asked it says Couldn't Load with Try Again, over whatever the guide on the device knows.
+    Once two different programmes in a row haven't played, a line over the list says so, and the mark stays.
+    It closes by itself when its playlist goes, the profile changes or a picture fills the screen.
+- **Behind live:** pausing a playlist's channel holds it, and Play carries on from there, whether or not it has catch-up.
+  From two seconds behind, Back to Live stands in words where the pills do on the preview, and beside the round buttons at full screen.
+  Full screen says how far behind beside the channel's name, such as "6m behind live", or when a programme that's over was on, such as "Yesterday, 7:30 pm".
+  A channel without catch-up says "6m held" while it's paused, "12m held, then live" once there's room for no more, and "12m left, then live" while that plays out.
+  On iPad and the open Duo the line under the title says it too.
+- **A past programme that won't play at full screen** says why over Retry and Back, with Back to Live under them (approved by blurbery, 1 January 2027).
+  Apple TV has Retry and Back to Live, as its remote has Back.
+- **Full screen with catch-up:** the channel gains a line over the bottom row, a skip back of 10 seconds and on of 30 either side of Play, and a round button that opens Past Programmes in a popover.
+  The line runs from the programme's start to its end with both times beside it.
+  It's filled as far as the viewer is, brighter as far as has been broadcast, and the rest can't be chosen.
+  It has no thumb: the whole bar is the handle, as over a film, and grows from 6 to 12 points under a finger while everything else dims.
+  The time on the clock stands over the finger, and dragging back past the start goes into the programme before, which is named under it when the guide knows it.
+  Letting go within 10 seconds of now is live.
+  The skip on is dim at live, skips pressed close together add up, and no picture is shown while dragging, as each would be another stream.
+  Where Back to Live leaves no room for the pills in one line, as on an upright iPhone, they step aside.
+  Right to left, the line fills from the right.
+- **Catch-up in VoiceOver:** a channel's row ends with "Catch-up", and the menu's rows are actions.
+  The day names in the list are headings, and each programme reads its time and title, then its length.
+  The line is adjustable by 30 seconds and reads "8:24 PM, 6 minutes behind live".
 - **Full screen on the iPhone Duo:** the controls run under the side strip as the picture does, so they're centred on it, and only the rows beside the camera keep clear, as over a film (see [iPhone Duo](#iphone-duo)).
   With the Duo upright the channel's name has a row of its own under the buttons.
   When Vivid leaves the screen a playlist's channel in the preview carries on in Picture in Picture, where the system opens its window.
@@ -857,6 +899,7 @@ Playlists on touch were checked in the iOS simulator, on the iPhone Duo closed a
 blurbery has used them on a physical iPhone Duo, folded and unfolded, with a playlist from a real service.
 On iPad and the open Duo a three-finger swipe sideways moves the guide on, and VoiceOver then reads each channel's title at that time with when it starts; pressing one of the viewer's own channels opens that title.
 They haven't been checked on a physical iPhone or iPad, with VoiceOver in use, or right to left or at larger text on a device.
+Catch-up and Back to Live have automated tests for their rules and haven't been looked at on a device, or with VoiceOver, right to left or larger text.
 Hiding, moving and Edit Sidebar were checked in the simulator on iPhone, iPad and iPhone Duo, folded and unfolded while editing, with a stand-in playlist; they haven't been used on a physical device or with VoiceOver yet.
 
 ### Add to Live

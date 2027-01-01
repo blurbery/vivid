@@ -28,7 +28,12 @@ struct TVLiveAccessibleList: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     channel(row, isFirst: index == 0, now: now)
                     ForEach(later(row, now: now)) { programme in
-                        Button { playback.play(programme) } label: {
+                        Button {
+                            // As in the drawn guide: a Back before it was for
+                            // what was playing then.
+                            model.dropFirstBack()
+                            playback.play(programme)
+                        } label: {
                             Text(verbatim: "\(LiveGuideText.time(programme.start)) · \(TVLiveWords.title(programme))")
                                 .font(.system(size: 26, weight: .medium))
                                 .padding(.leading, 60)
@@ -69,6 +74,7 @@ struct TVLiveAccessibleList: View {
         let words = current.map(TVLiveWords.title) ?? LiveGuideText.message(for: row.status) ?? ""
         let left = current.map { LiveGuideText.left(minutes: LiveGuideText.minutesLeft($0, at: now)) }
         Button {
+            model.dropFirstBack()
             if row.status == .failed { store.retry(row.id) } else if current != nil { playback.press(channel: row.id) }
         } label: {
             HStack(spacing: 24) {

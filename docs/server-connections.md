@@ -1595,14 +1595,16 @@ The page is described in [Apple TV Browsing](apple-tv-browsing.md#playlists-on-l
 | Channels | `player_api.php` with `get_live_streams` |
 | One channel's guide | `player_api.php` with `get_short_epg` |
 | The whole EPG | `xmltv.php` |
+| What has been on one channel, when its past is opened | `player_api.php` with `get_simple_data_table` |
 | A channel to play | `/live/<username>/<password>/<channel>.ts` or `.m3u8` |
+| A past programme to play | `/timeshift/<username>/<password>/<minutes>/<start>/<channel>.ts` or `.m3u8`, then `/streaming/timeshift.php` |
 
 Films and series are never asked for, and neither is `get.php`, whose list holds them too.
 A pasted `get.php` link is only read for its address, username and password, and is never opened.
 That's how the M3U link a service gives out works on Add Playlist: Vivid fills in the three boxes from it and signs in to Xtream.
 Plain M3U lists, with no username and password in the link, aren't supported, and the page says so when one is pasted.
 A redirect is followed only to the same request, and never from https to http.
-Playing a channel is the exception: the player goes where the service sends it.
+Playing a channel or a past programme is the exception: the player goes where the service sends it.
 These requests keep no cookies and use none of the media server's sign-in.
 
 - **http and https.** An address typed without either is tried with https first and then http, and the one that answers is kept.
@@ -1648,12 +1650,38 @@ Nothing is looked up online for it.
   It fills in channels and times the playlist's own EPG leaves out, matched by the channel's guide ID and then its name.
   An address for a playlist rather than a guide is refused, Vivid never adds one by itself, and the one from before is kept when a refresh fails.
 
+#### Catch-up
+
+Some services keep what a channel has broadcast, and say so in the channel list with `tv_archive` and `tv_archive_duration`.
+Vivid can list what has been on those channels and play it from the service.
+It keeps none of it itself, and for a channel without catch-up it asks for nothing more than before.
+
+- **How far back.** As many days as the service says, up to 14, less the last 10 minutes.
+  A service that gives no number, or one over 31, which can't be days, counts as one day.
+- **What has been on.** One channel's table is asked for when its past is opened, and stays in memory for 5 minutes.
+  Where the table says nothing, the guide already on the device fills in, and then plain hours.
+  It holds only what's over, newest first, by the viewer's own days.
+  One table is asked for at a time, and closing the list, switching profile or removing the playlist stops it.
+  A programme the service says it didn't keep (`has_archive` 0) is only believed when another on the same channel says 1.
+- **The service's clock.** An archive is asked for by the time on the service's own clock, with nothing in the address to say which zone that is.
+  [XtreamClock](../iosApp/iosApp/Live/CatchUp/XtreamClock.swift) uses the time written beside the programme when it's a whole number of quarter hours from its stamp and within an hour of the service's measured clock.
+  Otherwise it's the clock measured from `time_now` and `timestamp_now` in `server_info`, then the zone named there, then UTC.
+  When the named zone agrees with the measured clock, the zone is used for other days too, so a night the clocks change is right on both sides.
+  The device's own zone is never used.
+  The clock is saved with the playlist's settings on the device and doesn't sync.
+  A playlist saved before this, or one that came from another device, has its account read once when an archive is first needed.
+- **How much is asked for.** Whole minutes, from the minute the programme starts in, for its length and 5 minutes more, up to 12 hours.
+- **Dispatcharr** runs on UTC and says so, so it needs nothing special.
+  It leaves past programmes out of its table unless its Default days back setting is on, so its channels mostly list hours.
+
+This hasn't been checked against a real service yet.
+
 #### Where it's kept
 
 | What | Where |
 |---|---|
 | The password, and the External EPG address, which can hold a login | Keychain |
-| Name, server address, username, settings, favourites and when each was refreshed | The device's defaults, as `vivid.livePlaylists.v1.<server>.<profile>` |
+| Name, server address, username, settings, favourites, the service's clock and when each was refreshed | The device's defaults, as `vivid.livePlaylists.v1.<server>.<profile>` |
 | Channel lists and guides | Caches, which the system can clear, apart for each server and profile |
 | Channel logos | The artwork cache every poster uses |
 
@@ -1665,10 +1693,11 @@ Deleting a saved profile does the same for all of its playlists, unless another 
 A Keychain item that can't be deleted is tried again later.
 Logos already in the artwork cache stay until that's cleared.
 Turning Live off stops every request to the service and keeps the playlists.
+What has been on a channel is only ever in memory, and the address of a past programme, which holds the login, goes to the player and nowhere else.
 
 Playlists and favourites also [sync through private iCloud](#playlists-that-sync).
 
-`LivePlaylistReadingTests`, `LivePlaylistStoreTests`, `LiveExternalGuideTests` and `LiveRefreshTests` cover this against stand-in services.
+`LivePlaylistReadingTests`, `LivePlaylistStoreTests`, `LiveExternalGuideTests`, `LiveRefreshTests`, `LiveCatchUpTests` and `LiveCatchUpStoreTests` cover this against stand-in services.
 
 ### Private playback handoff
 

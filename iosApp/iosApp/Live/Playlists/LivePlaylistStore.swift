@@ -347,6 +347,7 @@ final class LivePlaylistStore {
     @ObservationIgnored private var checked: (form: Int, scope: LiveScope?)?
     @ObservationIgnored private var guideStore: LivePlaylistGuide?
     @ObservationIgnored private var libraryStore: LiveGuideLibrary?
+    @ObservationIgnored private let pastTables = LivePastTables()
     @ObservationIgnored private var everythingTask: Task<Void, Never>?
     /// Pages showing Live, which look once a minute for what's due.
     @ObservationIgnored private var pages = 0
@@ -985,6 +986,7 @@ final class LivePlaylistStore {
     private func forget(_ playlistID: String, _ scope: LiveScope) {
         if scope == self.scope {
             shelves.removeValue(forKey: playlistID)?.cancel()
+            pastTables.forget(playlistID)
             if chosen.playlistID == playlistID { chosen = .library }
         }
         environment.removePassword(playlistID)
@@ -1009,6 +1011,7 @@ final class LivePlaylistStore {
                 shelf.failedGuides = []
             }
             libraryStore?.accountChanged(playlistID)
+            pastTables.forget(playlistID)
             guideStore?.forget(playlistID)
             if case .group(playlistID, _) = chosen { chosen = .playlist(id: playlistID) }
         }
@@ -1797,6 +1800,102 @@ final class LivePlaylistStore {
         return XtreamClient.streams(login, streamID: broadcast.streamID, formats: entry.formats)
     }
 
+    // MARK: Catch-up
+
+    /// What has been on a channel, for `LivePastProgrammes`.
+    struct Past: Sendable {
+        /// The newest first.
+        var programmes: [LivePastProgramme] = []
+        /// Why the service couldn't be asked. What's here is then only what's
+        /// known without it.
+        var problem: LivePlaylistError?
+    }
+
+    /// How far back a channel's past can be played. Nil when the service keeps
+    /// none of it, and until the list of a new account is here.
+    func reach(of broadcast: LiveBroadcast) -> TimeInterval? {
+        guard !broadcast.isHeading, let entry = entry(broadcast.playlistID), !entry.isAwaitingList else { return nil }
+        // A favourite can have been saved before its channel kept any.
+        let listed = shelves[broadcast.playlistID]?.contents?.channel(broadcast.streamID) ?? broadcast
+        return LivePast.reach(days: listed.catchUpDays)
+    }
+
+    /// What's on a channel now, for Start Over. Nil when the guide doesn't
+    /// know when it began, or that's further back than the channel keeps.
+    func startOver(of broadcast: LiveBroadcast) -> LiveArchiveSpan? {
+        let now = environment.now()
+        guard let reach = reach(of: broadcast), let programme = guide.programme(broadcast.id, at: now), !programme.isFiller,
+              programme.start < now, programme.start >= now.addingTimeInterval(-reach) else { return nil }
+        return LiveArchiveSpan(start: programme.start, end: programme.end)
+    }
+
+    /// Where a stretch of a channel's past plays, in the order to try. Empty
+    /// when there's none, or the service's clock can't be read. What an
+    /// address holds is as `streams` says.
+    func archive(for broadcast: LiveBroadcast, _ span: LiveArchiveSpan) async -> [URL] {
+        guard span.start < environment.now(), reach(of: broadcast) != nil, let playlist = entry(broadcast.playlistID)?.playlist,
+              let login = try? login(playlist) else { return [] }
+        if entry(broadcast.playlistID)?.clock == nil {
+            // Saved before the clock was kept, or come from another device.
+            // Guessing would play some other programme.
+            guard environment.isOn(), let account = try? await environment.client.account(login), !Task.isCancelled,
+                  entry(broadcast.playlistID)?.playlist == playlist else { return [] }
+            change(broadcast.playlistID) { $0.take(account) }
+        }
+        guard let entry = entry(broadcast.playlistID), let clock = entry.clock, let (start, _) = XtreamArchive.stretch(span) else { return [] }
+        let offset = clock.offset(at: start, in: pastTables.listings(broadcast.id))
+        return XtreamArchive.addresses(login, streamID: broadcast.streamID, span, offset: offset, formats: entry.formats)
+    }
+
+    /// What has been on a channel, for someone who has opened its list. The
+    /// service is asked for that one channel, and stops being asked when the
+    /// caller's task is cancelled. Throws only `CancellationError`, when it's
+    /// another profile's turn, another list was opened, or the playlist has
+    /// gone or is for another account.
+    func past(of broadcast: LiveBroadcast) async throws -> Past {
+        guard let reach = reach(of: broadcast), let playlist = entry(broadcast.playlistID)?.playlist, let shelf = shelf(broadcast.playlistID)
+        else { return Past() }
+        func check() throws {
+            let isSame = isCurrent(shelf, broadcast.playlistID) && entry(broadcast.playlistID).map {
+                $0.playlist.server == playlist.server && $0.playlist.username == playlist.username && !$0.isAwaitingList
+            } == true
+            guard isSame, environment.isOn(), !Task.isCancelled else { throw CancellationError() }
+        }
+        try check()
+        var table: [XtreamPastListing] = [], past = Past()
+        do {
+            guard let login = try login(playlist) else { throw LivePlaylistError.wrongLogin }
+            let client = environment.client, stream = broadcast.streamID
+            table = try await pastTables.read(broadcast.id, now: environment.now()) { try await client.table(login, streamID: stream) }
+        } catch XtreamClient.Failure.notXtream {
+            // It has no such page, so the guide here is all there is.
+        } catch {
+            past.problem = try Self.problem(error)
+        }
+        try check()
+        // Nothing of it can be played until they've signed in again.
+        if past.problem == .wrongLogin { return past }
+        await shelf.opening?.value
+        let now = environment.now(), library = library
+        let own = await library.listings(broadcast, .own), external = await library.listings(broadcast, .external)
+        try check()
+        // What the service said channel by channel, where it has no whole one.
+        let rows = guide.programmes(broadcast.id, from: now.addingTimeInterval(-TimeInterval(LiveGuideReader.hoursBack) * 3600), to: now)
+            .filter { !$0.isFiller && $0.eventChannel == nil }
+            .map { XtreamListing(start: Int($0.start.timeIntervalSince1970), end: Int($0.end.timeIntervalSince1970), title: $0.title.title,
+                                 overview: $0.title.overview) }
+        past.programmes = await Self.past(table, own, external, rows, reach, now)
+        try check()
+        return past
+    }
+
+    /// Off the main actor.
+    private nonisolated static func past(_ table: [XtreamPastListing], _ own: [XtreamListing], _ external: [XtreamListing], _ rows: [XtreamListing],
+                                         _ reach: TimeInterval, _ now: Date) async -> [LivePastProgramme] {
+        let guide = LivePlaylistTimeline.filled(LivePlaylistTimeline.filled(own, with: external), with: rows)
+        return LivePast.programmes(table, guide: guide, reach: reach, now: now)
+    }
+
     /// How many streams the account may have open at once. Nil when it
     /// doesn't say.
     func maxConnections(of playlistID: String) -> Int? { entry(playlistID)?.maxConnections }
@@ -1855,6 +1954,7 @@ final class LivePlaylistStore {
         hasChosen = false
         everything = .idle
         guideStore?.reset()
+        pastTables.reset()
         everythingTask?.cancel()
         libraryStore?.reset()
         document = scope.map(document(in:)) ?? Document()
@@ -1872,6 +1972,7 @@ final class LivePlaylistStore {
     func rest() {
         for shelf in shelves.values { shelf.cancel() }
         guideStore?.stop()
+        pastTables.reset()
         libraryStore?.rest()
         everythingTask?.cancel()
         everything = .idle

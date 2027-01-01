@@ -713,6 +713,25 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
 - The first press plays a playlist's channel in the preview and the second opens it full screen, in the live player (see [Vivid core](cores/vivid.md)).
   Two quick presses of Back go to the top menu, however far down the list the box is, and Down from there returns to the same channel.
   Back returns to the preview, and from My Channels reopens full screen while a playlist's channel plays.
+- A channel whose service keeps what it has broadcast has more in its hold menu, over the rows below (approved by blurbery, 1 January 2027).
+  Start Over plays what's on from its start, and is there only when the guide says when that was.
+  Past Programmes opens the list below, and Back to Live is there while that channel is behind.
+  A press on a channel still plays it live, even while something from its past is playing.
+  One that's behind only because it was paused keeps its place, and the press opens it full screen from there.
+- Past Programmes takes the guide's place, under the same preview and words.
+  It lists everything the service still has, the newest first, with each day at the left (Earlier Today, Yesterday, then the date), and each programme's time, title and length.
+  A day's heading stays at the top while its programmes show.
+  The words above describe the programme the box is on, with its day and time.
+  The first press plays it in the preview and the second opens it full screen, and the row that's playing has the guide's still bars and lighter shape.
+  An hour nothing is known about says No Guide and still plays, and one the service says it didn't keep is dim, says Unavailable and doesn't play.
+  When the service can't be asked, Try Again stands over the hours that are known, and the words above say why.
+  After two programmes in a row on a channel wouldn't play, a line says so beside the list's title.
+- While a playlist's channel is paused or behind, the words above the guide say so in place of its time left, such as "7:30 pm to 9:00 pm · 16m behind live", and name the past programme when that's what is playing.
+- At full screen a channel with a past has a timeline over the circles: what's on from its start to its end, brighter as far as it has been broadcast and white as far as the viewer has got.
+  With focus it has a puck with the time over it, and a skip moves that before the picture follows, into the programme before or after if it goes that far.
+  The caption says how far behind live the viewer is, or when a past programme was on, and a Past Programmes circle opens the same list in the player's own panel.
+  A channel with no past has none of these, and once it's paused or behind it gains Back to Live and a caption such as "6m held", or "12m held, then live" when no more of it can be kept.
+  A past programme that won't play offers Retry and Back to Live.
 - Holding Select on a category in the sidebar offers Pin Category, Move to Top, Hide Category and Edit Sidebar, in the channel menu's dark panel beside the glass.
   The first category has no Move to Top.
   A playlist's own row offers Edit Sidebar, with Move Up and Move Down when there's more than one playlist.
