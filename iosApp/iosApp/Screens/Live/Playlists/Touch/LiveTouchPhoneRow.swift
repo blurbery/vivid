@@ -131,10 +131,29 @@ final class LiveTouchPhoneRow: UIView {
     private var isWaiting = false
     /// The chosen time's words, when it isn't now, for VoiceOver.
     private var chosenText: String?
-    /// The event in the channel's name, for a channel kept for single events
-    /// whose guide says nothing, and whether it's over.
-    private var event: LiveChannelEvent?
-    private var isEventOver = false
+    /// The event in the channel's name, for a channel that has one.
+    private(set) var event: Event?
+
+    /// What a row says of the event in its channel's name.
+    struct Event: Equatable {
+        let channel: String
+        /// Nil when there's none.
+        let title: String?
+        /// When it starts or started, or that it's over.
+        let line: String?
+        let isLive: Bool
+        /// Over by the chosen time, so dim.
+        let isOver: Bool
+
+        /// `time` is the chosen one, and `now` the clock's.
+        init(_ event: LiveEvent, at time: Date, now: Date) {
+            channel = event.channel
+            isLive = time == now && event.stage(at: now) == .live
+            title = event.title
+            line = LiveEventText.line(event, at: now)
+            isOver = event.stage(at: time) == .over
+        }
+    }
 
     private let backing = UIView()
     private let panel = UIView()
@@ -147,6 +166,8 @@ final class LiveTouchPhoneRow: UIView {
     private let text = UIView()
     private let name = UILabel()
     private let bars = UIImageView()
+    /// After the name while its event is on.
+    private let live = UILabel()
     private let title = UILabel()
     private let later = UILabel()
     private let grip = UIImageView()
@@ -198,6 +219,8 @@ final class LiveTouchPhoneRow: UIView {
             text.addSubview(label)
         }
         text.addSubview(bars)
+        live.isHidden = true
+        text.addSubview(live)
         text.isUserInteractionEnabled = false
         addSubview(text)
         title.textColor = LiveTouchPhoneMetrics.titleTone
@@ -234,7 +257,6 @@ final class LiveTouchPhoneRow: UIView {
         isWaiting = item.kind != .heading
         chosenText = nil
         event = nil
-        isEventOver = false
         isTuned = false
         backing.alpha = 0
         tile.backgroundColor = LiveTouchPhoneMetrics.tileTone
@@ -258,20 +280,18 @@ final class LiveTouchPhoneRow: UIView {
     ///     say and the name keeps its place for when there is.
     ///   - chosen: the chosen time's words when it isn't now.
     ///   - event: the event its name carries, which the row then says at
-    ///     every time, as nothing is known of any other.
-    func show(_ content: LiveTouchNowNext, message: String, isWaiting: Bool, chosen: String?, event: LiveChannelEvent? = nil, isEventOver: Bool = false,
-              animated: Bool) {
+    ///     every time, as it has no other.
+    func show(_ content: LiveTouchNowNext, message: String, isWaiting: Bool, chosen: String?, event: Event? = nil, animated: Bool) {
         chosenText = chosen
         // The whole programme, as a guide that's corrected keeps a title's
         // place and time and changes its words.
         let isSame = content.on == self.content.on && content.next == self.content.next
-            && message == self.message && isWaiting == self.isWaiting && event == self.event && isEventOver == self.isEventOver
+            && message == self.message && isWaiting == self.isWaiting && event == self.event
         self.content = content
         guard !isSame else { return }
         self.message = message
         self.isWaiting = isWaiting
         self.event = event
-        self.isEventOver = isEventOver
         if animated, window != nil, !UIAccessibility.isReduceMotionEnabled {
             UIView.transition(with: text, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState]) {
                 self.showWords()
@@ -316,21 +336,20 @@ final class LiveTouchPhoneRow: UIView {
     /// middle of the tile. Called when they change, never as the list
     /// scrolls.
     private func showWords() {
-        // An event that's still to come, or on, is what's on. One that's
-        // over, and a channel with none, leave the main line to the name.
-        let liveEvent = event.flatMap { $0.title != nil && !isEventOver ? $0 : nil }
-        let hasTitle = !isBare && (event == nil ? content.on != nil || isWaiting : liveEvent != nil)
+        // The event is what's on, whether it's on yet or not. A channel with
+        // none leaves the main line to the name.
+        let hasTitle = !isBare && (event.map { $0.title != nil } ?? (content.on != nil || isWaiting))
         // With nothing on, the channel's name is the row's main line.
         let isPromoted = !hasTitle && !isHeading
         // A channel named for an event goes by its own short name.
         name.text = event?.channel ?? item.name
         // Before the words, as setting it after would undo a mark's own type.
         title.font = fonts.title
-        title.textColor = LiveTouchPhoneMetrics.titleTone
+        title.textColor = event?.isOver == true ? LiveTouchPhoneMetrics.nextTimeTone : LiveTouchPhoneMetrics.titleTone
         if isBare {
             title.text = nil
-        } else if event != nil {
-            title.text = liveEvent?.title
+        } else if let event {
+            title.text = event.title
         } else {
             title.text = content.on.map { guide?.titleText($0, in: item) ?? $0.title.title }
             // Tonight's Film keeps its mark while it's what's on.
@@ -341,7 +360,10 @@ final class LiveTouchPhoneRow: UIView {
             }
         }
         title.isHidden = !hasTitle
-        later.attributedText = isBare ? nil : event.map(eventWords) ?? nextWords
+        let line = event.map { event in
+            event.line.map { NSAttributedString(string: $0, attributes: [.font: fonts.next, .foregroundColor: LiveTouchPhoneMetrics.nextTone]) }
+        }
+        later.attributedText = isBare ? nil : line ?? nextWords
         let hasNext = !isBare && (later.attributedText != nil || isWaiting)
         later.isHidden = !hasNext
         name.font = isPromoted ? fonts.title : fonts.name
@@ -367,9 +389,13 @@ final class LiveTouchPhoneRow: UIView {
         // The bars' room is kept in every row, so a name is cut at the same
         // place whether its channel is playing or not.
         let barsRoom = isBare ? 0 : barsSize.width + 6
-        let nameWidth = min(ceil(name.intrinsicContentSize.width), max(0, room - barsRoom))
+        live.isHidden = isBare || event?.isLive != true
+        if !live.isHidden { live.attributedText = LiveEventText.mark(beside: name.font.pointSize) }
+        let liveWidth = live.isHidden ? 0 : ceil(live.intrinsicContentSize.width), liveRoom = live.isHidden ? 0 : liveWidth + 6
+        let nameWidth = min(ceil(name.intrinsicContentSize.width), max(0, room - barsRoom - liveRoom))
         name.frame = inText(x: 0, y: top, width: nameWidth, height: nameHeight, room: room)
-        bars.frame = inText(x: nameWidth + 6, y: top + ((nameHeight - barsSize.height) / 2).rounded(), width: barsSize.width, height: barsSize.height, room: room)
+        live.frame = inText(x: nameWidth + 6, y: top, width: liveWidth, height: nameHeight, room: room)
+        bars.frame = inText(x: nameWidth + liveRoom + 6, y: top + ((nameHeight - barsSize.height) / 2).rounded(), width: barsSize.width, height: barsSize.height, room: room)
         top += nameHeight + gap
         if hasTitle {
             setFrame(title, CGRect(x: 0, y: top, width: room, height: titleHeight))
@@ -386,23 +412,6 @@ final class LiveTouchPhoneRow: UIView {
     private func setFrame(_ label: UILabel, _ frame: CGRect) {
         label.bounds = CGRect(origin: .zero, size: frame.size)
         label.center = CGPoint(x: frame.midX, y: frame.midY)
-    }
-
-    /// Under an event: its time, as the playlist wrote it. Under the name of
-    /// a channel whose event is over: that time and the event, dim. With no
-    /// event: that it has none.
-    private func eventWords(_ event: LiveChannelEvent) -> NSAttributedString? {
-        guard let title = event.title else {
-            return NSAttributedString(string: LiveChannelEvent.none, attributes: [.font: fonts.next, .foregroundColor: LiveTouchPhoneMetrics.nextTone])
-        }
-        guard isEventOver else {
-            return event.when.map { NSAttributedString(string: $0, attributes: [.font: fonts.next, .foregroundColor: LiveTouchPhoneMetrics.nextTone]) }
-        }
-        let dim = LiveTouchPhoneMetrics.nextTimeTone
-        let words = NSMutableAttributedString()
-        if let when = event.when { words.append(NSAttributedString(string: "\(when)  ", attributes: [.font: fonts.nextTime, .foregroundColor: dim])) }
-        words.append(NSAttributedString(string: title, attributes: [.font: fonts.next, .foregroundColor: dim]))
-        return words
     }
 
     /// "5:00 PM  Halle Highlights": when it starts, then its name, quieter.
@@ -520,6 +529,9 @@ final class LiveTouchPhoneRow: UIView {
         (name.text, title.isHidden ? nil : title.text, later.isHidden ? nil : later.attributedText?.string, name.font == fonts.title)
     }
 
+    /// For tests: whether the event in its name is marked as on.
+    var isMarkedLive: Bool { !live.isHidden }
+
     /// For tests: around the words, in the row.
     var wordsFrame: CGRect {
         [title, later].filter { !$0.isHidden }.reduce(name.frame) { $0.union($1.frame) }.offsetBy(dx: text.frame.minX, dy: text.frame.minY)
@@ -539,9 +551,8 @@ final class LiveTouchPhoneRow: UIView {
         get {
             guard !isBare else { return nil }
             if let event {
-                // The channel, its event and the event's time.
-                guard let title = event.title else { return LiveChannelEvent.none }
-                return [title, event.when].compactMap { $0 }.joined(separator: ", ")
+                // The channel, its event and when that is.
+                return [event.isLive ? LiveEventText.live : nil, event.title, event.line].compactMap { $0 }.joined(separator: ", ")
             }
             var parts: [String] = []
             if let programme = content.on {

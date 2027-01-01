@@ -630,64 +630,6 @@ final class LivePlaylistReadingTests: XCTestCase {
         XCTAssertEqual(timeline.listings.count, 4, "A service with nothing to say doesn't clear what's known")
     }
 
-    // MARK: Events in channel names
-
-    /// 31 December 2026, 8:43 am GMT.
-    private static let evening = Date(timeIntervalSince1970: 1_798_706_580)
-
-    @MainActor private func event(_ name: String) -> LiveChannelEvent? { LiveChannelEvent(name: name, now: Self.evening) }
-
-    @MainActor func testEventsInChannelNames() {
-        // The channel, the event, its time as written, and whether it's over.
-        let read: [(String, String, String?, String?, Bool)] = [
-            ("Harbour AU 12: Cricket Strikers v Stars @ Dec 31 6:00PM AEST", "Harbour AU 12", "Cricket Strikers v Stars", "Dec 31 6:00PM AEST", false),
-            ("Harbour AU 01: Cricket Women's G3 @ Dec 31 1:40AM AEST", "Harbour AU 01", "Cricket Women's G3", "Dec 31 1:40AM AEST", true),
-            ("MAX NL 01 : Mannen | Etappe 1: Ronde @ 31 Dec 09:44 PM CET", "MAX NL 01", "Mannen | Etappe 1: Ronde", "31 Dec 09:44 PM CET", false),
-            ("Tide+ 48: Saint Louis vs. Fordham @ 11 Dec 07:00 PM ET", "Tide+ 48", "Saint Louis vs. Fordham", "11 Dec 07:00 PM ET", true),
-            ("Tide 09 | Saddleback College NOV 28 04:00PM ET", "Tide 09", "Saddleback College", "NOV 28 04:00PM ET", true),
-            ("TIDE BE 01 : Gent - Brugge (2025-08-31 13:30:00)", "TIDE BE 01", "Gent - Brugge", "2025-08-31 13:30:00", true),
-            ("PSF 09 | Match 9", "PSF 09", "Match 9", nil, false),
-            ("Harbour AU 50: NO EVENT", "Harbour AU 50", nil, nil, false),
-            ("LIVE EVENT 01 - 10am Tide Shootout", "LIVE EVENT 01", "10am Tide Shootout", nil, false),
-            ("LIVE EVENT 04 - Harbour Slam - Riyadh, Saudi Arabia", "LIVE EVENT 04", "Harbour Slam - Riyadh, Saudi Arabia", nil, false),
-            ("PPV 12 - Reds v Blues @ 11 Dec 07:00 PM ET", "PPV 12", "Reds v Blues", "11 Dec 07:00 PM ET", true),
-            ("LIVE EVENT 06 - NO EVENT", "LIVE EVENT 06", nil, nil, false),
-            // It may have started anywhere, so it's over only once it must be.
-            ("Tide 02: Premier Padel @ 30 Dec 10:40 PM Atlantis", "Tide 02", "Premier Padel", "30 Dec 10:40 PM Atlantis", false),
-            ("Tide 02: Premier Padel @ 29 Dec 10:40 PM Atlantis", "Tide 02", "Premier Padel", "29 Dec 10:40 PM Atlantis", true)
-        ]
-        for (name, channel, title, when, isOver) in read {
-            let event = event(name)
-            XCTAssertEqual(event?.channel, channel, name)
-            XCTAssertEqual(event?.title, title, name)
-            XCTAssertEqual(event?.when, when, name)
-            XCTAssertEqual(event?.isOver(at: Self.evening), isOver, name)
-        }
-        for name in ["AU: Tide Sports 501", "24/7: 100 Foot Wave", "New Country 98.1 - Camrose", "BIG 101 - Barrie", "USA MY TIDE 50 - CHICAGO", "EFL11| Wanderers 12:00 Albion 20/09", "FRIENDLY 01:",
-                     "Harbour 4K", "Formula 1 TESTS", "Wanderers 12:00 Albion", ""] {
-            XCTAssertNil(event(name), name)
-        }
-        // New Year's Eve and the day after it.
-        let after = LiveChannelEvent(name: "Tide 01: Late game @ 31 Dec 11:30 PM ET", now: Self.evening.addingTimeInterval(20 * 3600))
-        XCTAssertEqual(after?.isOver(at: Self.evening.addingTimeInterval(20 * 3600)), false)
-    }
-
-    @MainActor func testAnEventsNameGivesWayToARealGuide() throws {
-        let dated = try XCTUnwrap(event("Tide 01: Reds v Blues @ 31 Dec 07:00 PM ET")), bare = try XCTUnwrap(event("Channel 441: Super Sports Pak"))
-        let nothing = try XCTUnwrap(event("Tide 02: NO EVENT")), filler = ["No EVENT Today", "No EVENT Today", "Signing Off"]
-        for event in [dated, bare, nothing] {
-            XCTAssertTrue(event.replaces([]))
-            XCTAssertFalse(event.replaces(["Reds v Blues"]))
-            XCTAssertFalse(event.replaces(["No Event Today", "Reds v Blues", "No Event Today"]))
-            XCTAssertFalse(event.replaces(["News", "Weather", "Sport"]))
-        }
-        XCTAssertTrue(dated.replaces(filler))
-        XCTAssertTrue(nothing.replaces(filler))
-        XCTAssertFalse(bare.replaces(filler), "A name with no time in it says less than the guide does")
-        XCTAssertTrue(dated.replaces(["Football", "football", "Football"]), "One title all day is no guide")
-        XCTAssertFalse(nothing.replaces(["Football", "Football", "Football"]))
-    }
-
     /// Fixed, so a run that fails fails again.
     private struct Shuffled: RandomNumberGenerator {
         var state: UInt64 = 4417

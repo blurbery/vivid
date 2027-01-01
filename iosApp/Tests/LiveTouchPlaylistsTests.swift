@@ -785,47 +785,67 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         LiveTouchPhoneGuideView.forgetGuides()
     }
 
-    /// A channel named for an event says the event, its time as written, or
-    /// that there's none, and goes by its own short name.
+    /// A channel named for an event says the event and when it is, or that
+    /// there's none, and goes by its own short name.
     func testAChannelNamedForAnEventSaysItInItsRow() throws {
         let page = LivePhoneGuideMetrics(width: 402, leading: 0, timeStart: 190, isShort: false, typeSize: .large, isRightToLeft: false)
         let metrics = LiveTouchPhoneMetrics(page: page)
         let fonts = LiveTouchPhoneFonts(metrics)
         let row = LiveTouchPhoneRow(metrics: metrics, fonts: fonts)
         row.frame = CGRect(x: 0, y: 0, width: 402, height: metrics.rowHeight)
-        func says(_ name: String, isOver: Bool = false) throws -> (name: String?, title: String?, next: String?, isNameMain: Bool) {
-            let event = try XCTUnwrap(LiveChannelEvent(name: name, now: now))
+        func says(_ name: String, at clock: Date, chosen: Date? = nil) throws -> (name: String?, title: String?, next: String?, isNameMain: Bool) {
+            let event = try XCTUnwrap(LiveEventReader(now: clock).read(name))
             row.configure(LivePlaylistGuideItem(id: "c", name: name), index: 0, metrics: metrics, fonts: fonts, isEditing: false)
-            row.show(.nothing, message: "", isWaiting: false, chosen: nil, event: event, isEventOver: isOver, animated: false)
+            row.show(.nothing, message: "", isWaiting: false, chosen: nil, event: .init(event, at: chosen ?? clock, now: clock), animated: false)
             return row.says
         }
-        // Still to come, or on: the short name, the event, and its time.
-        let live = try says("Kayo AU 12: Cricket Strikers v Stars @ Dec 31 6:00PM AEST")
-        XCTAssertEqual(live.name, "Kayo AU 12")
-        XCTAssertEqual(live.title, "Cricket Strikers v Stars")
-        XCTAssertEqual(live.next, "Dec 31 6:00PM AEST")
-        XCTAssertFalse(live.isNameMain)
-        XCTAssertEqual(row.accessibilityLabel, "Kayo AU 12")
-        XCTAssertEqual(row.accessibilityValue, "Cricket Strikers v Stars, Dec 31 6:00PM AEST")
+        let name = "Harbour AU 12: Cricket Mariners v Tides @ Dec 31 6:00PM AEST"
+        // 6 pm in Brisbane, and 48 minutes before it.
+        let start = Date(timeIntervalSince1970: 1_798_704_000), before = start.addingTimeInterval(-48 * 60)
+        let event = try XCTUnwrap(LiveEventReader(now: start).read(name))
+        XCTAssertEqual(event.start, start)
+        let coming = try says(name, at: before)
+        XCTAssertEqual(coming.name, "Harbour AU 12")
+        XCTAssertEqual(coming.title, "Cricket Mariners v Tides")
+        XCTAssertEqual(coming.next, LiveEventText.line(event, at: before))
+        XCTAssertTrue(coming.next?.contains("48") == true)
+        XCTAssertFalse(coming.isNameMain)
+        XCTAssertFalse(row.isMarkedLive)
+        // On: marked, with when it started.
+        let live = try says(name, at: start.addingTimeInterval(60))
+        XCTAssertEqual(live.title, "Cricket Mariners v Tides")
+        XCTAssertEqual(live.next, LiveEventText.line(event, at: start.addingTimeInterval(60)))
+        XCTAssertNotEqual(live.next, coming.next)
+        XCTAssertTrue(row.isMarkedLive)
+        XCTAssertEqual(row.accessibilityLabel, "Harbour AU 12")
+        XCTAssertEqual(row.accessibilityValue, [LiveEventText.live, "Cricket Mariners v Tides", live.next].compactMap { $0 }.joined(separator: ", "))
+        // At a later time it isn't said to be live then, and it's dim once
+        // that's after it.
+        _ = try says(name, at: start.addingTimeInterval(60), chosen: start.addingTimeInterval(3600))
+        XCTAssertFalse(row.isMarkedLive)
+        XCTAssertEqual(row.event?.isOver, false)
+        _ = try says(name, at: start.addingTimeInterval(60), chosen: start.addingTimeInterval(5 * 3600))
+        XCTAssertEqual(row.event?.isOver, true)
+        // Over: its name stays, and says so.
+        let over = try says(name, at: start.addingTimeInterval(5 * 3600))
+        XCTAssertEqual(over.title, "Cricket Mariners v Tides")
+        XCTAssertEqual(over.next, LiveEventText.ended)
+        XCTAssertFalse(over.isNameMain)
+        // A time that can't be placed is as it was written.
+        let written = try says("Harbour AU 12: Cricket Mariners v Tides @ Dec 31 6:00PM", at: before)
+        XCTAssertEqual(written.next, "Dec 31 6:00PM")
         // With no time in the name: two lines.
-        let timeless = try says("Kayo AU 04: Darts Cazoo World Championship Day 17")
-        XCTAssertEqual(timeless.title, "Darts Cazoo World Championship Day 17")
+        let timeless = try says("Harbour AU 04: Darts Harbour World Championship Day 17", at: now)
+        XCTAssertEqual(timeless.title, "Darts Harbour World Championship Day 17")
         XCTAssertNil(timeless.next)
         XCTAssertEqual(row.wordsFrame.midY, metrics.rowHeight / 2, accuracy: 1.5)
-        // Over: the channel's name is the main line, with the time and the
-        // event under it.
-        let over = try says("Kayo AU 12: Cricket Strikers v Stars @ Dec 31 6:00PM AEST", isOver: true)
-        XCTAssertEqual(over.name, "Kayo AU 12")
-        XCTAssertTrue(over.isNameMain)
-        XCTAssertNil(over.title)
-        XCTAssertEqual(over.next, "Dec 31 6:00PM AEST  Cricket Strikers v Stars")
         // No event.
-        let none = try says("Kayo AU 50: NO EVENT")
-        XCTAssertEqual(none.name, "Kayo AU 50")
+        let none = try says("Harbour AU 50: NO EVENT", at: now)
+        XCTAssertEqual(none.name, "Harbour AU 50")
         XCTAssertTrue(none.isNameMain)
         XCTAssertNil(none.title)
-        XCTAssertEqual(none.next, LiveChannelEvent.none)
-        XCTAssertEqual(row.accessibilityValue, LiveChannelEvent.none)
+        XCTAssertEqual(none.next, LiveEventText.none)
+        XCTAssertEqual(row.accessibilityValue, LiveEventText.none)
         // Any other channel is as it was: its whole name, and what's on.
         row.configure(LivePlaylistGuideItem(id: "c", name: "AU: Bein Sports 1"), index: 0, metrics: metrics, fonts: fonts, isEditing: false)
         row.show(LiveTouchNowNext([programme("c", -10, 50, "On Now")], at: now), message: "", isWaiting: false, chosen: nil, animated: false)
@@ -834,17 +854,17 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         XCTAssertNil(row.says.next)
     }
 
-    /// A section of only event channels has no time bar, and its rows say
-    /// the same at every time.
+    /// A section of only event channels with no time in their names has no
+    /// time bar, and its rows say the same at every time.
     func testEventChannelsCountAsHavingNoGuide() async throws {
         LiveTouchPhoneGuideView.forgetGuides()
-        let channels = (0..<6).map { LiveBroadcast(playlistID: "p", streamID: $0, name: "Kayo AU 0\($0): Match \($0)", groupID: nil, logoURL: nil) }
+        let channels = (0..<6).map { LiveBroadcast(playlistID: "p", streamID: $0, name: "Harbour AU 0\($0): Match \($0)", groupID: nil, logoURL: nil) }
         var source = standIn()
         source.clock = { [now] in now }
         source.list = { _ in LivePlaylistGuideList(broadcasts: channels) }
         // A filler guide, as event channels often have.
         source.read = { [self] item, _, _ in ([programme(item.id, -60, 600, "Filler", isFiller: true)], "", 1) }
-        source.event = { [now] item in LiveChannelEvent(name: item.name, now: now) }
+        source.event = { [now] item in LiveEventReader(now: now).read(item.name) }
         source.showing = { _, _ in }
         source.revision = { _ in 1 }
         source.isKnown = { _ in true }
@@ -859,7 +879,7 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         guide.layoutIfNeeded()
         XCTAssertFalse(model.showsBar)
         XCTAssertTrue(model.slots.isEmpty)
-        XCTAssertEqual(guide.rows[2]?.says.name, "Kayo AU 02")
+        XCTAssertEqual(guide.rows[2]?.says.name, "Harbour AU 02")
         XCTAssertEqual(guide.rows[2]?.says.title, "Match 2")
         LiveTouchPhoneGuideView.forgetGuides()
     }

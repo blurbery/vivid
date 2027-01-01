@@ -135,6 +135,22 @@ final class LiveRefreshTests: XCTestCase {
         store.pageDisappeared()
     }
 
+    /// Yesterday's event that's still in the list isn't today's, even when the
+    /// list is read again before anyone has opened it, or signed in to again.
+    func testYesterdaysEventIsntTodaysAfterARefresh() async throws {
+        service.channels.append(["stream_id": 80, "name": "LIVE EVENT 02 - 8pm Harbour Slam", "category_id": "1"])
+        let first = makeStore(), id = try await add(first), event = "broadcast.\(id).80"
+        XCTAssertNotNil(first.guide.event(event)?.start, "Its day is the one it's first read on")
+        now += 25 * 3600
+        let store = makeStore()
+        store.pageAppeared()
+        try await wait("the list") { store.refreshState(of: id)?.channelsReadAt == self.now && store.broadcast(event) != nil }
+        XCTAssertNil(store.guide.event(event)?.start)
+        try await store.signIn(id, LivePlaylistForm(address: "http://tv.example", username: "harbour", password: "tide-4417"))
+        XCTAssertNil(store.guide.event(event)?.start)
+        store.pageDisappeared()
+    }
+
     func testAFailedRefreshWaitsBeforeAnother() async throws {
         let store = makeStore(), id = try await add(store), readAt = now
         now += 25 * 3600

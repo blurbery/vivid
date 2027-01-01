@@ -789,11 +789,16 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
 - **A playlist's guide at 700 points and wider:** iPad and the open iPhone Duo keep the timeline, drawn as Apple TV draws it, with each logo on a tile and the playing channel's row on a lighter shape with still bars.
   Beside the Duo's side strip the preview stands close to the strip.
 - **Event names:** many playlists keep channels for single events, with the match in the channel's name and no guide.
-  On iPhone and the closed Duo such a row goes by the channel's short name, with the event as what's on and its time under it exactly as the playlist wrote it.
-  On iPad and the open Duo the channel says No Guide and the event runs across the timeline with its time over it, as on [Apple TV](apple-tv-browsing.md).
-  No time is converted.
-  An event that's over leaves the main line to the channel's name, with the time and the event dim under it, and a channel with none says No Event.
-  The row says the same at every time, and counts as having no guide for the time bar.
+  Such a row goes by the channel's short name, with the event as what's on (approved by blurbery, 1 January 2027).
+  While it's on, LIVE stands after the short name in red, 12% smaller and before the bars of the channel that's playing, with "Started 7:30 pm" under the event on iPhone and the closed Duo.
+  Before then those say "Starts 8:30 pm · in 48m", or the day when it's more than 24 hours off, and the minutes count down.
+  iPad and the open Duo say "Starts in 48m" in the channel's place and have the event at its time on the timeline, as on [Apple TV](apple-tv-browsing.md).
+  Times are in the viewer's own time zone.
+  When an event ends is never said, because nothing says so: its bright line fades out instead, and the time Vivid guesses only decides when LIVE goes.
+  One that's over stays in its row at 42% white, with Ended under it on iPhone, and a channel with none says No Event.
+  One with no time, or a time whose zone isn't known, is named in its row just as brightly but never marked LIVE, with the time as the playlist wrote it under it on iPhone and at the top of the page elsewhere.
+  [Live Events](live-events.md) says which names are read and how.
+  Choosing a later time on iPhone dims the events that will be over by then, and LIVE goes until the bar is back at Now.
 - **The preview:** a playlist's channel plays in the same preview through live TV's own player.
   A tap on the picture shows its quality pills for about four seconds, at the bottom corner opposite Full Screen: resolution, frame rate, sound, and the HDR type when there is one.
   The tap never enlarges it; Full Screen, or a second tap on the channel's row, does.

@@ -22,6 +22,7 @@ The [mobile layout guide](app-design.md#iphone-and-ipad-layout) covers the curre
     <tr><td><a href="app-design.md">App design</a></td><td>Shared appearance, downloads, components, accessibility and diagnostics reports</td></tr>
     <tr><td><a href="localisation.md">Localisation</a></td><td>The seven languages, the device default and the Language setting, metadata languages, the String Catalogs, their sync script and the translation check, writing translatable code and adding a language</td></tr>
     <tr><td><a href="apple-tv-browsing.md">Apple TV browsing</a></td><td>Discovery spotlight, native catalogue menus, detail pages, trailers, similarity, Settings and startup</td></tr>
+    <tr><td><a href="live-events.md">Live events</a></td><td>How Vivid finds the match, fight or race in a playlist channel's name, when it's on and how to teach it another way of writing one</td></tr>
     <tr><td><a href="apple-tv-focus.md">Apple TV focus</a></td><td>Focus ownership and navigation rules</td></tr>
     <tr><td><a href="playback/README.md">Playback</a></td><td>Lucid Engine on Apple TV, iPhone and iPad, compatible audio, embedded and OpenSubtitles tracks, chapters, controls, downloads, resume updates and verification</td></tr>
     <tr><td><a href="playback/architecture.md">Playback architecture</a></td><td>How the player, Lucid Engine and each server core share playback: ownership, sessions, media state and the Apple TV, iPhone and iPad pipelines</td></tr>

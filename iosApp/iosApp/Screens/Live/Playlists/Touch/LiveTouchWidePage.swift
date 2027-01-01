@@ -44,7 +44,7 @@ struct LiveTouchWidePage: View {
             ZStack(alignment: .topLeading) {
                 Color.black
                 top(subject, layout: layout, nudge: nudge)
-                guide(layout: layout, playing: playing, bleed: bleed)
+                guide(layout: layout, playing: playing)
                     .frame(width: max(0, layout.size.width + bleed - LiveWideLayout.guideLeading),
                            height: max(0, layout.size.height - layout.guideTop))
                     .padding(.leading, LiveWideLayout.guideLeading)
@@ -88,6 +88,9 @@ struct LiveTouchWidePage: View {
             guard !Task.isCancelled else { return }
             now = .now
         }
+        // Another one's words are for the time it came, as an event's are the
+        // moment it starts.
+        .onChange(of: subject) { now = .now }
     }
 
     // MARK: The top of the page
@@ -110,12 +113,12 @@ struct LiveTouchWidePage: View {
             }
             .padding(.leading, layout.posterFrame.minX)
             .padding(.top, layout.posterFrame.minY)
-            // With no guide, the event in the channel's name stands in for
-            // one: its short name, the event, then its time as written.
-            let event = programme == nil ? LivePlaylistStore.shared.guide.event(channel.id) : nil
-            let who = programme == nil ? (event?.title == nil ? "" : event?.channel ?? "") : channel.name
-            LiveTouchWideWords(who: who, title: programme?.title.title ?? event?.title ?? event?.channel ?? channel.name,
-                               line: line(programme, event: event, isPlaying: isPlaying), overview: programme?.title.overview,
+            // The event in the channel's name stands in for a guide: its
+            // short name, the event, then when it is.
+            let event = LivePlaylistStore.shared.guide.event(channel.id), name = event?.channel ?? channel.name
+            let title = event.map(\.title) ?? programme?.title.title
+            LiveTouchWideWords(who: title == nil ? "" : name, isLive: event?.stage(at: now) == .live, title: title ?? name,
+                               line: line(programme, event: event, isPlaying: isPlaying), overview: event.map(\.overview) ?? programme?.title.overview,
                                layout: layout, extra: nudge)
                 .padding(.leading, layout.infoFrame.minX)
                 .padding(.top, layout.infoFrame.minY)
@@ -144,27 +147,25 @@ struct LiveTouchWidePage: View {
         CGSize(width: (tile.width * 0.62).rounded(), height: (tile.height * 0.34).rounded())
     }
 
-    private func line(_ programme: LiveProgramme?, event: LiveChannelEvent?, isPlaying: Bool) -> String {
+    private func line(_ programme: LiveProgramme?, event: LiveEvent?, isPlaying: Bool) -> String {
         let playback = LiveBroadcastPlayback.shared
         if isPlaying, playback.state == .paused { return String(localized: "Paused") }
-        guard let programme else {
-            guard let event else { return LiveTouchText.noGuide }
-            return event.title == nil ? LiveChannelEvent.none : event.when ?? ""
-        }
+        if let event { return LiveEventText.line(event, at: now, isWhole: true) ?? "" }
+        guard let programme else { return LiveTouchText.noGuide }
         return LiveTouchText.when(programme, minutesLeft: isPlaying ? playback.minutesLeft : nil, at: now)
     }
 
     // MARK: The guide
 
     @ViewBuilder
-    private func guide(layout: LiveWideLayout, playing: String?, bleed: CGFloat) -> some View {
+    private func guide(layout: LiveWideLayout, playing: String?) -> some View {
         if section == .library {
             // Vivid's own channels keep their own guide, whatever plays.
             LiveWideGuide(content: .current(), pageWidth: layout.size.width, bottomClearance: layout.bottomClearance,
                           controller: ownGuide, onRequest: handle)
         } else {
             LiveTouchWideGuide(section: section, pageWidth: layout.size.width, bottomClearance: layout.bottomClearance,
-                               trailingCover: bleed, playing: playing, isEditingOrder: isEditingOrder, arrival: arrival, place: place) { request in
+                               playing: playing, isEditingOrder: isEditingOrder, arrival: arrival, place: place) { request in
                 switch request {
                 case .programme(let programme): desk.sheet = .programme(programme)
                 case .editOrder: isEditingOrder = true
@@ -215,6 +216,8 @@ private struct LiveTouchWideTile<Content: View>: View {
 /// anything is cut off.
 private struct LiveTouchWideWords: View {
     let who: String
+    /// The event in the channel's name is on, which is marked after `who`.
+    var isLive = false
     let title: String
     let line: String
     let overview: String?
@@ -237,11 +240,20 @@ private struct LiveTouchWideWords: View {
         let small = VividTextStyle(size: compact ? 14 : 16, weight: .medium)
         return VStack(alignment: .leading, spacing: 0) {
             if !who.isEmpty {
-                Text(verbatim: who)
-                    .vividFont(size: 16, weight: .semibold)
-                    .foregroundStyle(Color.vividSecondaryText)
-                    .lineLimit(2)
-                    .padding(.bottom, compact ? 8 : 12)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(verbatim: who)
+                        .vividFont(size: 16, weight: .semibold)
+                        .foregroundStyle(Color.vividSecondaryText)
+                        .lineLimit(2)
+                    if isLive {
+                        Text(verbatim: LiveEventText.live)
+                            .vividFont(size: 13, weight: .bold)
+                            .tracking(0.5)
+                            .foregroundStyle(Color(uiColor: LiveEventText.tone))
+                            .fixedSize()
+                    }
+                }
+                .padding(.bottom, compact ? 8 : 12)
             }
             LiveWideLogo(title: title, image: nil, area: layout.logoArea, maxWidth: layout.logoMaxWidth, compact: compact)
             Text(verbatim: line)

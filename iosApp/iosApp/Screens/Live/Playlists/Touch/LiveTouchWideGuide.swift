@@ -21,9 +21,6 @@ struct LiveTouchWideGuide: UIViewRepresentable {
     let pageWidth: CGFloat
     /// Room under the last row, so it scrolls clear of the tab bar.
     let bottomClearance: CGFloat
-    /// How much of the guide's far end runs on under the iPhone Duo's side
-    /// strip.
-    var trailingCover: CGFloat = 0
     /// The channel in the preview, which the one box on the page marks.
     let playing: String?
     let isEditingOrder: Bool
@@ -48,7 +45,6 @@ struct LiveTouchWideGuide: UIViewRepresentable {
     private func update(_ view: LiveTouchWideGuideView) {
         view.onRequest = onRequest
         view.update(metrics: metrics)
-        view.canvas.trailingCover = trailingCover
         view.update(spoilers: "\(settings.episodeSpoilerScope) \(settings.hidesEpisodeTitles)")
         view.show(section, arrival: arrival, from: LiveNowLineMove.Place(LiveTouchWideMetrics.own(pageWidth: pageWidth, typeSize: typeSize)))
         view.update(playing: playing)
@@ -662,11 +658,12 @@ final class LiveTouchWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecog
     private func spokenValue(_ index: Int) -> String? {
         guard let row = canvas.data(at: index) else { return nil }
         let now = canvas.now
-        guard let programme = row.current(at: spokenMoment ?? now) else {
-            // The event in its name, and its time as the playlist wrote it.
-            guard let event = row.event, let title = event.title else { return row.words }
-            return [title, event.when].compactMap { $0 }.formatted(.list(type: .and, width: .narrow))
+        if let event = row.event {
+            // The event in its name, and when that is.
+            let live = event.stage(at: now) == .live ? LiveEventText.live : nil
+            return [live, event.title, LiveEventText.line(event, at: now)].compactMap { $0 }.formatted(.list(type: .and, width: .narrow))
         }
+        guard let programme = row.current(at: spokenMoment ?? now) else { return row.words }
         // One that isn't on yet says when it starts, and its day when
         // that's another.
         let when = programme.start > now

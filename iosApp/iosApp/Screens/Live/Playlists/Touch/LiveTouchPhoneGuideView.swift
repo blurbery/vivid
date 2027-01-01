@@ -124,9 +124,9 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         var revision: @MainActor (LivePlaylistGuideItem) -> Int = LiveTouchPhoneGuideView.revision
         /// Whether a channel's guide has been read, even to find it has none.
         var isKnown: @MainActor (LivePlaylistGuideItem) -> Bool = LiveTouchPhoneGuideView.isKnown
-        /// The event a playlist channel's name carries, when its guide says
-        /// nothing. Nil for every other channel.
-        var event: @MainActor (LivePlaylistGuideItem) -> LiveChannelEvent? = { item in
+        /// The event a playlist channel's name carries. Nil for every other
+        /// channel.
+        var event: @MainActor (LivePlaylistGuideItem) -> LiveEvent? = { item in
             item.kind == .broadcast ? LivePlaylistStore.shared.guide.event(item.id) : nil
         }
         /// Whether any channel's guide is still being read.
@@ -554,12 +554,18 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         guard row.item.kind != .heading else { return }
         let time = chosen ?? now
         let result = source.read(row.item, time, time.addingTimeInterval(Self.window))
-        // A channel named for an event has no guide: its row says the event
-        // whatever time is chosen, and counts for nothing in the time bar.
+        // A channel named for an event says it whatever time is chosen, and
+        // one with no time in its name counts for nothing in the time bar.
         let event = source.event(row.item)
-        var content = event == nil ? LiveTouchNowNext(result.programmes, at: time, runsOn: row.item.kind == .own) : .nothing
-        let isEventOver = event?.isOver(at: now) ?? false
-        if let ends = event?.ends, !isEventOver { content.until = ends }
+        var content = event.map { $0.start == nil } == true ? .nothing : LiveTouchNowNext(result.programmes, at: time, runsOn: row.item.kind == .own)
+        if let event {
+            switch event.stage(at: now) {
+            // The minutes until it starts count down.
+            case .upcoming: content.until = now.addingTimeInterval(wait(from: now) - 0.02)
+            case .live, .unplaced: content.until = event.ends ?? .distantFuture
+            case .over, .none: content.until = .distantFuture
+            }
+        }
         // A playlist's channel says nothing until its guide has been read,
         // so its name isn't seen moving as the titles arrive.
         let isKnown = row.item.kind != .broadcast || known.contains(row.item.id) || content.reach != nil || source.isKnown(row.item)
@@ -568,7 +574,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
         row.stamp = stamp
         row.readAt = time
         row.show(content, message: row.item.kind == .own ? result.words : "", isWaiting: !isKnown,
-                 chosen: chosen.map { timeText($0) }, event: event, isEventOver: isEventOver, animated: animated)
+                 chosen: chosen.map { timeText($0) }, event: event.map { .init($0, at: time, now: now) }, animated: animated)
         if row.item.kind == .own { setArt(on: row, for: content.on?.title, animated: animated) }
         if let end = content.reach { saw(guideTo: end) }
     }
@@ -875,7 +881,7 @@ final class LiveTouchPhoneGuideView: UIView, UIScrollViewDelegate, UIContextMenu
     private func needsReading(_ row: LiveTouchPhoneRow) -> Bool {
         guard row.item.kind != .heading else { return false }
         let time = source.clock()
-        let isOver = (chosen == nil || row.content.on == nil) && (row.content.until <= time || time < row.readAt)
+        let isOver = (chosen == nil || row.content.on == nil || row.event != nil) && (row.content.until <= time || time < row.readAt)
         return isOver || row.stamp != stamp || source.revision(row.item) != row.revision
     }
 

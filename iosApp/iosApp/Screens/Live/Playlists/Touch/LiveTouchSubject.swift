@@ -60,7 +60,8 @@ enum LiveTouchSubject: Equatable {
         switch self {
         case .own(let programme): LiveWideText.nextChange(for: programme, after: date)
         case .broadcast(_, let programme?, _): LiveWideText.nextChange(for: programme, after: date)
-        case .broadcast, .nothing: date.addingTimeInterval(20)
+        // And as a minute begins, which is when an event can.
+        case .broadcast, .nothing: date.addingTimeInterval(min(20, 60.05 - date.timeIntervalSince1970.truncatingRemainder(dividingBy: 60)))
         case .editOrder: .distantFuture
         }
     }

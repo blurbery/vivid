@@ -72,6 +72,7 @@ docs/*
 !docs/tmdb-relay.md
 !docs/translation-site.md
 !docs/plugins.md
+!docs/live-events.md
 !docs/localisation.md
 !docs/images/
 !docs/cores/

@@ -31,11 +31,17 @@ struct LivePlaylistContents: Sendable {
     /// What a guide file calls each channel, for those that have an ID. Nil
     /// for a list saved before these were kept, until it's read again.
     let guideIDs: [Int: String]?
+    /// When a channel's name was first read, for the few that say a time and
+    /// no day, where that was before this list.
+    private let heldSince: [Int: Date]
     /// Where each channel is in the whole list, and in its category.
     private let places: [Int: Int]
     private let groupPlaces: [Int: Int]
 
     func channel(_ streamID: Int) -> LiveBroadcast? { places[streamID].map { channels[$0] } }
+
+    /// When the channel was first listed with the name it has.
+    func namedAt(_ streamID: Int) -> Date { heldSince[streamID] ?? readAt }
 
     /// Where a channel is in the list, or in a category, without looking
     /// through either.
@@ -66,8 +72,8 @@ struct LivePlaylistContents: Sendable {
     }
 
     /// What the service sent, for this playlist. A logo's address is left out
-    /// when it has the login in it.
-    init(groups: [XtreamGroup], channels: [XtreamChannel], playlistID: String, login: LivePlaylistLogin, readAt: Date) {
+    /// when it has the login in it. `before` is the list this one replaces.
+    init(groups: [XtreamGroup], channels: [XtreamChannel], playlistID: String, login: LivePlaylistLogin, readAt: Date, after before: Self? = nil) {
         var seen = Set<Int>()
         // Listed twice under one ID, a channel is still one stream.
         let channels = channels.filter { seen.insert($0.id).inserted }
@@ -77,11 +83,17 @@ struct LivePlaylistContents: Sendable {
             return LiveBroadcast(playlistID: playlistID, streamID: channel.id, name: channel.name, groupID: channel.groupID, logoURL: logo,
                                  catchUpDays: channel.catchUpDays)
         }, guideless: Set(channels.lazy.filter { !$0.hasGuide }.map(\.id)),
-           guideIDs: Dictionary(uniqueKeysWithValues: channels.compactMap { channel in channel.guideID.map { (channel.id, $0) } }), readAt: readAt)
+           guideIDs: Dictionary(uniqueKeysWithValues: channels.compactMap { channel in channel.guideID.map { (channel.id, $0) } }), readAt: readAt,
+           heldSince: before.map { before in
+               Dictionary(uniqueKeysWithValues: channels.compactMap { channel in
+                   guard LiveEventReader.mayHaveNoDay(channel.name), before.channel(channel.id)?.name == channel.name else { return nil }
+                   return (channel.id, before.namedAt(channel.id))
+               })
+           } ?? [:])
     }
 
     private init(groups: [(id: String, name: String)], channels: [LiveBroadcast], guideless: Set<Int>, guideIDs: [Int: String]?,
-                 readAt: Date) {
+                 readAt: Date, heldSince: [Int: Date]) {
         var seen = Set<String>()
         let groups = groups.filter { seen.insert($0.id).inserted }
         // One whose category isn't in the list is still in the playlist.
@@ -113,6 +125,7 @@ struct LivePlaylistContents: Sendable {
         self.guideless = guideless
         self.guideIDs = guideIDs
         self.readAt = readAt
+        self.heldSince = heldSince
     }
 
     /// Only web addresses, and none with any of the login in it: see
@@ -138,6 +151,8 @@ struct LivePlaylistContents: Sendable {
         var guideIDs: [String]?
         /// Days of catch-up. -1 for none.
         var catchUp: [Int]?
+        /// `heldSince`, by the channel's ID.
+        var heldSince: [Int: Date]?
     }
 
     var saved: Saved {
@@ -145,7 +160,8 @@ struct LivePlaylistContents: Sendable {
         return Saved(readAt: readAt, groupIDs: groups.map(\.id), groupNames: groups.map(\.name), ids: channels.map(\.streamID),
                      names: channels.map(\.name), groups: channels.map { $0.groupID.flatMap { places[$0] } ?? -1 },
                      logos: channels.map { $0.logoURL ?? "" }, guideless: guideless.sorted(),
-                     guideIDs: guideIDs.map { ids in channels.map { ids[$0.streamID] ?? "" } }, catchUp: channels.map { $0.catchUpDays ?? -1 })
+                     guideIDs: guideIDs.map { ids in channels.map { ids[$0.streamID] ?? "" } }, catchUp: channels.map { $0.catchUpDays ?? -1 },
+                     heldSince: heldSince.isEmpty ? nil : heldSince)
     }
 
     init?(_ saved: Saved, playlistID: String) {
@@ -162,7 +178,8 @@ struct LivePlaylistContents: Sendable {
         }
         self.init(groups: Array(zip(saved.groupIDs, saved.groupNames)).map { (id: $0.0, name: $0.1) }, channels: channels,
                   guideless: Set(saved.guideless),
-                  guideIDs: guideIDs.map { Dictionary(uniqueKeysWithValues: zip(saved.ids, $0).filter { !$0.1.isEmpty }) }, readAt: saved.readAt)
+                  guideIDs: guideIDs.map { Dictionary(uniqueKeysWithValues: zip(saved.ids, $0).filter { !$0.1.isEmpty }) }, readAt: saved.readAt,
+                  heldSince: saved.heldSince ?? [:])
     }
 }
 

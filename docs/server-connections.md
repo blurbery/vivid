@@ -1597,13 +1597,8 @@ Sort shows the categories A to Z instead, for each playlist, without changing it
 An empty list from a service that had channels before counts as a failed refresh, and the channels from before stay.
 
 Some playlists keep channels for single events and put the event in the channel's name.
-[LiveChannelEvent](../iosApp/iosApp/Live/Playlists/LiveChannelEvent.swift) reads a name only when it's plainly written that way: a channel with its number, a colon or a bar, then the event, with or without a time.
-A dash counts too after a channel named for events, games, matches or pay-per-view, because radio stations are written with a dash as well.
-The time is shown as the playlist wrote it, because its time zone can't always be known.
-It's shown for a channel with nothing in its guide for the next 24 hours.
-An event with a time also takes the place of a guide that only says nothing is on, or that gives three or more programmes the same title; a guide with different programmes always wins.
-An event counts as over four hours after its start, or later when its time zone isn't clear.
-A name that says "No Event" shows No Event, and any other name is left alone.
+Vivid reads the event and its time from the name and puts it in the guide, as [Live Events](live-events.md) describes.
+Nothing is looked up online for it.
 
 #### The EPG
 

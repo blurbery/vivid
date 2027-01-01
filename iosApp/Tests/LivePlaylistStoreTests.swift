@@ -475,6 +475,94 @@ final class LivePlaylistStoreTests: XCTestCase {
         return XtreamListing(start: start, end: start + length * 60, title: title, overview: nil)
     }
 
+    /// A guide of one channel, named for an event `minutes` from now, whose
+    /// whole guide is `listings`. No service is asked for anything.
+    private func eventGuide(_ name: String, in minutes: Int = 0, _ listings: [XtreamListing] = [], listed: @escaping @MainActor () -> ClosedRange<Date>? = { nil }) -> (LivePlaylistGuide, String) {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .gmt
+        formatter.dateFormat = "d MMM hh:mm a 'UTC'"
+        let channel = LiveBroadcast(playlistID: "p", streamID: 1, name: name.replacingOccurrences(of: "#", with: formatter.string(from: now + Double(minutes * 60))))
+        let guide = LivePlaylistGuide(source: .init(
+            channel: { $0 == channel.id ? channel : nil }, hasGuide: { _ in !listings.isEmpty }, listedAt: { _ in listed() }, read: { _ in [] },
+            isOn: { true }, now: { [weak self] in self?.now ?? Date() }, version: { $1 == .own && !listings.isEmpty ? 1 : 0 },
+            brief: { _, kind, _ in kind == .own ? listings : [] }, listings: { _, kind in kind == .own ? listings : [] }
+        ), settle: .milliseconds(10))
+        return (guide, channel.id)
+    }
+
+    private func shown(_ guide: LivePlaylistGuide, _ id: String, hours: Double = 12) -> [String] {
+        guide.programmes(id, from: now, to: now + hours * 3600).filter { !$0.isFiller }.map {
+            "\(Int($0.start.timeIntervalSince(now) / 60)) to \(Int($0.end.timeIntervalSince(now) / 60)) \($0.title.title)" + ($0.eventChannel.map { " on \($0)" } ?? "")
+        }
+    }
+
+    /// The name of a channel with no guide is its guide.
+    func testAnEventInANameIsPutInTheGuide() throws {
+        now = Date(timeIntervalSince1970: 1_798_706_400)
+        let (guide, id) = eventGuide("NBA 04: Reds vs. Blues @ #", in: 60)
+        XCTAssertEqual(shown(guide, id), ["60 to 240 Reds vs. Blues on NBA 04"])
+        XCTAssertNil(guide.programme(id, at: now).flatMap { $0.isFiller ? nil : $0 })
+        XCTAssertEqual(guide.programme(id, at: now + 3600)?.eventChannel, "NBA 04")
+        XCTAssertEqual(guide.event(id)?.stage(at: now), .upcoming)
+        now += 2 * 3600
+        XCTAssertEqual(guide.programme(id, at: now)?.title.title, "Reds vs. Blues")
+        now += 2 * 3600
+        XCTAssertEqual(shown(guide, id), [])
+        XCTAssertEqual(guide.event(id)?.stage(at: now), .over, "It keeps its name, and nothing else is known")
+    }
+
+    /// A guide that's for events too is often behind the name, or a channel
+    /// out. Its own entry for the event says what it's about, and no other.
+    func testANameIsBelievedOverAGuideForEvents() throws {
+        now = Date(timeIntervalSince1970: 1_798_706_400)
+        func entry(_ title: String) -> XtreamListing {
+            var entry = listing(-30, 240, title)
+            entry.overview = "From the arena."
+            return entry
+        }
+        for (title, overview) in [("No Event Today", nil), ("NBA: Blues at Reds\u{1D38}", "From the arena."), ("NBA: Greens at Golds", nil), ("Live in 9 days: Reds @ Blues", nil), ("News", nil)] as [(String, String?)] {
+            let (guide, id) = eventGuide("NBA 04: Reds vs. Blues @ #", [entry(title), listing(210, 240, "Signing Off")])
+            XCTAssertEqual(shown(guide, id), ["0 to 180 Reds vs. Blues on NBA 04"], title)
+            XCTAssertEqual(guide.event(id)?.overview, overview, title)
+            XCTAssertEqual(guide.programme(id, at: now)?.title.overview, overview, title)
+        }
+    }
+
+    /// A time with no day is on the day its list was read, so another reading
+    /// of the same name can move it.
+    func testAnEventWithNoDayFollowsItsList() throws {
+        // 8 pm in New York, on 30 December.
+        now = Date(timeIntervalSince1970: 1_798_678_800)
+        var listed = (now - 24 * 3600)...(now - 24 * 3600)
+        let (guide, id) = eventGuide("LIVE EVENT 02 - 8pm Harbour Slam") { listed }
+        XCTAssertEqual(guide.event(id)?.stage(at: now), .over)
+        let revision = guide.revision(id)
+        guide.channelsChanged()
+        XCTAssertEqual(guide.revision(id), revision)
+        listed = (now - 3600)...now
+        guide.channelsChanged()
+        XCTAssertGreaterThan(guide.revision(id), revision)
+        XCTAssertEqual(shown(guide, id), ["0 to 240 Harbour Slam on LIVE EVENT 02"])
+    }
+
+    /// The day a name was first listed is kept while it stays the same, here
+    /// and on the disk, so yesterday's isn't taken for tonight's.
+    func testANameWithNoDayKeepsTheDayItCame() throws {
+        func list(_ names: [String], _ day: Double, after before: LivePlaylistContents? = nil) -> LivePlaylistContents {
+            LivePlaylistContents(groups: [], channels: names.enumerated().map { XtreamChannel(id: $0.offset, name: $0.element, groupID: nil, logoURL: nil, hasGuide: true, guideID: nil) },
+                                 playlistID: "p", login: .init(server: URL(string: "http://a")!, username: "a", password: "b"), readAt: now + day * 86_400, after: before)
+        }
+        let names = ["LIVE EVENT 01 - 8pm Slam", "LIVE EVENT 02 - 7pm Brawl", "News"]
+        let first = list(names, 0), second = list(names, 1, after: first)
+        let back = try XCTUnwrap(LivePlaylistContents(LiveDiskCache.unpack(LivePlaylistContents.Saved.self, LiveDiskCache.pack(second.saved)), playlistID: "p"))
+        let third = list(["LIVE EVENT 01 - 8pm Slam", "LIVE EVENT 02 - 9pm Rumble", "News"], 2, after: back)
+        XCTAssertEqual([0, 1, 2].map(first.namedAt), [now, now, now])
+        XCTAssertEqual([0, 1].map(back.namedAt), [now, now])
+        XCTAssertEqual([0, 1].map(third.namedAt), [now, now + 2 * 86_400])
+        XCTAssertEqual(third.namedAt(2), third.readAt, "Only names that could need it are kept")
+    }
+
     /// An answer with nothing in it, while a guide kept from before is still
     /// being opened, is an answer once that guide has nothing either.
     func testAnEmptyAnswerWhileAGuideOpensIsAnAnswer() async throws {

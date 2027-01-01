@@ -54,7 +54,7 @@ final class TVLivePlaylists {
         case channel(Item, words: String)
         /// A channel with no guide that's named for an event, which stands
         /// in for one.
-        case event(Item, LiveChannelEvent)
+        case event(Item, LiveEvent)
         /// A section with no channels in it, and why.
         case message(title: String, words: String)
         case editOrder
@@ -646,15 +646,7 @@ final class TVLivePlaylists {
             first = focus.programmeID == nil
             let guide = feed.navigation
             let data = feed.canvas.data(at: focus.row)
-            if let found = guide.later(focus) {
-                next = .programme(item, found.titles[found.index])
-            } else if let current = data?.current(at: guide.now) {
-                next = .programme(item, current)
-            } else if item.kind == .broadcast, let event = data?.event {
-                next = .event(item, event)
-            } else {
-                next = .channel(item, words: Self.words(for: item, data: data, library: library))
-            }
+            next = words(for: item, data: data, showing: guide.later(focus).map { $0.titles[$0.index] } ?? data?.current(at: guide.now))
         } else if case .programme(let item, let programme) = subject {
             // The top bar has the remote: the words stay as they were, until
             // their programme is over and what the channel has on now takes
@@ -663,21 +655,23 @@ final class TVLivePlaylists {
             let now = feed.canvas.now
             if programme.start <= now, let row = list.index(of: item.id), let data = feed.canvas.data(at: row),
                data.current(at: now)?.id != programme.id {
-                if let current = data.current(at: now) {
-                    next = .programme(item, current)
-                } else if item.kind == .broadcast, let event = data.event {
-                    next = .event(item, event)
-                } else {
-                    next = .channel(item, words: Self.words(for: item, data: data, library: library))
-                }
+                next = words(for: item, data: data, showing: data.current(at: now))
             }
         } else if case .channel = subject {
             next = subject
-        } else if case .event = subject {
+        } else if case .event(let item, _) = subject {
+            // The same event, or the one the channel has since.
             next = subject
+            if let row = list.index(of: item.id), let data = feed.canvas.data(at: row), data.state == .listed {
+                next = words(for: item, data: data, showing: data.current(at: feed.canvas.now))
+            }
         }
         if case .programme(let item, let programme) = next, item.kind == .broadcast {
             next = .programme(item, described(programme))
+        } else if case .event(let item, var event) = next, event.overview == nil, let start = event.start, event.stage(at: Date()) == .live,
+                  let programme = store.guide.programme(item.id, at: start), programme.eventChannel != nil {
+            event.overview = described(programme).title.overview
+            next = .event(item, event)
         } else {
             awaitedDescription = nil
         }
@@ -754,6 +748,14 @@ final class TVLivePlaylists {
     }
 
     /// What to say of a channel with nothing on.
+    /// A channel and what's on it, or a later title, or the event in its
+    /// name.
+    private func words(for item: Item, data: LivePlaylistGuideRow?, showing programme: LiveProgramme?) -> Subject {
+        if item.kind == .broadcast, let event = data?.event { return .event(item, event) }
+        if let programme { return .programme(item, programme) }
+        return .channel(item, words: Self.words(for: item, data: data, library: library))
+    }
+
     private static func words(for item: Item, data: LivePlaylistGuideRow?, library: LiveStore) -> String {
         switch item.kind {
         case .own:

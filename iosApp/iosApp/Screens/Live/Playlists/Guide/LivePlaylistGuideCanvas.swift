@@ -88,10 +88,14 @@ final class LivePlaylistGuideCanvas: UIView {
         var laterIndex = 0
         /// The title the cell shows, so a new one is noticed.
         var currentID: String?
+        /// Where the event in its channel's name stood when its words were
+        /// last written.
+        var stage: LiveEvent.Stage?
         let cell: LivePlaylistGuideCell
         let strip = UIView()
-        /// The bright line from now to the next title.
-        let wait = CALayer()
+        /// The bright line from now to the next title. It fades where an
+        /// event is guessed to end.
+        let wait = CAGradientLayer()
         /// Later titles on screen or near it, by start time.
         var blocks: [TimeInterval: LiveGuideBlock] = [:]
         /// The dim lines through time its guide says nothing about, by the
@@ -107,6 +111,8 @@ final class LivePlaylistGuideCanvas: UIView {
             strip.isUserInteractionEnabled = false
             wait.backgroundColor = LiveGuideTone.white(LiveGuideTone.strong).cgColor
             wait.anchorPoint = CGPoint(x: 0, y: 0.5)
+            wait.startPoint = CGPoint(x: 0, y: 0.5)
+            wait.endPoint = CGPoint(x: 1, y: 0.5)
             strip.layer.addSublayer(wait)
         }
 
@@ -145,6 +151,8 @@ final class LivePlaylistGuideCanvas: UIView {
     /// The moment the evening is measured from, as in `LiveGuideCanvas`.
     private var origin: Date?
     private var isScrolled = false
+    /// The minute events were last counted down at.
+    private var countedMinute = -1
     private var shownMinute = -1
     private var firstMark: TimeInterval = 0
     private var placedDrift: CGFloat = -1
@@ -154,15 +162,6 @@ final class LivePlaylistGuideCanvas: UIView {
     private var boxIndex = 0
     private var boxFocus: Focus?
     private(set) var ringColour = UIColor.white
-
-    /// How much of the guide's far end lies under something else, as it does
-    /// under the iPhone Duo's side strip. An event's name is cut before it.
-    var trailingCover: CGFloat = 0 {
-        didSet {
-            guard trailingCover != oldValue else { return }
-            for row in near.values where row.cell.event != nil { showEvent(row) }
-        }
-    }
 
     private var waitingArrival: Arrival?
     /// What's beyond the screen is still to be drawn, once the guide is
@@ -478,18 +477,16 @@ final class LivePlaylistGuideCanvas: UIView {
     private func showCurrent(_ row: Row) {
         let current = row.current
         row.currentID = current?.id
-        row.cell.show(title: current.map(titleFor), words: row.data.words, metrics: metrics)
+        row.stage = row.data.event?.stage(at: now)
+        let words = row.data.words(at: now)
+        row.cell.show(title: current.map(titleFor), words: words.text, tone: words.tone, metrics: metrics)
         showEvent(row)
     }
-
-    /// How much of the evening an event's name has: from the now line to the
-    /// guide's end, less whatever lies over that end.
-    private var eventRoom: CGFloat { max(0, eveningWidth - guide.gap - trailingCover - guide.endInset) }
 
     /// The event in the channel's name, for the few channels that have one.
     private func showEvent(_ row: Row) {
         let event = row.item.kind == .broadcast ? row.data.event : nil
-        row.cell.showEvent(event, isOver: event?.isOver(at: now) ?? false, room: eventRoom, metrics: metrics, fonts: fonts)
+        row.cell.showEvent(event, isLive: row.current?.eventChannel != nil, metrics: metrics)
     }
 
     /// A row's top inside the containers.
@@ -516,6 +513,8 @@ final class LivePlaylistGuideCanvas: UIView {
     @discardableResult
     private func updateRowsInTime(crossing: Bool) -> Bool {
         var handed: [Row] = []
+        let minute = Int((now.timeIntervalSinceReferenceDate / 60).rounded(.down)), isNewMinute = minute != countedMinute
+        countedMinute = minute
         for row in near.values where row.item.kind != .heading {
             row.currentIndex = row.data.currentIndex(at: now)
             row.laterIndex = row.data.laterIndex(at: now)
@@ -531,10 +530,9 @@ final class LivePlaylistGuideCanvas: UIView {
                 showCurrent(row)
                 handed.append(row)
             }
-            // An event in a channel's name is over some hours after it began.
-            if let event = row.cell.event, let words = row.cell.eventWords, event.isOver(at: now) != words.isOver {
-                words.setOver(!words.isOver)
-            }
+            // The minutes until an event count down, and one that can't be
+            // placed is over some hours after it must have begun.
+            if let stage = row.data.event?.stage(at: now), stage != row.stage || (isNewMinute && stage == .upcoming) { showCurrent(row) }
             placeWait(row)
         }
         for row in handed {
@@ -555,6 +553,13 @@ final class LivePlaylistGuideCanvas: UIView {
         row.wait.isHidden = width <= 2
         row.wait.bounds = CGRect(x: 0, y: 0, width: max(0, width), height: guide.waitThickness)
         row.wait.position = CGPoint(x: from, y: guide.lineY)
+        // Nothing says when an event ends.
+        let fades = current.eventChannel != nil
+        guard fades != (row.wait.colors != nil) else { return }
+        let tone = LiveGuideTone.white(LiveGuideTone.strong)
+        row.wait.backgroundColor = fades ? nil : tone.cgColor
+        row.wait.colors = fades ? [tone.cgColor, tone.cgColor, tone.withAlphaComponent(0).cgColor] : nil
+        row.wait.locations = fades ? [0, 0.72, 1] : nil
     }
 
     // MARK: Header
@@ -630,8 +635,6 @@ final class LivePlaylistGuideCanvas: UIView {
         cornerFade.frame = CGRect(x: guide.pinnedWidth, y: 0, width: guide.fadeWidth, height: top)
         bottomFade.isHidden = guide.bottomFade <= 0
         bottomFade.frame = CGRect(x: 0, y: size.height - guide.bottomFade, width: size.width, height: guide.bottomFade)
-        // An event's name is cut where the guide ends.
-        for row in near.values where row.cell.event != nil { showEvent(row) }
     }
 
     /// Everything that follows the offset and the time. A glide passes
@@ -847,7 +850,18 @@ final class LivePlaylistGuideCanvas: UIView {
         let from: CGFloat
         if index > row.laterIndex || row.currentIndex != nil {
             guard index > 0 else { return }
-            from = place(of: programmes[index - 1].end)
+            let before = programmes[index - 1]
+            if before.eventChannel != nil {
+                // After an event that's on, its own line fades out. One still
+                // to come has the line run on, with no gap at a guessed end.
+                if index - 1 == row.currentIndex {
+                    if let done = row.gaps.removeValue(forKey: .infinity) { recycle(done) }
+                    return
+                }
+                from = place(of: before.end) - guide.gap
+            } else {
+                from = place(of: before.end)
+            }
         } else {
             from = drift + guide.gap
         }

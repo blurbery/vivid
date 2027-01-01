@@ -44,7 +44,8 @@ struct LiveBroadcastCaption {
     init(_ player: LiveBroadcastPlayer) {
         let name = player.channel?.name ?? ""
         if let show = player.programme, !show.isFiller {
-            channel = name
+            // An event's channel goes by its short name.
+            channel = show.eventChannel ?? name
             title = show.title.title
         } else {
             channel = nil

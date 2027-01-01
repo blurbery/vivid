@@ -93,6 +93,13 @@ struct LivePlaylistTimeline: Sendable {
         return tidy(all)
     }
 
+    /// The same channel with an event at its time and nothing else.
+    func showing(_ event: XtreamListing) -> LivePlaylistTimeline {
+        var timeline = LivePlaylistTimeline(channelID: channelID, name: name)
+        timeline.listings = [event]
+        return timeline
+    }
+
     /// Services repeat programmes and let them overlap by a few minutes. The
     /// later start is when the next one really begins.
     static func tidy<Listing: LiveTimed>(_ listings: [Listing]) -> [Listing] {

@@ -830,8 +830,8 @@ final class LiveBroadcastPlayer {
 
     private func publishNowPlaying() {
         guard let channel, !isClosed, failure == nil else { return }
-        let show = programme.flatMap { $0.isFiller ? nil : $0.title.title }
-        nowPlaying.show(show ?? channel.name, on: show == nil ? nil : channel.name, isPlaying: isPlaying) { [weak self] command in
+        let show = programme.flatMap { $0.isFiller ? nil : $0 }
+        nowPlaying.show(show?.title.title ?? channel.name, on: show.map { $0.eventChannel ?? channel.name }, isPlaying: isPlaying) { [weak self] command in
             switch command {
             case .play: self?.play()
             case .pause: self?.pause()

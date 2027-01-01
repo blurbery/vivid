@@ -511,15 +511,15 @@ final class LivePlaylistStore {
 
     /// What a login found, as a playlist's list. A service can turn its
     /// categories away at any moment. The same account's from before stay,
-    /// and the next refresh asks again.
+    /// and the next refresh asks again. So do the days its events were named
+    /// on.
     private func listed(_ found: Found, _ playlistID: String, _ playlist: LivePlaylist?, _ owner: LiveScope?) async -> LivePlaylistContents {
-        var kept: [LivePlaylistGroup] = []
-        if found.groups.isEmpty, let playlist, playlist.server == found.login.server, playlist.username == found.login.username, let owner {
-            var saved = shelf(playlistID)?.contents
+        var saved: LivePlaylistContents?
+        if let playlist, playlist.server == found.login.server, playlist.username == found.login.username, let owner {
+            saved = shelf(playlistID)?.contents
             if saved == nil { saved = await savedList(playlistID, owner) }
-            kept = saved?.groups ?? []
         }
-        return await Self.contents(found, playlistID, groups: kept.map { XtreamGroup(id: $0.id, name: $0.name) })
+        return await Self.contents(found, playlistID, after: saved)
     }
 
     func rename(_ playlistID: String, to name: String) {
@@ -634,8 +634,9 @@ final class LivePlaylistStore {
                             maxConnections: found.account.maxConnections)
     }
 
-    private nonisolated static func contents(_ found: Found, _ id: String, groups: [XtreamGroup] = []) async -> LivePlaylistContents {
-        LivePlaylistContents(groups: found.groups.isEmpty ? groups : found.groups, channels: found.channels, playlistID: id, login: found.login, readAt: found.at)
+    private nonisolated static func contents(_ found: Found, _ id: String, after before: LivePlaylistContents? = nil) async -> LivePlaylistContents {
+        LivePlaylistContents(groups: found.groups.isEmpty ? (before?.groups ?? []).map { XtreamGroup(id: $0.id, name: $0.name) } : found.groups, channels: found.channels, playlistID: id,
+                             login: found.login, readAt: found.at, after: before)
     }
 
     // MARK: Lists
@@ -820,17 +821,17 @@ final class LivePlaylistStore {
         func isWanted() -> Bool { isCurrent(shelf, playlistID) && !Task.isCancelled }
         do {
             guard let login = try login(playlist) else { throw LivePlaylistError.wrongLogin }
-            var hasGroups = before?.groups.isEmpty == false
+            var known = before
             if before == nil, !shelf.isOpened {
                 // Refreshed before anyone opened it. What's kept has categories
-                // to lose all the same.
-                hasGroups = await savedList(playlistID, scope)?.groups.isEmpty == false
+                // to lose all the same, and days its events were named on.
+                known = await savedList(playlistID, scope)
                 guard isWanted() else { return false }
             }
-            let lists = try await client.lists(login, takesOne: shelf.takesOne, needsGroups: hasGroups)
+            let lists = try await client.lists(login, takesOne: shelf.takesOne, needsGroups: known?.groups.isEmpty == false)
             guard isWanted() else { return false }
             shelf.takesOne = lists.takesOne
-            let (contents, isSame) = await Self.contents(lists, playlistID, login, environment.now(), before)
+            let (contents, isSame) = await Self.contents(lists, playlistID, login, environment.now(), known, isShown: before != nil)
             guard isWanted() else { return false }
             // An empty list where there was one is the service having a bad
             // day more often than a playlist with nothing on it. It can also
@@ -883,11 +884,12 @@ final class LivePlaylistStore {
         } catch { return error as? XtreamClient.Failure == .wrongLogin ? .wrongLogin : nil }
     }
 
-    /// Off the main actor, with the list compared to the one that's shown.
+    /// Off the main actor, with the list compared to the one from before when
+    /// that's the one that's shown.
     private nonisolated static func contents(_ lists: XtreamClient.Lists, _ id: String, _ login: LivePlaylistLogin, _ now: Date,
-                                             _ before: LivePlaylistContents?) async -> (LivePlaylistContents, isSame: Bool) {
-        let contents = LivePlaylistContents(groups: lists.groups, channels: lists.channels, playlistID: id, login: login, readAt: now)
-        return (contents, before?.isSame(as: contents) ?? false)
+                                             _ before: LivePlaylistContents?, isShown: Bool) async -> (LivePlaylistContents, isSame: Bool) {
+        let contents = LivePlaylistContents(groups: lists.groups, channels: lists.channels, playlistID: id, login: login, readAt: now, after: before)
+        return (contents, isShown && before?.isSame(as: contents) == true)
     }
 
     /// Reads a playlist's guides again: the rows on screen straight away, one
@@ -1179,6 +1181,10 @@ final class LivePlaylistStore {
                 guard let contents = self?.shelf($0.playlistID)?.contents, let guideIDs = contents.guideIDs else { return nil }
                 // One that has none isn't one the list says nothing about.
                 return contents.guideless.contains($0.streamID) ? "\u{0}" : guideIDs[$0.streamID] ?? ""
+            },
+            listedAt: { [weak self] in
+                guard let self, let named = shelf($0.playlistID)?.contents?.namedAt($0.streamID) else { return nil }
+                return named...max(named, readAt($0.playlistID) ?? named)
             },
             read: { [weak self] channel in
                 guard let self, let playlist = playlist(channel.playlistID), let login = try login(playlist) else {

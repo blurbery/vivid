@@ -699,10 +699,14 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   While the app stays open, coming back from another tab shows the section that was chosen, with the box on the channel it was on.
 - A playlist, a category or Favourites has a guide of its own in the same place (`LivePlaylistGuideCanvas`), with the rows My Channels has: the channel's logo on a tile, then its name over what's on, and one box around all three.
   The top half shows the channel's logo in the poster's place, its name as the playlist has it, what's on in words, its times and what it's about; a channel with no guide says so.
-- A channel with no guide whose name carries an event, such as "Kayo AU 12: Cricket Strikers v Stars @ Dec 31 6:00PM AEST", shows the event (`LiveChannelEvent`).
-  Its row says the short channel name ("Kayo AU 12") over No Guide, and the event's name runs across the right from the now line in a later title's type, with its time over it exactly as the playlist wrote it; nothing is placed at a time, and the dim line carries on after it.
-  The name is cut with an ellipsis where the guide ends and stays put while the evening scrolls; an event is dimmed four hours after the start its name gives, with twelve more hours allowed when the name's time zone isn't clear, and a channel whose name says there's no event says No Event with nothing on the right.
-  It isn't a stop for the remote, and the top half shows the short name, the event as the title and its time; VoiceOver says the same three.
+- A channel whose name carries an event, such as "Harbour AU 12: Cricket Mariners v Tides @ Dec 31 6:00PM AEST", shows the event ([Live Events](live-events.md), approved by blurbery, 1 January 2027).
+  Its row goes by the short channel name ("Harbour AU 12").
+  While the event is on, LIVE follows that name in red, the event is the row's title, and its bright line fades out where it's guessed to end.
+  Before then the row says "Starts in 48m" and the event stands at its time on the timeline, as a stop for the remote like any later title.
+  One further off than the 28 hours the guide shows has its name in the row instead.
+  Once it's over its name stays in the row, dim, and a channel with no event says No Event.
+  The top half shows the short name, with LIVE while it's on, the event as the title, and "Started 7:30 pm", "Starts 8:30 pm · in 48m" or that it ended; VoiceOver says the same.
+  One with no time, or a time whose zone isn't known, is named in its row without LIVE, and the top half shows the time as the playlist wrote it.
   The same is drawn on iPad and the open iPhone Duo.
   One of Vivid's own channels among the favourites keeps its poster and its title's logo.
 - The first press plays a playlist's channel in the preview and the second opens it full screen, in the live player (see [Vivid core](cores/vivid.md)).

@@ -63,6 +63,7 @@ targets:
       - path: Tests/LiveChannelsSyncTests.swift
       - path: Tests/LiveStoreTests.swift
       # Playlists: what's read, what's kept, and that only live is asked for.
+      - path: Tests/LiveEventTests.swift
       - path: Tests/LivePlaylistReadingTests.swift
       - path: Tests/LivePlaylistStoreTests.swift
       - path: Tests/LiveExternalGuideTests.swift
