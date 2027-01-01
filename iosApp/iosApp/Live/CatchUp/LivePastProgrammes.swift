@@ -54,7 +54,7 @@ final class LivePastProgrammes {
             let days = await Self.days((try? result.get())?.programmes ?? [], calendar)
             guard let self, !Task.isCancelled else { return }
             reading = nil
-            defer { follow() }
+            defer { follow(until: (try? result.get())?.nextEnd) }
             if quietly, (try? result.get())?.problem != nil { return }
             self.days = days
             switch result {
@@ -65,8 +65,8 @@ final class LivePastProgrammes {
         }
     }
 
-    private func follow() {
-        guard state == .listed, let end = store.guide.programme(channel.id, at: .now)?.end, end > .now else { return }
+    private func follow(until end: Date?) {
+        guard state == .listed, let end, end > .now else { return }
         following = Task { [weak self] in
             try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow + 1))
             if !Task.isCancelled { self?.read(quietly: true) }

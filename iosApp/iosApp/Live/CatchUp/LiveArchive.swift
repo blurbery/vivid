@@ -6,6 +6,8 @@ import Foundation
 struct LiveArchiveSpan: Hashable, Sendable {
     let start: Date
     let end: Date
+    /// The moment wanted, when that's part-way through the minute it starts on.
+    var from: Date?
 }
 
 /// A programme that has been on, as Past Programmes lists it.

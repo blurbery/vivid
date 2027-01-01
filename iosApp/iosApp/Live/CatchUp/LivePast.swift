@@ -53,6 +53,14 @@ enum LivePast {
         }
     }
 
+    /// When what's on now is over, and joins the list.
+    static func nextEnd(_ table: [XtreamPastListing], guide: [XtreamListing], now: Date, hourOffset: Int = TimeZone.current.secondsFromGMT() % 3600) -> Date? {
+        var timeline = LivePlaylistTimeline(channelID: "", name: "")
+        timeline.setWhole(table.map { XtreamListing(start: $0.start, end: $0.end, title: $0.title, overview: nil) }, keepsRecent: false)
+        timeline.setExternal(guide)
+        return timeline.programmes(from: now, to: now + 1, hourOffset: hourOffset).first { $0.end > now }?.end
+    }
+
     /// By the day each one began, the newest day first. `programmes` are the
     /// newest first.
     static func days(_ programmes: [LivePastProgramme], calendar: Calendar) -> [LivePastDay] {
