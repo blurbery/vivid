@@ -113,6 +113,16 @@ final class LiveEventTests: XCTestCase {
         let first = try XCTUnwrap(format.date(from: "2026-12-30T20:00:00Z"))
         let same = LiveEventReader(now: first + 4 * 3600, listed: first, again: first + 4 * 3600).read("LIVE EVENT 01 - 10am Shootout")
         XCTAssertEqual(same?.stage(at: first + 4 * 3600), .over)
+        // Two minutes before midnight is midnight, for how long it lasts too.
+        let soon = try XCTUnwrap(format.date(from: "2027-01-01T08:59:00Z"))
+        XCTAssertEqual(LiveEventReader(now: soon, listed: soon).read("LIVE EVENT 01 - 11:58pm Harbour Slam")?.start, format.date(from: "2027-01-01T05:00:00Z"))
+        // Its day is the one where it is: still that day in Los Angeles, and
+        // already Friday in Brisbane.
+        let west = try XCTUnwrap(format.date(from: "2027-01-01T15:00:00Z"))
+        XCTAssertEqual(LiveEventReader(now: west + 15 * 3600, listed: west, again: west + 15 * 3600).read("LIVE EVENT 01 - 8am PT Harbour Slam")?.stage(at: west + 15 * 3600), .over)
+        let east = try XCTUnwrap(format.date(from: "2027-01-01T00:00:00Z"))
+        XCTAssertEqual(LiveEventReader(now: east, listed: east).read("LIVE EVENT 01 - 8am AEST Friday Slam")?.stage(at: east), .live)
+        XCTAssertEqual(LiveEventReader(now: east, listed: east).read("LIVE EVENT 01 - 8am AEST Thursday Slam")?.stage(at: east), .unplaced)
         let dated = event("Cup 02: Reds FC vs. Blues FC | Saturday, 15 February 2025 15:00")
         XCTAssertEqual(dated?.title, "Reds FC vs. Blues FC")
         XCTAssertEqual(dated?.stage(at: Self.evening), .over)

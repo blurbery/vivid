@@ -265,12 +265,22 @@ final class LivePlaylistGuide {
             if row.timeline.name != channel.name {
                 row.timeline.name = channel.name
                 row.revision = nextRevision()
-            } else if let before = row.named, named(row, source.now()) != before.event {
-                // A time with no day is on the day the list was read.
-                row.revision = nextRevision()
+            } else {
+                dateAgain(row)
             }
         }
         if !visible.isEmpty, !isMoving { start(after: settle) }
+    }
+
+    /// The list was read again and nothing in it has changed.
+    func listReadAgain() {
+        for row in rows.values { dateAgain(row) }
+    }
+
+    /// A time with no day is on the day the list first had it, and can't be
+    /// placed once it's still there the next.
+    private func dateAgain(_ row: Row) {
+        if let before = row.named, named(row, source.now()) != before.event { row.revision = nextRevision() }
     }
 
     /// A playlist is for another account, whose channels can have the same

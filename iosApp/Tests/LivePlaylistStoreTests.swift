@@ -544,6 +544,15 @@ final class LivePlaylistStoreTests: XCTestCase {
         guide.channelsChanged()
         XCTAssertGreaterThan(guide.revision(id), revision)
         XCTAssertEqual(shown(guide, id), ["0 to 240 Harbour Slam on LIVE EVENT 02"])
+        // The same list a day on: nothing changed but the day.
+        let tonight = guide.revision(id)
+        guide.listReadAgain()
+        XCTAssertEqual(guide.revision(id), tonight)
+        now += 25 * 3600
+        listed = listed.lowerBound...now
+        guide.listReadAgain()
+        XCTAssertGreaterThan(guide.revision(id), tonight)
+        XCTAssertEqual(guide.event(id)?.stage(at: now), .unplaced)
     }
 
     /// The day a name was first listed is kept while it stays the same, here

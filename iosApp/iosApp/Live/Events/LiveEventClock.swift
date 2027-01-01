@@ -51,19 +51,19 @@ enum LiveEventClock {
         let calendar = calendar(zone)
         guard let start = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: listed),
               let before = calendar.date(byAdding: .day, value: -1, to: start), isAt(start, time, calendar) else { return nil }
-        return before.addingTimeInterval(length) > listed ? before : start
+        return rounded(before).addingTimeInterval(length) > listed ? before : start
     }
 
-    /// The midnight after a moment in New York, whose day those times are on.
-    static func nextDay(after date: Date) -> Date {
-        let calendar = calendar(newYork)
+    /// The midnight after a moment, by the clock its time is on.
+    static func nextDay(after date: Date, in zone: TimeZone) -> Date {
+        let calendar = calendar(zone)
         return calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) ?? date
     }
 
     /// Whether a title that names a day of the week is on that one: "Saturday
     /// Brawl". One that names none could be on any.
-    static func isOn(_ start: Date, _ title: String) -> Bool {
-        let calendar = calendar(newYork), title = title.lowercased(), days = calendar.weekdaySymbols.map { $0.lowercased() }
+    static func isOn(_ start: Date, _ title: String, in zone: TimeZone) -> Bool {
+        let calendar = calendar(zone), title = title.lowercased(), days = calendar.weekdaySymbols.map { $0.lowercased() }
         guard days.contains(where: title.contains) else { return true }
         return title.contains(days[calendar.component(.weekday, from: start) - 1])
     }

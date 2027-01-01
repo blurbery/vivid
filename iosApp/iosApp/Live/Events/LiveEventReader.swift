@@ -157,10 +157,10 @@ struct LiveEventReader {
             let zone: TimeZone? = written == nil ? LiveEventClock.newYork : LiveEventClock.zone(written)
             let unplaced = LiveEvent.written(title, on: parts.channel, when: when)
             guard let zone, let start = LiveEventClock.onTheDay(of: listed ?? now, time, in: zone, length: parts.sport.length),
-                  LiveEventClock.isOn(start, title) else { return unplaced }
+                  LiveEventClock.isOn(start, title, in: zone) else { return unplaced }
             // Still there the next day, it may be on again or only left
             // behind, so it's shown as it's written.
-            if let again, again >= LiveEventClock.nextDay(after: start), again > start.addingTimeInterval(parts.sport.length) { return unplaced }
+            if let again, again >= LiveEventClock.nextDay(after: start, in: zone), again > LiveEventClock.rounded(start).addingTimeInterval(parts.sport.length) { return unplaced }
             return .placed(title, on: parts.channel, when: when, at: start, parts.sport)
         }
     }
@@ -185,7 +185,8 @@ struct LiveEventReader {
         guard let fixture = name.wholeMatch(of: Self.fixture), let day = Int(fixture.day), let month = Int(fixture.month),
               let time = LiveEventClock.time(fixture.hour, fixture.minute, nil),
               let start = LiveEventClock.nearest(to: now, month: month, day: day, time, in: LiveEventClock.london) else { return nil }
-        return .placed("\(Self.tidied(fixture.home)) vs. \(Self.tidied(fixture.away))", on: Self.tidied(fixture.channel),
+        let title = String(localized: "\(Self.tidied(fixture.home)) vs. \(Self.tidied(fixture.away))", comment: "Live guide: the two teams in a match, for example Albion vs. Wanderers")
+        return .placed(title, on: Self.tidied(fixture.channel),
                        when: "\(fixture.day)/\(fixture.month) \(fixture.hour):\(fixture.minute)", at: start, .football)
     }
 

@@ -842,6 +842,7 @@ final class LivePlaylistStore {
             if isSame {
                 change(playlistID) { $0.channelsReadAt = contents.readAt }
                 describeFavourites(playlistID, contents)
+                guideStore?.listReadAgain()
             } else {
                 take(contents, playlistID)
             }
