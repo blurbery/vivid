@@ -71,6 +71,8 @@ final class LivePlaylistReadingTests: XCTestCase {
         // What's missing is blank, so nothing typed before stands in for it.
         XCTAssertEqual(XtreamLogin.partialFields(in: "http://tv.example/get.php?username=ann&password="), LivePlaylistForm(address: "http://tv.example", username: "ann"))
         XCTAssertEqual(XtreamLogin.partialFields(in: "tv.example:80/get.php?password=secret"), LivePlaylistForm(address: "tv.example:80", password: "secret"))
+        XCTAssertEqual(XtreamLogin.partialFields(in: "https://:secret@tv.example/get.php"), LivePlaylistForm(address: "https://tv.example", password: "secret"))
+        XCTAssertEqual(XtreamLogin.partialFields(in: "https://ann@tv.example/get.php"), LivePlaylistForm(address: "https://tv.example", username: "ann"))
         for whole in ["http://tv.example:8080", "http://tv.example/lists/uk.m3u", "http://tv.example/get.php?username=ann&password=secret"] {
             XCTAssertNil(XtreamLogin.partialFields(in: whole), whole)
         }

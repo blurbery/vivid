@@ -149,6 +149,14 @@ final class LiveSettingsModelTests: XCTestCase {
                 XCTAssertEqual(typed.form, LivePlaylistForm(address: "http://other.example", username: username, password: password))
                 XCTAssertEqual(typed.phase, .entering)
             }
+            // The same again by Paste Link.
+            let pasted = makeModel(makeStore())
+            pasted.form = Self.form
+            XCTAssertFalse(pasted.takeLink(link))
+            pasted.refuseLink(link)
+            XCTAssertEqual(pasted.form, LivePlaylistForm(address: "http://other.example", username: username, password: password))
+            pasted.addressChanged(from: before, to: pasted.form.address)
+            XCTAssertEqual(pasted.failure, LiveSettingsCopy.listWithoutLogin)
         }
     }
 

@@ -417,6 +417,7 @@ final class LiveAddPlaylistModel {
 
     /// For Paste Link, which has nothing useful on the clipboard.
     func refuseLink(_ text: String) {
+        takePartOfALogin(text)
         failure = XtreamLogin.isListWithoutLogin(text) ? LiveSettingsCopy.listWithoutLogin : LiveSettingsCopy.notALink
     }
 

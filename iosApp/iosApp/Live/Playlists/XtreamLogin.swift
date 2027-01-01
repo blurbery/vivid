@@ -85,7 +85,7 @@ enum XtreamLogin {
             let file = path.last?.lowercased() ?? ""
             isList = file == "get.php" || file.hasSuffix(".m3u") || file.hasSuffix(".m3u8")
             if let at = authority.lastIndex(of: "@") {
-                let parts = authority[..<at].split(separator: ":", maxSplits: 1).map(String.init)
+                let parts = authority[..<at].split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
                 username = parts.first?.decoded
                 password = parts.count > 1 ? parts[1].decoded : nil
                 authority = String(authority[authority.index(after: at)...])
