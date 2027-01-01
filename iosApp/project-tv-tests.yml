@@ -81,6 +81,7 @@ targets:
       - path: Tests/LiveRefreshTests.swift
       - path: Tests/LivePlaylistCloudSyncTests.swift
       - path: Tests/LiveSidebarChoicesTests.swift
+      - path: Tests/LiveNamesTests.swift
       # What a channel has had on: the service's clock, addresses and lists.
       - path: Tests/LiveCatchUpTests.swift
       # Playlists: the drawn guide, the remote's rules, the logos and the

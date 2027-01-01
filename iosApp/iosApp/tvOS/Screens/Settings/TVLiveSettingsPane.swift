@@ -275,7 +275,7 @@ struct TVLivePlaylistPage: View {
                            .cancel("Cancel"),
                        ])
         .tvSystemAlert("Reset Sidebar?", isPresented: $asksToReset,
-                       message: "Every hidden category and channel in \(name) shows again, its pins are removed and your own order is cleared. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own.",
+                       message: "Every hidden category and channel in \(name) shows again. Its pins, your names for categories and channels, and your own order are removed. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own.",
                        buttons: [
                            .destructive("Reset Sidebar") { store.resetSidebar(playlistID) },
                            .cancel("Cancel"),
@@ -295,7 +295,6 @@ struct TVLivePlaylistPage: View {
     /// its focus: a disabled one would lose it as the last channel is shown.
     private var sidebarGroup: some View {
         let count = store.hiddenChannelCount(in: playlistID), isChanged = store.isSidebarChanged(playlistID)
-        let name = store.playlist(playlistID)?.name ?? ""
         return TVSettingsGroup {
             Button { if count > 0 { showsHidden = true } } label: {
                 TVSettingsValueLabel(title: Text("Hidden Channels"), value: count > 0 ? Text(verbatim: count.formatted()) : Text("None"), link: true)
@@ -306,7 +305,7 @@ struct TVLivePlaylistPage: View {
                 TVSettingsValueLabel(title: Text("Reset Sidebar"))
                     .opacity(isChanged ? 1 : 0.45)
                     .tvLiveSettingsInfo(TVSettingsRowInfo(key: "Reset Sidebar", title: Text("Reset Sidebar"),
-                                                          detail: Text(verbatim: LiveSettingsCopy.reset(of: name)), revision: name))
+                                                          detail: Text(verbatim: LiveSettingsCopy.reset)))
             }
             .buttonStyle(TVSettingsPaneRowStyle())
         }
@@ -444,7 +443,7 @@ private struct TVLiveHiddenChannelsPage: View {
             }
         } label: {
             HStack(spacing: 24) {
-                TVSettingsValueLabel(title: Text(verbatim: channel.name), subtitle: category.map { Text(verbatim: $0.name) })
+                TVSettingsValueLabel(title: Text(verbatim: store.name(of: channel)), subtitle: category.map { Text(verbatim: $0.name) })
                 Image(systemName: isHidden ? "eye.slash" : "eye")
                     .font(.system(size: 30, weight: .medium))
                     .accessibilityHidden(true)
@@ -452,7 +451,7 @@ private struct TVLiveHiddenChannelsPage: View {
             .tvLiveSettingsInfo(info(isHidden ? "hidden" : "shown.\(category?.isHidden == true).\(category?.name ?? "").\(playlist)", detail: detail(isHidden, category, playlist)))
         }
         .buttonStyle(TVSettingsPaneRowStyle())
-        .accessibilityLabel(Text(verbatim: channel.name))
+        .accessibilityLabel(Text(verbatim: store.name(of: channel)))
         .accessibilityValue(Text(verbatim: TVLiveSidebarEditing.state(isHidden: isHidden)))
     }
 

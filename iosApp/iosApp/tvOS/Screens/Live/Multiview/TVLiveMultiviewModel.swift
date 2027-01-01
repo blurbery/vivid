@@ -387,7 +387,7 @@ final class TVLiveMultiviewModel {
 
 extension LiveMultiviewTile {
     /// As it's spoken of.
-    var name: String { programme?.eventChannel ?? channel.name }
+    var name: String { channel.shownName(programme?.eventChannel) }
     var words: LiveMultiviewText.Words { .init(channel, programme) }
 }
 

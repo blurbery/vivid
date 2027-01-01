@@ -791,18 +791,29 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   A playlist can hold tens of thousands of channels, so only the rows near the screen exist, and logos are read just ahead of the list as it moves.
 - **A playlist's guide at 700 points and wider:** iPad and the open iPhone Duo keep the timeline, drawn as Apple TV draws it, with each logo on a tile and the playing channel's row on a lighter shape with still bars.
   Beside the Duo's side strip the preview stands close to the strip.
-- **Hiding and moving:** pressing and holding a category in the sidebar, or right-clicking it, lifts its row into a menu of Pin Category, Move to Top, Hide Category and Edit Sidebar (approved by blurbery, 1 January 2027).
+- **Hiding and moving:** pressing and holding a category in the sidebar, or right-clicking it, lifts its row into a menu of Pin Category, Move to Top, Rename Category, Hide Category and Edit Sidebar (approved by blurbery, 1 January 2027).
   Move to Top is left out for the first one.
   A playlist's name offers Edit Sidebar, and Move Up and Move Down when there's more than one playlist.
   My Channels and Favourites have no menu, as they always stay at the top.
   The rows move as the menu closes.
-  A playlist's channel gains Hide Channel after Add to Favourites, everywhere but in Favourites, where taking it out is the way to be rid of it.
+  A playlist's channel gains Rename Channel and then Hide Channel after Add to Favourites.
+  Favourites has no Hide Channel, as taking a channel out is the way to be rid of it there.
   Hiding asks nothing and stops nothing: a channel that's playing plays on, and one in Favourites stays there.
   The playlist's own list leaves out what's in a hidden category as well.
   A pill where the sidebar's refresh notes stand, 84 points from the bottom of the screen, says "Sport Events hidden" with Undo for five seconds, or twenty with VoiceOver or Switch Control.
   When a refresh's note is there too, the later of the two stands above the other.
   Hiding the category that's open shows its playlist's own list instead, and Undo opens it again.
   A playlist or category with nothing left to show says "Every channel here is hidden." in the middle of the guide's place.
+- **Renaming:** Rename Category, after Move to Top or after Unpin Category on a pinned one, and Rename Channel open the system's box with a text field (approved by blurbery, 1 January 2027).
+  The current name is in it with a clear button, over a line with the playlist's own name for it, and Save keeps what's typed.
+  Saved empty, it goes back to the playlist's own name, which the empty field shows faintly.
+  Spaces are tidied and a name has up to 60 characters.
+  The viewer's name then shows in place of the playlist's everywhere: the sidebar, Edit Sidebar, the guides, the preview, full screen, Now Playing, Past Programmes, multiview, the notes and Settings.
+  A channel that carries an event only changes its short name, and the event, its time and LIVE are still the playlist's.
+  A to Z goes by the names that are seen, for categories and in Favourites, and a renamed category glides to its new place with the list following it.
+  Nothing that's playing stops, and the logo stays the playlist's.
+  The viewer's own channels in My Channels have no Rename Channel, there or in Favourites, as Edit Channel has their Name.
+  Folding or unfolding an iPhone Duo keeps the box and what's been typed.
 - **Pinned categories:** Pin Category moves a category out of its playlist's list to just under Favourites, with a pin for its symbol and after any pinned before it (approved by blurbery, 1 January 2027).
   It stays there whatever Sort, Hide All or a refresh does, and its channels are still in the playlist's own list.
   Its menu is Unpin Category, which puts it back where it was in its playlist, and Edit Sidebar.
@@ -1071,7 +1082,7 @@ Live has a picture of its own: a small Live page listing the viewer's channels, 
 Settings > Live has the Live switch and, once it's on, a Playlists group: each playlist with how many channels it has, or Needs sign-in, and Add Playlist.
 A playlist's page shows when its account ends and Streams at Once, then Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Hidden Channels, Reset Sidebar, Name, Sign In Again and Remove Playlist.
 Hidden Channels shows how many there are, and its page lists each with its category; a press shows one again and leaves it listed with its eye open until the page is left, and Show All shows them all.
-Reset Sidebar is about that one playlist and asks first: it shows every category and channel again, unpins what is pinned and goes back to Playlist Order.
+Reset Sidebar is about that one playlist and asks first: it shows every category and channel again under its own name, unpins what is pinned and goes back to Playlist Order.
 Sort is one setting for every playlist, so the others go back to Playlist Order too, unless it's Custom Order and one of them has an order of its own.
 An order of its own is kept either way, for when Custom Order is chosen again.
 The miniature and the film frame use the Home rows Vivid already holds; when a sign-in, profile switch or watched change has dropped them, opening either one joins Home's own request for them.

@@ -138,8 +138,8 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         func offered(_ section: LiveSection) throws -> [[TVLiveSidebarMenu.Action]] {
             TVLiveSidebarMenu.actions(for: try row(section, in: side), in: side.sidebar)
         }
-        XCTAssertEqual(try offered(category("2")), [[.pin, .moveToTop, .hide], [.edit]])
-        XCTAssertEqual(try offered(category("1")), [[.pin, .hide], [.edit]], "The first one is at the top already")
+        XCTAssertEqual(try offered(category("2")), [[.pin, .moveToTop, .rename, .hide], [.edit]])
+        XCTAssertEqual(try offered(category("1")), [[.pin, .rename, .hide], [.edit]], "The first one is at the top already")
         XCTAssertEqual(try offered(.playlist(id: playlist.id)), [[.edit]], "There's one playlist, so no order to change")
         for section in [LiveSection.library, .favourites] {
             side.holdSidebar(try row(section, in: side))
@@ -152,7 +152,7 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         XCTAssertEqual(try offered(.playlist(id: playlist.id)), [[.moveDown], [.edit]])
         XCTAssertEqual(try offered(.playlist(id: second.id)), [[.moveUp], [.edit]])
         // VoiceOver can do all of it, and moves a category by a step too.
-        XCTAssertEqual(TVLiveSidebarMenu.spokenActions(for: try row(category("2"), in: side), in: side.sidebar), [.pin, .moveToTop, .hide, .moveUp, .moveDown, .edit])
+        XCTAssertEqual(TVLiveSidebarMenu.spokenActions(for: try row(category("2"), in: side), in: side.sidebar), [.pin, .moveToTop, .rename, .hide, .moveUp, .moveDown, .edit])
     }
 
     func testAnOpenMenuHasTheRemoteAndBackOnlyClosesIt() async throws {
@@ -255,7 +255,7 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         XCTAssertEqual(side.sidebar.rows[2].section, category("3"))
         XCTAssertEqual(side.defaultTarget(voiceOver: false), .row(.section(category("3"))))
         try perform(.pin, on: category("2"), in: side)
-        XCTAssertEqual(TVLiveSidebarMenu.actions(for: try row(category("2"), in: side), in: side.sidebar), [[.unpin], [.edit]])
+        XCTAssertEqual(TVLiveSidebarMenu.actions(for: try row(category("2"), in: side), in: side.sidebar), [[.unpin, .rename], [.edit]])
         XCTAssertEqual(TVLiveSidebarMenu.spokenActions(for: try row(category("2"), in: side), in: side.sidebar), [.unpin, .moveUp, .edit])
         try perform(.unpin, on: category("3"), in: side)
         XCTAssertEqual(side.sidebar.rows.filter(\.isPinned).map(\.section), [category("2")])
@@ -346,7 +346,7 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         func hide() throws {
             side.hold()
             let item = try XCTUnwrap(side.menu).item
-            XCTAssertEqual(TVLivePlaylistMenu.actions(for: item, in: side.section, store: store), [[.addToFavourites, .hideChannel]])
+            XCTAssertEqual(TVLivePlaylistMenu.actions(for: item, in: side.section, store: store), [[.addToFavourites, .rename, .hideChannel]])
             side.perform(.hideChannel, on: item)
             XCTAssertNil(side.menu)
             XCTAssertEqual(side.zone, .guide)
@@ -400,8 +400,8 @@ final class TVLiveSidebarEditingTests: XCTestCase {
         try await add()
         let channel = try XCTUnwrap(store.broadcasts(in: category("4")).first)
         store.setFavourite(channel.id, true)
-        XCTAssertEqual(TVLivePlaylistMenu.actions(for: .init(channel), in: .favourites, store: store), [[.removeFromFavourites], [.editOrder, .sortBy]])
-        XCTAssertEqual(TVLivePlaylistMenu.actions(for: .init(channel), in: .playlist(id: playlist.id), store: store), [[.removeFromFavourites, .hideChannel]])
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: .init(channel), in: .favourites, store: store), [[.removeFromFavourites, .rename], [.editOrder, .sortBy]])
+        XCTAssertEqual(TVLivePlaylistMenu.actions(for: .init(channel), in: .playlist(id: playlist.id), store: store), [[.removeFromFavourites, .rename, .hideChannel]])
     }
 
     // MARK: Edit Sidebar

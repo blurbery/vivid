@@ -110,7 +110,7 @@ private struct LiveTouchPreviewButton: View {
                 .contentShape(Rectangle())
                 .onTapGesture { togglePills() }
                 .accessibilityElement()
-                .accessibilityLabel(Text(verbatim: playback.channel?.name ?? ""))
+                .accessibilityLabel(Text(verbatim: playback.channel?.shownName() ?? ""))
                 .accessibilityValue(Text(verbatim: player?.format.words.joined(separator: ", ") ?? ""))
                 .accessibilityAction(named: Text("Full Screen")) { playback.expand() }
                 .accessibilityHidden(!shows)

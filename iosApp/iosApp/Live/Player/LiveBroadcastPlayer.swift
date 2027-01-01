@@ -1117,7 +1117,7 @@ final class LiveBroadcastPlayer {
     func publishNowPlaying() {
         guard let channel, !isClosed, failure == nil, !isSmall else { return }
         let show = programme.flatMap { $0.isFiller ? nil : $0 }
-        nowPlaying.show(show?.title.title ?? channel.name, on: show.map { $0.eventChannel ?? channel.name }, isPlaying: isPlaying, past: pastShown,
+        nowPlaying.show(show?.title.title ?? channel.shownName(), on: show.map { channel.shownName($0.eventChannel) }, isPlaying: isPlaying, past: pastShown,
                         offers: nowPlayingOffers) { [weak self] command in
             switch command {
             case .play: self?.play()

@@ -1621,14 +1621,19 @@ struct LiveTouchPhoneGuide: View {
             return library.channels.map { "\($0.id).\($0.seed).\(library.status($0.id)).\(library.revision($0.id))\u{1F}\($0.name)" }
                 .joined(separator: "|") + "|\(airing?.id ?? "")"
         case .favourites:
-            return favouritesKey(store.favourites)
+            return favouritesKey(store.favourites) + namesKey(section, in: store)
         case .playlist(let id), .group(let id, _):
-            return "\(id)|\(store.listVersion(of: id))"
+            return "\(id)|\(store.listVersion(of: id))" + namesKey(section, in: store)
         }
     }
 }
 
 extension LiveTouchPhoneGuide {
+    /// The viewer's own names for what a section lists.
+    private static func namesKey(_ section: LiveSection, in store: LivePlaylistStore) -> String {
+        store.channelNames(in: section).sorted { $0.key < $1.key }.map { "|\($0.key)\u{1F}\($0.value)" }.joined()
+    }
+
     /// Everything a favourite's row draws from the list: which channels, in
     /// what order, and each one's name, logo and past, which sync can bring
     /// later than the channel itself.

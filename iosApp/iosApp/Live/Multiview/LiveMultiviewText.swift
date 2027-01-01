@@ -81,12 +81,13 @@ enum LiveMultiviewText {
             self.isLive = isLive
         }
 
+        @MainActor
         init(_ channel: LiveBroadcast, _ programme: LiveProgramme?, at now: Date = .now) {
             guard let programme, !programme.isFiller else {
-                self.init(name: nil, title: channel.name)
+                self.init(name: nil, title: channel.shownName())
                 return
             }
-            self.init(name: programme.eventChannel ?? channel.name, title: programme.title.title,
+            self.init(name: channel.shownName(programme.eventChannel), title: programme.title.title,
                       isLive: programme.eventChannel != nil && programme.isOn(at: now))
         }
 

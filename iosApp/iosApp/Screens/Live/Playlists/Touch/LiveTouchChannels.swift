@@ -62,8 +62,10 @@ enum LiveTouchChannels {
     /// Favourites, as the system's own menu. Build it as the menu opens, so
     /// it shows the channel as it is then.
     ///
-    /// A playlist's channel: Add to Favourites, or Remove once it is one, and
-    /// Hide Channel. In Favourites: Remove, then Edit Order and Sort By. A
+    /// A playlist's channel: Add to Favourites, or Remove once it is one,
+    /// Rename Channel and Hide Channel. In Favourites: Remove, Rename Channel,
+    /// then Edit Order and Sort By. One of Vivid's own channels has its Name in
+    /// Edit Channel instead. A
     /// channel whose past can be played has that over all of it, and Add to
     /// Multiview is over that while another channel plays.
     /// `onHidden` is told once a channel has gone from the list.
@@ -74,15 +76,19 @@ enum LiveTouchChannels {
         let mark = UIAction(title: isFavourite ? LiveFavouriteMark.removeTitle : LiveFavouriteMark.addTitle, image: UIImage(systemName: isFavourite ? "heart.slash" : "heart")) { _ in
             LiveFavouriteMark.set(item.id, name: item.name, !isFavourite)
         }
+        let rename = UIAction(title: LiveRename.channel, image: UIImage(systemName: LiveRename.symbol)) { _ in
+            LiveRename.ask(store.renaming(channel: item.id))
+        }
         let past = LiveTouchPastOffer.rows(for: item).map(action)
         let earlier = multiview(item) + (past.isEmpty ? [] : [UIMenu(options: .displayInline, children: past)])
         guard section == .favourites else {
             guard item.kind == .broadcast, section.playlistID != nil else { return UIMenu(children: [mark]) }
             let leave = UIAction(title: LiveTouchSidebarWords.hideChannel, image: UIImage(systemName: LiveTouchSidebarWords.hideSymbol)) { _ in
-                hide(item.id, named: item.name)
+                hide(item.id, named: item.ownName)
                 onHidden()
             }
-            return earlier.isEmpty ? UIMenu(children: [mark, leave]) : UIMenu(children: earlier + [UIMenu(options: .displayInline, children: [mark, leave])])
+            return earlier.isEmpty ? UIMenu(children: [mark, rename, leave])
+                : UIMenu(children: earlier + [UIMenu(options: .displayInline, children: [mark, rename, leave])])
         }
         let current = store.favouriteSort
         let sorts = LiveFavouriteSort.allCases.map { sort in
@@ -94,7 +100,7 @@ enum LiveTouchChannels {
             onEditOrder()
         }
         return UIMenu(children: earlier + [
-            UIMenu(options: .displayInline, children: [mark]),
+            UIMenu(options: .displayInline, children: item.kind == .broadcast ? [mark, rename] : [mark]),
             UIMenu(options: .displayInline, children: [edit, sortBy])
         ])
     }

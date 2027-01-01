@@ -127,7 +127,7 @@ struct LiveTouchWidePage: View {
             .padding(.top, layout.posterFrame.minY)
             // The event in the channel's name stands in for a guide: its
             // short name, the event, then when it is.
-            let event = LiveTouchSubject.event(of: channel, programme: programme, isPlaying: isPlaying), name = event?.channel ?? (isPlaying && behind.isOver ? LiveBroadcastCaption.channelAlone(channel) : channel.name)
+            let event = LiveTouchSubject.event(of: channel, programme: programme, isPlaying: isPlaying), name = event?.channel ?? (isPlaying && behind.isOver ? LiveBroadcastCaption.channelAlone(channel) : channel.shownName())
             let title = event.map(\.title) ?? programme?.title.title
             LiveTouchWideWords(who: title == nil ? "" : name, isLive: event?.stage(at: now) == .live, title: title ?? name,
                                line: line(programme, event: event, isPlaying: isPlaying), overview: event.map(\.overview) ?? programme?.title.overview,

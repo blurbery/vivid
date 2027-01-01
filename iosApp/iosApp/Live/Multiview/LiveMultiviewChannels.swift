@@ -254,10 +254,11 @@ final class LiveMultiviewChannels {
         let channel = asks ? store.broadcast(channel.id) ?? channel : channel
         // A guide is believed over a name with no time in it.
         let named = events[channel.id].flatMap { $0.name == channel.name ? $0.event : nil }
+        let viewers = store.viewerName(ofChannel: channel.id)
         let event = asks ? store.guide.event(channel.id) ?? (store.guide.knowledge(channel.id) == .unread ? named : nil) : named
         guard let event else {
             let programme = asks ? store.guide.programme(channel.id, at: now) : nil
-            return Card(channel: channel, name: channel.name, title: programme.flatMap { $0.isFiller ? nil : $0.title.title }, isLive: false, note: nil, isDim: false)
+            return Card(channel: channel, name: viewers ?? channel.name, title: programme.flatMap { $0.isFiller ? nil : $0.title.title }, isLive: false, note: nil, isDim: false)
         }
         let stage = event.stage(at: now)
         let note: String? = switch stage {
@@ -265,7 +266,7 @@ final class LiveMultiviewChannels {
         case .over: LiveEventText.ended
         case .live, .unplaced, .none: nil
         }
-        return Card(channel: channel, name: event.channel, title: event.title ?? LiveEventText.none, isLive: stage == .live, note: note,
+        return Card(channel: channel, name: viewers ?? event.channel, title: event.title ?? LiveEventText.none, isLive: stage == .live, note: note,
                     isDim: stage == .over || stage == .none)
     }
 }

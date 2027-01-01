@@ -169,9 +169,9 @@ struct LiveBroadcastTVControls: View {
             let words = LiveBroadcastCaption(player)
             return (words.channel, words.title)
         }
-        let name = player.channel?.name ?? ""
+        let name = player.channel?.shownName(shown.eventChannel) ?? ""
         // What the channel is named for wasn't on then.
-        return shown.isFiller ? (nil, player.channel.map(LiveBroadcastCaption.channelAlone) ?? name) : (shown.eventChannel ?? name, shown.title.title)
+        return shown.isFiller ? (nil, player.channel.map(LiveBroadcastCaption.channelAlone) ?? name) : (name, shown.title.title)
     }
 
     /// What's on at the place reached, or at the one a skip has got to.

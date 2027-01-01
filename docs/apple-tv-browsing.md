@@ -734,28 +734,32 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   A past programme that won't play offers Retry and Back to Live.
 - On an Apple TV that has multiview, holding Select on a playlist's channel offers Add to Multiview over everything else, while another playlist's channel is playing that it can go beside.
   It isn't there when both are on one account that allows a single stream.
-- Holding Select on a category in the sidebar offers Pin Category, Move to Top, Hide Category and Edit Sidebar, in the channel menu's dark panel beside the glass.
+- Holding Select on a category in the sidebar offers Pin Category, Move to Top, Rename Category, Hide Category and Edit Sidebar, in the channel menu's dark panel beside the glass.
   The first category has no Move to Top.
   A playlist's own row offers Edit Sidebar, with Move Up and Move Down when there's more than one playlist.
   A hidden category's channels leave its playlist's list as well, and a category that was open gives way to its playlist.
 - Pin Category moves a category to just under Favourites, after any pinned before it, and Unpin Category puts it back where it was.
   It stays there whatever Sort, Hide All or a refresh does, and two with the same name each show their playlist's.
   In Edit Sidebar the pinned ones come first, under Pinned: a press unpins one and a hold moves it among them.
+- Rename Category, and Rename Channel in a playlist channel's menu, bring up the system keyboard with the current name in it.
+  Done keeps what's typed and Back leaves it as it was, and the box is on the same category or channel after either.
+  Done on an empty name goes back to the playlist's own.
+  The name shows wherever the playlist's did, multiview and full screen included, and only a channel's short name changes when it carries an event.
 - Edit Sidebar, from that menu or the sidebar's last row, lists every category in the same panel, hidden ones dimmed with a closed eye.
   A press hides or shows a category, and a hold picks it up to move it within its playlist.
   The small line under the title says what the remote does where the box is.
   A press on a playlist's name is Hide All, or Show All once anything on it is hidden, and after Hide All a line says New categories stay hidden.
   Two categories with the same name show how many channels each has.
   Everything is saved as it's done; Done and Back only leave.
-- Holding Select on a playlist's channel offers Add to Favourites or Remove from Favourites, with the short note Add to Live shows, and Hide Channel.
+- Holding Select on a playlist's channel offers Add to Favourites or Remove from Favourites, with the short note Add to Live shows, then Rename Channel and Hide Channel.
   A hidden channel leaves its playlist and category, stays in Favourites, and plays on if it's playing.
   Hide Channel isn't offered in Favourites, or once 1,000 channels are hidden, when hiding a category is the way.
 - After hiding, the same short note says where to show it again: Edit Sidebar for a category, Settings > Live for a channel.
   The note can't take focus, so there's no Undo on Apple TV.
 - Settings > Live > a playlist has Hidden Channels, with how many there are, and Reset Sidebar.
   In Hidden Channels a press shows a channel again, its row stays with an open eye until the page closes, and Show All shows every one.
-  Reset Sidebar asks first, then shows everything, unpins what's pinned and goes back to Playlist Order, for every playlist unless Sort is Custom Order and another has an order of its own; it dims when there's nothing to reset.
-  In Favourites the menu also has Edit Order and Sort By, which steps through Custom Order, A to Z and Recently Added behind the open menu without losing the viewer's own order.
+  Reset Sidebar asks first, then shows everything under its own name, unpins what's pinned and goes back to Playlist Order, for every playlist unless Sort is Custom Order and another has an order of its own; it dims when there's nothing to reset.
+  In Favourites a playlist's channel has Rename Channel too, and the menu also has Edit Order and Sort By, which steps through Custom Order, A to Z and Recently Added behind the open menu without losing the viewer's own order.
   While there is a playlist, the menu of one of Vivid's own channels in My Channels has Add to Favourites after Shuffle Again.
 - In Edit Order the evening steps back and each row gets a grip.
   A press picks the focused channel up; moved while the button is still down, it is put down as the button comes up; let go without moving, it stays up, Up and Down carry it, a press puts it down and Back takes it home.

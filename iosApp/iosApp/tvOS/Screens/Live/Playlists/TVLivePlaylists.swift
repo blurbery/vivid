@@ -563,7 +563,7 @@ final class TVLivePlaylists {
     func perform(_ action: TVLiveSidebarMenu.Action, on row: LiveSidebarModel.Row) {
         guard zone == .sidebar, editing == nil, let section = row.section else { return }
         sidebarMenu = nil
-        guard sidebar.isStill(section, row.title) else { return land(on: row.id) }
+        guard sidebar.isStill(section, row.unchangingTitle) else { return land(on: row.id) }
         let before = sidebar.rows
         switch action {
         case .pin: Self.sliding { sidebar.pin(section) }
@@ -572,6 +572,13 @@ final class TVLivePlaylists {
         case .moveUp: Self.sliding { sidebar.move(section, by: -1) }
         case .moveDown: Self.sliding { sidebar.move(section, by: 1) }
         case .edit: return startEditing(on: section)
+        case .rename:
+            land(on: row.id)
+            return LiveRename.ask(sidebar.renaming(section), saving: { Self.sliding($0) }, ended: { [weak self] in
+                // Under A to Z it has gone to its new place, and the remote
+                // with it.
+                if let self, zone == .sidebar, editing == nil { land(on: row.id) }
+            })
         case .hide:
             if let hidden = Self.sliding({ sidebar.hide(section) }) {
                 say(TVLiveSidebarMenu.hiddenWords(category: hidden.name))
@@ -1059,6 +1066,12 @@ final class TVLivePlaylists {
         case .pastProgrammes: openPast(item)
         case .addToFavourites: TVLivePlaylistMenu.setFavourite(item, true, store: store)
         case .removeFromFavourites: TVLivePlaylistMenu.setFavourite(item, false, store: store)
+        case .rename:
+            return LiveRename.ask(store.renaming(channel: item.id), ended: { [weak self] in
+                guard let self, zone == .guide, hasFeed else { return }
+                if section == .favourites { feed.reload(animated: false) }
+                claimFocus()
+            })
         case .hideChannel:
             hide(item)
             // Its row has gone from under VoiceOver.
@@ -1304,6 +1317,14 @@ final class TVLivePlaylists {
             TVLivePlaylistMenu.setFavourite(item, false, store: store)
             if section == .favourites { feed.reload(animated: true) }
             closeMenu()
+        case .rename:
+            closeMenu()
+            LiveRename.ask(store.renaming(channel: item.id), ended: { [weak self] in
+                guard let self, zone == .guide, hasFeed else { return }
+                // Favourites can be in A to Z.
+                feed.reload(animated: true)
+                land(backOn: item.id, animated: true)
+            })
         case .hideChannel:
             removedRow = list.index(of: item.id, near: focus?.row)
             if hide(item) { feed.reload(animated: true) }
@@ -1334,7 +1355,7 @@ final class TVLivePlaylists {
     @discardableResult
     private func hide(_ item: Item) -> Bool {
         let name = store.guide.event(item.id)?.channel
-        guard let hidden = store.hideChannel(item.id, named: item.name) else { return false }
+        guard let hidden = store.hideChannel(item.id, named: item.ownName) else { return false }
         say(TVLiveSidebarMenu.hiddenWords(channel: name ?? hidden.name))
         return true
     }

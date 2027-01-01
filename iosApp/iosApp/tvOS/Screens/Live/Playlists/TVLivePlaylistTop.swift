@@ -217,8 +217,9 @@ struct TVLivePlaylistInfo: View {
             if item.kind == .own {
                 ownWords(programme)
             } else if programme.isOn(at: Date()), let place = place(on: item) {
-                // An hour nothing is known about is already called by the channel.
-                broadcastWords(place.programme?.isFiller == true ? nil : item.name, place.programme ?? programme, when: place.words)
+                // An hour nothing is known about is called by the channel.
+                let isFiller = place.programme?.isFiller == true
+                broadcastWords(isFiller ? nil : item.name, place.programme ?? programme, titled: isFiller ? item.name : nil, when: place.words)
             } else {
                 broadcastWords(item.name, programme, when: when(programme))
             }
@@ -260,9 +261,9 @@ struct TVLivePlaylistInfo: View {
     // MARK: A playlist's channel
 
     @ViewBuilder
-    private func broadcastWords(_ name: String?, _ programme: LiveProgramme, when: String) -> some View {
+    private func broadcastWords(_ name: String?, _ programme: LiveProgramme, titled title: String? = nil, when: String) -> some View {
         if let name { eyebrow(name, lines: 2) }
-        big(programme.title.title)
+        big(title ?? programme.title.title)
         line(when, topGap: 10)
         if let overview = programme.title.overview, !overview.isEmpty {
             paragraph(overview, topGap: 10)

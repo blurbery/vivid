@@ -49,7 +49,7 @@ final class LiveTouchPastTests: XCTestCase {
             XCTAssertEqual(LiveTouchPastOffer.rows(for: item), [])
             let menu = LiveTouchChannels.menu(for: item, in: section, onEditOrder: {})
             XCTAssertTrue(menu.children.allSatisfy { $0 is UIAction }, "No divider, and nothing over it")
-            XCTAssertEqual(menu.children.count, item.kind == .own ? 1 : 2)
+            XCTAssertEqual(menu.children.map(\.title), [LiveFavouriteMark.addTitle] + (item.kind == .own ? [] : [LiveRename.channel, LiveTouchSidebarWords.hideChannel]))
         }
     }
 

@@ -62,6 +62,7 @@ final class LiveBroadcastPlayback {
     private(set) var sitting = 0
     /// What the channel has on, or its name for an hour when nothing is known.
     private(set) var programme: LiveProgramme?
+    @ObservationIgnored private var shownName: String?
     /// Whole minutes left of it, rounded up.
     private(set) var minutesLeft = 0
     /// Why the preview went empty by itself. Cleared as the next one starts.
@@ -390,11 +391,18 @@ final class LiveBroadcastPlayback {
         }
     }
 
+    /// The viewer renamed a channel, which may be this one.
+    func namesChanged() { describe() }
+
     /// Writes only what changed, so a page isn't redrawn every few seconds.
     private func describe() {
         guard let tuned = channel else { return }
         let channel = feed.current(tuned) ?? tuned
         if channel != tuned { player?.isNow(channel) }
+        // The Lock Screen has to be told. Pages read the name themselves.
+        let name = channel.shownName()
+        if let shownName, shownName != name { player?.publishNowPlaying() }
+        shownName = name
         // At the place reached, whichever stream it comes from.
         let now = player?.moment ?? .now
         let current = player?.isInPast == true ? past(channel, at: now) : feed.programme(channel, now) ?? Self.unlisted(channel, at: now)

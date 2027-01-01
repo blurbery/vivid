@@ -104,6 +104,25 @@ final class LiveMultiviewChannelsTests: XCTestCase {
 
     // MARK: Cards
 
+    /// A card says the viewer's own name, with the event still the playlist's.
+    func testCardsGoByTheViewersNames() async throws {
+        let playlist = try await add(), section = group("1", in: playlist), id = "broadcast.\(playlist.id).6"
+        store.choose(section)
+        let channels = LiveMultiviewChannels(store: store, at: now)
+        let before = try XCTUnwrap(channels.cards.first { $0.id == id })
+        XCTAssertEqual(before.name, "Breakwater 03")
+        XCTAssertTrue(store.rename(try XCTUnwrap(store.renaming(channel: id)), to: "Footy Night"))
+        XCTAssertTrue(store.rename(try XCTUnwrap(store.renaming(section)), to: "Match Night"))
+        channels.tick(at: now)
+        XCTAssertTrue(channels.categories.contains { $0.title == "Match Night" })
+        channels.show([id], at: now)
+        let after = try XCTUnwrap(channels.cards.first { $0.id == id })
+        XCTAssertEqual(after.name, "Footy Night")
+        XCTAssertEqual([after.title, after.note], [before.title, before.note])
+        XCTAssertTrue(after.isLive)
+        XCTAssertEqual(after.channel, before.channel)
+    }
+
     func testLiveOnesComeFirstAndEmptyOnesLast() async throws {
         let playlist = try await add()
         store.choose(group("1", in: playlist))

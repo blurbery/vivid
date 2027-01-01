@@ -48,13 +48,13 @@ enum LiveSettingsCopy {
     }
 
     /// Under Reset Sidebar, which is about this one playlist.
-    static func reset(of name: String) -> String {
-        String(localized: "Reset Sidebar shows every category and channel in \(name) again and goes back to Playlist Order.",
-               comment: "Settings > Live: what Reset Sidebar does. The placeholder is the playlist's name")
+    static var reset: String {
+        String(localized: "Reset Sidebar shows every category and channel again, with the playlist’s own names, and goes back to Playlist Order.",
+               comment: "Settings > Live > a playlist: what Reset Sidebar does")
     }
 
     static func resetQuestion(of name: String) -> String {
-        String(localized: "Every hidden category and channel in \(name) shows again, its pins are removed and your own order is cleared. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own.",
+        String(localized: "Every hidden category and channel in \(name) shows again. Its pins, your names for categories and channels, and your own order are removed. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own.",
                comment: "Settings > Live: asked before Reset Sidebar. The placeholder is the playlist's name")
     }
 

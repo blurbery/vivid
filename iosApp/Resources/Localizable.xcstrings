@@ -17297,44 +17297,44 @@
         }
       }
     },
-    "Every hidden category and channel in %@ shows again, its pins are removed and your own order is cleared. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own." : {
+    "Every hidden category and channel in %@ shows again. Its pins, your names for categories and channels, and your own order are removed. Sort goes back to Playlist Order for your other playlists too, unless one has an order of its own." : {
       "comment" : "Settings > Live: asked before Reset Sidebar. The placeholder is the playlist's name",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alle ausgeblendeten Kategorien und Kanäle in %@ werden wieder angezeigt, die angehefteten gelöst und deine eigene Reihenfolge gelöscht. Auch deine anderen Playlists werden wieder nach der Reihenfolge der Playlist sortiert, sofern keine eine eigene Reihenfolge hat."
+            "value" : "Alle ausgeblendeten Kategorien und Kanäle in %@ werden wieder angezeigt. Die angehefteten Kategorien, deine Namen für Kategorien und Kanäle und deine eigene Reihenfolge werden entfernt. Auch deine anderen Playlists werden wieder nach der Reihenfolge der Playlist sortiert, sofern keine eine eigene Reihenfolge hat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se volverán a mostrar todas las categorías y canales ocultos de %@, se quitarán sus categorías fijadas y se borrará tu propio orden. Tus otras listas también volverán al orden de la lista, a menos que alguna tenga un orden propio."
+            "value" : "Se volverán a mostrar todas las categorías y canales ocultos de %@. Se quitarán sus categorías fijadas, los nombres que has puesto a categorías y canales, y tu propio orden. Tus otras listas también volverán al orden de la lista, a menos que alguna tenga un orden propio."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toutes les catégories et chaînes masquées de %@ réapparaîtront, ses catégories ne seront plus épinglées et votre ordre personnalisé sera effacé. Vos autres playlists reviendront aussi à l’ordre de la playlist, sauf si l’une d’elles a son propre ordre."
+            "value" : "Toutes les catégories et chaînes masquées de %@ réapparaîtront. Ses catégories épinglées, les noms que vous avez donnés aux catégories et aux chaînes et votre ordre personnalisé seront supprimés. Vos autres playlists reviendront aussi à l’ordre de la playlist, sauf si l’une d’elles a son propre ordre."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@の非表示のカテゴリとチャンネルがすべて再表示され、ピン留めが解除され、設定した順序は消去されます。独自の順序を持つプレイリストがない限り、ほかのプレイリストの並べ替えもプレイリスト順に戻ります。"
+            "value" : "%@の非表示のカテゴリとチャンネルがすべて再表示されます。ピン留め、カテゴリとチャンネルに付けた名前、設定した順序は削除されます。独自の順序を持つプレイリストがない限り、ほかのプレイリストの並べ替えもプレイリスト順に戻ります。"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alle verborgen categorieën en kanalen van %@ worden weer getoond, vastgezette categorieën worden losgemaakt en je eigen volgorde wordt gewist. Ook je andere afspeellijsten gaan terug naar de volgorde van de afspeellijst, tenzij er een zijn eigen volgorde heeft."
+            "value" : "Alle verborgen categorieën en kanalen van %@ worden weer getoond. Vastgezette categorieën, je eigen namen voor categorieën en kanalen en je eigen volgorde worden verwijderd. Ook je andere afspeellijsten gaan terug naar de volgorde van de afspeellijst, tenzij er een zijn eigen volgorde heeft."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@中所有隐藏的分类和频道都会重新显示，其置顶会被移除，你设置的顺序也会清除。其他播放列表也会恢复为播放列表顺序，除非其中有播放列表设置了自己的顺序。"
+            "value" : "%@中所有隐藏的分类和频道都会重新显示。其置顶、你为分类和频道起的名称以及你设置的顺序都会移除。其他播放列表也会恢复为播放列表顺序，除非其中有播放列表设置了自己的顺序。"
           }
         }
       }
@@ -18423,6 +18423,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上次读取：%@。"
+          }
+        }
+      }
+    },
+    "Leave it empty to use %@’s own name, %@." : {
+      "comment" : "Live: where a playlist's category or channel is renamed. The playlist's name, then what the playlist calls it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lass das Feld leer, um den Namen aus %1$@ zu verwenden: %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjalo vacío para usar el nombre de %1$@: %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laissez le champ vide pour utiliser le nom donné par %1$@ : %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空欄にすると%1$@での名前（%2$@）を使用します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laat het veld leeg om de eigen naam van %1$@ te gebruiken: %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空即可使用%1$@中的原名“%2$@”。"
           }
         }
       }
@@ -20407,6 +20449,132 @@
         }
       }
     },
+    "Rename Category" : {
+      "comment" : "Live: gives a playlist's category a name of the viewer's own. Also the title of the box where it's typed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kategorie umbenennen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renombrar categoría"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renommer la catégorie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カテゴリ名を変更"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijzig naam van categorie"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名分类"
+          }
+        }
+      }
+    },
+    "Rename Channel" : {
+      "comment" : "Live: gives a playlist's channel a name of the viewer's own. Also the title of the box where it's typed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kanal umbenennen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renombrar canal"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renommer la chaîne"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャンネル名を変更"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijzig naam van kanaal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名频道"
+          }
+        }
+      }
+    },
+    "Reset Sidebar shows every category and channel again, with the playlist’s own names, and goes back to Playlist Order." : {
+      "comment" : "Settings > Live > a playlist: what Reset Sidebar does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Seitenleiste zurücksetzen“ blendet alle Kategorien und Kanäle mit den Namen der Playlist wieder ein und stellt die Reihenfolge der Playlist wieder her."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer barra lateral vuelve a mostrar todas las categorías y canales con los nombres de la lista y recupera el orden de la lista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser la barre latérale réaffiche toutes les catégories et chaînes avec les noms de la playlist et rétablit l’ordre de la playlist."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「サイドバーをリセット」は、すべてのカテゴリとチャンネルをプレイリストの名前で再表示し、プレイリスト順に戻します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herstel navigatiekolom toont alle categorieën en kanalen weer met de namen van de afspeellijst en zet de volgorde van de afspeellijst terug."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“还原边栏”会以播放列表中的原名重新显示所有分类和频道，并恢复播放列表顺序。"
+          }
+        }
+      }
+    },
     "Show Sidebar" : {
       "comment" : "VoiceOver: opens Live's list of channel sections",
       "extractionState" : "manual",
@@ -21728,6 +21896,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此节目已不可用。"
+          }
+        }
+      }
+    },
+    "Too many channels are renamed. Give one its own name back first." : {
+      "comment" : "Live: a short note when a channel can't be renamed because the viewer has renamed as many as Vivid keeps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Kanäle sind umbenannt. Gib zuerst einem seinen eigenen Namen zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay demasiados canales renombrados. Devuelve antes a uno su propio nombre."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de chaînes sont renommées. Rendez d’abord son propre nom à l’une d’elles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前を変更したチャンネルが多すぎます。先にどれかを元の名前に戻してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er zijn te veel kanalen hernoemd. Geef er eerst een zijn eigen naam terug."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名的频道过多。请先将其中一个恢复为原名。"
           }
         }
       }
@@ -88351,48 +88561,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "还原边栏"
-          }
-        }
-      }
-    },
-    "Reset Sidebar shows every category and channel in %@ again and goes back to Playlist Order." : {
-      "comment" : "Settings > Live: what Reset Sidebar does. The placeholder is the playlist's name",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„Seitenleiste zurücksetzen“ blendet alle Kategorien und Kanäle in %@ wieder ein und stellt die Reihenfolge der Playlist wieder her."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restablecer barra lateral vuelve a mostrar todas las categorías y canales de %@ y recupera el orden de la lista."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réinitialiser la barre latérale réaffiche toutes les catégories et chaînes de %@ et rétablit l’ordre de la playlist."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「サイドバーをリセット」は、%@のすべてのカテゴリとチャンネルを再表示し、プレイリスト順に戻します。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herstel navigatiekolom toont alle categorieën en kanalen van %@ weer en zet de volgorde van de afspeellijst terug."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“还原边栏”会重新显示%@的所有分类和频道，并恢复播放列表顺序。"
           }
         }
       }

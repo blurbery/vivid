@@ -54,6 +54,9 @@ final class LiveTouchSidebarStage {
     /// sections glide to their new places. The page beside the panel changes
     /// as it always has.
     private(set) var glides = 0
+    /// The category that was just renamed, for the list to keep in sight:
+    /// under A to Z it can go a long way. Another rename is another one.
+    private(set) var followed: (id: LiveSidebarModel.Row.ID, time: Int)?
     /// Add Playlist was chosen. The page shows the form.
     var isAddingPlaylist = false
     @ObservationIgnored weak var controller: LiveTouchSidebarController?
@@ -67,6 +70,11 @@ final class LiveTouchSidebarStage {
     func glide<Result>(_ change: () -> Result) -> Result {
         glides += 1
         return change()
+    }
+
+    func renamed(_ section: LiveSection) {
+        guard model.sort == .name, !model.isPinned(section) else { return }
+        followed = (.section(section), (followed?.time ?? 0) + 1)
     }
 
     func startEditing(at start: EditStart? = nil) {

@@ -576,8 +576,11 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
 - Up from the first channel hands off to the top menu, and Down from it lands on the channel the menu was reached from.
   A section with nothing in it still answers Left and Up.
 - Select plays the channel in the preview and a second Select opens it full screen, through the live player (`LiveBroadcastPlayback`), or through the normal player for one of Vivid's own channels among the favourites.
-  Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites, then Hide Channel in a playlist or category, and in Favourites Edit Order and Sort By, which steps in place with the menu open.
+  Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites and Rename Channel, then Hide Channel in a playlist or category, and in Favourites Edit Order and Sort By, which steps in place with the menu open.
   After a channel is hidden the box is on the channel that took its place, or the one before; with none left the page says why, and Left and Up still work.
+- Rename Channel and Rename Category close their menu first, so the box is back on the channel, or focus on the sidebar's row, before the keyboard comes up.
+  The keyboard is the system's, brought up by a text field that's never on the page to take focus (`LiveRename`), and focus is where it was when it goes.
+  A renamed category that moves under A to Z, or a renamed favourite, takes focus with it.
 - On a channel whose service keeps its past, the menu starts with Start Over, Past Programmes and, while that channel is behind live, Back to Live, and opens on the first of them.
   The menu keeps the rows it opened with, so none goes from under the remote when the channel catches up with live meanwhile.
 - In Edit Order the guide stays one focus target.

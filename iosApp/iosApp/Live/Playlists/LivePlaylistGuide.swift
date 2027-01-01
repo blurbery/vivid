@@ -35,6 +35,9 @@ final class LivePlaylistGuide {
         var listings: @MainActor (LiveBroadcast, LiveGuideKind) async -> [XtreamListing] = { _, _ in [] }
         /// A guide kept from before is still being opened.
         var isOpening: @MainActor (LiveBroadcast) -> Bool = { _ in false }
+        /// What the viewer calls a channel, by its ID. It's put on an event
+        /// once that has been read from the playlist's own name.
+        var viewerName: @MainActor (String) -> String? = { _ in nil }
     }
 
     /// What's known of a channel's guide.
@@ -70,6 +73,8 @@ final class LivePlaylistGuide {
         /// The event in the channel's name, with the name and the list it was
         /// read from.
         @ObservationIgnored var named: (name: String, listed: ClosedRange<Date>?, event: LiveEvent?)?
+        /// What the viewer called it when this was last drawn.
+        @ObservationIgnored var viewerName: String?
 
         init(_ timeline: LivePlaylistTimeline, revision: Int) {
             self.timeline = timeline
@@ -144,6 +149,7 @@ final class LivePlaylistGuide {
     private func event(of row: Row) -> LiveEvent? {
         let now = source.now()
         guard var event = named(row, now) else { return nil }
+        if let name = source.viewerName(row.timeline.channelID) { event.channel = name }
         let listings = row.timeline.listings
         guard event.start == nil else {
             // The guide's own entry for it says what it's about.
@@ -169,7 +175,8 @@ final class LivePlaylistGuide {
     }
 
     /// The event in a channel's name by itself, for looking through a whole
-    /// playlist: it makes no row, and asks nobody for anything.
+    /// playlist: it makes no row, and asks nobody for anything. Its channel is
+    /// what the playlist calls it.
     func named(_ channel: LiveBroadcast) -> LiveEvent? {
         let listed = source.listedAt(channel)
         return LiveEventReader(now: source.now(), listed: listed?.lowerBound, again: listed?.upperBound).read(channel.name)
@@ -276,7 +283,18 @@ final class LivePlaylistGuide {
                 dateAgain(row)
             }
         }
+        namesChanged()
         if !visible.isEmpty, !isMoving { start(after: settle) }
+    }
+
+    /// The viewer may have renamed some of the channels, here or elsewhere.
+    func namesChanged() {
+        for (id, row) in rows {
+            let name = source.viewerName(id)
+            guard name != row.viewerName else { continue }
+            row.viewerName = name
+            row.revision = nextRevision()
+        }
     }
 
     /// The list was read again and nothing in it has changed.
@@ -509,6 +527,7 @@ final class LivePlaylistGuide {
         }
         let row = Row(LivePlaylistTimeline(channelID: id, name: channel.name), revision: nextRevision())
         row.guideID = source.guideID(channel)
+        row.viewerName = source.viewerName(id)
         fill(row, channel)
         learn(row, channel)
         rows[id] = row
