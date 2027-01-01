@@ -90,6 +90,8 @@ jobs:
               scripts/ci/check-swift6-warnings.py|\
               scripts/tests/check-swift6-warnings-tests.py|\
               scripts/ci/prepare-round.py|scripts/tests/prepare-round-tests.py|\
+              scripts/ci/test-parts.py|scripts/ci/test-times.json|\
+              scripts/tests/test-parts-tests.py|\
               .github/workflows/player-regression.yml|\
               .github/workflows/release.yml|\
               .github/workflows/pr-checks.yml)
@@ -153,7 +155,7 @@ jobs:
         run: npm run test:release
       - name: Check the diagnostics and TMDb relays and the translation site
         run: npm run test:relay
-      - name: Check the PR, docs, action pin, translation, Silo upstream and Swift 6 warning checkers and round preparation
+      - name: Check the PR, docs, action pin, translation, Silo upstream and Swift 6 warning checkers, round preparation and the shared-out Apple tests
         run: |
           python3 scripts/tests/check-pr-tests.py
           python3 scripts/tests/check-docs-tests.py
@@ -162,6 +164,7 @@ jobs:
           python3 scripts/tests/check-silo-direct-upstream-tests.py
           python3 scripts/tests/check-swift6-warnings-tests.py
           python3 scripts/tests/prepare-round-tests.py
+          python3 scripts/tests/test-parts-tests.py
 
   docs:
     name: Docs

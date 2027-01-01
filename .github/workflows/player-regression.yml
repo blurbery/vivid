@@ -28,6 +28,8 @@ on:
       - 'scripts/ci/check-engine-package-pin.py'
       - 'scripts/ci/check-no-previous-player-code.py'
       - 'scripts/ci/check-swift6-warnings.py'
+      - 'scripts/ci/test-parts.py'
+      - 'scripts/ci/test-times.json'
       - '.github/workflows/player-regression.yml'
   workflow_dispatch:
     inputs:
@@ -136,7 +138,8 @@ jobs:
               scripts/ci/check-trakt-sync.sh|\
               scripts/ci/check-engine-package-pin.py|\
               scripts/ci/check-no-previous-player-code.py|\
-              scripts/ci/check-swift6-warnings.py|.github/workflows/player-regression.yml)
+              scripts/ci/check-swift6-warnings.py|scripts/ci/test-parts.py|\
+              scripts/ci/test-times.json|.github/workflows/player-regression.yml)
                 echo "App change: $file"
                 app=true
                 break ;;
@@ -154,8 +157,8 @@ jobs:
           # Pull requests run the normal Debug suite. Pushes to main run only
           # the Release-optimiser suite, after the pull request has passed.
           # Manual runs add the optimised build when requested.
-          normal='{"scheme":"Vivid","destination":"platform=iOS Simulator,name=iPhone 17 Pro","action":"test"}'
-          optimised='{"scheme":"Vivid","destination":"platform=iOS Simulator,name=iPhone 17 Pro","action":"test","build":"optimised"}'
+          normal='"normal"'
+          optimised='"optimised"'
           case "$EVENT" in
             push) ios="[$optimised]" ;;
             workflow_dispatch)
@@ -249,20 +252,13 @@ jobs:
           done < "$RUNNER_TEMP/changed-files"
           echo "device_builds=$device_builds" >> "$GITHUB_OUTPUT"
 
-  validate:
+  # The checks that need a Mac but not the app, beside the builds so nothing
+  # waits for them.
+  checks:
     needs: changes
     if: needs.changes.outputs.round != 'true' && needs.changes.outputs.app == 'true'
     runs-on: macos-15
-    # The optimised entry's whole-module -O build alone takes 24 to 40
-    # minutes, so the job needs more than the 50 minutes the Apple TV job has.
-    timeout-minutes: 65
-    strategy:
-      fail-fast: false
-      matrix:
-        # The changes job chooses the normal and/or optimised iOS entries for
-        # this event. Apple TV runs its own test job below, gated on
-        # tvOS-relevant changes.
-        include: ${{ fromJSON(needs.changes.outputs.ios) }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -278,19 +274,14 @@ jobs:
         with:
           xcode-version: '26.3'
       - name: Verify Jellyfin replacement ordering
-        if: matrix.action == 'test'
         run: python3 scripts/tests/jellyfin-replacement-tests.py
       - name: Verify native Emby and Jellyfin Top Shelf
-        if: matrix.action == 'test'
         run: python3 scripts/tests/topshelf-native-tests.py
       - name: Verify native Apple TV account restoration
-        if: matrix.action == 'test'
         run: python3 scripts/tests/native-profile-restoration-tests.py
       - name: Verify the adapter's track ID translation and teardown
-        if: matrix.action == 'test'
         run: python3 scripts/tests/mpv-track-tests.py
       - name: Verify playback survives credential refresh
-        if: matrix.action == 'test'
         run: |
           python3 scripts/tests/playback-auth-refresh-tests.py
           bash scripts/ci/check-introdb-client.sh
@@ -298,37 +289,33 @@ jobs:
           bash scripts/ci/check-simkl-sync.sh
       # A baseline can be older than this script.
       - name: Verify Trakt watchlist sync
-        if: ${{ matrix.action == 'test' && !inputs.baseline_ref }}
+        if: ${{ !inputs.baseline_ref }}
         run: bash scripts/ci/check-trakt-sync.sh
-      - name: Prepare iOS simulator
-        if: matrix.action == 'test'
-        timeout-minutes: 10
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Hosted images do not always have a usable pre-created device.
-          # Match the selected Xcode SDK and reuse one explicit destination.
-          # The build only needs the device to exist, so it is booted after
-          # the build rather than left settling while the build runs.
-          runtime_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          find_runtime() {
-            xcrun simctl list runtimes --json | jq -r --arg version "$runtime_version" \
-              '[.runtimes[] | select(.isAvailable and .version == $version and
-                (.identifier | startswith("com.apple.CoreSimulator.SimRuntime.iOS-")))][0].identifier // empty'
-          }
-          runtime_id=$(find_runtime)
-          if [ -z "$runtime_id" ]; then
-            xcodebuild -downloadPlatform iOS -buildVersion "$runtime_version"
-            runtime_id=$(find_runtime)
-          fi
-          if [ -z "$runtime_id" ]; then
-            echo "::error::No available iOS $runtime_version simulator runtime"
-            exit 1
-          fi
-          simulator_id=$(xcrun simctl create Vivid-Player-Regression \
-            com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime_id")
-          echo "VIVID_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
-          echo "VIVID_TEST_DESTINATION=platform=iOS Simulator,id=$simulator_id" >> "$GITHUB_ENV"
+
+  # Builds the app and its tests once. The Macs in ios-tests share the run.
+  validate:
+    name: Build for iPhone (${{ matrix.build }})
+    needs: changes
+    if: needs.changes.outputs.round != 'true' && needs.changes.outputs.app == 'true'
+    runs-on: macos-15
+    # The optimised entry's whole-module -O build alone takes 24 to 40
+    # minutes.
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        # The changes job chooses the normal and/or optimised build for this
+        # event. Apple TV has its own jobs below, gated on tvOS-relevant
+        # changes.
+        build: ${{ fromJSON(needs.changes.outputs.ios) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.baseline_ref || github.sha }}
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.3'
       - name: Generate Xcode project
         run: |
           set -euo pipefail
@@ -389,7 +376,7 @@ jobs:
           # Simulator-only ad-hoc signing supplies the application identifier
           # required by Keychain. No certificate or release secret is used.
           xcodebuild build-for-testing -project iosApp/Vivid.xcodeproj -scheme Vivid \
-            -destination "$VIVID_TEST_DESTINATION" -derivedDataPath /tmp/vivid-derived \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath /tmp/vivid-derived \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "${optimisation[@]}" | tee /tmp/player-build.log
       - name: Check that the optimised build optimised the app
         if: matrix.build == 'optimised'
@@ -437,40 +424,128 @@ jobs:
             exit 1
           fi
           scripts/ci/check-silo-direct.sh --app "$app"
-      - name: Boot iOS simulator
+      # Apple's archiver keeps the symbolic links and permissions that an
+      # artifact upload drops, and takes seconds where a zip took minutes.
+      - name: Package the tests
+        run: |
+          mkdir "$RUNNER_TEMP/tests"
+          aa archive -d /tmp/vivid-derived/Build/Products -o "$RUNNER_TEMP/tests/simulator-tests.aar" -a lzfse
+          cp /tmp/player-build.log "$RUNNER_TEMP/tests/"
+      - name: Upload the tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-tests-Vivid-${{ matrix.build }}
+          path: ${{ runner.temp }}/tests
+          compression-level: 0
+          overwrite: true
+          retention-days: 3
+      - name: Upload the build log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: player-build-Vivid-${{ matrix.build }}
+          path: /tmp/player-build.log
+          overwrite: true
+          retention-days: 7
+
+  ios-tests:
+    name: iPhone tests (${{ matrix.build }}, part ${{ matrix.part }} of 3)
+    needs: [changes, validate]
+    if: needs.changes.outputs.round != 'true' && needs.changes.outputs.app == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      # One part failing doesn't stop the others, so a re-run repeats only it.
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.changes.outputs.ios) }}
+        # Every number up to PARTS. The last part runs what the others don't.
+        part: [1, 2, 3]
+    env:
+      PARTS: 3
+    steps:
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.3'
+      - name: Prepare iOS simulator
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Hosted images do not always have a usable pre-created device.
+          # Match the selected Xcode SDK and reuse one explicit destination.
+          runtime_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          find_runtime() {
+            xcrun simctl list runtimes --json | jq -r --arg version "$runtime_version" \
+              '[.runtimes[] | select(.isAvailable and .version == $version and
+                (.identifier | startswith("com.apple.CoreSimulator.SimRuntime.iOS-")))][0].identifier // empty'
+          }
+          runtime_id=$(find_runtime)
+          if [ -z "$runtime_id" ]; then
+            xcodebuild -downloadPlatform iOS -buildVersion "$runtime_version"
+            runtime_id=$(find_runtime)
+          fi
+          if [ -z "$runtime_id" ]; then
+            echo "::error::No available iOS $runtime_version simulator runtime"
+            exit 1
+          fi
+          simulator_id=$(xcrun simctl create Vivid-Player-Regression \
+            com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime_id")
+          # It starts up while the tests download.
+          xcrun simctl boot "$simulator_id"
+          echo "VIVID_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
+          echo "VIVID_TEST_DESTINATION=platform=iOS Simulator,id=$simulator_id" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.baseline_ref || github.sha }}
+      # A baseline can be older than the script that shares out the tests.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ inputs.baseline_ref }}
+        with:
+          persist-credentials: false
+          path: .workflow-source
+          sparse-checkout: scripts/ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simulator-tests-Vivid-${{ matrix.build }}
+          path: ${{ runner.temp }}/tests
+      - name: Unpack the tests
+        run: |
+          mkdir -p /tmp/vivid-derived/Build/Products
+          aa extract -i "$RUNNER_TEMP/tests/simulator-tests.aar" -d /tmp/vivid-derived/Build/Products
+      - name: Wait for the simulator
         id: boot
-        if: matrix.action == 'test'
         timeout-minutes: 10
         # -b boots the device unless something already has.
         run: xcrun simctl bootstatus "$VIVID_SIMULATOR_ID" -b
-      - name: Package simulator tests for focused visual verification
-        if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref
-        run: ditto -c -k --keepParent /tmp/vivid-derived/Build/Products /tmp/Vivid-simulator-tests.zip
-      - name: Upload compiled simulator tests
-        if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Vivid-simulator-tests
-          path: /tmp/Vivid-simulator-tests.zip
-          retention-days: 3
-      - name: Run complete iOS suite
-        if: matrix.action == 'test'
+      - name: Run part ${{ matrix.part }} of the iOS suite
+        id: suite
         # The limit includes the simulator installing and launching the test
         # host, which can take several minutes on a fresh runner before any
         # test starts. Each test is still limited to 60 seconds below, so a
         # hung test fails long before this.
         timeout-minutes: 20
+        env:
+          PART: ${{ matrix.part }}
+          SPLITTER: ${{ inputs.baseline_ref && '.workflow-source/scripts/ci/test-parts.py' || 'scripts/ci/test-parts.py' }}
+        shell: bash
         run: |
-          set -o pipefail
-          xcodebuild test-without-building -project iosApp/Vivid.xcodeproj -scheme Vivid \
-            -destination "$VIVID_TEST_DESTINATION" -derivedDataPath /tmp/vivid-derived \
-            -only-testing:VividTests \
+          set -euo pipefail
+          # To a file first, so a failure here stops the step.
+          python3 "$SPLITTER" VividTests "$PART" "$PARTS" > "$RUNNER_TEMP/test-arguments"
+          arguments=()
+          while IFS= read -r argument; do arguments+=("$argument"); done < "$RUNNER_TEMP/test-arguments"
+          xcodebuild test-without-building \
+            -xctestrun "$(ls /tmp/vivid-derived/Build/Products/*.xctestrun)" \
+            -destination "$VIVID_TEST_DESTINATION" "${arguments[@]}" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 60 \
-            -resultBundlePath /tmp/player-validation.xcresult \
-            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee /tmp/player-validation.log
+            -resultBundlePath /tmp/player-validation.xcresult | tee /tmp/player-validation.log
+          # xcodebuild also succeeds when it finds nothing to run.
+          grep -qE 'Executed [1-9][0-9]* tests?, ' /tmp/player-validation.log
       - name: Record synthetic preview expansion and successor playback
-        if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref && steps.build.outcome == 'success' && steps.boot.outcome != 'failure' && !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.record_preview)
+        if: matrix.part == 1 && matrix.build != 'optimised' && !inputs.baseline_ref && steps.suite.outcome != 'skipped' && !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.record_preview)
         timeout-minutes: 10
         shell: bash
         run: |
@@ -489,33 +564,33 @@ jobs:
           xcrun simctl io "$simulator_id" recordVideo /tmp/preview-transition.mp4 &
           recorder_pid=$!
           trap 'kill -INT "$recorder_pid" 2>/dev/null || true; wait "$recorder_pid" || true' EXIT
-          xcodebuild test-without-building -project iosApp/Vivid.xcodeproj -scheme Vivid \
+          xcodebuild test-without-building \
+            -xctestrun "$(ls /tmp/vivid-derived/Build/Products/*.xctestrun)" \
             -destination "platform=iOS Simulator,id=$simulator_id" \
-            -derivedDataPath /tmp/vivid-derived \
             -parallel-testing-enabled NO \
             -destination-timeout 60 \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 60 \
             -only-testing:VividTests/PlayerSurfaceLayoutTests/testPlayingPreviewExpandsWithoutReplacingItemOrLosingItsLayer \
-            -resultBundlePath /tmp/preview-recording.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
+            -resultBundlePath /tmp/preview-recording.xcresult
           kill -INT "$recorder_pid"
           wait "$recorder_pid"
           trap - EXIT
           test -s /tmp/preview-transition.mp4
-      # Last, so a new warning doesn't hide the test results.
+      # After the tests, so a new warning doesn't hide their results.
       - name: Check that the app has no warnings Swift 6 would refuse
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.baseline_ref }}
-        run: python3 scripts/ci/check-swift6-warnings.py /tmp/player-build.log
+        if: ${{ matrix.part == 1 && !cancelled() && steps.suite.outcome != 'skipped' && !inputs.baseline_ref }}
+        run: python3 scripts/ci/check-swift6-warnings.py "$RUNNER_TEMP/tests/player-build.log"
       - name: Upload validation evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: player-validation-${{ matrix.scheme }}${{ matrix.build == 'optimised' && '-optimised' || '' }}
+          name: player-validation-Vivid-${{ matrix.build }}-${{ matrix.part }}
           path: |
-            /tmp/player-build.log
             /tmp/player-validation.log
             /tmp/player-validation.xcresult
             /tmp/preview-transition.mp4
             /tmp/preview-recording.xcresult
+          overwrite: true
           retention-days: 7
 
   device-builds:
@@ -608,11 +683,12 @@ jobs:
           path: /tmp/device-build.log
           retention-days: 7
 
-  tvos-tests:
+  tvos-build:
+    name: Build for Apple TV
     needs: changes
     if: needs.changes.outputs.round != 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.tvos == 'true' && !inputs.ios_only
     runs-on: macos-15
-    timeout-minutes: 50
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -621,32 +697,6 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: '26.3'
-      - name: Prepare tvOS simulator
-        timeout-minutes: 10
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Same approach as the iOS job: match the selected Xcode SDK and
-          # create one explicit Apple TV destination, booted after the build.
-          runtime_version=$(xcrun --sdk appletvsimulator --show-sdk-version)
-          find_runtime() {
-            xcrun simctl list runtimes --json | jq -r --arg version "$runtime_version" \
-              '[.runtimes[] | select(.isAvailable and .version == $version and
-                (.identifier | startswith("com.apple.CoreSimulator.SimRuntime.tvOS-")))][0].identifier // empty'
-          }
-          runtime_id=$(find_runtime)
-          if [ -z "$runtime_id" ]; then
-            xcodebuild -downloadPlatform tvOS -buildVersion "$runtime_version"
-            runtime_id=$(find_runtime)
-          fi
-          if [ -z "$runtime_id" ]; then
-            echo "::error::No available tvOS $runtime_version simulator runtime"
-            exit 1
-          fi
-          simulator_id=$(xcrun simctl create Vivid-TV-Regression \
-            com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-4K "$runtime_id")
-          echo "VIVID_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
-          echo "VIVID_TEST_DESTINATION=platform=tvOS Simulator,id=$simulator_id" >> "$GITHUB_ENV"
       - name: Generate Xcode project
         run: |
           set -euo pipefail
@@ -688,7 +738,7 @@ jobs:
           # Simulator-only ad-hoc signing, as in the iOS job. No certificate or
           # release secret is used.
           xcodebuild build-for-testing -project iosApp/Vivid.xcodeproj -scheme VividTV \
-            -destination "$VIVID_TEST_DESTINATION" -derivedDataPath /tmp/vivid-derived \
+            -destination 'generic/platform=tvOS Simulator' ARCHS=arm64 -derivedDataPath /tmp/vivid-derived \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee /tmp/player-build.log
       - name: Check that the app doesn't link the Silo direct-connection engine
         if: ${{ !inputs.baseline_ref }}
@@ -701,36 +751,138 @@ jobs:
             exit 1
           fi
           scripts/ci/check-silo-direct.sh --app "$app"
-      - name: Boot tvOS simulator
+      # Apple's archiver keeps the symbolic links and permissions that an
+      # artifact upload drops, and takes seconds where a zip took minutes.
+      - name: Package the tests
+        run: |
+          mkdir "$RUNNER_TEMP/tests"
+          aa archive -d /tmp/vivid-derived/Build/Products -o "$RUNNER_TEMP/tests/simulator-tests.aar" -a lzfse
+          cp /tmp/player-build.log "$RUNNER_TEMP/tests/"
+      - name: Upload the tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-tests-VividTV
+          path: ${{ runner.temp }}/tests
+          compression-level: 0
+          overwrite: true
+          retention-days: 3
+      - name: Upload the build log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: player-build-VividTV
+          path: /tmp/player-build.log
+          overwrite: true
+          retention-days: 7
+
+  tvos-tests:
+    name: Apple TV tests (part ${{ matrix.part }} of 2)
+    needs: [changes, tvos-build]
+    if: needs.changes.outputs.round != 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.tvos == 'true' && !inputs.ios_only
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      # One part failing doesn't stop the others, so a re-run repeats only it.
+      fail-fast: false
+      matrix:
+        # Every number up to PARTS. The last part runs what the others don't.
+        part: [1, 2]
+    env:
+      PARTS: 2
+    steps:
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.3'
+      - name: Prepare tvOS simulator
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Same approach as the iOS job: match the selected Xcode SDK and
+          # create one explicit Apple TV destination.
+          runtime_version=$(xcrun --sdk appletvsimulator --show-sdk-version)
+          find_runtime() {
+            xcrun simctl list runtimes --json | jq -r --arg version "$runtime_version" \
+              '[.runtimes[] | select(.isAvailable and .version == $version and
+                (.identifier | startswith("com.apple.CoreSimulator.SimRuntime.tvOS-")))][0].identifier // empty'
+          }
+          runtime_id=$(find_runtime)
+          if [ -z "$runtime_id" ]; then
+            xcodebuild -downloadPlatform tvOS -buildVersion "$runtime_version"
+            runtime_id=$(find_runtime)
+          fi
+          if [ -z "$runtime_id" ]; then
+            echo "::error::No available tvOS $runtime_version simulator runtime"
+            exit 1
+          fi
+          simulator_id=$(xcrun simctl create Vivid-TV-Regression \
+            com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-4K "$runtime_id")
+          # It starts up while the tests download.
+          xcrun simctl boot "$simulator_id"
+          echo "VIVID_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
+          echo "VIVID_TEST_DESTINATION=platform=tvOS Simulator,id=$simulator_id" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.baseline_ref || github.sha }}
+      # A baseline can be older than the script that shares out the tests.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ inputs.baseline_ref }}
+        with:
+          persist-credentials: false
+          path: .workflow-source
+          sparse-checkout: scripts/ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simulator-tests-VividTV
+          path: ${{ runner.temp }}/tests
+      - name: Unpack the tests
+        run: |
+          mkdir -p /tmp/vivid-derived/Build/Products
+          aa extract -i "$RUNNER_TEMP/tests/simulator-tests.aar" -d /tmp/vivid-derived/Build/Products
+      - name: Wait for the simulator
+        id: boot
         timeout-minutes: 10
         # -b boots the device unless something already has.
         run: xcrun simctl bootstatus "$VIVID_SIMULATOR_ID" -b
-      - name: Run tvOS suite
-        # As for the iOS suite: room for a slow simulator launch, with each
-        # test still limited to 60 seconds.
+      - name: Run part ${{ matrix.part }} of the tvOS suite
+        id: suite
+        # The limit includes the simulator installing and launching the test
+        # host, which can take several minutes on a fresh runner before any
+        # test starts. Each test is still limited to 60 seconds below, so a
+        # hung test fails long before this.
         timeout-minutes: 20
+        env:
+          PART: ${{ matrix.part }}
+          SPLITTER: ${{ inputs.baseline_ref && '.workflow-source/scripts/ci/test-parts.py' || 'scripts/ci/test-parts.py' }}
+        shell: bash
         run: |
-          set -o pipefail
-          xcodebuild test-without-building -project iosApp/Vivid.xcodeproj -scheme VividTV \
-            -destination "$VIVID_TEST_DESTINATION" -derivedDataPath /tmp/vivid-derived \
-            -only-testing:VividTVTests \
+          set -euo pipefail
+          # To a file first, so a failure here stops the step.
+          python3 "$SPLITTER" VividTVTests "$PART" "$PARTS" > "$RUNNER_TEMP/test-arguments"
+          arguments=()
+          while IFS= read -r argument; do arguments+=("$argument"); done < "$RUNNER_TEMP/test-arguments"
+          xcodebuild test-without-building \
+            -xctestrun "$(ls /tmp/vivid-derived/Build/Products/*.xctestrun)" \
+            -destination "$VIVID_TEST_DESTINATION" "${arguments[@]}" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 60 \
-            -resultBundlePath /tmp/player-validation.xcresult \
-            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee /tmp/player-validation.log
-      # Last, so a new warning doesn't hide the test results.
+            -resultBundlePath /tmp/player-validation.xcresult | tee /tmp/player-validation.log
+          # xcodebuild also succeeds when it finds nothing to run.
+          grep -qE 'Executed [1-9][0-9]* tests?, ' /tmp/player-validation.log
+      # After the tests, so a new warning doesn't hide their results.
       - name: Check that the app has no warnings Swift 6 would refuse
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.baseline_ref }}
-        run: python3 scripts/ci/check-swift6-warnings.py /tmp/player-build.log
+        if: ${{ matrix.part == 1 && !cancelled() && steps.suite.outcome != 'skipped' && !inputs.baseline_ref }}
+        run: python3 scripts/ci/check-swift6-warnings.py "$RUNNER_TEMP/tests/player-build.log"
       - name: Upload validation evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: player-validation-VividTV
+          name: player-validation-VividTV-${{ matrix.part }}
           path: |
-            /tmp/player-build.log
             /tmp/player-validation.log
             /tmp/player-validation.xcresult
+          overwrite: true
           retention-days: 7
 
   # A skipped required check counts as passing. Give a member a different
@@ -738,7 +890,7 @@ jobs:
   result:
     name: ${{ needs.changes.outputs.round == 'true' && 'Waiting for combined PR' || 'Player regression result' }}
     if: always()
-    needs: [changes, validate, device-builds, tvos-tests]
+    needs: [changes, checks, validate, ios-tests, device-builds, tvos-build, tvos-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -749,5 +901,11 @@ jobs:
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           if jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' <<< "$NEEDS" > /dev/null; then
             echo "::error::A player regression job failed or was cancelled. See the jobs above."
+            exit 1
+          fi
+          # A build whose tests were skipped has proved nothing.
+          if jq -e '(.validate.result == "success" and ."ios-tests".result != "success") or
+              (."tvos-build".result == "success" and ."tvos-tests".result != "success")' <<< "$NEEDS" > /dev/null; then
+            echo "::error::A build finished but its tests didn't run."
             exit 1
           fi
