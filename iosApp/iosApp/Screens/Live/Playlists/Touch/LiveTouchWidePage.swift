@@ -90,10 +90,12 @@ struct LiveTouchWidePage: View {
             if !isEditing { now = .now }
         }
         .task(id: LiveTouchSubjectKey(subject: subject, now: now)) {
-            // What's over has nothing left to count down.
-            if LiveBroadcastPlayback.shared.player?.isInPast == true { return }
+            // What's over has nothing left to count down, but an event that's
+            // started over can end meanwhile.
+            let isInPast = LiveBroadcastPlayback.shared.player?.isInPast == true
+            if isInPast, !subject.hasEvent { return }
             // A title that's playing brings its own minutes.
-            let next = subject.nextChange(after: .now)
+            let next = (isInPast ? .nothing : subject).nextChange(after: .now)
             guard next != .distantFuture else { return }
             try? await Task.sleep(for: .seconds(max(0.05, next.timeIntervalSinceNow)))
             guard !Task.isCancelled else { return }

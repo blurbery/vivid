@@ -1839,11 +1839,14 @@ final class LivePlaylistStore {
             // Saved before the clock was kept, or come from another device.
             // Guessing would play some other programme.
             guard environment.isOn(), let account = try? await environment.client.account(login), !Task.isCancelled,
-                  entry(broadcast.playlistID)?.playlist == playlist else { return [] }
+                  entry(broadcast.playlistID).map({ $0.playlist.server == playlist.server && $0.playlist.username == playlist.username }) == true
+            else { return [] }
             change(broadcast.playlistID) { $0.take(account) }
         }
         guard let entry = entry(broadcast.playlistID), let clock = entry.clock, let (start, _) = XtreamArchive.stretch(span) else { return [] }
-        let offset = clock.offset(at: start, in: pastTables.listings(broadcast.id))
+        // By the end of that minute: a programme can begin part-way through the
+        // whole one it's asked for from, and its own time says the most.
+        let offset = clock.offset(at: start + 59, in: pastTables.listings(broadcast.id))
         return XtreamArchive.addresses(login, streamID: broadcast.streamID, span, offset: offset, formats: entry.formats)
     }
 

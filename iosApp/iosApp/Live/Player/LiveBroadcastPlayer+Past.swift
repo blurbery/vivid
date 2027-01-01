@@ -138,6 +138,7 @@ extension LiveBroadcastPlayer {
         case .live: clock == nil && !isInPast ? showWhereItIs() : backToLive()
         case .held(let date):
             pastTries.startAgain()
+            if date < moment ?? today { wentBack = true }
             seekInWhatsHeld(to: date)
         case .past(let date): goBack(to: date, staysPaused: isToStayPaused)
         }

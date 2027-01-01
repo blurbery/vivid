@@ -282,6 +282,21 @@ final class TVLivePastTests: XCTestCase {
         XCTAssertEqual(list.rows[0].programme?.title, "Night Ferry")
     }
 
+    /// Even with an older one playing.
+    func testTryAgainGoesToTheNewest() async throws {
+        service.tableStatus = 503
+        let side = try side(on: page()), list = try open(side)
+        try await wait("the failure") { list.rows.first?.id == .status && list.rows.count > 4 }
+        side.broadcasts.press(try XCTUnwrap(list.rows[4].programme), among: list.programmes, on: list.channel)
+        side.playbackChanged()
+        XCTAssertEqual(list.playing, 4)
+        while try XCTUnwrap(list.box) > 0 { list.move(-1) }
+        service.tableStatus = 200
+        side.selectPast()
+        try await wait("the list") { list.past.state == .listed && list.rows.first?.id != .status }
+        XCTAssertEqual(list.box, 0)
+    }
+
     // MARK: When its channel goes
 
     /// As another device hides it: the list closes, and the box is on the

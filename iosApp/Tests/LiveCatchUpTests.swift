@@ -126,6 +126,13 @@ final class LiveCatchUpTests: XCTestCase {
         let london = self.clock("Europe/London", ahead: 0, read: "2026-10-26 12:00:00")
         XCTAssertEqual(ahead("2026-10-25 00:50:00", london), 3600)
         XCTAssertEqual(ahead("2026-10-25 01:10:00", london), 0)
+        // The same when the next says nothing, or there's none.
+        let last = [listing("2026-10-25 00:30:00", "2026-10-25 02:30:00", written: "2026-10-25 01:30:00")]
+        for night in [last, last + [listing("2026-10-25 02:30:00", "2026-10-25 03:00:00")]] {
+            XCTAssertEqual(london.offset(at: at("2026-10-25 00:50:00"), in: night), 3600)
+            XCTAssertEqual(london.offset(at: at("2026-10-25 01:30:00"), in: night), 0)
+            XCTAssertEqual(clock.offset(at: at("2026-10-25 01:30:00"), in: night), 3600, "No zone knows when")
+        }
         // With no clock at all, what's written is all there is.
         XCTAssertEqual(ahead("2026-10-24 23:00:00", XtreamClock()), 3600)
         XCTAssertEqual(ahead("2026-10-25 03:00:00", XtreamClock()), -5 * Self.hour)

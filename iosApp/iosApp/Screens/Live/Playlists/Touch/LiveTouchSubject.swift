@@ -63,6 +63,10 @@ enum LiveTouchSubject: Equatable {
         return LivePlaylistStore.shared.guide.event(channel.id)
     }
 
+    @MainActor var hasEvent: Bool {
+        if case .broadcast(let channel, let programme, let isPlaying) = self { Self.event(of: channel, programme: programme, isPlaying: isPlaying) != nil } else { false }
+    }
+
     /// When its words next change: as a minute goes by on what's on, or soon,
     /// for a guide that may yet arrive.
     func nextChange(after date: Date) -> Date {
