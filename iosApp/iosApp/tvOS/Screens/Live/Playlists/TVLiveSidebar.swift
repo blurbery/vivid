@@ -141,7 +141,6 @@ private struct TVLiveSidebarList: View {
     @State private var isScrolled = false
     /// How many whole turns the refresh symbol has made.
     @State private var turns = 0.0
-    @State private var isTurning = false
     @Environment(\.layoutDirection) private var direction
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -275,20 +274,18 @@ private struct TVLiveSidebarList: View {
         // Right from the button closes the panel, as it does from the rows.
         .onMoveCommand { if $0 == trailing { side.closeSidebar() } }
         .accessibilityLabel(Text("Refresh", comment: "Live's sidebar: reads every playlist and its guide again"))
-        .onChange(of: side.isRefreshing, initial: true) { _, isRefreshing in
-            if isRefreshing { turn() }
-        }
+        .task(id: side.isRefreshing) { await turn() }
     }
 
-    /// One whole turn, then another for as long as the refresh runs.
-    private func turn() {
-        guard !reduceMotion, !isTurning else { return }
-        isTurning = true
-        withAnimation(.linear(duration: 0.8)) {
-            turns += 1
-        } completion: {
-            isTurning = false
-            if side.isRefreshing { turn() }
+    /// One whole turn, then another for as long as the refresh runs and the
+    /// panel shows. The wait is a clock's and not the animation's own end: a
+    /// view that has gone ends its animations at once, so a turn that asked
+    /// for the next as it ended went round for ever and froze the app.
+    private func turn() async {
+        guard side.isRefreshing, !reduceMotion else { return }
+        while !Task.isCancelled {
+            withAnimation(.linear(duration: 0.8)) { turns += 1 }
+            try? await Task.sleep(for: .milliseconds(800))
         }
     }
 
