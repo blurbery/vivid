@@ -892,7 +892,8 @@ final class LiveBroadcastPlayer {
     /// next channel away for ten seconds. Once is enough: from then on the
     /// playlist's channels start as one stream, which closes when it closes.
     private func noteTheWait() {
-        guard !hadPicture, busyTries == 1, let channel, addresses[place % addresses.count].pathExtension.lowercased() == "m3u8",
+        // None yet when its account was full before they were asked for.
+        guard !hadPicture, busyTries == 1, let channel, !addresses.isEmpty, addresses[place % addresses.count].pathExtension.lowercased() == "m3u8",
               let endless = addresses.first(where: { $0.pathExtension.lowercased() != "m3u8" }) else { return }
         better.remember(endless, in: channel.playlistID)
     }
