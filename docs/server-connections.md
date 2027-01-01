@@ -1586,6 +1586,8 @@ These requests keep no cookies and use none of the media server's sign-in.
   Plain http isn't tried once https has taken the login, or when its certificate isn't trusted.
   An External EPG address typed without either works the same way, and isn't sent on over http after an untrusted certificate.
   Xtream puts the username and password in every address, so over http they aren't encrypted.
+- **When the account ends.** Settings > Live shows the date the service gives, or Never when it says there's no end.
+  With no date, or one that can't be read, there's no row for it.
 - **Streams.** The account says how many streams it allows at once, which Settings > Live shows, and the player keeps to it (see [Vivid core](cores/vivid.md#live-tvs-own-player)).
 - **Busy services.** The categories and channels are asked for together.
   A service that turns the second request away gets one at a time.
