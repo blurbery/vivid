@@ -110,6 +110,11 @@ final class LiveBroadcastPlayback {
     @ObservationIgnored var asksWhoIsWatching: @MainActor () -> Bool = { TVSavedAccountStore.shared.showsSelector }
     /// Goes up with every move, so one that's overtaken never finishes.
     @ObservationIgnored private var moves = 0
+    /// Goes up just after each animated change, and the pictures read it. Two
+    /// such changes at once, as when multiview opens with a channel to add,
+    /// can have SwiftUI draw the second before it's made and never again, and
+    /// the new picture would stay off the screen.
+    private(set) var afterwards = 0
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var left: Left?
     /// Whose the channel that's on was when it was chosen.
@@ -605,6 +610,7 @@ final class LiveBroadcastPlayback {
         } completion: {
             done()
         }
+        Task { [weak self] in self?.afterwards &+= 1 }
         // SwiftUI may drop a completion when the page goes at the same moment.
         Task {
             try? await Task.sleep(for: .seconds(1))

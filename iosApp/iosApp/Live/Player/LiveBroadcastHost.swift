@@ -234,6 +234,7 @@ private struct LiveBroadcastStage: View {
 
     /// Always in the order they were made, so a swap moves nothing in the list.
     private var pictures: [Picture] {
+        _ = playback.afterwards
         guard let multiview = playback.multiview else {
             return playback.player.map { [Picture(player: $0, seat: 0, channelID: nil)] } ?? []
         }
