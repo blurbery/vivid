@@ -1700,7 +1700,7 @@ It keeps none of it itself, and for a channel without catch-up it asks for nothi
   Where the table says nothing, the guide already on the device fills in, and then plain hours.
   It holds only what's over, newest first, by the viewer's own days.
   One table is asked for at a time, and closing the list, switching profile or removing the playlist stops it.
-  A programme the service says it didn't keep (`has_archive` 0) is only believed when another on the same channel says 1.
+  A programme the service says it didn't keep (`has_archive` 0) is only believed when another on the same channel says 1, and never of one that wasn't over yet.
 - **The service's clock.** An archive is asked for by the time on the service's own clock, with nothing in the address to say which zone that is.
   [XtreamClock](../iosApp/iosApp/Live/CatchUp/XtreamClock.swift) uses the time written beside the programme when it's a whole number of quarter hours from its stamp and within an hour of the service's measured clock.
   Otherwise it's the clock measured from `time_now` and `timestamp_now` in `server_info`, then the zone named there, then UTC.
@@ -1710,7 +1710,11 @@ It keeps none of it itself, and for a channel without catch-up it asks for nothi
   A playlist saved before this, or one that came from another device, has its account read once when an archive is first needed.
 - **How much is asked for.** Whole minutes, from the minute the programme starts in, for its length and 5 minutes more, up to 12 hours.
 - **Dispatcharr** runs on UTC and says so, so it needs nothing special.
-  It leaves past programmes out of its table unless its Default days back setting is on, so its channels mostly list hours.
+  Since 0.33.0 it leaves past programmes out of its table unless it's asked for them.
+  So where a table has programmes and none that's over, it's asked for once more with `prev_days`, for as many days as the channel keeps.
+  A service whose table has a past is never asked twice, and when the second request fails the first table is used.
+  Names go back only as far as Dispatcharr has kept its guide, with plain hours before that.
+  A channel it has from an M3U source, or from a service with no archive, has no past.
 
 This hasn't been checked against a real service yet.
 

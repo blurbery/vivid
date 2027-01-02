@@ -139,8 +139,28 @@ struct XtreamClient: Sendable {
     /// with it. Asked for when someone opens that channel's past, and never by
     /// itself. Empty when the service has none. `notXtream` only when it has
     /// no such page: something else in the table's place is `refused`.
-    func table(_ login: LivePlaylistLogin, streamID: Int) async throws -> [XtreamPastListing] {
-        let data = try await read(Self.request(.table, login, [("stream_id", String(streamID))], timeout: 20), tries: 2)
+    ///
+    /// Dispatcharr leaves out what has been on unless it's told how many days
+    /// of it are wanted. So a channel that keeps its past, and whose table has
+    /// programmes and none that's over, is asked for once more with `days`.
+    /// Whatever comes of that, what came first isn't lost.
+    func table(_ login: LivePlaylistLogin, streamID: Int, days: Int? = nil, now: Date = Date()) async throws -> [XtreamPastListing] {
+        // The service's clock and this device's can be a little apart.
+        let over = Int(now.timeIntervalSince1970) - 5 * 60
+        var listings = try await table(login, [("stream_id", String(streamID))], tries: 2)
+        if let days, !listings.isEmpty, !listings.contains(where: { $0.end <= over }) {
+            let more = [("stream_id", String(streamID)), (Self.pastDays, String(days))]
+            let whole = try? await table(login, more, tries: 1)
+            try Task.checkCancellation()
+            if let whole, whole.contains(where: { $0.end <= over }) { listings = whole }
+        }
+        // It can't have kept what isn't over, so saying so means nothing yet.
+        for place in listings.indices where listings[place].end > Int(now.timeIntervalSince1970) { listings[place].isKept = nil }
+        return listings
+    }
+
+    private func table(_ login: LivePlaylistLogin, _ more: [(String, String)], tries: Int) async throws -> [XtreamPastListing] {
+        let data = try await read(Self.request(.table, login, more, timeout: 20), tries: tries)
         guard data.count <= Self.largestTable else { throw Failure.refused }
         return try XtreamReply.table(data)
     }
@@ -193,6 +213,8 @@ struct XtreamClient: Sendable {
 
     private static let page = "player_api.php"
     private static let guidePage = "xmltv.php"
+    /// Dispatcharr's own word for how much of the past to send.
+    private static let pastDays = "prev_days"
 
     static func request(_ action: Action?, _ login: LivePlaylistLogin, _ more: [(String, String)] = [],
                         timeout: TimeInterval = 20) -> URLRequest? {
@@ -210,10 +232,13 @@ struct XtreamClient: Sendable {
     static func isAllowed(_ url: URL) -> Bool {
         guard url.lastPathComponent == page, let parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return false }
         let items = parts.queryItems ?? []
-        guard Set(items.map(\.name)).isSubset(of: ["username", "password", "action", "stream_id", "limit"]) else { return false }
+        guard Set(items.map(\.name)).isSubset(of: ["username", "password", "action", "stream_id", "limit", pastDays]) else { return false }
         let actions = items.filter { $0.name == "action" }.map { $0.value.flatMap(Action.init) }
-        // A whole table is only ever one channel's.
-        if actions.contains(.table), items.map(\.name).sorted() != ["action", "password", "stream_id", "username"] { return false }
+        // A whole table is only ever one channel's, and only that has a past.
+        let days = items.filter { $0.name == pastDays }
+        guard days.isEmpty || (actions.contains(.table) && days.count == 1 && days[0].value.flatMap(Int.init).map((1...LivePast.longestDays).contains) == true)
+        else { return false }
+        if actions.contains(.table), items.map(\.name).filter({ $0 != pastDays }).sorted() != ["action", "password", "stream_id", "username"] { return false }
         return !actions.contains(nil)
     }
 

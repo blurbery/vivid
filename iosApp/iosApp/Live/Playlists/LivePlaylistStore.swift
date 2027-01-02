@@ -2137,8 +2137,10 @@ final class LivePlaylistStore {
         var table: [XtreamPastListing] = [], past = Past()
         do {
             guard let login = try login(playlist) else { throw LivePlaylistError.wrongLogin }
-            let client = environment.client, stream = broadcast.streamID
-            table = try await pastTables.read(broadcast.id, now: environment.now()) { try await client.table(login, streamID: stream) }
+            let client = environment.client, stream = broadcast.streamID, asked = environment.now()
+            // In whole days, the edge of the last one too.
+            let days = Int((reach / 86_400).rounded(.up))
+            table = try await pastTables.read(broadcast.id, now: asked) { try await client.table(login, streamID: stream, days: days, now: asked) }
         } catch XtreamClient.Failure.notXtream {
             // It has no such page, so the guide here is all there is.
         } catch {
