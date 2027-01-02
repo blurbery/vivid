@@ -117,8 +117,8 @@ It's off for every film, episode and single channel, and `LiveBroadcastPlayerTes
 - **Speakers.** Every output that opens asks the session for its own number of channels.
   The heard one asks again after any other opens.
 - **The TV's mode.** Match Content is never asked while several pictures show.
-  At 50 or 60 Hz the TV stays as it is.
-  At 24, 25 or 30 it goes back to 60 first.
+  The TV stays in the mode it's in, so opening them from a channel it's already matched to never blacks the screen out (blurbery, 2 January 2027).
+  Where that's 24, 25 or 30 Hz, a faster channel beside it is less smooth until one fills the screen.
   The large one at full screen is matched as any channel is.
 - **The health record** counts one player, however many are open.
 

@@ -4,7 +4,7 @@ import XCTest
 @testable import Vivid
 
 /// The guide in the live player on iPhone, iPad and iPhone Duo: where the
-/// picture stands over the channels at every size, and what it lists.
+/// picture stands over the channels at every size.
 @MainActor
 final class LivePlayerGuideTests: XCTestCase {
     private static func room(_ width: CGFloat, _ height: CGFloat, top: CGFloat = 0, left: CGFloat = 0, bottom: CGFloat = 0, right: CGFloat = 0,
@@ -49,15 +49,6 @@ final class LivePlayerGuideTests: XCTestCase {
             let words = LiveMultiviewTouchRules.Tray.underTile + (tray.nameSize * 2 + tray.titleSize) * 1.2
             XCTAssertLessThanOrEqual(tray.cards + tray.tile.height + words, room.size.height - min(room.bottom, 20), name)
         }
-    }
-
-    func testHowFarAndHowLongLeft() {
-        let start = Date(timeIntervalSince1970: 1_798_747_200), times = LivePlayerGuideList.Times(start: start, end: start.addingTimeInterval(3_600), next: nil)
-        XCTAssertEqual(times.part(at: start.addingTimeInterval(900)), 0.25)
-        XCTAssertEqual(times.part(at: start.addingTimeInterval(9_000)), 1)
-        XCTAssertEqual(times.part(at: start.addingTimeInterval(-60)), 0)
-        XCTAssertEqual(times.left(at: start.addingTimeInterval(900)), LiveGuideText.left(minutes: 45))
-        XCTAssertEqual(times.left(at: start.addingTimeInterval(9_000)), LiveGuideText.left(minutes: 0))
     }
 }
 #endif

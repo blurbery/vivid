@@ -187,7 +187,6 @@ extension LiveMultiview {
             // It could be paused there, or be in the channel's past.
             player.take(.large(canPause: false))
             if !isStoppedFromOutside { player.joinLive() }
-            return playback.restThenArrange { [weak self] in self?.stage = new }
         }
         playback.arrange { stage = new }
     }

@@ -772,7 +772,7 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   Going along the cards plays nothing: a press plays a channel in the picture, with the guide still open, and another fills the screen with it.
   One that's opening has its logo and the loading dots in the picture's place, and one that won't play says why, with Try Again for another press.
   Back, Up from the categories or 15 seconds alone closes it.
-  The TV's own mode is matched to the channel once the picture fills the screen again, so going through several never turns it black.
+  The TV stays in the mode it's matched to, and is matched to another channel once the picture fills the screen again, so going through several never turns it black.
   It isn't there at a full screen that goes back to multiview's pictures, where another channel would close them, and Down opens the playback options there.
   My Channels has none, as its titles play in the film player.
 - On an Apple TV that has multiview, holding Select on a playlist's channel offers Add to Multiview over everything else, while another playlist's channel is playing that it can go beside.

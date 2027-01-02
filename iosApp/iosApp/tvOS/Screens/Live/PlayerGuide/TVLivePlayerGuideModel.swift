@@ -28,7 +28,8 @@ final class TVLivePlayerGuideModel {
     let list: LivePlayerGuideList
     var channels: LiveMultiviewChannels { list.channels }
 
-    @ObservationIgnored var voiceOver = false { didSet { if voiceOver != oldValue { wake() } } }
+    /// Every stop can take focus with it on, so the screen follows it.
+    var voiceOver = false { didSet { if voiceOver != oldValue { wake() } } }
     @ObservationIgnored var say: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
     @ObservationIgnored private let playback: LiveBroadcastPlayback
     /// The row has nothing in it yet, so the remote goes to a card once there

@@ -43,7 +43,8 @@ final class LivePlayerGuideList {
         return [onTop.card] + channels.cards
     }
 
-    /// The channel that's on, in a category with too many for the row.
+    /// The channel that's on, in a category that has or may have too many for
+    /// the row.
     private var onTop: (kind: Kind, card: LiveMultiviewChannels.Card)?
     @ObservationIgnored private let playback: LiveBroadcastPlayback
     @ObservationIgnored private let store: LivePlaylistStore
@@ -87,7 +88,8 @@ final class LivePlayerGuideList {
         let found = home.first(where: hasRoom) ?? first
         show(found)
         isPlaced = true
-        if !hasRoom(found) { onTop = (found, card(channel)) }
+        // How many are live is only known once they've been sorted.
+        if found == .liveNow || !hasRoom(found) { onTop = (found, card(channel)) }
     }
 
     /// The viewer went to another.

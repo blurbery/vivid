@@ -779,10 +779,7 @@ extension LiveBroadcastPlayback {
         orientation.followDevice()
         #endif
         isGuideMoving = true
-        restThenArrange { [weak self] in
-            guard let self, self.offersGuide, self.phase == .fullScreen else { return }
-            self.showsGuide = true
-        }
+        arrange { showsGuide = true }
     }
 
     /// The picture fills the screen again.
@@ -893,15 +890,10 @@ extension LiveBroadcastPlayback {
         #if os(iOS)
         PlayerOrientationCoordinator.shared.followDevice()
         #endif
-        if phase == .fullScreen, !restsFirst {
+        if phase == .fullScreen {
             // In the animation with the rest: nothing has read `made` yet, so a
             // change to it after this would be drawn without one.
             arrange { multiview = made }
-        } else if phase == .fullScreen {
-            // The same picture in the same place, until it shrinks.
-            made.stage = .fullScreen
-            multiview = made
-            restThenArrange { made.stage = stage }
         } else {
             arrange {
                 multiview = made
@@ -919,6 +911,10 @@ extension LiveBroadcastPlayback {
     /// Everything in multiview moves through here, all of it at once and on the
     /// curve the preview and full screen use. Where a move overtakes another,
     /// the pictures carry on from where they are.
+    ///
+    /// The TV stays in the mode it's in. It's the channel's own, and leaving it
+    /// for 60 Hz blacked the screen out on the way in and on the way back
+    /// (blurbery, 2 January 2027).
     func arrange(_ change: () -> Void) {
         let isStill = Self.motion() == nil
         move(animated: true, change) { [weak self] in self?.haveArrived() }
@@ -932,34 +928,6 @@ extension LiveBroadcastPlayback {
         #if os(tvOS)
         matchDisplay()
         #endif
-    }
-
-    /// The TV is at a film's rate, which it leaves before the pictures move.
-    private var restsFirst: Bool {
-        #if os(tvOS)
-        display.asked.map { $0.rate < 48 } ?? false
-        #else
-        false
-        #endif
-    }
-
-    /// From full screen, where the TV may be in the channel's own mode. Several
-    /// channels have several rates, so at 50 or 60 Hz it stays as it is, which
-    /// has no black moment. From a film's rate it goes back to 60 first.
-    func restThenArrange(_ change: @escaping () -> Void) {
-        #if os(tvOS)
-        if let player, restsFirst {
-            moves += 1
-            let move = moves
-            Task { [weak self] in
-                _ = await self?.restDisplay(of: player)
-                guard let self, self.moves == move, self.player === player else { return }
-                self.arrange(change)
-            }
-            return
-        }
-        #endif
-        arrange(change)
     }
 
     /// The large one is the one everything else goes by.

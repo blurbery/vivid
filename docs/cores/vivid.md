@@ -165,7 +165,8 @@ Why a channel failed goes from the preview when another plays there or the page 
 - **Names.** A refresh can give a channel another name, as playlists do with their event channels.
   The player and Now Playing take it within five seconds, on the same stream.
 - **Match Content on Apple TV.** The engine's own matching stays off, and `LiveBroadcastDisplayPlan` decides.
-  The TV is never asked for the preview, once when the picture has filled the screen, and back to 60 Hz before it shrinks.
+  The TV is never asked for the preview, once when the picture has filled the screen, and back to 60 Hz before it shrinks to the page.
+  Opening the guide or multiview from full screen leaves the TV as it is.
   The rate is the one measured from the decoded pictures, doubled for interlaced channels; the rate a stream claims only chooses between two close ones, such as 59.94 and 60.
   A rate no TV has a mode for changes nothing, and an HDR channel without a rate is matched for its range.
   Each change can black the screen out, so another format has to last five minutes before the TV is asked again, and an advert break doesn't count.
