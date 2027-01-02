@@ -110041,6 +110041,48 @@
         }
       }
     },
+    "Thank you for the API that lets people record live TV on their own server." : {
+      "comment" : "Settings > About > Acknowledgements, on Dispatcharr's card",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danke für die API, mit der Live-TV auf dem eigenen Server aufgenommen werden kann."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gracias por la API que permite grabar la TV en directo en un servidor propio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merci pour l’API qui permet d’enregistrer la TV en direct sur son propre serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分のサーバにライブTVを録画できるAPIの提供に感謝します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bedankt voor de API waarmee mensen live-tv op hun eigen server kunnen opnemen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "感谢提供 API，让大家可以将电视直播录制到自己的服务器。"
+          }
+        }
+      }
+    },
     "Thank you for the movie and TV metadata and artwork." : {
       "extractionState" : "manual",
       "localizations" : {
