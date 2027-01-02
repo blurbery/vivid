@@ -30,6 +30,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import signal
@@ -52,6 +53,7 @@ USUAL = {
     "tvos": ["Apple TV 4K (4th generation)"],
 }
 SCHEMES = {"ios": "Vivid", "tvos": "VividTV"}
+XCODE_BUILDS = Path.home() / "Library/Developer/Xcode/DerivedData"
 
 USAGE, NO_SIMULATOR, MEMORY, WAIT_LIMIT, NO_TESTS, ENDED_EARLY = 2, 10, 11, 12, 13, 14
 EXIT_CODES = """exit codes:
@@ -491,6 +493,10 @@ def products_of(extra):
     if where is None and (where := after(extra, "-xctestrun")):
         where = Path(where).absolute()
         where = where.parents[2] if where.parts[-3:-1] == ("Build", "Products") else where
+        if where.parent.resolve() == XCODE_BUILDS.resolve():
+            # Xcode's own folder for a project, and it says which one.
+            with contextlib.suppress(OSError, ValueError, KeyError):
+                where = plistlib.loads((where / "info.plist").read_bytes())["WorkspacePath"]
     where = where or after(extra, "-project") or after(extra, "-workspace") or ROOT / "iosApp/Vivid.xcodeproj"
     return str(Path(where).resolve())
 
@@ -538,9 +544,10 @@ def result(bundle, what):
 
 
 def never_opened(bundle):
+    """Whether a lost launch is all the result holds. A test that ran, even one that failed first, is an answer."""
     summary = result(bundle, "summary") or {}
-    return not summary.get("passedTests") and any(LOST in failure.get("failureText", "")
-                                                  for failure in summary.get("testFailures", []))
+    failures = [failure.get("failureText", "") for failure in summary.get("testFailures", [])]
+    return bool(failures) and all(LOST in text for text in failures) and summary.get("totalTestCount") == len(failures)
 
 
 def test_names(nodes, target=""):

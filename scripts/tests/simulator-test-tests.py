@@ -6,6 +6,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
 from pathlib import Path
+import plistlib
 import signal
 import subprocess
 import sys
@@ -388,6 +389,15 @@ class SimulatorTests(unittest.TestCase):
                 (["-xctestrun", "b/Build/Products/V.xctestrun"], here / "b"), (["-xctestrun", "V.xctestrun"], here / "V.xctestrun"),
                 ([], ROOT / "iosApp/Vivid.xcodeproj")):
             self.assertEqual(runner.products_of(extra), str(expected))
+        # Xcode's own folder is locked by the project it belongs to, as a build of that project locks it.
+        builds = self.folder / "DerivedData"
+        products = builds / "Vivid-abc/Build/Products"
+        products.mkdir(parents=True)
+        with patch.object(runner, "XCODE_BUILDS", builds):
+            run = ["-xctestrun", str(products / "V.xctestrun")]
+            self.assertEqual(runner.products_of(run), str((builds / "Vivid-abc").resolve()))
+            (builds / "Vivid-abc/info.plist").write_bytes(plistlib.dumps({"WorkspacePath": str(here / "P")}))
+            self.assertEqual(runner.products_of(run), runner.products_of(["-project", "P"]))
 
     def test_a_given_test_run_file_needs_no_build(self):
         self.finish(DUO)
@@ -609,6 +619,20 @@ class SimulatorTests(unittest.TestCase):
             (self.folder / "calls").write_text("")
             self.assertNotIn("trying once more", self.start("--simulator", "iPhone Duo", FAKE_LOST="1").communicate(timeout=30)[0])
             self.assertEqual(len(self.calls("start")), 1)
+
+    def test_a_failure_before_the_lost_launch_is_kept(self):
+        self.finish(DUO)
+        lost = f"No such process. {runner.LOST}"
+        for first in (summary(2, failed=2, result="Failed", failures=["XCTAssertEqual failed", lost]),
+                      summary(2, failed=2, result="Failed", failures=[lost]),
+                      summary(2, failed=1, skipped=1, result="Failed", failures=[lost]),
+                      summary(2, failed=1, result="Failed", failures=[lost])):
+            self.lose()
+            (self.folder / "lost-summary").write_text(json.dumps(first))
+            (self.folder / "calls").write_text("")
+            output = self.ends(self.start("--simulator", "iPhone Duo", FAKE_LOST="1"), 65)
+            self.assertNotIn("trying once more", output)
+            self.assertIn("result bundle:", output)
 
     def test_an_existing_result_is_left_alone(self):
         mine = self.folder / "mine"
