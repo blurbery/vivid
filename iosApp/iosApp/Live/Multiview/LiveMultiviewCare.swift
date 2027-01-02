@@ -45,6 +45,7 @@ extension LiveMultiview {
             added.append(channel.id)
             memory.ledger.opens(channel.id, on: tile.account, isNew: false, at: now)
         }
+        order = memory.order(of: tiles.map(\.id))
         describe()
     }
 

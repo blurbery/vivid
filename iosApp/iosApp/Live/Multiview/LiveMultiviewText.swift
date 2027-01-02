@@ -20,6 +20,24 @@ enum LiveMultiviewText {
     /// Under the pictures: brings the channels to choose from back.
     static var channels: String { String(localized: "multiview.channels", defaultValue: "Channels", comment: "Multiview: the button that shows the channels to choose from") }
 
+    /// The two ways the pictures share the screen.
+    static func style(_ style: LiveMultiviewLayout.Style) -> String {
+        switch style {
+        case .large: String(localized: "One Large Picture", comment: "Multiview with VoiceOver: the button for the layout with one large channel and the others small beside it")
+        case .even: String(localized: "Pictures the Same Size", comment: "Multiview with VoiceOver: the button for the layout where every channel is the same size")
+        }
+    }
+
+    /// What leaving the pictures offers. After the first the large one plays on
+    /// in the preview and the same channels come back, and the second stops
+    /// them all.
+    static var backToGuide: String {
+        String(localized: "Back to Guide", comment: "Multiview: goes back to Live's page. Multiview comes back with the same channels when it's opened again")
+    }
+    static var close: String {
+        String(localized: "Close Multiview", comment: "Multiview: stops every channel and goes back to Live's page. Also the button that leaves multiview, with VoiceOver")
+    }
+
     /// Beside the categories, when nothing more can be added.
     @MainActor
     static func line(_ limit: LiveMultiview.Limit) -> String {
@@ -100,9 +118,15 @@ enum LiveMultiviewText {
     static var live: String { String(localized: "multiview.live", defaultValue: "live", comment: "Multiview with VoiceOver: after an event that's on now, in the middle of a sentence") }
 
     /// After a picture's words: "Large picture, playing sound", or "Small
-    /// picture 1 of 3". `place` is 0 for the large one.
-    static func place(_ place: Int, of count: Int, isHeard: Bool) -> String {
-        switch (place == 0, isHeard) {
+    /// picture 1 of 3". `place` is 0 for the large one. Where they're even
+    /// it's only "Picture 2 of 4".
+    static func place(_ place: Int, of count: Int, isHeard: Bool, isEven: Bool = false) -> String {
+        if isEven {
+            return isHeard
+                ? String(localized: "Picture \(place + 1) of \(count), playing sound", comment: "Multiview with VoiceOver: one of the channels on screen, all the same size, and the one that's heard, for example Picture 2 of 4, playing sound")
+                : String(localized: "Picture \(place + 1) of \(count)", comment: "Multiview with VoiceOver: one of the channels on screen, all the same size, for example Picture 2 of 4")
+        }
+        return switch (place == 0, isHeard) {
         case (true, false): String(localized: "Large picture", comment: "Multiview with VoiceOver: the large one of the channels on screen")
         case (true, true): String(localized: "Large picture, playing sound", comment: "Multiview with VoiceOver: the large one of the channels on screen, and the one that's heard")
         case (false, false): String(localized: "Small picture \(place) of \(count - 1)", comment: "Multiview with VoiceOver: one of the small channels beside the large one, for example Small picture 1 of 3")
@@ -117,6 +141,10 @@ enum LiveMultiviewText {
 
     static func isNowLarge(_ name: String) -> String {
         String(localized: "\(name) is now large", comment: "Multiview with VoiceOver: a small picture changed places with the large one. The name is a channel's")
+    }
+
+    static func isNowHeard(_ name: String) -> String {
+        String(localized: "\(name) is playing sound", comment: "Multiview with VoiceOver: the sound went to another of the channels on screen. The name is a channel's")
     }
 
     static func added(_ name: String, _ count: Int, of most: Int) -> String {

@@ -1173,6 +1173,47 @@
         }
       }
     },
+    "%@ is playing sound" : {
+      "comment" : "Multiview with VoiceOver: the sound went to another of the channels on screen. The name is a channel's",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist jetzt zu hören"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora suena %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le son vient de %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@の音声を再生しています"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je hoort nu %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在播放 %@ 的声音"
+          }
+        }
+      }
+    },
     "%@ Kbps" : {
       "comment" : "Bitrate in kilobits per second",
       "extractionState" : "manual",
@@ -15456,6 +15497,47 @@
         }
       }
     },
+    "Back to Guide" : {
+      "comment" : "Multiview: goes back to Live's page. Multiview comes back with the same channels when it's opened again",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurück zum Programm"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a la guía"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retour au guide"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "番組表に戻る"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terug naar gids"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回节目表"
+          }
+        }
+      }
+    },
     "Back to Live" : {
       "comment" : "Button that rejoins a Live channel where its timetable is\nLive: rejoins a channel at the point its timetable has reached",
       "extractionState" : "manual",
@@ -15912,7 +15994,7 @@
       }
     },
     "Close Multiview" : {
-      "comment" : "Multiview with VoiceOver: the button that goes back to the Live page",
+      "comment" : "Multiview: stops every channel and goes back to Live's page. Also the button that leaves multiview, with VoiceOver",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -19847,6 +19929,47 @@
         }
       }
     },
+    "One Large Picture" : {
+      "comment" : "Multiview with VoiceOver: the button for the layout with one large channel and the others small beside it",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein großes Bild"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una imagen grande"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une grande image"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1つを大きく表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eén groot beeld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一个大画面"
+          }
+        }
+      }
+    },
     "Only live channels are added. The playlist’s films and series aren’t." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20009,6 +20132,141 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "往期节目目前无法播放。"
+          }
+        }
+      }
+    },
+    "Picture %lld of %lld" : {
+      "comment" : "Multiview with VoiceOver: one of the channels on screen, all the same size, for example Picture 2 of 4",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bild %1$lld von %2$lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Picture %1$lld of %2$lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen %1$lld de %2$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image %1$lld sur %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面 %2$lldつ中%1$lldつ目"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beeld %1$lld van %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面，第 %1$lld 个，共 %2$lld 个"
+          }
+        }
+      }
+    },
+    "Picture %lld of %lld, playing sound" : {
+      "comment" : "Multiview with VoiceOver: one of the channels on screen, all the same size, and the one that's heard, for example Picture 2 of 4, playing sound",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bild %1$lld von %2$lld, mit Ton"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Picture %1$lld of %2$lld, playing sound"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen %1$lld de %2$lld, con sonido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image %1$lld sur %2$lld, avec le son"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面 %2$lldつ中%1$lldつ目、音声を再生中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beeld %1$lld van %2$lld, met geluid"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面，第 %1$lld 个，共 %2$lld 个，正在播放声音"
+          }
+        }
+      }
+    },
+    "Pictures the Same Size" : {
+      "comment" : "Multiview with VoiceOver: the button for the layout where every channel is the same size",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Bilder gleich groß"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imágenes del mismo tamaño"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Images de même taille"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて同じ大きさで表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beelden even groot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面大小相同"
           }
         }
       }

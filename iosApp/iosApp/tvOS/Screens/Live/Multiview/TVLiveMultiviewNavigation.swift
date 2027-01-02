@@ -13,14 +13,30 @@ struct TVLiveMultiviewNavigation: Equatable {
     typealias Kind = LiveMultiviewChannels.Category.Kind
 
     enum Stop: Hashable {
-        /// The place a picture is in: 0 for the large one. After a swap the
-        /// remote is still at the place that was pressed.
+        /// The place a picture is in: 0 for the large one, or the first of them
+        /// where they're even. After a swap the remote is still at the place
+        /// that was pressed.
         case place(Int)
         /// The button under the pictures, while they're being watched.
         case channels
+        /// One of the two layouts, between the pictures and the categories.
+        case style(Style)
         case category(Kind)
         case card(String)
         case menu(Action)
+        case leave(Leave)
+    }
+
+    typealias Style = LiveMultiviewLayout.Style
+
+    /// What Back asks from the pictures.
+    enum Leave: CaseIterable, Identifiable {
+        /// To the Live page, where the large one plays on, and the same
+        /// channels come back after.
+        case guide
+        /// To the Live page with nothing on.
+        case close
+        var id: Self { self }
     }
 
     /// The hold menu's rows.
@@ -33,6 +49,7 @@ struct TVLiveMultiviewNavigation: Equatable {
     /// How many pictures there are.
     var count: Int
     var chosen: Kind
+    var style: Style
     private(set) var current = Stop.place(0)
     /// The picture the button or the categories were reached from, and the
     /// small one that had the remote last.
@@ -42,11 +59,14 @@ struct TVLiveMultiviewNavigation: Equatable {
     private(set) var lastCard: String?
     /// The place whose hold menu is open.
     private(set) var menu: Int?
+    /// Back has asked how to leave, and nothing else has the remote.
+    private(set) var isAskingToLeave = false
 
-    init(stage: LiveMultiview.Stage, count: Int, chosen: Kind) {
+    init(stage: LiveMultiview.Stage, count: Int, chosen: Kind, style: Style = .large) {
         self.stage = stage
         self.count = count
         self.chosen = chosen
+        self.style = style
         // The remote goes to the channels as they open, and the large picture
         // has no ring on the way.
         if stage == .choosing { current = .category(chosen) }
@@ -57,25 +77,38 @@ struct TVLiveMultiviewNavigation: Equatable {
     /// Whether a stop can take focus now.
     func canTake(_ stop: Stop, firstCard: String? = nil) -> Bool {
         if stop == current { return stage != .fullScreen }
+        if case .leave = stop { return isAskingToLeave }
         if case .menu = stop { return menu != nil }
-        guard menu == nil, stage != .fullScreen else { return false }
+        guard menu == nil, !isAskingToLeave, stage != .fullScreen else { return false }
         // What's under the pictures, and the only way down to it.
-        let under: Stop = stage == .choosing ? .category(chosen) : .channels
+        let under: Stop = stage != .choosing ? .channels : hasStyles ? .style(style) : .category(chosen)
         switch current {
+        case .place(let place) where isEven:
+            // They're a grid, and the focus engine finds its way in it. What's
+            // under them is under the lowest.
+            if case .place = stop { return true }
+            return stop == under && place >= (count > 2 ? 2 : 0)
         case .place(0): return stop == .place(small) || stop == under
         case .place:
             if case .place = stop { return true }
             return stop == under
         case .channels: return stop == .place(min(lastPlace, count - 1))
+        case .style:
+            if case .style = stop { return true }
+            return stop == .place(0) || stop == .category(chosen)
         case .category:
             if case .category = stop { return true }
-            return stop == .place(0) || stop == (lastCard ?? firstCard).map(Stop.card)
+            return stop == (hasStyles ? .style(style) : .place(0)) || stop == (lastCard ?? firstCard).map(Stop.card)
         case .card:
             if case .card = stop { return true }
             return stop == .category(chosen)
-        case .menu: return false
+        case .menu, .leave: return false
         }
     }
+
+    /// There's nothing to lay out with one.
+    var hasStyles: Bool { stage == .choosing && count > 1 }
+    var isEven: Bool { style == .even && count > 1 }
 
     private var small: Int { min(max(1, lastSmall), max(1, count - 1)) }
 
@@ -87,16 +120,20 @@ struct TVLiveMultiviewNavigation: Equatable {
             lastPlace = place
             if place > 0 { lastSmall = place }
         case .card(let id): lastCard = id
-        case .channels, .category, .menu: break
+        case .style(let chosen): style = chosen
+        case .channels, .category, .menu, .leave: break
         }
     }
 
-    /// Up from the categories to the pictures puts the channels away (blurbery's
-    /// decision, 1 January 2027). VoiceOver goes through everything on the
-    /// screen, so there it only moves.
+    /// Up from the layouts to the pictures, or from the categories with one on,
+    /// puts the channels away (blurbery's decisions, 1 and 2 January 2027).
+    /// VoiceOver goes through everything on the screen, so there it only moves.
     func putsChannelsAway(from old: Stop, to new: Stop, voiceOver: Bool) -> Bool {
-        guard stage == .choosing, menu == nil, !voiceOver, case .category = old, case .place = new else { return false }
-        return true
+        guard stage == .choosing, menu == nil, !isAskingToLeave, !voiceOver, case .place = new else { return false }
+        switch old {
+        case .style, .category: return true
+        default: return false
+        }
     }
 
     /// Another category's cards are in the row, which starts from its first.
@@ -113,6 +150,17 @@ struct TVLiveMultiviewNavigation: Equatable {
         return menu.map(Stop.place)
     }
 
+    /// Where the remote goes: what Back did before there was anything to ask.
+    mutating func askToLeave() -> Stop {
+        isAskingToLeave = true
+        return .leave(.guide)
+    }
+
+    mutating func stayHere() -> Stop? {
+        defer { isAskingToLeave = false }
+        return isAskingToLeave ? .place(lastPlace) : nil
+    }
+
     /// The pictures or the page changed. Where the remote belongs now, or nil
     /// when that's where it is. A picture that went leaves it on the one that
     /// took its place, or the one above.
@@ -125,12 +173,14 @@ struct TVLiveMultiviewNavigation: Equatable {
         switch current {
         case .place(let place): wanted = .place(min(place, max(0, count - 1)))
         case .channels: wanted = stage == .watching ? .channels : .place(0)
+        case .style: wanted = stage != .choosing ? .place(0) : hasStyles ? current : .category(chosen)
         case .category(let kind):
             // One the ring has only just reached isn't shown yet.
             wanted = stage != .choosing ? .place(0) : categories?.contains(kind) == false ? .category(chosen) : current
         case .card(let id):
             wanted = stage != .choosing ? .place(0) : cards.contains(id) ? current : cards.first.map(Stop.card) ?? .category(chosen)
         case .menu: wanted = menu == nil ? .place(lastPlace) : current
+        case .leave: wanted = isAskingToLeave ? current : .place(lastPlace)
         }
         if lastCard.map(cards.contains) == false { lastCard = nil }
         return wanted == current ? nil : wanted
@@ -153,27 +203,30 @@ struct TVLiveMultiviewNavigation: Equatable {
         /// Every picture again, after something outside Vivid stopped them.
         case startAgain
         case tryAgain
+        /// Where they're even it's only heard.
         case makeLarge
         case fullScreen
         case putChannelsAway
     }
 
-    /// Select on a picture.
-    func press(_ place: Int, isAwake: Bool, isStopped: Bool, isClosed: Bool) -> Press {
+    /// Select on a picture. `isLarge` is the one the page goes by: the one in
+    /// the first place, or the one that's heard where they're even.
+    func press(_ place: Int, isLarge: Bool? = nil, isAwake: Bool, isStopped: Bool, isClosed: Bool) -> Press {
         if isStopped { return .startAgain }
         if stage == .watching, !isAwake { return .wake }
         if isClosed { return .tryAgain }
-        if place > 0 { return .makeLarge }
+        if !(isLarge ?? (place == 0)) { return .makeLarge }
         return stage == .choosing ? .putChannelsAway : .fullScreen
     }
 
-    enum Back: Equatable { case closeMenu, putChannelsAway, rest, leave }
+    enum Back: Equatable { case closeMenu, stayHere, putChannelsAway, askToLeave }
 
-    /// Back goes one step: the menu, the channels, the ring, the Live page.
-    func back(isAwake: Bool) -> Back {
+    /// Back goes one step: the menu, the channels, and then how to leave, which
+    /// another Back takes away (blurbery's decision, 2 January 2027).
+    var back: Back {
+        if isAskingToLeave { return .stayHere }
         if menu != nil { return .closeMenu }
-        if stage == .choosing { return .putChannelsAway }
-        return isAwake ? .rest : .leave
+        return stage == .choosing ? .putChannelsAway : .askToLeave
     }
 
     /// What holding Select on a picture offers. One that's closed has nothing
@@ -185,7 +238,7 @@ struct TVLiveMultiviewNavigation: Equatable {
     /// How long the remote is left alone before the ring goes, or the
     /// channels do. Nil for never.
     func patience(voiceOver: Bool) -> Duration? {
-        guard !voiceOver, menu == nil else { return nil }
+        guard !voiceOver, menu == nil, !isAskingToLeave else { return nil }
         return switch stage {
         case .watching: .seconds(5)
         case .choosing: .seconds(15)

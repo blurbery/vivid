@@ -43,6 +43,7 @@ struct LiveMultiviewTouchScreen: View {
     private struct Arrangement: Equatable {
         let ids: [String]
         let stage: LiveMultiview.Stage
+        let style: LiveMultiviewLayout.Style
     }
 
     private struct Standing: Equatable {
@@ -50,7 +51,7 @@ struct LiveMultiviewTouchScreen: View {
         let stage: LiveMultiview.Stage
     }
 
-    private var layout: LiveMultiviewLayout.Touch { LiveMultiviewLayout.Touch(room, isDuo: PhoneDuo.isDuo) }
+    private var layout: LiveMultiviewLayout.Touch { LiveMultiviewLayout.Touch(room, isDuo: PhoneDuo.isDuo, style: multiview.style) }
     private var motion: Animation? { Rules.motion(reduceMotion: reduceMotion) }
     private var count: Int { multiview.tiles.count }
     private var isFullScreen: Bool { multiview.stage == .fullScreen }
@@ -63,7 +64,7 @@ struct LiveMultiviewTouchScreen: View {
     }
 
     var body: some View {
-        let layout = layout, arrangement = Arrangement(ids: multiview.tiles.map(\.id), stage: multiview.stage)
+        let layout = layout, arrangement = Arrangement(ids: multiview.tiles.map(\.id), stage: multiview.stage, style: multiview.style)
         keeper(layout, arrangement)
             .zIndex(-0.5)
         layer(channels(layout), arrangement)
@@ -122,7 +123,7 @@ struct LiveMultiviewTouchScreen: View {
             .onChange(of: arrangement) { old, new in
                 // A new large one says what it is, and so do pictures that are
                 // back from full screen.
-                if !new.ids.isEmpty, old.ids.first != new.ids.first || old.stage != new.stage { controls.show(staying: staysAwake) }
+                if !new.ids.isEmpty, old.ids.first != new.ids.first || old.stage != new.stage || old.style != new.style { controls.show(staying: staysAwake) }
                 // It was there to read as the second one was added.
                 if old.ids.count == 1, new.ids.count > 1, connection.isOnMobileData, layout.hasList || old.stage == .choosing { hasSaidMobileData = true }
                 // One that closed under the finger.
@@ -131,7 +132,7 @@ struct LiveMultiviewTouchScreen: View {
             }
             .onChange(of: heard) { old, new in
                 guard !isFullScreen else { return }
-                let said = Rules.announcements(from: old, to: new, most: LiveMultiview.deviceLimit ?? LiveMultiview.most)
+                let said = Rules.announcements(from: old, to: new, most: LiveMultiview.deviceLimit ?? LiveMultiview.most, isEven: multiview.isEven)
                 if !said.isEmpty { UIAccessibility.post(notification: .announcement, argument: said.joined(separator: ". ")) }
             }
             .onDisappear { multiview.carried = nil }
@@ -140,27 +141,30 @@ struct LiveMultiviewTouchScreen: View {
     private var heard: [Rules.Heard] {
         multiview.tiles.map { tile in
             let words = LiveMultiviewText.Words(tile.channel, tile.programme)
-            return Rules.Heard(id: tile.id, name: words.name ?? words.title, state: tile.state)
+            return Rules.Heard(id: tile.id, name: words.name ?? words.title, state: tile.state, isHeard: multiview.heardID == tile.id)
         }
     }
 
     // MARK: The pictures
 
     private func pictures(_ layout: LiveMultiviewLayout.Touch, _ arrangement: Arrangement) -> some View {
-        ForEach(Array(multiview.tiles.enumerated()), id: \.element.id) { place, tile in
+        let shown = multiview.shown
+        // `seat` is 0 for the one the page goes by, and `place` where it is.
+        return ForEach(Array(multiview.tiles.enumerated()), id: \.element.id) { seat, tile in
+            let place = shown.firstIndex { $0 === tile } ?? seat
             if places.indices.contains(place) {
-                let from = reduceMotion ? nil : start(of: tile.id, at: place, layout)
+                let from = reduceMotion ? nil : start(of: tile.id, at: seat, layout)
                 let isCarried = multiview.carried?.id == tile.id
                 layer(
                     LiveMultiviewTouchStand(places[place], from: from, carried: isCarried ? multiview.carried?.by ?? .zero : .zero, motion: motion) { size, radius in
-                        picture(tile, at: place, layout, size: size, radius: radius)
+                        picture(tile, seat: seat, at: place, layout, size: size, radius: radius)
                     }
                     .opacity(isFullScreen ? 0 : 1)
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(Double(20 - place)),
                     arrangement
                 )
-                .zIndex(LiveMultiviewLayout.depth(place, isCarried: isCarried || desk.arriving.contains(tile.id)) + LiveMultiviewLayout.overPicture)
+                .zIndex(LiveMultiviewLayout.depth(seat, isCarried: isCarried || desk.arriving.contains(tile.id)) + LiveMultiviewLayout.overPicture)
                 .transition(.asymmetric(insertion: from == nil ? .opacity : .identity, removal: .opacity))
             }
         }
@@ -169,32 +173,41 @@ struct LiveMultiviewTouchScreen: View {
     /// A new channel starts at its card. The large one starts from the whole
     /// screen as all this opens, as its picture does. One that grows from the
     /// Live page's preview has its controls fade in where it's going.
-    private func start(of id: String, at place: Int, _ layout: LiveMultiviewLayout.Touch) -> LiveMultiviewLayout.Place? {
+    private func start(of id: String, at seat: Int, _ layout: LiveMultiviewLayout.Touch) -> LiveMultiviewLayout.Place? {
         if let origin = desk.origins[id] { return origin }
-        return !hasAppeared && place == 0 && playback.phase != .expanding ? layout.places(1, .fullScreen).first : nil
+        return !hasAppeared && seat == 0 && playback.phase != .expanding ? layout.places(1, .fullScreen).first : nil
     }
 
-    private func picture(_ tile: LiveMultiviewTile, at place: Int, _ layout: LiveMultiviewLayout.Touch, size: CGSize, radius: CGFloat) -> some View {
-        let isLarge = place == 0, isHeard = multiview.heardID == tile.id, isStopped = multiview.isStoppedFromOutside
-        let isAwake = controls.isShown || staysAwake, camera = layout.camera
+    private func picture(_ tile: LiveMultiviewTile, seat: Int, at place: Int, _ layout: LiveMultiviewLayout.Touch, size: CGSize, radius: CGFloat) -> some View {
+        let isLarge = seat == 0, isHeard = multiview.heardID == tile.id, isStopped = multiview.isStoppedFromOutside
+        let isAwake = controls.isShown || staysAwake, camera = camera(over: places[place].frame, layout)
         let look = LiveMultiviewTouchPicture.Look(
-            isLarge: isLarge, isStopped: isStopped, showsControls: isLarge && isAwake && !isFullScreen,
-            showsSpeaker: Rules.showsSpeaker(isHeard: isHeard, isLarge: isLarge, count: count, isAwake: isAwake,
+            isLarge: isLarge, isStopped: isStopped, showsControls: isLarge && isAwake && !isFullScreen, showsRemove: isAwake && !isFullScreen,
+            showsSpeaker: Rules.showsSpeaker(isHeard: isHeard, isLarge: place == 0, count: count, isAwake: isAwake,
                                              isChoosing: isChoosing && !layout.hasList),
             isTarget: isLarge && isOverLarge, isCarried: multiview.carried?.id == tile.id,
-            offersChannels: !layout.hasList && !isChoosing, cameraLeft: camera.left, cameraRight: camera.right)
-        return LiveMultiviewTouchPicture(tile: tile, look: look, size: size, radius: radius, logos: desk.logos, hand: hand(for: tile, at: place), act: act)
+            offersChannels: !layout.hasList && !isChoosing, hasOthers: count > 1, cameraLeft: camera.left, cameraRight: camera.right)
+        return LiveMultiviewTouchPicture(tile: tile, look: look, size: size, radius: radius, logos: desk.logos, hand: hand(for: tile, at: seat), act: { act($0, tile) })
             .environment(\.layoutDirection, direction)
             .environment(\.mobilePlayerControlPressChanged) { pressed in
                 controls.isPressed = pressed
                 if !pressed { controls.show(staying: staysAwake) }
             }
-            .background { voice(tile, at: place, isHeard: isHeard) }
+            .background { voice(tile, isLarge: isLarge, at: place, isHeard: isHeard) }
     }
 
-    private func act(_ act: LiveMultiviewTouchPicture.Act) {
+    /// Only what's in the closed iPhone Duo's top corners has its camera there.
+    private func camera(over frame: CGRect, _ layout: LiveMultiviewLayout.Touch) -> (left: CGFloat, right: CGFloat) {
+        let camera = layout.camera
+        guard frame.minY < room.top + 60 else { return (0, 0) }
+        return (frame.minX < 60 ? camera.left : 0, frame.maxX > room.size.width - 60 ? camera.right : 0)
+    }
+
+    private func act(_ act: LiveMultiviewTouchPicture.Act, _ tile: LiveMultiviewTile) {
         switch act {
-        case .close: playback.leaveMultiview()
+        case .backToGuide: playback.leaveMultiview()
+        case .close: playback.closeMultiview()
+        case .remove: perform(.remove, tile.id)
         case .channels: moving { multiview.showChannels() }
         case .fullScreen: if let large = multiview.large { moving { multiview.openFullScreen(large.id) } }
         case .startAgain: multiview.startAgain()
@@ -215,11 +228,12 @@ struct LiveMultiviewTouchScreen: View {
 
     // MARK: Fingers on a picture
 
-    private func hand(for tile: LiveMultiviewTile, at place: Int) -> LiveMultiviewTouchHand {
+    private func hand(for tile: LiveMultiviewTile, at seat: Int) -> LiveMultiviewTouchHand {
         var hand = LiveMultiviewTouchHand()
         hand.onTap = { _ in tap(tile) }
         hand.menu = { menu(for: tile) }
-        if place > 0 || multiview.carried?.id == tile.id {
+        // Even ones have no large one to be carried to.
+        if seat > 0 && !multiview.isEven || multiview.carried?.id == tile.id {
             hand.drag = .free
             hand.onDrag = { move in
                 multiview.carried = .init(id: tile.id, by: move.by)
@@ -293,7 +307,9 @@ struct LiveMultiviewTouchScreen: View {
             multiview.hear(id)
             controls.show(staying: staysAwake)
         case .fullScreen: moving { multiview.openFullScreen(id) }
-        case .remove: moving { multiview.remove(id) }
+        case .remove:
+            moving { multiview.remove(id) }
+            controls.show(staying: staysAwake)
         }
     }
 
@@ -301,24 +317,24 @@ struct LiveMultiviewTouchScreen: View {
 
     /// One thing for each picture: what it is, where it stands, and what's
     /// done with it. The buttons over the large one come after it.
-    private func voice(_ tile: LiveMultiviewTile, at place: Int, isHeard: Bool) -> some View {
-        let words = LiveMultiviewText.Words(tile.channel, tile.programme)
-        var label = words.spoken, press = place == 0 ? Rules.fullScreen : LiveMultiviewText.makeLarge
+    private func voice(_ tile: LiveMultiviewTile, isLarge: Bool, at place: Int, isHeard: Bool) -> some View {
+        let words = LiveMultiviewText.Words(tile.channel, tile.programme), isEven = multiview.isEven
+        var label = words.spoken, press = isLarge ? Rules.fullScreen : isEven ? LiveMultiviewText.hear : LiveMultiviewText.makeLarge
         if case .closed(let reason) = tile.state {
             label = LiveMultiviewText.closed(words.name ?? words.title, reason)
             press = LiveMultiviewText.words(reason).action
         }
         if multiview.isStoppedFromOutside { press = String(localized: "Play") }
-        let offers = Rules.offers(tile.state, isHeard: isHeard, count: count).filter { place > 0 || $0 != .fullScreen }
+        let offers = Rules.offers(tile.state, isHeard: isHeard, count: count).filter { !isLarge || $0 != .fullScreen }
         return Color.clear
             .accessibilityElement()
             .accessibilityLabel(Text(verbatim: label))
-            .accessibilityValue(Text(verbatim: LiveMultiviewText.place(place, of: count, isHeard: isHeard)))
+            .accessibilityValue(Text(verbatim: LiveMultiviewText.place(place, of: count, isHeard: isHeard, isEven: isEven)))
             .accessibilityHint(Text(verbatim: press))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
-                let tap = Rules.tap(onLarge: place == 0, tile.state, isStopped: multiview.isStoppedFromOutside)
-                if tap == .showControls { act(.fullScreen) } else { self.tap(tile) }
+                let tap = Rules.tap(onLarge: isLarge, tile.state, isStopped: multiview.isStoppedFromOutside)
+                if tap == .showControls { act(.fullScreen, tile) } else { self.tap(tile) }
             }
             .accessibilityActions {
                 ForEach(offers, id: \.self) { offer in
@@ -335,7 +351,7 @@ struct LiveMultiviewTouchScreen: View {
             let line = line(channels)
             if layout.hasList {
                 let top = layout.listTop(count)
-                LiveMultiviewTouchList(desk: desk, channels: channels, width: room.size.width, line: line, mark: mark,
+                LiveMultiviewTouchList(desk: desk, channels: channels, width: room.size.width, line: line, styles: styles(layout), mark: mark,
                                        hand: { card, mark in hand(for: card, mark, layout) }, press: { press($0, from: nil) }, motion: motion)
                     .environment(\.layoutDirection, direction)
                     .frame(width: room.size.width, height: max(0, room.size.height - top))
@@ -343,12 +359,20 @@ struct LiveMultiviewTouchScreen: View {
                     .opacity(isFullScreen ? 0 : 1)
                     .transition(.opacity)
             } else if isChoosing {
-                LiveMultiviewTouchTray(desk: desk, channels: channels, tray: tray(layout), line: line, cameraRoom: layout.rowRoom, mark: mark,
+                LiveMultiviewTouchTray(desk: desk, channels: channels, tray: tray(layout), line: line, styles: styles(layout), cameraRoom: layout.rowRoom, mark: mark,
                                        hand: { card, mark in hand(for: card, mark, layout) }, press: { press($0, from: nil) }, hide: hide)
                     .environment(\.layoutDirection, direction)
                     .frame(width: room.size.width, height: room.size.height)
                     .transition(reduceMotion ? .opacity.animation(.easeOut(duration: 0.2)) : .opacity.combined(with: .offset(y: 24)))
             }
+        }
+    }
+
+    /// There's nothing to lay out with one.
+    private func styles(_ layout: LiveMultiviewLayout.Touch) -> LiveMultiviewTouchStyles? {
+        guard count > 1 else { return nil }
+        return LiveMultiviewTouchStyles(chosen: multiview.style, count: count, isUpright: layout.shape == .upright) { style in
+            moving { multiview.setStyle(style) }
         }
     }
 

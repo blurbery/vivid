@@ -101,9 +101,6 @@ enum LiveMultiviewTouchRules {
 
     static var fullScreen: String { String(localized: "Full Screen") }
     static var remove: String { String(localized: "Remove") }
-    static var close: String {
-        String(localized: "Close Multiview", comment: "Multiview with VoiceOver: the button that goes back to the Live page")
-    }
     static var hideChannels: String {
         String(localized: "Hide Channels", comment: "Multiview with VoiceOver: the down arrow that puts the row of channels away")
     }
@@ -115,11 +112,12 @@ enum LiveMultiviewTouchRules {
         var id: String
         var name: String
         var state: LiveMultiviewTile.State
+        var isHeard = false
     }
 
     /// What's said of a change, in order. A channel that closes says why.
     @MainActor
-    static func announcements(from old: [Heard], to new: [Heard], most: Int) -> [String] {
+    static func announcements(from old: [Heard], to new: [Heard], most: Int, isEven: Bool = false) -> [String] {
         let was = Dictionary(old.map { ($0.id, $0) }) { first, _ in first }, here = Set(new.map(\.id))
         var said = old.filter { !here.contains($0.id) }.map { LiveMultiviewText.removed($0.name) }
         for (place, tile) in new.enumerated() {
@@ -127,7 +125,11 @@ enum LiveMultiviewTouchRules {
                 if !old.isEmpty { said.append(LiveMultiviewText.added(tile.name, place + 1, of: most)) }
                 continue
             }
-            if place == 0, let first = old.first, first.id != tile.id { said.append(LiveMultiviewText.isNowLarge(tile.name)) }
+            if isEven {
+                if tile.isHeard, !before.isHeard { said.append(LiveMultiviewText.isNowHeard(tile.name)) }
+            } else if place == 0, let first = old.first, first.id != tile.id {
+                said.append(LiveMultiviewText.isNowLarge(tile.name))
+            }
             if tile.state != before.state, case .closed(let reason) = tile.state { said.append(LiveMultiviewText.closed(tile.name, reason)) }
         }
         return said

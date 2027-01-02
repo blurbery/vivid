@@ -959,7 +959,7 @@ Hiding, moving and Edit Sidebar were checked in the simulator on iPhone, iPad an
 
 ### Multiview on iPhone, iPad and iPhone Duo
 
-Up to four of a playlist's channels play at once: one large, and up to three small (approved by blurbery, 1 January 2027).
+Up to four of a playlist's channels play at once: one large and up to three small (approved by blurbery, 1 January 2027), or all the same size (approved by blurbery, 2 January 2027).
 This section covers the screens on touch.
 My Channels have no multiview, and a device that shows fewer than four says so.
 
@@ -974,16 +974,33 @@ My Channels have no multiview, and a device that shows fewer than four says so.
     The large one's corners are 14 points and the small ones' 10.
     The channels are a row of cards along the bottom that comes and goes, and the pictures grow when it has gone.
   - **The Duo half folded:** the pictures are over the crease, laid out as on its side, and the list is under it.
-  - Every picture is 16:9, and adding a third changes the size of nothing that's on.
+  - Every picture is 16:9, and with one large, adding a third changes the size of nothing that's on.
     Right to left the large one is at the right, and no picture is mirrored.
-- **The Duo's camera:** pictures run under the strip beside it, as the player does, but the large one's top row keeps 70 points clear of it on the closed Duo, and the row of cards ends with 70 points of room on the open one.
+- **Two layouts:** one large, as above, or all the same size.
+  - Two the same size are side by side, or one over the other upright.
+    Three are two over one, and four are a grid.
+    They're as large as the room for pictures allows, with the same gaps, and their corners are 10 points, or square upright.
+  - With two or more on, a small bar beside the categories has a button for each layout.
+    Each is a drawing of the screen, and its lines follow how many pictures are on and which way up they're laid out.
+    Where the channels are a row, it comes and goes with them.
+  - The one chosen last is kept until Vivid closes.
+- **The Duo's camera:** pictures run under the strip beside it, as the player does, but on the closed Duo the buttons and name of a picture in that corner keep 70 points clear of it, and the row of cards ends with 70 points of room on the open one.
 - **The large picture's controls:** Close and the channel's name at the top, Channels (while the row is away) and Full Screen at the bottom.
-  They're all on that picture, so the small ones stay clear, and show for five seconds after a tap on it, a swap or a change of layout.
+  They're all on that picture, or on the one that's heard where they're the same size, and show for five seconds after a tap on it, a swap, a change of layout or removing a channel.
+  A picture under 260 points wide has no room for the name, so it has only the buttons.
   They stay while the large picture couldn't load, while something outside Vivid has stopped the pictures, and with VoiceOver or Switch Control.
   There's no Pause: every picture is at live.
+- **Removing:** while the controls show, every picture has a small minus in its top corner, across from where Close is, that takes it off.
+  The last one left has none.
+- **Close:** with two or more on, it opens a menu (approved by blurbery, 2 January 2027).
+  Back to Guide goes to the Live page, and the same channels come back when multiview is opened again.
+  Close Multiview stops every channel and goes to the Live page with nothing in the preview, and none of them come back.
+  With one on, Close goes straight to the Live page.
 - **Fingers on a picture:**
-  - A tap on a small one swaps it with the large one.
-  - A small one can be dragged onto the large one, which gets a white edge, and swaps from where it's let go.
+  - With one large, a tap on a small one swaps it with the large one.
+  - Where they're the same size, a tap moves the sound to that picture and nothing changes place.
+    A tap on the one that's heard shows its controls.
+  - With one large, a small one can be dragged onto the large one, which gets a white edge, and swaps from where it's let go.
     Let go anywhere else, it goes back to its place.
   - Holding any picture offers Hear This One, Full Screen and Remove.
     The only picture on can't be removed.
@@ -1000,32 +1017,37 @@ My Channels have no multiview, and a device that shows fewer than four says so.
     One line says why, beside the categories or under them, and a tap on a dimmed channel only brightens it.
   - The first time on a mobile connection, that line says "Each channel uses its own mobile data." until a second channel is added.
     It isn't said again.
-- **Sound** is the large picture's.
+- **Sound** is the large picture's, or the one chosen where they're the same size.
   A small speaker at the bottom left of the picture that's heard shows with the controls and while channels are being chosen in the row.
   After Hear This One it stays on that small picture until the next swap or full screen.
+  Where they're the same size it stays for as long as the one that's heard isn't in the first place.
 - **A picture that isn't there** keeps its place with the channel's logo: Vivid's four dots while it opens, and a reason over Try Again once it has closed.
   A tap tries again.
   One that dropped out keeps its last picture, dimmed, under the dots.
   After a call or headphones coming out, Play stands in the middle of the large one, and it or a tap on any picture starts them all at live.
-- **Motion:** every change of place is one movement on Live's own curve, 0.46 seconds: swapping, adding, removing, the channels coming and going, and full screen.
+- **Motion:** every change of place is one movement on Live's own curve, 0.46 seconds: swapping, changing the layout, adding, removing, the channels coming and going, and full screen.
   A picture's corners, controls, speaker and words travel with it, and a tap part-way carries on from where the pictures are.
   With Reduce Motion everything changes place at once and the row fades in.
   Leaving for the Live page, the controls and the channels fade before the large picture shrinks into the preview.
 - **Full Screen** is the ordinary player.
-  Close and the multiview button there both go back to the pictures, and Close there goes to the Live page.
+  Close and the multiview button there both go back to the pictures, each in its own place, and Close on those leaves multiview.
 - **Larger text:** the list's rows grow with it.
   The row of cards grows upwards into the room under the pictures, with two lines for the event, and the line that says why moves under the categories.
   Pictures never shrink for text, so the row stops growing where it would reach them, which on an iPhone on its side is straight away.
   Holding a card shows it large there.
-- **A keyboard:** Escape puts the row of channels away, and then closes multiview.
+- **A keyboard:** Escape puts the row of channels away, and then goes back to the Live page without asking, with the set kept.
+  VoiceOver's escape does the same.
   Space starts the pictures again after something outside Vivid stopped them.
 - **VoiceOver** has one element for each picture: its channel, what's on, where it stands and whether it's heard.
   A double tap makes a small one large, or opens the large one full screen, and the hold menu's rows are actions.
-  It says when a channel is added, removed, made large or closed, and why.
+  Where they're the same size, a double tap moves the sound, or opens the one that's heard full screen.
+  It says when a channel is added, removed, made large, heard instead or closed, and why.
 
 All of it was checked in the simulator on iPhone Duo (closed, open and half folded, both ways up) and iPad (both ways up and in a narrow window), with a stand-in playlist, right to left, in German, at larger text and with Reduce Motion.
 The layouts, the limits and VoiceOver's words have automated tests.
 It was also used on a physical iPhone Duo on 1 January 2027.
+The same-size layout, the minus on each picture and Close's menu came after that, on 2 January 2027.
+They were checked in the simulator on iPhone 18 Pro (both ways up) and iPhone Duo (closed and open), in English and left to right only, and not yet on a physical device or an iPad.
 It hasn't been used on a physical iPad, with VoiceOver in use or with a hardware keyboard, and calls and mobile data weren't tried.
 
 ### Add to Live
