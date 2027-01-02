@@ -15,7 +15,9 @@ struct SearchView: View {
     @State private var otherProfileSettings = OtherProfileSearchSettings.shared
     @State private var recents = RecentSearches.shared
     @State private var savedAccounts = TVSavedAccountStore.shared
+    @State private var playlists = LivePlaylistStore.shared
     @Environment(AppRouter.self) private var router
+    @Environment(\.liveIsOn) private var liveIsOn
 
     #if os(iOS)
     @FocusState private var fieldFocused: Bool
@@ -50,6 +52,14 @@ struct SearchView: View {
                 updateRequests()
                 Task { await model.mediaTypeDidChange() }
             }
+            // The last playlist went, or Live was turned off. What was typed
+            // was for the channels here, so no server is asked about it.
+            .onChange(of: offersLive) { _, offers in
+                if !offers, model.mediaType == .live {
+                    model.query = ""
+                    model.mediaType = .all
+                }
+            }
             .onChange(of: MediaRequestsSource.identity) {
                 updateRequests()
             }
@@ -75,14 +85,35 @@ struct SearchView: View {
 
     private var requestMediaType: RequestMediaType {
         switch model.mediaType {
-        case .all: .all
+        case .all, .live: .all
         case .movie: .movie
         case .series: .series
         }
     }
 
     private func updateRequests() {
-        requests.onQueryChanged(model.query, mediaType: requestMediaType)
+        // Nobody requests a channel.
+        requests.onQueryChanged(showsLive ? "" : model.query, mediaType: requestMediaType)
+    }
+
+    /// Live's channels have a tab of their own once there's a playlist.
+    private var offersLive: Bool { liveIsOn && !playlists.playlists.isEmpty }
+
+    private var showsLive: Bool { offersLive && model.mediaType == .live }
+
+    private var tabs: [SearchMediaType] { SearchMediaType.allCases.filter { $0 != .live || offersLive } }
+
+    private var fieldPrompt: String {
+        offersLive ? String(localized: "Search movies, series and channels...") : String(localized: "Search movies and series...")
+    }
+
+    private var liveResults: some View {
+        LiveSearchResults(query: model.query) { channel, plays, found in
+            rememberSearch(found)
+            // On iPhone and iPad this page has a router of its own, which has
+            // no tabs.
+            LiveOpening.shared.open(channel, plays: plays, router: router.appRouter ?? router)
+        }
     }
 
     private func tabTitle(_ type: SearchMediaType) -> String {
@@ -342,12 +373,16 @@ struct SearchView: View {
                     if !usesDuoSideTabBar {
                         typeTabs
                     }
-                    groupsRow
-                    peopleRow
-                    content
-                    otherProfileRows
-                    if MediaRequestsSource.isAvailable {
-                        RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
+                    if showsLive {
+                        liveResults
+                    } else {
+                        groupsRow
+                        peopleRow
+                        content
+                        otherProfileRows
+                        if MediaRequestsSource.isAvailable {
+                            RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
+                        }
                     }
                 }
             }
@@ -415,7 +450,7 @@ struct SearchView: View {
             Image(systemName: "magnifyingglass")
                 .vividFont(size: 17, weight: .medium)
                 .foregroundStyle(Color.white.opacity(0.6))
-            TextField(String(localized: "Search movies and series..."), text: $model.query)
+            TextField(fieldPrompt, text: $model.query)
                 .focused($fieldFocused)
                 .vividFont(size: 17)
                 .foregroundStyle(Color.white)
@@ -462,13 +497,17 @@ struct SearchView: View {
                 if showsTypeTabs {
                     typeTabs
                 }
-                groupsRow
-                peopleRow
-                content
-                otherProfileRows
-                if MediaRequestsSource.isAvailable {
-                    RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
-                    myRequestsEntry
+                if showsLive, showsTypeTabs {
+                    liveResults
+                } else {
+                    groupsRow
+                    peopleRow
+                    content
+                    otherProfileRows
+                    if MediaRequestsSource.isAvailable {
+                        RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
+                        myRequestsEntry
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -480,14 +519,14 @@ struct SearchView: View {
         .vividNavigationTitleDisplayMode(.inline)
         .vividToolbarColorSchemeDark()
         .toolbarBackground(Color.black, for: .navigationBar)
-        .modifier(PhoneSearchField(isActive: !isPad, text: $model.query, isFocused: $fieldFocused))
+        .modifier(PhoneSearchField(isActive: !isPad, prompt: fieldPrompt, text: $model.query, isFocused: $fieldFocused))
     }
 
     private var inlineField: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
-            TextField(String(localized: "Search movies and series..."), text: $model.query)
+            TextField(fieldPrompt, text: $model.query)
                 .focused($fieldFocused)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -517,7 +556,7 @@ struct SearchView: View {
 
     private var typeTabs: some View {
         HStack(spacing: 4) {
-            ForEach(SearchMediaType.allCases) { type in
+            ForEach(tabs) { type in
                 let isSelected = type == model.mediaType
                 Button {
                     fieldFocused = false
@@ -526,9 +565,10 @@ struct SearchView: View {
                     Text(verbatim: tabTitle(type))
                         .vividFont(size: 14, weight: .semibold)
                         .lineLimit(1)
-                        .minimumScaleFactor(PhoneDuo.isDuo ? 0.85 : 1)
+                        .minimumScaleFactor(tabs.count > 3 ? 0.7 : PhoneDuo.isDuo ? 0.85 : 1)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, PhoneDuo.isDuo ? 0 : 11)
+                        .padding(.horizontal, tabs.count > 3 ? 4 : 0)
                         .frame(height: PhoneDuo.isDuo ? PhoneDuo.pageTabSegmentHeight : nil)
                         .foregroundStyle(isSelected ? Color.black : Color.white)
                         .background(Capsule().fill(isSelected ? Color.white : Color.clear))
@@ -636,13 +676,14 @@ struct SearchView: View {
     /// shows its own field in the page instead.
     private struct PhoneSearchField: ViewModifier {
         let isActive: Bool
+        let prompt: String
         let text: Binding<String>
         let isFocused: FocusState<Bool>.Binding
 
         func body(content: Content) -> some View {
             if isActive {
                 content
-                    .vividSearchable(text: text, prompt: String(localized: "Search movies and series..."))
+                    .vividSearchable(text: text, prompt: prompt)
                     .searchFocused(isFocused)
             } else {
                 content
@@ -672,13 +713,18 @@ struct SearchView: View {
                     .padding(.horizontal, 48)
                     .frame(maxWidth: .infinity)
                     .focusSection()
-                groupsRow
-                peopleRow
-                content
-                otherProfileRows
-                if MediaRequestsSource.isAvailable {
-                    RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
-                    myRequestsEntry
+                if showsLive {
+                    liveResults
+                        .padding(.horizontal, 80)
+                } else {
+                    groupsRow
+                    peopleRow
+                    content
+                    otherProfileRows
+                    if MediaRequestsSource.isAvailable {
+                        RequestSearchSectionView(viewModel: requests, onOpen: { rememberSearch(requests.resultsQuery) })
+                        myRequestsEntry
+                    }
                 }
             }
             // With recent searches the row moves up into the space below
@@ -689,14 +735,14 @@ struct SearchView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Search")
-        .vividSearchable(text: $model.query, prompt: String(localized: "Search movies and series..."))
+        .vividSearchable(text: $model.query, prompt: fieldPrompt)
     }
 
     private var typeTabs: some View {
         HStack(spacing: 24) {
             rule
             HStack(spacing: 8) {
-                ForEach(SearchMediaType.allCases) { type in
+                ForEach(tabs) { type in
                     Button {
                         model.mediaType = type
                     } label: {

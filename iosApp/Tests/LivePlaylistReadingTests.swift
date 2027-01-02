@@ -493,12 +493,16 @@ final class LivePlaylistReadingTests: XCTestCase {
         let names = ["##### UK #####", "UK| SPORTS ᴴᴰ", "zebra", " éclair", "SPORTS", "10 Ten", "9 Nine", "SPORTS", "ångström", "|EN| News &amp; Docs"]
         let groups = names.enumerated().map { (String($0.offset + 1), $0.element) }
         let list = contents(groups, [(1, "A", "5"), (2, "B", "8"), (3, "### X ###", "8"), (4, "C", "5"), (5, "Lost", "99"), (1, "A again", "8")])
-        XCTAssertEqual(list.groups.map(\.name), names)
-        XCTAssertEqual(list.groups.map(\.count), [0, 0, 0, 0, 2, 0, 0, 1, 0, 0])
+        // After them, Vivid's own for what's in none of them.
+        XCTAssertEqual(list.groups.map(\.name), names + [LivePlaylistGroup.otherName])
+        XCTAssertEqual(list.groups.map(\.count), [0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 1])
+        XCTAssertEqual(list.ownGroupCount, names.count)
         XCTAssertEqual(list.byGroup["5"]?.map(\.name), ["A", "C"])
         XCTAssertEqual(list.byGroup["8"]?.map(\.name), ["B", "### X ###"])
         XCTAssertEqual(list.channels.map(\.name), ["A", "B", "### X ###", "C", "Lost"])
-        XCTAssertNil(list.channel(5)?.groupID)
+        XCTAssertEqual(list.channel(5)?.groupID, LivePlaylistGroup.otherID)
+        XCTAssertEqual(list.saved.groupNames, names, "It isn't kept on disk")
+        XCTAssertEqual(list.saved.groups.last, -1)
         XCTAssertEqual(list.count, 4)
 
         let sorted = list.groups(by: .name)
@@ -506,7 +510,7 @@ final class LivePlaylistReadingTests: XCTestCase {
         let plain = sorted.map(\.name).filter { ["zebra", "SPORTS", "10 Ten", "9 Nine"].contains($0) }
         XCTAssertEqual(plain, ["9 Nine", "10 Ten", "SPORTS", "SPORTS", "zebra"])
         XCTAssertEqual(sorted.filter { $0.name == "SPORTS" }.map(\.id), ["5", "8"], "Two of one name keep the playlist's order")
-        XCTAssertEqual(list.groups(by: .playlist).map(\.name), names)
+        XCTAssertEqual(list.groups(by: .playlist).map(\.name), names + [LivePlaylistGroup.otherName])
 
         // The same again from the disk.
         let saved = try LiveDiskCache.unpack(LivePlaylistContents.Saved.self, LiveDiskCache.pack(list.saved))

@@ -571,12 +571,18 @@ struct TVMainTabView: View {
     private func handleRequestedTab() {
         guard let tab = router.requestedTab else { return }
         router.requestedTab = nil
-        guard tab == .home else { return }
+        let root: Root
+        switch tab {
+        case .home: root = .home
+        // Asked for from Search, with a channel to play.
+        case .live where visibleRoots.contains(.live): root = .live
+        default: return
+        }
         if !router.path.isEmpty { returningFromSettings = true }
         barOwnsFocusAfterPop = false
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction) { selectRoot(.home, animated: false) }
+        withTransaction(transaction) { selectRoot(root, animated: false) }
     }
 
     private func handleSiriSearch() {

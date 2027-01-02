@@ -8,6 +8,7 @@ import UIKit
 @MainActor
 enum LiveTouchSidebarMenu: Hashable {
     case pin, unpin, moveToTop, moveUp, moveDown, rename, hide, edit
+    case renameGroup, deleteGroup
 
     var title: String {
         switch self {
@@ -19,6 +20,8 @@ enum LiveTouchSidebarMenu: Hashable {
         case .rename: LiveRename.category
         case .hide: LiveTouchSidebarWords.hideCategory
         case .edit: LiveTouchSidebarWords.edit
+        case .renameGroup: LiveGroups.renameTitle
+        case .deleteGroup: LiveGroups.deleteTitle
         }
     }
 
@@ -33,8 +36,13 @@ enum LiveTouchSidebarMenu: Hashable {
         case .rename: LiveRename.symbol
         case .hide: LiveTouchSidebarWords.hideSymbol
         case .edit: LiveTouchSidebarWords.editSymbol
+        case .renameGroup: LiveRename.symbol
+        case .deleteGroup: LiveGroups.deleteSymbol
         }
     }
+
+    /// Drawn in red, as there's no way back.
+    var isDestructive: Bool { self == .deleteGroup }
 
     /// A section at a time. Empty for My Channels and Favourites, which always
     /// stay at the top.
@@ -43,6 +51,8 @@ enum LiveTouchSidebarMenu: Hashable {
         let changing: [LiveTouchSidebarMenu]
         switch section {
         case .library, .favourites: return []
+        case .channelGroup:
+            return [[.renameGroup] + (canRise ? [.moveUp] : []) + (model.canMove(section, by: 1) ? [.moveDown] : []), [.deleteGroup]]
         case .group where model.isPinned(section): changing = [.unpin, .rename]
         case .group: changing = (model.canPin(section) ? [.pin] : []) + (canRise ? [.moveToTop] : []) + [.rename, .hide]
         case .playlist: changing = (canRise ? [.moveUp] : []) + (model.canMove(section, by: 1) ? [.moveDown] : [])
@@ -84,9 +94,13 @@ enum LiveTouchSidebarMenu: Hashable {
                 return
             }
             LiveTouchUndoNote.show(undo) { stage.glide { model.undo(undo) } }
+        case .renameGroup:
+            if case .channelGroup(let id) = section { LiveGroups.askToRename(id, saving: { save in stage.glide(save) }) }
+        case .deleteGroup:
+            if case .channelGroup(let id) = section { LiveGroups.askToDelete(id, deleting: { delete in stage.glide(delete) }) }
         case .edit:
             let row: LiveTouchSidebarEditLayout.Row? = switch section {
-            case .library, .favourites: nil
+            case .library, .favourites, .channelGroup: nil
             case .playlist(let id): .playlist(id)
             case .group: model.editingPlace(of: section).map { .category($0.categoryID, in: $0.playlistID) }
             }

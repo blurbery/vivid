@@ -144,7 +144,9 @@ class PlayerFilterTests(unittest.TestCase):
             if job["runs-on"].startswith("macos-"):
                 self.assertTrue(job["if"].startswith("needs.changes.outputs.round != 'true' && "))
         self.assertEqual(jobs["result"]["name"],
-                         "${{ needs.changes.outputs.round == 'true' && 'Waiting for combined PR' || 'Player regression result' }}")
+                         "${{ needs.changes.outputs.round == 'true' && 'Waiting for combined PR' || "
+                         "github.event_name == 'pull_request' && 'Player regression result' || "
+                         "inputs.baseline_ref && 'Comparison run result' || 'Player run result' }}")
 
     def test_apple_tv_test_list_runs_its_suite_without_device_builds(self):
         jobs = json.loads(subprocess.check_output([

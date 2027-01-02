@@ -63,8 +63,15 @@ enum TVLiveGuideNavigation {
         var anchor: Date?
     }
 
-    /// One press of a direction.
-    static func move(_ direction: Direction, from focus: Focus, anchor: Date?, in guide: Guide) -> Step {
+    /// One press of a direction. `loops` when Down from the end goes round to
+    /// the first channel.
+    static func move(_ direction: Direction, from focus: Focus, anchor: Date?, loops: Bool = false, in guide: Guide) -> Step {
+        let step = step(direction, from: focus, anchor: anchor, in: guide)
+        guard loops, direction == .down, step.result == .stay, guide.rows.count + (guide.canAdd ? 1 : 0) > 1, let first = guide.rows.first else { return step }
+        return Step(result: .focus(.channel(first.id)), anchor: nil)
+    }
+
+    private static func step(_ direction: Direction, from focus: Focus, anchor: Date?, in guide: Guide) -> Step {
         switch focus {
         case .add:
             guard direction == .up else { return Step(result: .stay, anchor: anchor) }
@@ -193,7 +200,18 @@ enum TVLiveGuideNavigation {
         let rows = guide.rows.count + (guide.canAdd ? 1 : 0)
         let furthest = max(0, metrics.contentSize(rows: rows).height - viewport.height)
         target.y = min(max(0, target.y), furthest)
+        if row == rows - 1, furthest > 0 { target.y = furthest + TVLiveLoop.room }
         return target
+    }
+
+    /// Whether the box is on the last row of a guide that scrolls.
+    static func isAtEnd(_ focus: Focus, in guide: Guide, metrics: LiveGuideMetrics, viewport: CGSize) -> Bool {
+        let rows = guide.rows.count + (guide.canAdd ? 1 : 0), row: Int? = switch focus {
+        case .add: guide.rows.count
+        case .channel(let id): guide.index(of: id)
+        case .programme(let id): guide.later(id)?.row
+        }
+        return metrics.contentSize(rows: rows).height > viewport.height && row == rows - 1
     }
 
     /// How far past the now line a title comes to rest.

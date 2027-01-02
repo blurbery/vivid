@@ -1,0 +1,75 @@
+name: PR labels
+
+# Puts three kinds of label on each pull request, so the list can be read at a
+# glance: what kind of change it is, from the title's type; how big it is, in
+# lines added and removed; and "round" on a round member or a combined PR.
+# It only changes those labels and never touches any other.
+# Not a required check. It runs no code from the pull request and has no
+# checkout. Forks and Dependabot get a token that can't add labels, so they are
+# left alone. Labels added here don't start PR checks again, because GitHub
+# starts no workflow for a label its own token adds.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  # One at a time for each pull request, and the newest waiting run wins. Each
+  # run reads the pull request again, so the last one always has it right.
+  group: pr-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    name: Label kind, size and round
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Set the labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels
+          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pull=$(gh api "$PULL")
+          lines=$(jq '.additions + .deletions' <<< "$pull")
+          branch=$(jq -r '.head.ref' <<< "$pull")
+          kind=$(jq -r '.title | ascii_downcase | capture("^(?<type>[a-z]+)(\\([^()]*\\))?!?: ").type // ""' <<< "$pull")
+          wanted=()
+          case "$kind" in
+            fix|revert) wanted+=("bug fix") ;;
+            feat) wanted+=("feature") ;;
+            refactor|perf|style) wanted+=("improvement") ;;
+            docs) wanted+=("docs") ;;
+            ci|chore|build|test) wanted+=("behind the scenes") ;;
+          esac
+          if [ "$lines" -lt 50 ]; then wanted+=("size: XS")
+          elif [ "$lines" -lt 250 ]; then wanted+=("size: S")
+          elif [ "$lines" -lt 1000 ]; then wanted+=("size: M")
+          elif [ "$lines" -lt 5000 ]; then wanted+=("size: L")
+          else wanted+=("size: XL"); fi
+          case "$branch" in ci/round/*|ci/combined-*) wanted+=("round") ;; esac
+          want=$(printf '%s\n' "${wanted[@]}" | jq -R . | jq -cs .)
+          has=$(jq -c '[.labels[].name]' <<< "$pull")
+          # Ours that no longer fit, then the missing ones.
+          jq -rn --argjson want "$want" --argjson has "$has" '
+            ["bug fix", "feature", "improvement", "docs", "behind the scenes",
+             "size: XS", "size: S", "size: M", "size: L", "size: XL", "round"] as $ours
+            | ($has - ($has - $ours)) - $want | .[] | @uri' |
+          while IFS= read -r label; do
+            gh api --silent -X DELETE "$PR/$label"
+          done
+          missing=$(jq -cn --argjson want "$want" --argjson has "$has" '{labels: ($want - $has)}')
+          if [ "$missing" != '{"labels":[]}' ]; then
+            gh api --silent -X POST "$PR" --input - <<< "$missing"
+          fi
+          echo "$lines lines, ${kind:-no} type: ${wanted[*]}"

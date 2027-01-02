@@ -19,7 +19,10 @@ name: Lucid Engine build
 # starts the workflow so "Lucid Engine result", a required check on main,
 # always reports; the changes job skips the macOS jobs when neither engine/
 # nor this workflow changed, and builds when it can't compare the pull
-# request with its base commit. Each ref has its own concurrency group, so a
+# request with its base commit. It also skips them when a push has already
+# built and passed exactly the same engine and workflow in the last 14 days
+# (engine/find_green_run.py). Pushes always build, because package releases
+# come from them. Each ref has its own concurrency group, so a
 # newer push cancels only that ref's running build. Only GitHub's public
 # runners are used: macOS for the build, test and package jobs, Ubuntu for
 # the change check and the result. Nothing is published: package releases
@@ -47,8 +50,12 @@ jobs:
     name: Detect engine changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # to look for an earlier build
     outputs:
       engine: ${{ steps.filter.outputs.engine }}
+      reused: ${{ steps.reuse.outcome == 'success' && steps.reuse.outputs.run != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -91,11 +98,20 @@ jobs:
             esac
           done < "$changed"
           echo "engine=$engine" >> "$GITHUB_OUTPUT"
+      # An error, a timeout or no match builds as usual.
+      - name: Look for a push that already passed with this engine
+        id: reuse
+        if: github.event_name == 'pull_request' && steps.filter.outputs.engine == 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 engine/find_green_run.py
 
   build:
     name: Build ${{ matrix.slice }}
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && needs.changes.outputs.reused != 'true'
     runs-on: macos-26
     # About 25 minutes when every dependency is built (no cached builds), about
     # 10 when they are reused.
@@ -233,7 +249,7 @@ jobs:
   libdovi-test:
     name: libdovi C API test
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && needs.changes.outputs.reused != 'true'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -281,7 +297,7 @@ jobs:
   libass-test:
     name: libass host tests
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && needs.changes.outputs.reused != 'true'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -335,7 +351,7 @@ jobs:
   silodirect:
     name: Silo direct engine
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && needs.changes.outputs.reused != 'true'
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -450,9 +466,10 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # The one job branch protection requires from this workflow. It always runs
-  # and fails when any job above failed or was cancelled; jobs skipped because
-  # the engine did not change count as passed.
+  # The one job branch protection requires from this workflow. It always runs.
+  # The Mac jobs must all have succeeded when the engine needed building, and
+  # all have been skipped when it didn't change or an earlier push passed with
+  # it, so a job skipped by a mistake fails here instead of counting as passed.
   result:
     name: Lucid Engine result
     if: always()
@@ -460,12 +477,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Fail when any job failed or was cancelled
+      - name: Check that every job this run needed succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          if jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' <<< "$NEEDS" > /dev/null; then
-            echo "::error::A Lucid Engine job failed or was cancelled. See the jobs above."
+          if ! jq -e --arg event "$EVENT" '
+              .changes.result as $changes | .changes.outputs as $out | del(.changes) as $jobs
+              | (if $out.engine == "true" and $out.reused == "false" then "success" else "skipped" end) as $want
+              | $changes == "success"
+                and ([$out.engine, $out.reused] | all(. == "true" or . == "false"))
+                and ($out.reused == "false" or ($event == "pull_request" and $out.engine == "true"))
+                and ($event == "pull_request" or $out.engine == "true")
+                and ($jobs | length == 5 and all(.[]; .result == $want))
+            ' <<< "$NEEDS" > /dev/null; then
+            echo "::error::A Lucid Engine job failed, was cancelled or was skipped when this run needed it. See the jobs above."
             exit 1
           fi

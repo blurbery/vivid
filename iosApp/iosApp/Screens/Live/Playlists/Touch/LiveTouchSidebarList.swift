@@ -63,13 +63,13 @@ struct LiveTouchSidebarList: View {
 
     private func sections(_ model: LiveSidebarModel) -> some View {
         let rows = model.rows
-        let current = model.section
+        let current = model.currentRow
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
                         LiveTouchSidebarRowView(title: row.title, symbol: row.symbol, isQuiet: row.section == nil,
-                                                isCurrent: row.section == current, note: row.playlist, isPinned: row.isPinned) { onChoose(row) }
+                                                isCurrent: row.id == current, note: row.playlist, isPinned: row.isPinned, isClosed: row.isClosed) { onChoose(row) }
                             .accessibilityActions { actions(row, in: model) }
                             .accessibilityFocused($spoken, equals: row.id)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { places.set($0, for: row.id) }
@@ -95,8 +95,7 @@ struct LiveTouchSidebarList: View {
             // It opens with the current section in sight, in the middle
             // of a long list, next to where the viewer was.
             .onChange(of: stage.opens) { _, _ in
-                guard let id = rows.first(where: { $0.section == current })?.id else { return }
-                proxy.scrollTo(id, anchor: .center)
+                proxy.scrollTo(current, anchor: .center)
             }
             // A renamed one has glided to its new place, under A to Z.
             .onChange(of: stage.followed?.time) {
@@ -105,8 +104,8 @@ struct LiveTouchSidebarList: View {
             }
             // Edit Sidebar can have moved it.
             .onChange(of: stage.isEditing) { _, isEditing in
-                guard !isEditing, let id = rows.first(where: { $0.section == current })?.id else { return }
-                proxy.scrollTo(id, anchor: .center)
+                guard !isEditing else { return }
+                proxy.scrollTo(current, anchor: .center)
             }
         }
     }
@@ -204,7 +203,15 @@ private struct LiveTouchSidebarRowView: View {
     /// A pinned category's playlist, beside another with its name.
     var note: String?
     var isPinned = false
+    /// A playlist's: its categories are put away, or show under it.
+    var isClosed: Bool?
     let action: () -> Void
+    @Environment(\.layoutDirection) private var direction
+
+    private var state: String {
+        if let isClosed { return LiveSidebarModel.state(isClosed: isClosed) }
+        return isPinned ? LiveSidebarModel.pinnedState : ""
+    }
 
     var body: some View {
         Button(action: action) {
@@ -224,6 +231,14 @@ private struct LiveTouchSidebarRowView: View {
                 if let note {
                     Text(verbatim: note).vividFont(size: 13).lineLimit(1).foregroundStyle(Color.vividSecondaryText)
                 }
+                if let isClosed {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                        .rotationEffect(.degrees(isClosed ? (direction == .rightToLeft ? 90 : -90) : 0))
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+                }
             }
             .foregroundStyle(isQuiet ? Color.vividSecondaryText : Color.vividTextPrimary)
             .padding(.leading, 12)
@@ -233,7 +248,7 @@ private struct LiveTouchSidebarRowView: View {
         }
         .buttonStyle(LiveTouchSidebarRowStyle(isCurrent: isCurrent))
         .hoverEffect(.highlight)
-        .accessibilityValue(Text(verbatim: isPinned ? LiveSidebarModel.pinnedState : ""))
+        .accessibilityValue(Text(verbatim: state))
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 }

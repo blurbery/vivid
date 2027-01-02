@@ -444,7 +444,13 @@ final class LiveMultiviewTests: XCTestCase {
         room.playback.returnedToApp()
         try await settle("all back") { [1, 2, 3].allSatisfy { room.state(self.channel($0)) == .playing } }
         XCTAssertEqual(try room.multiview.tiles.map(\.id), [1, 2, 3].map { channel($0).id })
-        XCTAssertEqual(room.server.opened, ["1.ts", "2.ts", "3.ts"] + (playsOn ? [] : ["1.ts"]) + ["2.ts", "3.ts"])
+        // The large one is first. The small ones are asked for together, so
+        // either can reach the service before the other.
+        let opened = room.server.opened, back = Array(opened.dropFirst(3))
+        XCTAssertEqual(opened.first, "1.ts")
+        XCTAssertEqual(opened.prefix(3).sorted(), ["1.ts", "2.ts", "3.ts"])
+        XCTAssertEqual(back.first == "1.ts", !playsOn)
+        XCTAssertEqual(back.sorted(), (playsOn ? [] : ["1.ts"]) + ["2.ts", "3.ts"])
     }
 
     /// From a channel's menu on the page: the one that's playing is large, the

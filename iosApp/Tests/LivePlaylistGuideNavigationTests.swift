@@ -75,6 +75,60 @@ final class LivePlaylistGuideNavigationTests: XCTestCase {
         XCTAssertEqual(move(.left, .programme(titles["a"]![1], row: 1), repeats: 3).result, .focus(.channel("a", row: 1)))
     }
 
+    // MARK: Round to the top
+
+    func testDownFromTheLastChannelGoesRoundToTheFirst() {
+        func down(_ focus: Focus, loops: Bool = true, in guide: Navigation.Guide? = nil) -> Navigation.Step {
+            Navigation.move(.down, from: focus, anchor: now, loops: loops, in: guide ?? self.guide)
+        }
+        XCTAssertEqual(down(.channel("d", row: 5)), .init(result: .focus(.channel("a", row: 1)), anchor: nil), "Past the heading, and back at now")
+        XCTAssertEqual(down(.programme(titles["d"]![0], row: 5)).result, .focus(.channel("a", row: 1)))
+        XCTAssertEqual(down(.channel("d", row: 5), loops: false).result, .stay)
+        XCTAssertEqual(down(.channel("c", row: 4)).result, .focus(.channel("d", row: 5)), "Anywhere else it's only Down")
+        XCTAssertEqual(Navigation.move(.up, from: .channel("a", row: 1), anchor: nil, loops: true, in: guide).result, .topBar)
+        XCTAssertEqual(down(.channel("n0", row: 0), in: long(1)).result, .stay)
+    }
+
+    /// Held, swiped or pressed fast, Down stops at the end.
+    func testOnlyAPressAfterARestGoesRound() {
+        var loop = TVLiveLoop()
+        XCTAssertTrue(loop.takes(isPress: true, at: 10))
+        XCTAssertFalse(loop.takes(isPress: true, at: 10.1))
+        XCTAssertFalse(loop.takes(isPress: true, at: 10.35), "The rest is since the last one")
+        XCTAssertFalse(loop.takes(isPress: false, at: 10.9))
+        XCTAssertFalse(loop.takes(isPress: true, at: 11))
+        XCTAssertTrue(loop.takes(isPress: true, at: 11.4))
+        // A step along the row is a step.
+        XCTAssertFalse(loop.takes(isPress: false, at: 13))
+        XCTAssertFalse(loop.takes(isPress: true, at: 13.2))
+    }
+
+    /// The end leaves room for the words under it, and only where there's more
+    /// than a screen.
+    func testTheEndOfALongGuide() {
+        let metrics = LiveGuideMetrics.television, size = CGSize(width: 1860, height: 582), list = long(40), short = long(3)
+        let furthest = metrics.contentSize(rows: 40).height - size.height
+        func offset(_ row: Int, in guide: Navigation.Guide) -> CGFloat {
+            Navigation.offset(for: .channel("n\(row)", row: row), from: .zero, in: guide, metrics: metrics, viewport: size).y
+        }
+        XCTAssertEqual(offset(39, in: list), furthest + TVLiveLoop.room)
+        XCTAssertLessThanOrEqual(offset(38, in: list), furthest)
+        XCTAssertEqual(offset(2, in: short), 0)
+        XCTAssertTrue(Navigation.isAtEnd(.channel("n39", row: 39), in: list.list, metrics: metrics, viewport: size))
+        XCTAssertFalse(Navigation.isAtEnd(.channel("n38", row: 38), in: list.list, metrics: metrics, viewport: size))
+        XCTAssertFalse(Navigation.isAtEnd(.channel("n2", row: 2), in: short.list, metrics: metrics, viewport: size))
+    }
+
+    /// Headings after the last channel don't push it off the screen.
+    func testTheLastChannelStaysInSightOverHeadings() {
+        let metrics = LiveGuideMetrics.television, size = CGSize(width: 1860, height: 582)
+        let guide = guide((0..<20).map { LivePlaylistGuideItem(id: "n\($0)", name: "\($0)") }
+            + (0..<12).map { LivePlaylistGuideItem(id: "h\($0)", name: "\($0)", kind: .heading) })
+        let y = Navigation.offset(for: .channel("n19", row: 19), from: .zero, in: guide, metrics: metrics, viewport: size).y
+        XCTAssertEqual(y, 19 * metrics.rowHeight)
+        XCTAssertTrue(Navigation.isAtEnd(.channel("n19", row: 19), in: guide.list, metrics: metrics, viewport: size))
+    }
+
     // MARK: Between rows
 
     func testUpAndDownPassOverHeadings() {
@@ -163,7 +217,7 @@ final class LivePlaylistGuideNavigationTests: XCTestCase {
         XCTAssertEqual(offset(6, from: 0), 84 * 2)
         XCTAssertEqual(offset(100, from: 84 * 98), 84 * 98)
         XCTAssertEqual(offset(97, from: 84 * 98), 84 * 97)
-        XCTAssertEqual(offset(49_999, from: 0), metrics.contentSize(rows: 50_000).height - 582)
+        XCTAssertEqual(offset(49_999, from: 0), metrics.contentSize(rows: 50_000).height - 582 + TVLiveLoop.room)
         // A heading comes into view with the first channel under it.
         XCTAssertEqual(Navigation.offset(for: .channel("c", row: 4), from: CGPoint(x: 0, y: 84 * 5), in: self.guide, metrics: metrics,
                                          viewport: CGSize(width: 1860, height: 58 + 9 + 28 + 84 * 2)).y, 84 * 3)

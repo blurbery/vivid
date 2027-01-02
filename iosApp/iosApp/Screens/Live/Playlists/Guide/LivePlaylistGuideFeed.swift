@@ -155,8 +155,9 @@ final class LivePlaylistGuideFeed {
         // many channels its guide has. The one before is still the one before.
         if !new.isSameReading(as: old) { previous = old }
         // Favourites are in the viewer's own order, or one they've just
-        // chosen, so it's the place that's kept.
-        guard section != .favourites, let row = anchor, let place = new.place(of: row, from: old), place != row else {
+        // chosen, and a group in the order it was filled, so it's the place
+        // that's kept.
+        guard !section.isPicked, let row = anchor, let place = new.place(of: row, from: old), place != row else {
             return canvas.apply(new, now: now)
         }
         var offset = canvas.offset

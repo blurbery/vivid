@@ -39,15 +39,21 @@ enum LiveEventText {
         String(localized: "Started \(LiveGuideText.time(start))", comment: "Live: when the match or other event that's on started, for example Started 7:30 pm")
     }
 
-    private static func starts(_ start: Date, at now: Date) -> String {
+    static func starts(_ start: Date, at now: Date) -> String {
         if start.timeIntervalSince(now) < 24 * 3600 {
             return String(localized: "Starts \(LiveGuideText.time(start)) · in \(length(until: start, at: now))",
                           comment: "Live: when a match or other event starts and how long that is, for example Starts 8:30 pm · in 48m")
         }
-        // A weekday alone could be this week's or next.
-        let day: Date.FormatStyle = start.timeIntervalSince(now) < 6 * 24 * 3600 ? .dateTime.weekday(.wide) : .dateTime.day().month(.abbreviated)
-        return String(localized: "Starts \(start.formatted(day.hour().minute()))",
+        return String(localized: "Starts \(start.formatted(dayStyle(start, at: now).hour().minute()))",
                       comment: "Live: the day and time a match or other event starts, for example Starts Saturday 8:30 pm")
+    }
+
+    /// "Saturday", or "9 Jan" from six days away.
+    static func day(_ date: Date, at now: Date) -> String { date.formatted(dayStyle(date, at: now)) }
+
+    /// A weekday alone could be this week's or next.
+    private static func dayStyle(_ date: Date, at now: Date) -> Date.FormatStyle {
+        date.timeIntervalSince(now) < 6 * 24 * 3600 ? .dateTime.weekday(.wide) : .dateTime.day().month(.abbreviated)
     }
 
     private static func length(until start: Date, at now: Date) -> String {

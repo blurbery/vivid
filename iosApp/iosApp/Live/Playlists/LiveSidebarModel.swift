@@ -34,6 +34,9 @@ final class LiveSidebarModel {
         var isPinned = false
         /// A pinned one's playlist, when another that's pinned has its name.
         var playlist: String?
+        /// A playlist, which a press opens and closes: whether its categories
+        /// are put away. Nil for every other row.
+        var isClosed: Bool?
         /// What the playlist calls a category the viewer has renamed.
         var ownTitle: String?
         /// What tells a category from another with its number: see `isStill`.
@@ -63,9 +66,22 @@ final class LiveSidebarModel {
     /// was chosen goes. The store never saves it.
     var section: LiveSection { isAvailable ? store.section : .library }
 
-    /// My Channels, Favourites, what's pinned, each playlist with its categories, then Add
-    /// Playlist. Empty when there's no sidebar.
-    var rows: [Row] {
+    /// My Channels, Favourites, the viewer's groups, what's pinned, each playlist with its categories
+    /// unless it's closed, then Add Playlist. Empty when there's no sidebar.
+    var rows: [Row] { rows(withClosed: false) }
+
+    /// The row that's lit: the section that's showing, or its playlist while
+    /// that's closed over it.
+    var currentRow: Row.ID {
+        let section = section
+        guard case .group(let playlistID, _) = section, store.isClosed(playlistID), !isPinned(section) else { return .section(section) }
+        return .section(.playlist(id: playlistID))
+    }
+
+    /// The same with the closed playlists' categories.
+    var everyRow: [Row] { rows(withClosed: true) }
+
+    private func rows(withClosed: Bool) -> [Row] {
         let playlists = store.playlists
         guard !playlists.isEmpty else { return [] }
         var rows = [
@@ -74,6 +90,7 @@ final class LiveSidebarModel {
                 symbol: Self.librarySymbol),
             Row(id: .section(.favourites), title: String(localized: "Favourites"), symbol: "heart")
         ]
+        rows += store.channelGroups.map { Row(id: .section(.channelGroup(id: $0.id)), title: $0.name, symbol: Self.groupSymbol) }
         let pins = store.pins.map { (pin: $0, name: store.name(of: $0.group, in: $0.playlistID)) }, names = Dictionary(pins.map { ($0.name, 1) }, uniquingKeysWith: +)
         for (pin, name) in pins {
             rows.append(Row(id: .section(.group(playlistID: pin.playlistID, groupID: pin.group.id)), title: name, symbol: Self.pinSymbol,
@@ -81,7 +98,8 @@ final class LiveSidebarModel {
                             ownTitle: name == pin.group.name ? nil : pin.group.name))
         }
         for playlist in playlists {
-            rows.append(Row(id: .section(.playlist(id: playlist.id)), title: playlist.name, symbol: "tv", hasGapAbove: true))
+            rows.append(Row(id: .section(.playlist(id: playlist.id)), title: playlist.name, symbol: "tv", hasGapAbove: true, isClosed: store.isClosed(playlist.id)))
+            guard withClosed || !store.isClosed(playlist.id) else { continue }
             for group in store.groups(in: playlist.id) {
                 let name = store.name(of: group, in: playlist.id)
                 rows.append(Row(id: .section(.group(playlistID: playlist.id, groupID: group.id)), title: name, symbol: nil,
@@ -94,11 +112,21 @@ final class LiveSidebarModel {
 
     static let librarySymbol = "dot.radiowaves.left.and.right"
     nonisolated static let pinSymbol = "pin"
+    nonisolated static let groupSymbol = "folder"
 
     /// What a section is called, for a heading or VoiceOver.
     func title(of section: LiveSection) -> String {
-        rows.first { $0.section == section }?.title ?? ""
+        everyRow.first { $0.section == section }?.title ?? ""
     }
+
+    // MARK: Opening and closing a playlist
+
+    /// A press on its name. Its channels are in its categories, so there's
+    /// nothing else for the name to do.
+    func toggle(_ playlistID: String) { store.setClosed(!store.isClosed(playlistID), playlistID) }
+
+    /// What VoiceOver says of one.
+    static func state(isClosed: Bool) -> String { isClosed ? String(localized: "Collapsed") : String(localized: "Expanded") }
 
     // MARK: Sort
 
@@ -166,6 +194,7 @@ final class LiveSidebarModel {
         let ids: [String], id: String
         switch section {
         case .library, .favourites: return false
+        case .channelGroup(let groupID): (ids, id) = (store.channelGroups.map(\.id), groupID)
         case .playlist(let playlistID): (ids, id) = (store.playlists.map(\.id), playlistID)
         case .group(let playlistID, let groupID) where isPinned(section):
             (ids, id) = (store.pins.map { Self.pinID($0.playlistID, $0.group.id) }, Self.pinID(playlistID, groupID))
@@ -177,6 +206,7 @@ final class LiveSidebarModel {
     func move(_ section: LiveSection, by offset: Int) {
         switch section {
         case .library, .favourites: break
+        case .channelGroup(let id): store.moveGroup(id, by: offset)
         case .playlist(let id): store.movePlaylist(id, by: offset)
         case .group(let playlistID, let groupID) where isPinned(section): store.movePin(groupID, in: playlistID, by: offset)
         case .group(let playlistID, let groupID): store.moveCategory(groupID, in: playlistID, by: offset)
@@ -255,7 +285,7 @@ final class LiveSidebarModel {
     /// own name for it. On another account its number can be another
     /// category's.
     func isStill(_ section: LiveSection, _ title: String) -> Bool {
-        if case .group = section { rows.first { $0.section == section }?.unchangingTitle == title } else { true }
+        if case .group = section { everyRow.first { $0.section == section }?.unchangingTitle == title } else { true }
     }
 
     /// What's needed to rename a category. Nil for any other section.

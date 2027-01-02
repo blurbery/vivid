@@ -539,6 +539,15 @@ The Calendar pill opens a month view of the page's window: on Upcoming, choosing
 
 Search uses seven posters across the available safe-area width, without the previous extra horizontal insets or width cap.
 Collections, playlists, studios and networks whose names match come first, in one row on Library's Collections cards and Home's logo tiles.
+With Live on and a playlist added, a Live tab stands after Series, and the field says "Search movies, series and channels..." (approved by blurbery, 2 January 2027).
+It lists what matches under three headings, each with how many there are: Channels, On Now and Upcoming ([Searching Live](server-connections.md#searching-live)).
+A heading by itself lists everything, and with more than one each starts with up to four rows, with Show All when it has more.
+Each programme moves to its own heading as it starts or ends.
+A row is the guide's: the channel's logo on its tile, its name over what's on and how long is left, then what's next and its time, and the category and playlist at the far end.
+Under On Now and Upcoming the programme's name leads, over the channel it's on.
+Focus is the guide's grey box around the logo, the name and what's on, never the whole row.
+A press on a channel or on something that's on now opens Live with it playing in the preview, and one on something to come opens Live with its channel in sight and plays nothing.
+Holding Select offers Add to Favourites and Add to Group.
 Above the grid, under the Top Results, Movies and Series tabs, a [People row](server-connections.md#people) shows the cast and crew whose names match, on the Cast & Crew rail's portrait cards under the same heading style, and choosing one opens their person page.
 The row is its own focus section, meant so that Down from the tabs lands on its first person, Down again reaches the grid, and Up goes back the same way (see [Apple TV Focus](apple-tv-focus.md)).
 Search leaves the row out when nobody matches.
@@ -690,15 +699,26 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
 - A slim grabber stands at the page's leading edge, centred on the guide's rows, and brightens while the box is on a channel.
   Left from a channel, or from Add Channel, opens the sidebar out of it: a Liquid Glass panel over the page, which stays where it is and isn't dimmed.
   With Reduce Motion the panel fades in at its full size.
-- The sidebar lists Sort, My Channels (Vivid's own channels, as above), Favourites, any pinned categories, each playlist with its categories exactly as it names them and in its order, Add Playlist and Edit Sidebar.
+- The sidebar lists Sort, My Channels (Vivid's own channels, as above), Favourites, the viewer's groups, any pinned categories, each playlist with its categories exactly as it names them and in its order, Add Playlist and Edit Sidebar.
+  A press on a playlist's name closes or opens its categories, with an arrow at the end of the row, and the panel stays open (approved by blurbery, 2 January 2027).
+  There's no list of every channel on a playlist.
+  Channels the playlist puts in no category are together in one called Other, which is last in Playlist Order.
   A category's name starts where the symbols above it do, which leaves room for long ones.
   Sort changes the categories between Playlist Order and A to Z in place, and Custom Order once the viewer has moved one.
   At the other end of Sort's row a round refresh button reads every playlist and its guide again, the playlist that's showing first.
   Its symbol turns while that runs, or dims with Reduce Motion, the panel stays open and nothing on screen moves, and the note Add to Live shows says Refreshing Playlist and EPG, then Playlist and EPG Updated or why it didn't work.
   Choosing a section shows it and closes the panel; Back and Right close it and leave the guide as it was.
-  Live opens on My Channels at every launch, or on the first playlist while My Channels has nothing in it.
+  Live opens on My Channels at every launch, or on the first playlist's first category while My Channels has nothing in it.
   While the app stays open, coming back from another tab shows the section that was chosen, with the box on the channel it was on.
-- A playlist, a category or Favourites has a guide of its own in the same place (`LivePlaylistGuideCanvas`), with the rows My Channels has: the channel's logo on a tile, then its name over what's on, and one box around all three.
+- Groups are the viewer's own lists of channels, from any playlist and from My Channels, under Favourites with a folder for their symbol (approved by blurbery, 2 January 2027).
+  Add to Group in a channel's menu turns the menu into the list of groups, ticked where the channel already is, with New Group at its end.
+  New Group brings up the system keyboard, and the channel is the new group's first.
+  Holding Select on a group offers Move Up, Move Down, Rename Group and Delete Group, which asks first.
+- At the end of a guide longer than the screen, a line under the last channel says "Press Down again for the top" (approved by blurbery, 2 January 2027).
+  Holding Down or swiping stops at the last channel, and one more press goes to the first.
+  My Channels does the same from Add Channel.
+  A guide that fits the screen stays where it is.
+- A category, a group or Favourites has a guide of its own in the same place (`LivePlaylistGuideCanvas`), with the rows My Channels has: the channel's logo on a tile, then its name over what's on, and one box around all three.
   The top half shows the channel's logo in the poster's place, its name as the playlist has it, what's on in words, its times and what it's about; a channel with no guide says so.
 - A channel whose name carries an event, such as "Harbour AU 12: Cricket Mariners v Tides @ Dec 31 6:00PM AEST", shows the event ([Live Events](live-events.md), approved by blurbery, 1 January 2027).
   Its row goes by the short channel name ("Harbour AU 12").
@@ -737,8 +757,8 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
 - Holding Select on a category in the sidebar offers Pin Category, Move to Top, Rename Category, Hide Category and Edit Sidebar, in the channel menu's dark panel beside the glass.
   The first category has no Move to Top.
   A playlist's own row offers Edit Sidebar, with Move Up and Move Down when there's more than one playlist.
-  A hidden category's channels leave its playlist's list as well, and a category that was open gives way to its playlist.
-- Pin Category moves a category to just under Favourites, after any pinned before it, and Unpin Category puts it back where it was.
+  A category that was open gives way to the next one in its playlist, or the one before when it was the last.
+- Pin Category moves a category to under Favourites and the viewer's groups, after any pinned before it, and Unpin Category puts it back where it was.
   It stays there whatever Sort, Hide All or a refresh does, and two with the same name each show their playlist's.
   In Edit Sidebar the pinned ones come first, under Pinned: a press unpins one and a hold moves it among them.
 - Rename Category, and Rename Channel in a playlist channel's menu, bring up the system keyboard with the current name in it.
@@ -751,8 +771,9 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   A press on a playlist's name is Hide All, or Show All once anything on it is hidden, and after Hide All a line says New categories stay hidden.
   Two categories with the same name show how many channels each has.
   Everything is saved as it's done; Done and Back only leave.
-- Holding Select on a playlist's channel offers Add to Favourites or Remove from Favourites, with the short note Add to Live shows, then Rename Channel and Hide Channel.
-  A hidden channel leaves its playlist and category, stays in Favourites, and plays on if it's playing.
+- Holding Select on a playlist's channel offers Add to Favourites or Remove from Favourites, with the short note Add to Live shows, then Add to Group, Rename Channel and Hide Channel.
+  In a group Remove from Group takes the place of Hide Channel.
+  A hidden channel leaves its category, stays in Favourites and in groups, and plays on if it's playing.
   Hide Channel isn't offered in Favourites, or once 1,000 channels are hidden, when hiding a category is the way.
 - After hiding, the same short note says where to show it again: Edit Sidebar for a category, Settings > Live for a channel.
   The note can't take focus, so there's no Undo on Apple TV.
@@ -780,7 +801,7 @@ Apple TV 4K (2nd generation) shows two and later models four; Apple TV HD and Ap
 
 - The four-picture circle at full screen opens it with the channels up, or brings back the last set of pictures while the channel that's on is one of them.
   Add to Multiview in a channel's menu opens on the pictures, with the playing channel large and the chosen one small.
-- **Choosing:** the pictures move up and the channels stand under them: the categories, with Live Now first (every event that's on, in any playlist), then Favourites, pinned categories and the rest in the sidebar's order, without hidden ones.
+- **Choosing:** the pictures move up and the channels stand under them: the categories, with Live Now first (every event that's on, in any playlist), then Favourites, the viewer's groups, pinned categories and the rest in the sidebar's order, those of a closed playlist too, without hidden ones.
   Under those is a row of cards, each with the channel's logo on Live's grey tile, its short name with LIVE, a start time or Ended after it, and what's on.
   What's live comes first, then channels with programmes, events to come, and what's over or empty; the order is set as the row opens and doesn't move.
   A category shows at most 1,000 cards, with what was live as the row opened always among them.
