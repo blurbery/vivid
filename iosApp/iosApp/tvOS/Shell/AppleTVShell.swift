@@ -395,6 +395,7 @@ struct TVMainTabView: View {
             edition: presentation.edition,
             prefersLastUsedVersion: presentation.prefersLastUsedVersion,
             movieLimit: presentation.movieLimit,
+            offlineDownloadId: presentation.offlineDownloadId,
             viewerStart: presentation.viewerStart,
             posterURLHint: presentation.posterURL,
             backdropURLHint: presentation.backdropURL,

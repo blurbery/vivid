@@ -193,6 +193,15 @@ final class LiveCatchUpTests: XCTestCase {
         for more in ["", "&limit=4", "&stream_id=7&limit=4", "&stream_id=7&stream_id=8", "&stream_id=7&vod_id=1", "&stream_id=7&action=get_vod_streams", "&stream_id=7&action=get_live_streams"] {
             XCTAssertFalse(XtreamClient.isAllowed(try XCTUnwrap(URL(string: page + more))), more)
         }
+        // And how many days of its past, for one that has to be told.
+        XCTAssertTrue(XtreamClient.isAllowed(try XCTUnwrap(URL(string: page + "&stream_id=7&prev_days=7"))))
+        for more in ["&prev_days=7", "&stream_id=7&prev_days=0", "&stream_id=7&prev_days=15", "&stream_id=7&prev_days=all", "&stream_id=7&prev_days=", "&stream_id=7&prev_days=7&prev_days=8"] {
+            XCTAssertFalse(XtreamClient.isAllowed(try XCTUnwrap(URL(string: page + more))), more)
+        }
+        for other in ["", "&action=get_short_epg&stream_id=7", "&action=get_live_streams"] {
+            let address = "http://tv.example/player_api.php?username=a&password=b" + other + "&prev_days=7"
+            XCTAssertFalse(XtreamClient.isAllowed(try XCTUnwrap(URL(string: address))), other)
+        }
         let request = try XCTUnwrap(XtreamClient.request(.table, Self.login, [("stream_id", "7")])?.url)
         XCTAssertEqual(request.absoluteString, "http://tv.example:8080/player_api.php?username=harbour&password=tide-4417&action=get_simple_data_table&stream_id=7")
     }
@@ -475,6 +484,48 @@ final class LiveCatchUpStoreTests: XCTestCase {
         try await wait("a new table") { service.actions.count == 2 && again.state == .listed }
     }
 
+    /// Dispatcharr leaves out what has been on unless it's told how many days
+    /// are wanted, and says 0 of everything that isn't over.
+    func testAServiceThatHasToBeAskedForThePast() async throws {
+        service.keepsPastBack = true
+        let (store, channels) = try await added()
+        let list = LivePastProgrammes(channels[0], store: store)
+        list.open()
+        try await wait("the list") { list.state == .listed }
+        XCTAssertEqual(service.actions, ["get_simple_data_table", "get_simple_data_table"])
+        XCTAssertEqual(service.days, ["", "7"])
+        let named = list.days.flatMap(\.programmes).filter { $0.title != nil }
+        XCTAssertEqual(named.map(\.title), ["Night Ferry", "The Tide Tables"])
+        XCTAssertTrue(named.allSatisfy(\.isKept))
+    }
+
+    /// What's on joins the list as it ends, and can be played.
+    func testWhatWasOnWhenItWasAskedIsKept() async throws {
+        service.keepsPastBack = true
+        let listings = try await service.client.table(.init(server: URL(string: "http://tv.example:8080")!, username: "harbour", password: "tide-4417"),
+                                                      streamID: 1, days: 7, now: now)
+        XCTAssertEqual(listings.map(\.isKept), [true, true, nil])
+        let past = LivePast.programmes(listings, guide: [], reach: 86_400, now: now + 1_860)
+        XCTAssertEqual(past.first?.title, "Slow Boat to Nowhere")
+        XCTAssertEqual(past.first?.isKept, true)
+    }
+
+    /// The first table stands when the second can't be had, and the viewer isn't
+    /// told of it.
+    func testASecondAskThatFailsLosesNothing() async throws {
+        service.keepsPastBack = true
+        service.refusesDays = true
+        let (store, channels) = try await added()
+        let list = LivePastProgrammes(channels[0], store: store)
+        list.open()
+        try await wait("the list") { list.state == .listed }
+        XCTAssertEqual(service.days, ["", "7"])
+        XCTAssertFalse(list.days.isEmpty, "Plain hours, and no word of a failure")
+        let listings = try await service.client.table(.init(server: URL(string: "http://tv.example:8080")!, username: "harbour", password: "tide-4417"),
+                                                      streamID: 1, days: 7, now: now)
+        XCTAssertEqual(listings.map(\.title), ["Slow Boat to Nowhere"], "what the first one said is kept")
+    }
+
     func testAServiceThatDoesntAnswer() async throws {
         let (store, channels) = try await added()
         service.status = 503
@@ -572,9 +623,9 @@ final class LiveCatchUpStoreTests: XCTestCase {
 /// don't. Its clock is five and a half hours ahead of UTC.
 private final class CatchUpService: @unchecked Sendable {
     private let lock = NSLock()
-    private var asked: [(user: String, action: String)] = []
+    private var asked: [(user: String, action: String, days: String)] = []
     private var holding = 0, most = 0
-    private var _status = 200, _hold = false, _ignores = false, _isBroken = false
+    private var _status = 200, _hold = false, _ignores = false, _isBroken = false, _keepsPastBack = false, _refusesDays = false
 
     /// What everything is answered with.
     var status: Int { get { lock.withLock { _status } } set { lock.withLock { _status = newValue } } }
@@ -583,6 +634,10 @@ private final class CatchUpService: @unchecked Sendable {
     var ignoresCancelling: Bool { get { lock.withLock { _ignores } } set { lock.withLock { _ignores = newValue } } }
     /// Tables are a web page.
     var isBroken: Bool { get { lock.withLock { _isBroken } } set { lock.withLock { _isBroken = newValue } } }
+    /// Tables are as Dispatcharr's: nothing that's over without `prev_days`.
+    var keepsPastBack: Bool { get { lock.withLock { _keepsPastBack } } set { lock.withLock { _keepsPastBack = newValue } } }
+    var refusesDays: Bool { get { lock.withLock { _refusesDays } } set { lock.withLock { _refusesDays = newValue } } }
+    var days: [String] { lock.withLock { asked.map(\.days) } }
     var held: Int { lock.withLock { holding } }
     var mostHeld: Int { lock.withLock { most } }
     var actions: [String] { lock.withLock { asked.map(\.action) } }
@@ -593,19 +648,34 @@ private final class CatchUpService: @unchecked Sendable {
         XtreamClient(send: { [self] request in
             let items = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: true)?.queryItems } ?? []
             func value(_ name: String) -> String { items.first { $0.name == name }?.value ?? "" }
-            lock.withLock { asked.append((value("username"), value("action"))) }
+            lock.withLock { asked.append((value("username"), value("action"), value("prev_days"))) }
             if value("action") == "get_simple_data_table" {
                 lock.withLock { holding += 1; most = max(most, holding) }
                 defer { lock.withLock { holding -= 1 } }
                 while hold { if ignoresCancelling { await Self.nap() } else { try await Task.sleep(for: .milliseconds(5)) } }
             }
             if isBroken, value("action") == "get_simple_data_table" { return (Data("<html>busy</html>".utf8), 200) }
+            if keepsPastBack, status == 200, value("action") == "get_simple_data_table" {
+                let days = value("prev_days")
+                return !days.isEmpty && refusesDays ? (Data(), 503) : (Data(Self.dispatcharr(withPast: !days.isEmpty).utf8), 200)
+            }
             return status == 200 ? (Data(Self.answer(value("action")).utf8), 200) : (Data(), status)
         }, wait: { _ in })
     }
 
     /// Goes on through a cancellation, as an answer already on its way does.
     private static func nap() async { await Task.detached { try? await Task.sleep(for: .milliseconds(5)) }.value }
+
+    /// As Dispatcharr 0.35 writes it: stamps as text, titles packed, UTC, and
+    /// an archive only of what's over.
+    private static func dispatcharr(withPast: Bool) -> String {
+        func entry(_ title: String, _ start: Int, _ stop: Int, _ written: String, _ kept: Int) -> String {
+            #"{"id":"\#(start)","epg_id":"12","title":"\#(Data(title.utf8).base64EncodedString())","lang":"","start":"\#(written)","end":"","description":"","channel_id":"12","start_timestamp":"\#(start)","stop_timestamp":"\#(stop)","stream_id":"1","now_playing":\#(1 - kept),"has_archive":\#(kept)}"#
+        }
+        let over = [entry("The Tide Tables", 1_799_991_000, 1_799_994_600, "2027-01-15 05:30:00", 1), entry("Night Ferry", 1_799_994_600, 1_799_998_200, "2027-01-15 06:30:00", 1)]
+        let on = entry("Slow Boat to Nowhere", 1_799_998_200, 1_800_001_800, "2027-01-15 07:30:00", 0)
+        return #"{"epg_listings":["# + ((withPast ? over : []) + [on]).joined(separator: ",") + "]}"
+    }
 
     private static func answer(_ action: String) -> String {
         switch action {

@@ -699,7 +699,7 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
 - A slim grabber stands at the page's leading edge, centred on the guide's rows, and brightens while the box is on a channel.
   Left from a channel, or from Add Channel, opens the sidebar out of it: a Liquid Glass panel over the page, which stays where it is and isn't dimmed.
   With Reduce Motion the panel fades in at its full size.
-- The sidebar lists Sort, My Channels (Vivid's own channels, as above), Favourites, the viewer's groups, any pinned categories, each playlist with its categories exactly as it names them and in its order, Add Playlist and Edit Sidebar.
+- The sidebar lists Sort, My Channels (Vivid's own channels, as above), Favourites, Recordings while a playlist is connected for it, the viewer's groups, any pinned categories, each playlist with its categories exactly as it names them and in its order, Add Playlist and Edit Sidebar.
   A press on a playlist's name closes or opens its categories, with an arrow at the end of the row, and the panel stays open (approved by blurbery, 2 January 2027).
   There's no list of every channel on a playlist.
   Channels the playlist puts in no category are together in one called Other, which is last in Playlist Order.
@@ -746,6 +746,17 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   An hour nothing is known about says No Guide and still plays, and one the service says it didn't keep is dim, says Unavailable and doesn't play.
   When the service can't be asked, Try Again stands over the hours that are known, and the words above say why.
   After two programmes in a row on a channel wouldn't play, a line says so beside the list's title.
+- With a playlist connected to its Dispatcharr server in Settings (approved by blurbery, 2 January 2027), a channel's menu has Record on Server, after Add to Multiview and the catch-up rows where there are any, and so does the menu of a later title, which Right reaches in the row.
+  A user who may only watch has no such row.
+  What's recording has Stop Recording there, and what's set to has Cancel Recording, for that programme alone.
+  The box stays on the programme afterwards, with its mark: red beside the channel's name while it records, and quiet beside a later title's time.
+  A channel with no guide asks how long for next, in the same menu.
+- Recordings, after Favourites in the sidebar, takes the guide's place under the same preview and words, and its row is lit like any other section.
+  Recording Now, Scheduled and Recorded stand at the left, and each row has the channel's logo and the title, then the channel, when, and until when, how long or how much is left.
+  The box goes round the logo and the title only, never the whole row (blurbery, 2 January 2027).
+  A press plays a finished one in the main player from where it was left, or the channel of one that's recording, and holding offers Stop, Cancel, or Play from Start and Delete, or only Play from Start to a user who may only watch.
+  Only a delete asks first.
+  [Recording on a Dispatcharr server](server-connections.md#recording-on-a-dispatcharr-server) says what the server is asked.
 - While a playlist's channel is paused or behind, the words above the guide say so in place of its time left, such as "7:30 pm to 9:00 pm · 16m behind live", and name the past programme when that's what is playing.
 - At full screen a channel with a past has a timeline under the format pills and the circles, where a film has its own (blurbery, 1 January 2027): what's on from its start to its end, brighter as far as it has been broadcast and white as far as the viewer has got.
   With focus it has a puck with the time over it, and a skip moves that before the picture follows, into the programme before or after if it goes that far.
@@ -779,6 +790,7 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   The note can't take focus, so there's no Undo on Apple TV.
 - Settings > Live > a playlist has Hidden Channels, with how many there are, and Reset Sidebar.
   In Hidden Channels a press shows a channel again, its row stays with an open eye until the page closes, and Show All shows every one.
+  With none hidden it still opens, and says how to hide one and where hidden categories are shown again.
   Reset Sidebar asks first, then shows everything under its own name, unpins what's pinned and goes back to Playlist Order, for that playlist only; it dims when there's nothing to reset.
   Sort is one setting for every playlist, so the others go back to Playlist Order too, unless it's Custom Order and one of them has an order of its own.
   In Favourites a playlist's channel has Rename Channel too, and the menu also has Edit Order and Sort By, which steps through Custom Order, A to Z and Recently Added behind the open menu without losing the viewer's own order.
@@ -797,7 +809,7 @@ The focus model is described in [Apple TV Focus](apple-tv-focus.md#lives-sidebar
 ### Multiview
 
 Up to four of the playlists' channels at once, one large and the others small beside it (design approved by blurbery, 1 January 2027).
-Apple TV 4K (2nd generation) shows two and later models four; Apple TV HD and Apple TV 4K (1st generation) have no button for it, and neither does My Channels.
+Apple TV 4K (1st generation) shows two, and it and the 2nd generation show a 4K channel only by itself; Apple TV HD has no button for it, and neither does My Channels.
 
 - The four-picture circle at full screen opens it with the channels up, or brings back the last set of pictures while the channel that's on is one of them.
   Add to Multiview in a channel's menu opens on the pictures, with the playing channel large and the chosen one small.

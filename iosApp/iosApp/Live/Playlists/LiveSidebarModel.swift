@@ -15,6 +15,9 @@ final class LiveSidebarModel {
         enum ID: Hashable, Sendable {
             case section(LiveSection)
             case addPlaylist
+            /// What the viewer's own server has recorded, which opens over the
+            /// guide and isn't a list of channels.
+            case recordings
         }
 
         let id: ID
@@ -90,6 +93,8 @@ final class LiveSidebarModel {
                 symbol: Self.librarySymbol),
             Row(id: .section(.favourites), title: String(localized: "Favourites"), symbol: "heart")
         ]
+        // Only once a playlist can show some. A test's own store has none.
+        if givenStore == nil, LiveRecordings.shared.isOffered { rows.append(Row(id: .recordings, title: LiveRecordingText.recordings, symbol: LiveRecordingText.symbol)) }
         rows += store.channelGroups.map { Row(id: .section(.channelGroup(id: $0.id)), title: $0.name, symbol: Self.groupSymbol) }
         let pins = store.pins.map { (pin: $0, name: store.name(of: $0.group, in: $0.playlistID)) }, names = Dictionary(pins.map { ($0.name, 1) }, uniquingKeysWith: +)
         for (pin, name) in pins {

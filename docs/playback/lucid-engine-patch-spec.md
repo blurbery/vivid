@@ -202,7 +202,7 @@ Do not look at the current engine or its patches to settle it.
 | `http-header-fields` | a string array, with `mpv_set_option` and `MPV_FORMAT_NODE`; an empty array when the server needs no headers | every load; the result is not checked |
 | `deinterlace` | `auto` | always; set again for each file in `on_preloaded` (14.1) |
 | `network-timeout` | `30` | loads of a stored file; server streams keep mpv's default of a minute |
-| `stream-lavf-o` | `reconnect=1,reconnect_delay_max=7` | every load except on Silo's direct path |
+| `stream-lavf-o` | `reconnect=1,reconnect_delay_max=7`, then `max_redirects=0` for a load that follows no redirect | every load except on Silo's direct path, and there only for the second part |
 | `vid` | `no` | audio-only loads |
 | `tls-verify` | `yes` | only where the linked FFmpeg's configuration string contains `--enable-securetransport`, which every build of Vivid's pipeline does; applied in both mpv contexts below |
 

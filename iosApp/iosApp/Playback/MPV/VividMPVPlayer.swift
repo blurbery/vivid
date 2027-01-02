@@ -444,6 +444,7 @@ extension VividMPVPlayer {
 final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
     var headers: [String: String] = [:]
     var reconnectsDroppedConnections = true
+    var followsRedirects = true
     var readsStoredFile = false
     var registersManagedStreams = false
     private(set) var managedStreamsRegistered = false
@@ -556,7 +557,7 @@ final class VividMPVCore: VividPlayerCore, @unchecked Sendable {
         #endif
         if audioOnly { checkError(mpv_set_option_string(mpv, "vid", "no")) }
         VividMPVHeaders.apply(headers, to: mpv)
-        for option in VividMPVNetwork.options(storedFile: readsStoredFile, reconnects: reconnectsDroppedConnections) {
+        for option in VividMPVNetwork.options(storedFile: readsStoredFile, reconnects: reconnectsDroppedConnections, redirects: followsRedirects) {
             checkError(mpv_set_option_string(mpv, option.name, option.value), option: option.name)
         }
         if registersManagedStreams { managedStreamsRegistered = VividManagedStreamProtocol.register(on: mpv) }
@@ -597,14 +598,17 @@ enum VividMPVNetwork {
     /// failures and HTTP errors aren't retried here
     /// (`reconnect_on_network_error` and `reconnect_on_http_error` stay off),
     /// so a source that can't be opened still fails at once.
-    static func options(storedFile: Bool, reconnects: Bool) -> [(name: String, value: String)] {
+    ///
+    /// `max_redirects` is FFmpeg's own, at none where `redirects` is off: a
+    /// redirect then fails the load before anything is asked of the new
+    /// address.
+    static func options(storedFile: Bool, reconnects: Bool, redirects: Bool = true) -> [(name: String, value: String)] {
         var options: [(name: String, value: String)] = []
         if storedFile {
             options.append((name: "network-timeout", value: String(storedFileTimeoutSeconds)))
         }
-        if reconnects {
-            options.append((name: "stream-lavf-o", value: "reconnect=1,reconnect_delay_max=\(reconnectDelayMaxSeconds)"))
-        }
+        let network = (reconnects ? ["reconnect=1", "reconnect_delay_max=\(reconnectDelayMaxSeconds)"] : []) + (redirects ? [] : ["max_redirects=0"])
+        if !network.isEmpty { options.append((name: "stream-lavf-o", value: network.joined(separator: ","))) }
         return options
     }
 }

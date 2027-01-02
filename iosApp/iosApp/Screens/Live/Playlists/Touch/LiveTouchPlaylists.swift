@@ -259,6 +259,7 @@ private struct LiveTouchSections<Library: View>: View {
         }
         // Above both layouts, so it follows a fold while it's open.
         .background { LiveTouchPastPresenter() }
+        .background { LiveTouchRecordingsPresenter() }
         // Add Playlist, from the end of the sidebar. The new one opens.
         .liveAddPlaylist(isPresented: Bindable(stage).isAddingPlaylist) { stage.model.choose(.playlist(id: $0.id)) }
         .background {

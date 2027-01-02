@@ -170,6 +170,8 @@ final class LiveGuideBlock: UIView {
     private(set) var isLit = false
     private var metaParts: (time: String, extra: String?, strongExtra: Bool) = ("", nil, false)
     private var fonts: LiveGuideFonts?
+    /// It's recording, or set to, after its time. Never on My Channels.
+    private(set) var recording: LiveRecordingMark?
 
     init(mirrored: Bool) {
         metaLabel = LiveGuideLabel(mirrored: mirrored)
@@ -190,9 +192,10 @@ final class LiveGuideBlock: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(_ programme: LiveProgramme, title: String, start: CGFloat, length: CGFloat,
+    func configure(_ programme: LiveProgramme, title: String, start: CGFloat, length: CGFloat, recording: LiveRecordingMark? = nil,
                    metrics: LiveGuideMetrics, fonts: LiveGuideFonts) {
         programmeID = programme.id
+        self.recording = recording
         self.start = start
         self.length = length
         self.fonts = fonts
@@ -292,6 +295,10 @@ final class LiveGuideBlock: UIView {
         guard let fonts else { return NSAttributedString() }
         let base = LiveGuideTone.white(focused ? LiveGuideTone.body : LiveGuideTone.tertiary)
         let text = NSMutableAttributedString(string: metaParts.time, attributes: [.font: fonts.small, .foregroundColor: base])
+        if let recording {
+            text.append(NSAttributedString(string: " ", attributes: [.font: fonts.small]))
+            text.append(recording.inline(font: fonts.small, tone: base))
+        }
         if let extra = metaParts.extra {
             text.append(NSAttributedString(string: " · ", attributes: [.font: fonts.small, .foregroundColor: base]))
             let attributes: [NSAttributedString.Key: Any] = metaParts.strongExtra

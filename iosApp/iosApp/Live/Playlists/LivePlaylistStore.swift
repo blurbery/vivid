@@ -27,18 +27,26 @@ struct LivePlaylistEnvironment: Sendable {
     var playing: @MainActor @Sendable () -> String? = { nil }
     /// Something the person's other devices should have was changed here.
     var edited: @MainActor @Sendable () -> Void = {}
+    /// Live is on screen, and may have changes from another device to take.
+    var watched: @MainActor @Sendable () -> Void = {}
+    /// How often it's told so.
+    var watchedEvery = Duration.seconds(60)
 
     static let live = LivePlaylistEnvironment(
         scope: { LiveScope.current }, isOn: LiveEnvironment.live.isOn, client: .live, disk: .shared,
         load: { UserDefaults.standard.data(forKey: key($0)) },
         save: { UserDefaults.standard.set($0, forKey: key($1)) },
         password: { try SharedKeychain(audience: .currentUser).getChecked(keychainAccount($0)) },
-        savePassword: { SharedKeychain(audience: .currentUser).set($0, for: keychainAccount($1)) },
+        // One that was to be deleted, and couldn't be, isn't any more.
+        savePassword: { PendingCredentialDeletions().save($0, for: keychainAccount($1)) },
         // One the Keychain won't delete is remembered and tried again.
         removePassword: { PendingCredentialDeletions().delete(keychainAccount($0)) },
         library: { LiveStore.shared.channels },
         playing: { LiveBroadcastPlayback.shared.channelID.flatMap(LiveBroadcast.parts)?.playlistID },
-        edited: { LivePlaylistCloudSync.shared.playlistsChanged() }
+        edited: { LivePlaylistCloudSync.shared.playlistsChanged() }, watched: {
+            LivePlaylistCloudSync.shared.look()
+            LiveRecordings.shared.look()
+        }
     )
 
     /// Not among the names `VividCloudPreferences` syncs, and not shared with
@@ -49,6 +57,8 @@ struct LivePlaylistEnvironment: Sendable {
     /// An external guide's address is kept exactly as a password is, under
     /// this name in place of the playlist's.
     static func guideSecret(_ playlistID: String) -> String { playlistID + ".guide" }
+    /// And so is the key a server records with.
+    static func recordingSecret(_ playlistID: String) -> String { playlistID + ".recording" }
 
     #if DEBUG
     /// Beside Live's fixture library: nothing is kept once the app closes.
@@ -1101,7 +1111,16 @@ final class LivePlaylistStore {
             entry.take(found.account)
         }
         shelf(playlistID)?.cancel()
-        if isAnother, let scope { forgetAccount(playlistID, scope) }
+        if isAnother, let scope {
+            forgetAccount(playlistID, scope)
+            // Said for this account too, so a device that was away can't bring
+            // back what it had here before.
+            document.edited(playlistID, .recording, now: environment.now())
+            saveEdit()
+            // The server it recorded on may be another one.
+            environment.removePassword(LivePlaylistEnvironment.recordingSecret(playlistID))
+            LiveRecordings.shared.forget(playlistID)
+        }
         shelf(playlistID)?.takesOne = found.takesOne
         take(contents, playlistID)
         // The guide the viewer added is matched to the new channels at once.
@@ -1129,6 +1148,53 @@ final class LivePlaylistStore {
         edit(playlistID, .name) { $0.playlist.name = name }
     }
 
+    // MARK: Recording
+
+    /// Whether the playlist comes from a Dispatcharr server, which can record.
+    func offersRecording(_ playlistID: String) -> Bool {
+        entry(playlistID).map { $0.isDispatcharr == true || $0.recording != nil } ?? false
+    }
+
+    func recordingLink(of playlistID: String) -> LiveRecordingLink? { entry(playlistID)?.recording }
+
+    /// Nil when it isn't connected, or the Keychain can't be read just now.
+    func recordingLogin(of playlistID: String) -> LiveRecordingLogin? {
+        guard let link = entry(playlistID)?.recording, let key = try? environment.password(LivePlaylistEnvironment.recordingSecret(playlistID)), !key.isEmpty else { return nil }
+        return LiveRecordingLogin(server: link.server, key: key)
+    }
+
+    /// Keeps the key in the Keychain, and who it's for with the playlist.
+    func connectRecording(_ link: LiveRecordingLink, key: String, to playlistID: String) throws {
+        guard entry(playlistID) != nil else { throw CancellationError() }
+        guard environment.savePassword(key, LivePlaylistEnvironment.recordingSecret(playlistID)) else { throw NotSaved() }
+        edit(playlistID, .recording) { $0.recording = link }
+    }
+
+    /// On all the person's devices. Another app may be using the same key, so
+    /// the server isn't told to throw it away.
+    func disconnectRecording(_ playlistID: String) {
+        guard entry(playlistID)?.recording != nil else { return }
+        environment.removePassword(LivePlaylistEnvironment.recordingSecret(playlistID))
+        edit(playlistID, .recording) { $0.recording = nil }
+    }
+
+    /// What the server lets this user do now, for all the person's devices.
+    func recordingAccessChanged(_ playlistID: String, to link: LiveRecordingLink) {
+        guard let now = entry(playlistID)?.recording, now.server == link.server, !now.isSame(as: link) else { return }
+        edit(playlistID, .recording) { $0.recording = link }
+    }
+
+    func recordingNeedsSignIn(_ playlistID: String) {
+        guard entry(playlistID)?.recording?.needsSignIn == false else { return }
+        change(playlistID) { $0.recording?.needsSignIn = true }
+    }
+
+    /// The server took the key, whatever it said of it before.
+    func recordingAnswered(_ playlistID: String) {
+        guard entry(playlistID)?.recording?.needsSignIn == true else { return }
+        change(playlistID) { $0.recording?.needsSignIn = false }
+    }
+
     /// Takes its password, saved list and favourites with it.
     func remove(_ playlistID: String) {
         guard entry(playlistID) != nil, let scope else { return }
@@ -1146,8 +1212,10 @@ final class LivePlaylistStore {
             pastTables.forget(playlistID)
             if chosen.playlistID == playlistID { chosen = .library }
         }
+        LiveRecordingPlaces.forget(playlistID, scope)
         environment.removePassword(playlistID)
         environment.removePassword(LivePlaylistEnvironment.guideSecret(playlistID))
+        environment.removePassword(LivePlaylistEnvironment.recordingSecret(playlistID))
         environment.disk.remove(playlistID, scope)
     }
 
@@ -1155,6 +1223,7 @@ final class LivePlaylistStore {
     /// and categories are its own, so nothing kept of the one before is used
     /// with it.
     private func forgetAccount(_ playlistID: String, _ scope: LiveScope) {
+        LiveRecordingPlaces.forget(playlistID, scope)
         if scope == self.scope {
             if let shelf = shelves[playlistID] {
                 shelf.cancel()
@@ -1609,16 +1678,19 @@ final class LivePlaylistStore {
 
     /// Live is on screen. What's due is refreshed now, once a minute while it
     /// stays, and whenever Vivid comes back to the front. Nothing at all for
-    /// someone with no playlist.
+    /// someone with no playlist. What another device changed is looked for with
+    /// it, but not on the way back, as every saved profile is synced then.
     func pageAppeared() {
         pages += 1
         refreshDue()
+        environment.watched()
         guard minder == nil else { return }
-        minder = Task { [weak self] in
+        minder = Task { [weak self, every = environment.watchedEvery] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
-                guard !Task.isCancelled else { return }
-                self?.refreshDue()
+                try? await Task.sleep(for: every)
+                guard !Task.isCancelled, let self else { return }
+                refreshDue()
+                environment.watched()
             }
         }
         guard frontWatch == nil else { return }
@@ -2137,8 +2209,10 @@ final class LivePlaylistStore {
         var table: [XtreamPastListing] = [], past = Past()
         do {
             guard let login = try login(playlist) else { throw LivePlaylistError.wrongLogin }
-            let client = environment.client, stream = broadcast.streamID
-            table = try await pastTables.read(broadcast.id, now: environment.now()) { try await client.table(login, streamID: stream) }
+            let client = environment.client, stream = broadcast.streamID, asked = environment.now()
+            // In whole days, the edge of the last one too.
+            let days = Int((reach / 86_400).rounded(.up))
+            table = try await pastTables.read(broadcast.id, now: asked) { try await client.table(login, streamID: stream, days: days, now: asked) }
         } catch XtreamClient.Failure.notXtream {
             // It has no such page, so the guide here is all there is.
         } catch {
@@ -2512,6 +2586,12 @@ final class LivePlaylistStore {
                 environment.removePassword(LivePlaylistEnvironment.guideSecret(playlistID))
             }
         }
+        for playlistID in Set(arrival.recordings + arrival.accounts) {
+            if document.entries.first(where: { $0.playlist.id == playlistID })?.recording == nil {
+                environment.removePassword(LivePlaylistEnvironment.recordingSecret(playlistID))
+            }
+            if isShown { LiveRecordings.shared.forget(playlistID) }
+        }
         // Read again from here on if they had been, on any page.
         let opened = isShown ? arrival.accounts.filter { shelves[$0]?.contents != nil || shelves[$0]?.opening != nil } : []
         for playlistID in arrival.accounts { forgetAccount(playlistID, scope) }
@@ -2575,7 +2655,9 @@ final class LivePlaylistStore {
         for entry in document?.entries ?? [] {
             environment.removePassword(entry.playlist.id)
             environment.removePassword(LivePlaylistEnvironment.guideSecret(entry.playlist.id))
+            environment.removePassword(LivePlaylistEnvironment.recordingSecret(entry.playlist.id))
         }
+        LiveRecordingPlaces.removeAll(scope)
         environment.disk.removeAll(scope)
         environment.save(nil, scope)
         if isInUse, shared.scope == scope { shared.reload() }

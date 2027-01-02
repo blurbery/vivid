@@ -69,8 +69,8 @@ private struct LivePlaylistsGroup: View {
 
 // MARK: - One playlist
 
-/// A playlist's own settings: refresh, its external guide, what's hidden from
-/// it, its name, signing in again and removing it.
+/// A playlist's own settings: its name and account, refresh, its external
+/// guide, what's hidden from it and removing it.
 struct LivePlaylistPage: View {
     let playlistID: String
     @State private var store = LivePlaylistStore.shared
@@ -92,7 +92,7 @@ struct LivePlaylistPage: View {
         let isBusy = refresh?.running != nil || guideAsked
         HomeSettingsContent(header: SettingsPageHeader(title: Text(verbatim: name), subtitle: Text(verbatim: ""),
                                                         systemImage: LiveSettingsCopy.symbol)) {
-            accountGroup
+            accountGroup(name: name)
             HomeSettingsGroup(footer: refreshFooter) {
                 // Each row says how its own refresh is going.
                 Button { Task { await store.refresh(playlistID) } } label: {
@@ -121,18 +121,14 @@ struct LivePlaylistPage: View {
                     SettingsPanelRow(title: Text("External EPG"), value: guideValue(guide), separatorInset: 16) { EmptyView() }
                 }
             }
-            sidebarGroup(name: name)
-            HomeSettingsGroup {
-                Button {
-                    nameDraft = name
-                    renaming = true
-                } label: {
-                    SettingsPanelRow(title: Text("Name"), value: Text(verbatim: name), separatorInset: nil) { EmptyView() }
-                }
-                Button { signsIn = true } label: {
-                    SettingsPanelRow(title: Text("Sign In Again"), separatorInset: 16) { EmptyView() }
+            if store.offersRecording(playlistID) {
+                HomeSettingsGroup(footer: LiveSettingsCopy.recordingRow) {
+                    NavigationLink { LiveRecordingPage(playlistID: playlistID) } label: {
+                        SettingsPanelRow(title: recordingTitle, value: Text(verbatim: LiveSettingsCopy.recordingValue(store.recordingLink(of: playlistID))), separatorInset: nil) { EmptyView() }
+                    }
                 }
             }
+            sidebarGroup(name: name)
             HomeSettingsGroup {
                 Button(role: .destructive) { asksToRemove = true } label: {
                     Text("Remove Playlist")
@@ -162,7 +158,10 @@ struct LivePlaylistPage: View {
             Text(verbatim: LiveSettingsCopy.removal(of: name))
         }
         .settingsLiveStage(.playlist(id: playlistID))
-        .onAppear { store.open(playlistID) }
+        .onAppear {
+            store.open(playlistID)
+            LivePlaylistCloudSync.shared.look()
+        }
         // Looked up once the guide is known, and again after External EPG
         // or another device has changed it.
         .onChange(of: guide?.source, initial: true) {
@@ -170,6 +169,8 @@ struct LivePlaylistPage: View {
         }
         .liveSettingsOwner(of: playlistID) { dismiss() }
     }
+
+    private var recordingTitle: Text { Text("live.settings.recording", comment: "Settings > Live > a playlist: recording on the viewer's own server, and its page's title") }
 
     /// What's hidden from this playlist's lists, and the way back to how it
     /// came. Categories are shown again in Live, in Edit Sidebar.
@@ -180,7 +181,6 @@ struct LivePlaylistPage: View {
                 SettingsPanelRow(title: Text("Hidden Channels", comment: "Settings > Live: the channels hidden from a playlist"),
                                  value: hidden == 0 ? Text("None") : Text(verbatim: hidden.formatted()), separatorInset: nil) { EmptyView() }
             }
-            .disabled(hidden == 0)
             Button { asksToReset = true } label: {
                 Text("Reset Sidebar", comment: "Settings > Live: shows everything on a playlist again, in the playlist's own order")
                     .font(.system(size: 17, weight: .medium))
@@ -234,35 +234,42 @@ struct LivePlaylistPage: View {
                                        guide.map { LiveSettingsCopy.guideRefreshFailure($0, hasExternal: hasExternal) })
     }
 
-    /// When the account ends and how many streams it plays, as of the last
-    /// refresh. Before the list has been read there's only an account that
-    /// has ended to tell of. An end that isn't known has no row.
-    @ViewBuilder
-    private var accountGroup: some View {
+    /// What the playlist is called, when its account ends, how many streams it
+    /// plays and its login. The two in the middle are as of the last refresh.
+    /// Before the list has been read there's only an account that has ended to
+    /// tell of. An end that isn't known has no row.
+    private func accountGroup(name: String) -> some View {
         let summary = store.summary(of: playlistID), problem = store.problem(with: playlistID)
         let end = LiveAccountEnd(expires: summary?.expires, isUnknown: summary?.isEndUnknown ?? true, problem: problem)
         let streams = summary?.maxConnections.flatMap { $0 > 0 ? $0 : nil }
-        if end != nil || streams != nil {
-            HomeSettingsGroup {
-                if let end {
-                    LabeledContent("Account Ends") {
-                        HStack(spacing: 6) {
-                            // A problem, as Requests marks one.
-                            if end.isExpired {
-                                Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
-                            }
-                            Text(verbatim: LiveSettingsCopy.accountEnds(end))
+        return HomeSettingsGroup {
+            Button {
+                nameDraft = name
+                renaming = true
+            } label: {
+                SettingsPanelRow(title: Text("Name"), value: Text(verbatim: name), separatorInset: nil) { EmptyView() }
+            }
+            if let end {
+                LabeledContent("Account Ends") {
+                    HStack(spacing: 6) {
+                        // A problem, as Requests marks one.
+                        if end.isExpired {
+                            Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
                         }
-                        .foregroundStyle(SettingsStagePalette.secondary)
+                        Text(verbatim: LiveSettingsCopy.accountEnds(end))
                     }
-                    .homeSettingsRow()
+                    .foregroundStyle(SettingsStagePalette.secondary)
                 }
-                if let streams {
-                    LabeledContent("Streams at Once") {
-                        Text(verbatim: streams.formatted()).foregroundStyle(SettingsStagePalette.secondary)
-                    }
-                    .homeSettingsRow(divided: end != nil)
+                .homeSettingsRow(divided: true)
+            }
+            if let streams {
+                LabeledContent("Streams at Once") {
+                    Text(verbatim: streams.formatted()).foregroundStyle(SettingsStagePalette.secondary)
                 }
+                .homeSettingsRow(divided: true)
+            }
+            Button { signsIn = true } label: {
+                SettingsPanelRow(title: Text("Sign In Again"), separatorInset: 16) { EmptyView() }
             }
         }
     }
@@ -293,7 +300,8 @@ private struct LiveHiddenChannelsPage: View {
         HomeSettingsContent(header: SettingsPageHeader(title: Text("Hidden Channels", comment: "Settings > Live: the channels hidden from a playlist"),
                                                         subtitle: Text(verbatim: ""), systemImage: LiveSettingsCopy.symbol)) {
             if !rows.isEmpty {
-                HomeSettingsGroup(footer: LiveSettingsCopy.hiddenChannels(of: store.playlist(playlistID)?.name ?? "")) {
+                HomeSettingsGroup(footer: HomeSettingsCopy.footer(LiveSettingsCopy.hiddenChannels(of: store.playlist(playlistID)?.name ?? ""),
+                                                                  LiveSettingsCopy.hiddenCategories)) {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, channel in
                             row(channel, category: channel.groupID.flatMap { categories[$0] }, divided: index > 0)
@@ -301,7 +309,7 @@ private struct LiveHiddenChannelsPage: View {
                     }
                 }
             }
-            HomeSettingsGroup(footer: store.hiddenChannelCount(in: playlistID) > 0 ? LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) : nil) {
+            HomeSettingsGroup(footer: footer(hasRows: !rows.isEmpty)) {
                 Button { store.showAllChannels(in: playlistID) } label: {
                     Text("Show All", comment: "Live: shows every hidden category or channel of a playlist again")
                         .font(.system(size: 17, weight: .medium))
@@ -314,10 +322,19 @@ private struct LiveHiddenChannelsPage: View {
             }
         }
         .buttonStyle(SettingsPanelRowStyle())
-        .onAppear { store.open(playlistID) }
+        .onAppear {
+            store.open(playlistID)
+            LivePlaylistCloudSync.shared.look()
+        }
         // One that's hidden on another device meanwhile joins them.
         .onChange(of: rows, initial: true) { _, rows in listed = rows }
         .liveSettingsOwner(of: playlistID) { dismiss() }
+    }
+
+    /// Under Show All: why those hidden aren't listed yet, or how to hide one.
+    private func footer(hasRows: Bool) -> String? {
+        if store.hiddenChannelCount(in: playlistID) > 0 { return LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) }
+        return hasRows ? nil : HomeSettingsCopy.footer(LiveSettingsCopy.howToHide, LiveSettingsCopy.hiddenCategories)
     }
 
     private func row(_ channel: LiveBroadcast, category: String?, divided: Bool) -> some View {
@@ -453,6 +470,110 @@ struct LiveExternalGuidePage: View {
     private var saveFooter: String? {
         if let failure = model.failure { return failure }
         return model.isReading ? String(localized: "Reading the guide. A large one can take a few minutes.") : nil
+    }
+}
+
+// MARK: - Recording
+
+/// Connects the playlist to its own Dispatcharr server to record there, or
+/// says who it's connected as.
+private struct LiveRecordingPage: View {
+    let playlistID: String
+    @State private var store = LivePlaylistStore.shared
+    @State private var model: LiveRecordingModel
+    @Environment(\.dismiss) private var dismiss
+
+    init(playlistID: String) {
+        self.playlistID = playlistID
+        _model = State(initialValue: LiveRecordingModel(playlistID: playlistID))
+    }
+
+    var body: some View {
+        let link = store.recordingLink(of: playlistID)
+        HomeSettingsContent(header: SettingsPageHeader(title: Text("live.settings.recording", comment: "Settings > Live > a playlist: recording on the viewer's own server, and its page's title"),
+                                                        subtitle: Text(verbatim: ""), systemImage: LiveSettingsCopy.symbol)) {
+            if let link, !link.needsSignIn { connected(link) } else {
+                form
+                if link != nil { disconnect }
+            }
+        }
+        .buttonStyle(SettingsPanelRowStyle())
+        .onDisappear { model.leave() }
+        .onChange(of: store.playlist(playlistID)) { model.follow() }
+        .task { await model.look() }
+        .liveSettingsOwner(of: playlistID) { dismiss() }
+    }
+
+    @ViewBuilder
+    private func connected(_ link: LiveRecordingLink) -> some View {
+        HomeSettingsGroup(footer: LiveSettingsCopy.recordingNotes(link)) {
+            LabeledContent { Text(verbatim: link.user) } label: { Text("Connected As", comment: "Settings > Live > a playlist > Recording: the user on the server") }
+                .homeSettingsRow()
+            if link.access != .none {
+                LabeledContent { Text(verbatim: link.access == .record ? LiveSettingsCopy.recordAndWatch : LiveSettingsCopy.watchOnly) } label: {
+                    Text("live.recording.can", comment: "Settings > Live > a playlist > Recording: what this user can do, before Record and Watch or Watch Only")
+                }
+                .homeSettingsRow(divided: true)
+            }
+        }
+        disconnect
+    }
+
+    private var disconnect: some View {
+        HomeSettingsGroup(footer: LiveSettingsCopy.recordingStays) {
+            Button(role: .destructive) { model.disconnect() } label: {
+                Text("Disconnect")
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity)
+                    .homeSettingsRow()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var form: some View {
+        @Bindable var model = model
+        HomeSettingsGroup {
+            if model.usesKey {
+                LabeledContent { SecureField("API Key", text: $model.key).multilineTextAlignment(.trailing).submitLabel(.done).onSubmit { model.connect() } } label: {
+                    Text("API Key", comment: "Settings > Live > a playlist > Recording: a key from the viewer's own server")
+                }
+                .homeSettingsRow()
+            } else {
+                LabeledContent("Username") { TextField("Username", text: $model.username).multilineTextAlignment(.trailing).textContentType(.username).submitLabel(.next) }
+                    .homeSettingsRow()
+                LabeledContent("Password") {
+                    SecureField("Password", text: $model.password, prompt: Text("For Dispatcharr’s web page", comment: "Settings > Live > a playlist > Recording: in the empty Password box"))
+                        .multilineTextAlignment(.trailing).textContentType(.password).submitLabel(.done).onSubmit { model.connect() }
+                }
+                .homeSettingsRow(divided: true)
+            }
+        }
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .disabled(model.isConnecting)
+        HomeSettingsGroup(footer: model.failure ?? LiveSettingsCopy.recordingHelp(usesKey: model.usesKey, isPlain: model.isPlain)) {
+            Button { model.connect() } label: {
+                (model.isConnecting ? Text("Connecting…") : Text("Connect"))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(SettingsStagePalette.ink)
+                    .frame(maxWidth: .infinity)
+                    .homeSettingsRow()
+            }
+            .disabled(!model.canConnect)
+            .opacity(model.canConnect || model.isConnecting ? 1 : 0.45)
+        }
+        HomeSettingsGroup {
+            Button { model.usesKey.toggle() } label: {
+                Group {
+                    if model.usesKey { Text("Use a Password Instead", comment: "Settings > Live > a playlist > Recording") } else { Text("Use an API Key Instead", comment: "Settings > Live > a playlist > Recording") }
+                }
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(SettingsStagePalette.ink)
+                .homeSettingsRow()
+            }
+            .disabled(model.isConnecting)
+        }
     }
 }
 

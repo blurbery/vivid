@@ -387,7 +387,7 @@ extension PlayerViewModel {
             loadNextUpOnDeckItems(for: detail)
         }
         // After a Next Up hand-off has finished, so Prism sees a ready player.
-        if !isPlayingCinemaIntro, !leavesNoTrace { PrismCenter.shared.playerStarted(self) }
+        if !isPlayingCinemaIntro, !leavesNoTrace, !isPlayingRecording { PrismCenter.shared.playerStarted(self) }
         if activePreparedProtocolV3 != nil {
             pendingProtocolV3FirstFrameEpoch = epoch
             completeProtocolV3FirstFrameIfCommitted(epoch)

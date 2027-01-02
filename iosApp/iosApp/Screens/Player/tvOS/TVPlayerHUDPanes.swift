@@ -277,7 +277,7 @@ extension TVPlayerInfoHUD {
                                 prismVersionRow
                             }
                             // Prism shares a title, and Live is a channel.
-                            if PrismCenter.shared.isActive || !viewModel.leavesNoTrace { prismRow }
+                            if PrismCenter.shared.isActive || !viewModel.leavesNoTrace && !viewModel.isPlayingRecording { prismRow }
                         }
                     }
                     .focusSection()

@@ -45,6 +45,11 @@ struct LivePlaylistDocument: Codable, Equatable {
         /// The service's own clock, which its past programmes are asked for
         /// by. Nil until the account has been read by a version that keeps it.
         var clock: XtreamClock?
+        /// It's a Dispatcharr server, as of the last time its account was
+        /// read. Nil when it isn't, or nobody has looked.
+        var isDispatcharr: Bool?
+        /// The viewer connected it to record. The key is in the Keychain.
+        var recording: LiveRecordingLink?
 
         /// What the other devices call the viewer's own order as a sort.
         /// Earlier versions keep the word and show the playlist's order.
@@ -63,6 +68,7 @@ struct LivePlaylistDocument: Codable, Equatable {
             isEndUnknown = account.isEndUnknown ? true : nil
             maxConnections = account.maxConnections
             clock = account.clock ?? XtreamClock()
+            isDispatcharr = account.isDispatcharr ? true : nil
         }
 
         /// Signed in to another account, whose channels haven't been read here
@@ -76,6 +82,9 @@ struct LivePlaylistDocument: Codable, Equatable {
             isEndUnknown = true
             maxConnections = nil
             clock = nil
+            isDispatcharr = nil
+            recording = nil
+            edits?[Part.recording.rawValue] = nil
             whole = nil
             channelsReadAt = .distantPast
             guideReadAt = nil
@@ -86,7 +95,7 @@ struct LivePlaylistDocument: Codable, Equatable {
     }
 
     /// What can be changed on a playlist, each dated by itself.
-    enum Part: String, CaseIterable { case login, name, sort, interval, guide }
+    enum Part: String, CaseIterable { case login, name, sort, interval, guide, recording }
 
     struct Favourite: Codable, Equatable {
         let id: String
@@ -311,6 +320,16 @@ struct LivePlaylistDocument: Codable, Equatable {
             } else if let address = try? password(LivePlaylistEnvironment.guideSecret(entry.playlist.id)), !address.isEmpty {
                 playlist.guide = dated(.guide, address, theirs?.guide)
             }
+            let account = SyncedPlaylists.account(server: entry.playlist.server.absoluteString, username: entry.playlist.username)
+            if entry.recording == nil {
+                // Never connected here, there's nothing to say.
+                if entry.editedAt(.recording) != nil {
+                    playlist.recordings[account] = dated(.recording, .init(account: account, login: nil), theirs?.recordings[account])
+                }
+            } else if let link = entry.recording, let key = try? password(LivePlaylistEnvironment.recordingSecret(entry.playlist.id)), !key.isEmpty {
+                let login = SyncedRecordings.Connection.Login(server: link.server.absoluteString, user: link.user, access: link.access, isAdmin: link.isAdmin, key: key)
+                playlist.recordings[account] = dated(.recording, .init(account: account, login: login), theirs?.recordings[account])
+            }
             playlist.removedAt = shared?.removed[id]
             // Signed in to another account elsewhere, and not here yet: what's
             // chosen here is for the old one's channels, whose numbers can
@@ -407,6 +426,8 @@ struct LivePlaylistDocument: Codable, Equatable {
         var guides: [String] = []
         /// Something was hidden, shown or moved elsewhere.
         var arranged: [String] = []
+        /// Connected to record elsewhere, or disconnected.
+        var recordings: [String] = []
         /// The Keychain refused something, or a playlist that went or is for
         /// another account now is still playing: it's
         /// tried again, and says nothing to the other devices.
@@ -440,7 +461,8 @@ struct LivePlaylistDocument: Codable, Equatable {
                 let own = mine.playlists[was], theirs = synced.playlists[id]
                 if (own?.login == nil && entry.editedAt(.login) ?? SyncedPlaylists.undated > theirs?.login?.at ?? 0 && isUnread(entry.playlist.id))
                     || (entry.guide != nil && own?.guide == nil && entry.editedAt(.guide) ?? SyncedPlaylists.undated > theirs?.guide?.at ?? 0
-                        && isUnread(LivePlaylistEnvironment.guideSecret(entry.playlist.id))) {
+                        && isUnread(LivePlaylistEnvironment.guideSecret(entry.playlist.id)))
+                    || (entry.recording != nil && own?.recordings.isEmpty != false && isUnread(LivePlaylistEnvironment.recordingSecret(entry.playlist.id))) {
                     arrival.isOwed = true
                     continue
                 }
@@ -612,6 +634,7 @@ struct LivePlaylistDocument: Codable, Equatable {
             entries[place].setEdited(.sort, sort.at)
             arrival.sorted.append(playlistID)
         }
+        takeRecording(place, theirs, mine, isGone: isGone(.recording), &arrival, password, savePassword)
         if let interval = theirs.interval, interval != mine?.interval {
             entries[place].interval = interval.value.flatMap(LiveRefreshInterval.init).flatMap { $0 == .day ? nil : $0 }
             entries[place].setEdited(.interval, interval.at)
@@ -631,6 +654,41 @@ struct LivePlaylistDocument: Codable, Equatable {
             entries[place].setEdited(.guide, guide.at)
             arrival.guides.append(playlistID)
         }
+    }
+
+    /// The one for the account it's on here now: one that's waiting to move to
+    /// another gets that one's with it.
+    private mutating func takeRecording(_ place: Int, _ theirs: SyncedPlaylists.Playlist, _ mine: SyncedPlaylists.Playlist?, isGone: Bool,
+                                        _ arrival: inout Arrival, _ password: (String) throws -> String?, _ savePassword: (String, String) -> Bool) {
+        let playlist = entries[place].playlist, secret = LivePlaylistEnvironment.recordingSecret(playlist.id)
+        let account = SyncedPlaylists.account(server: playlist.server.absoluteString, username: playlist.username)
+        guard let connection = theirs.recordings[account], let value = connection.value else {
+            if isGone, entries[place].recording != nil {
+                entries[place].recording = nil
+                entries[place].edits?[Part.recording.rawValue] = nil
+                arrival.recordings.append(playlist.id)
+            }
+            return
+        }
+        guard connection != mine?.recordings[account] else { return }
+        if mine?.recordings[account] == nil, entries[place].recording != nil {
+            // The key that's here can't be read to compare the two.
+            do { _ = try password(secret) } catch {
+                arrival.isOwed = true
+                return
+            }
+        }
+        if let login = value.login, let server = URL(string: login.server) {
+            guard savePassword(login.key, secret) else {
+                arrival.isOwed = true
+                return
+            }
+            entries[place].recording = LiveRecordingLink(server: server, user: login.user, access: login.access, isAdmin: login.isAdmin)
+        } else {
+            entries[place].recording = nil
+        }
+        entries[place].setEdited(.recording, connection.at)
+        arrival.recordings.append(playlist.id)
     }
 
     /// The favourites among a playlist's channels, as its list has them now.

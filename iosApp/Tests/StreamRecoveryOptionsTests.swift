@@ -31,6 +31,8 @@ final class StreamRecoveryOptionsTests: XCTestCase {
     func testDirectPathKeepsTheTimeoutButNotTheReconnect() {
         XCTAssertEqual(VividMPVNetwork.options(storedFile: true, reconnects: false).map(\.name), ["network-timeout"])
         XCTAssertTrue(VividMPVNetwork.options(storedFile: false, reconnects: false).isEmpty)
+        // A recording's key is for its own server.
+        XCTAssertEqual(VividMPVNetwork.options(storedFile: false, reconnects: true, redirects: false).map(\.value), ["reconnect=1,reconnect_delay_max=7,max_redirects=0"])
     }
 
     func testOnlySiloDirectPathLoadsTurnTheReconnectOff() throws {

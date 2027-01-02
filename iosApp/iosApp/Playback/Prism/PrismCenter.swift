@@ -462,7 +462,8 @@ final class PrismCenter {
 
     /// Watch with Prism: shares the playing title over SharePlay.
     func startWatching(from player: PlayerViewModel) {
-        guard phase == .idle, !player.isDisposed, let watch = player.currentWatchDetail else { return }
+        // Nobody else's server has a recording from this one.
+        guard phase == .idle, !player.isDisposed, !player.isPlayingRecording, let watch = player.currentWatchDetail else { return }
         // A cinema intro isn't the title: there is nothing to share yet.
         guard !player.isPlayingCinemaIntro else {
             player.showNotice(

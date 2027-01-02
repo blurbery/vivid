@@ -309,7 +309,7 @@ extension PlayerViewModel {
             releaseOfflinePlaybackHold()
         }
         // An intro changes nothing a detail page shows.
-        if request.cinemaIntro == nil, !leavesNoTrace { contentIdsNeedingDetailRefresh.insert(request.contentId) }
+        if request.cinemaIntro == nil, !leavesNoTrace, !isPlayingRecording { contentIdsNeedingDetailRefresh.insert(request.contentId) }
         hasReachedEndOfFile = false
         // Retire the outgoing epoch now. The engine is only disposed several
         // awaits later, and until this is nil a late end or failure from the
@@ -659,6 +659,13 @@ extension PlayerViewModel {
         }
         // A download starts no server session, so none is traced for it.
         PlaybackTrialTrace.sessionResolved(milliseconds: nil, prepared: "")
+        // Nor does a recording, which goes the same way from here on.
+        if let token = RecordingPlayback.Token(downloadId) {
+            let recording = try RecordingPlayback.prepare(token, startFromBeginning: request.startFromBeginning, override: resumePositionOverride,
+                                                          keepsOverride: allowNearEndResume)
+            return FreshPreparation(prepared: recording.prepared,
+                                    offlineContext: OfflinePlaybackContext(downloadId: recording.downloadId, mediaItemId: recording.mediaItemId))
+        }
         // The position it would resume from can be another cut's.
         let copy = DownloadManager.shared.record(withId: downloadId)
         let copyScope = DownloadManager.shared.loadedScope
@@ -763,7 +770,7 @@ extension PlayerViewModel {
         activePreparedProtocolV3 = prepared.protocolV3
         // A Prism group never shares an intro: a session that arrives during
         // one loads the group's title over it. Nor does it share Live.
-        if leavesNoTrace {
+        if leavesNoTrace || isPlayingRecording {
             // Prism never hears of it.
         } else if !isPlayingCinemaIntro || PrismCenter.shared.coordinator == nil {
             PrismCenter.shared.playerPrepared(self, start: start)
@@ -1455,6 +1462,9 @@ extension PlayerViewModel {
         nativeApiMajor: Int? = nil,
         directGateway: SiloDirectGateway? = nil
     ) async -> StreamRequest? {
+        // First of all: it's on another server, which gets its own key and
+        // nothing of this one's.
+        if let recording = RecordingPlayback.request(for: session) { return recording }
         if MediaServerProvider.active == .jellyfin, !session.streamUrl.hasPrefix("file://") {
             return await sessionBridge.jellyfinStreamRequest(sessionID: session.sessionId)
         }

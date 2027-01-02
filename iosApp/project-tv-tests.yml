@@ -86,6 +86,8 @@ targets:
       - path: Tests/LiveSearchTests.swift
       # What a channel has had on: the service's clock, addresses and lists.
       - path: Tests/LiveCatchUpTests.swift
+      # Recording on the viewer's own Dispatcharr server.
+      - path: Tests/LiveRecordingTests.swift
       # Playlists: the drawn guide, the remote's rules, the logos and the
       # sidebar's rows.
       - path: Tests/LivePlaylistGuideCanvasTests.swift

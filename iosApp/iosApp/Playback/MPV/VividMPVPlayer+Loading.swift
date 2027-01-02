@@ -177,6 +177,7 @@ extension VividMPVPlayer {
         instance.displayCriteria.setDeferred(displayMatching == .deferred)
         instance.headers = options.httpHeaders
         instance.reconnectsDroppedConnections = options.reconnectsDroppedConnections
+        instance.followsRedirects = options.followsRedirects
         instance.readsStoredFile = options.readsStoredFile
         instance.registersManagedStreams = options.managedHTTPReader && VividManagedStreamProtocol.isEnabled
             && VividManagedStreamSource.isEligible(url)

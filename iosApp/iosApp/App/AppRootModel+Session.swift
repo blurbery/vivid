@@ -196,6 +196,7 @@ extension AppRootModel {
         }
 
         if phase == .background {
+            LivePlaylistCloudSync.shared.finishBeforeLeaving()
             applyBackgroundAwayClock()
             #if os(iOS)
             // After the away clock is stamped, so the widgets can plan when

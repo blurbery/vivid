@@ -149,7 +149,7 @@ private struct TVLiveSidebarList: View {
 
     var body: some View {
         let rows = side.sidebar.rows
-        let current = side.sidebar.currentRow
+        let current = side.currentRow
         VStack(alignment: .leading, spacing: 0) {
             // Up from Sort stops here, and never reaches the top bar.
             TVLiveFocusWall().frame(height: 2)

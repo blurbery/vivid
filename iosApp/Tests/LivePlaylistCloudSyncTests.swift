@@ -68,6 +68,8 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         /// How long a change waits to be sent. Used from the next launch.
         var settle = Duration.seconds(600)
         var playing: String?
+        /// How often an open Live looks. Used from the next launch.
+        var looksEvery = Duration.seconds(60)
         /// Runs as the store looks up whose playlists it has.
         var asked: (() -> Void)?
         var library: [LiveChannel] = []
@@ -129,7 +131,8 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
                 },
                 removePassword: { [weak self] in self?.keychain[$0] = nil }, library: { [weak self] in self?.library ?? [] },
                 guides: guides.downloader, guidePatience: .milliseconds(10),
-                playing: { [weak self] in self?.playing }, edited: { [weak self] in self?.sync.playlistsChanged() }
+                playing: { [weak self] in self?.playing }, edited: { [weak self] in self?.sync.playlistsChanged() },
+                watched: { [weak self] in self?.sync.look() }, watchedEvery: looksEvery
             )
         }
 
@@ -254,6 +257,94 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertEqual(Set(phone.favourites), ["Lantern", "Tide", "Gull"])
         phone.relaunch()
         XCTAssertEqual(phone.names, ["Ours"])
+    }
+
+    /// A device with Live open takes what another one hides, without being
+    /// left and opened again.
+    func testAnOpenLiveTakesWhatAnotherDeviceHides() async throws {
+        let (phone, tv, cloud) = try devices()
+        let id = try await phone.add()
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id())
+        tv.store.pageAppeared()
+        try await until { tv.store.broadcasts(in: .playlist(id: there)).count == 6 }
+        try await until { tv.sync.running == nil }
+        XCTAssertNotNil(phone.store.hideChannel("broadcast.\(id).4"))
+        await phone.synchronize()
+        XCTAssertEqual(tv.store.hiddenChannelCount(in: there), 0)
+
+        // As Live opens.
+        tv.store.pageDisappeared()
+        tv.store.pageAppeared()
+        try await until { tv.store.hiddenChannels(in: there).map(\.name) == ["Lantern"] }
+        XCTAssertEqual(tv.store.broadcasts(in: .playlist(id: there)).count, 5)
+
+        // And once a minute while it stays open.
+        tv.store.pageDisappeared()
+        tv.looksEvery = .milliseconds(30)
+        tv.relaunch()
+        await tv.synchronize()
+        tv.store.pageAppeared()
+        try await until { tv.sync.running == nil }
+        XCTAssertNotNil(phone.store.hideChannel("broadcast.\(id).1"))
+        await phone.synchronize()
+        try await until { tv.store.hiddenChannelCount(in: there) == 2 }
+
+        // But never before the saved profiles have synced.
+        tv.store.pageDisappeared()
+        tv.looksEvery = .seconds(60)
+        tv.relaunch()
+        let reads = cloud.reads
+        tv.store.pageAppeared()
+        XCTAssertNil(tv.sync.running)
+        await tv.synchronize()
+        XCTAssertEqual(cloud.reads, reads + 1)
+        tv.store.pageDisappeared()
+    }
+
+    /// A change that's still waiting goes up as Vivid is left, and the system
+    /// is asked for the time only when there's something to finish.
+    func testWhatWasJustChangedGoesUpAsVividIsLeft() async throws {
+        let (phone, tv, cloud) = try devices()
+        let id = try await phone.add()
+        await inStep(phone, tv)
+        var asked = 0, ended = 0
+        func leave() { phone.sync.finishBeforeLeaving { _ in asked += 1; return { ended += 1 } } }
+        leave()
+        XCTAssertEqual(asked, 0, "it has gone up already")
+        XCTAssertNotNil(phone.store.hideChannel("broadcast.\(id).4"))
+        leave()
+        XCTAssertEqual(asked, 1)
+        try await until { ended == 1 }
+        await tv.synchronize()
+        XCTAssertEqual(tv.store.hiddenChannelCount(in: try XCTUnwrap(tv.id())), 1)
+
+        // Just opened, with the saved profiles still to sync: it goes up behind
+        // them, in the same time.
+        phone.settle = .milliseconds(10)
+        phone.relaunch()
+        phone.store.rename(id, to: "Later")
+        try await Task.sleep(for: .milliseconds(60))
+        leave()
+        XCTAssertEqual(asked, 2)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(ended, 1, "not until it's there")
+        await phone.synchronize()
+        try await until { ended == 2 }
+        await tv.synchronize()
+        XCTAssertEqual(tv.names, ["Later"])
+
+        // One that fails on the way out is tried again if Vivid comes back.
+        cloud.failsToRead = true
+        phone.store.rename(id, to: "Last")
+        leave()
+        try await until { ended == 3 }
+        cloud.failsToRead = false
+        try await until { phone.sync.pending != nil && phone.sync.running == nil }
+        try await Task.sleep(for: .milliseconds(60))
+        await phone.sync.running?.value
+        await tv.synchronize()
+        XCTAssertEqual(tv.names, ["Last"])
     }
 
     private static let guide = Data("""
@@ -1135,6 +1226,154 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertEqual(lists(phone), lists(tv))
     }
 
+    private func connect(_ device: Device, _ id: String, key: String = "tide-key", user: String = "blur") throws {
+        device.now += 5
+        try device.store.connectRecording(.init(server: URL(string: "http://tv.example")!, user: user, access: .record, isAdmin: true), key: key, to: id)
+    }
+
+    /// Connected on one device, it records on the other, until either
+    /// disconnects.
+    func testRecordingReachesTheOtherDevice() async throws {
+        let (phone, tv, cloud) = try devices(), id = try await phone.add()
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id())
+        try connect(phone, id)
+        // What the server said of the key here stays here.
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.store.recordingLink(of: there), phone.store.recordingLink(of: id))
+        XCTAssertEqual(tv.store.recordingLogin(of: there), .init(server: URL(string: "http://tv.example")!, key: "tide-key"))
+        XCTAssertEqual(try cloud.record.entries.count, 2)
+        tv.store.recordingNeedsSignIn(there)
+        let saves = cloud.saves
+        await inStep(phone, tv, times: 3)
+        XCTAssertEqual(cloud.saves, saves, "nothing changed, so nothing is sent")
+        XCTAssertEqual(phone.store.recordingLink(of: id)?.needsSignIn, false)
+        tv.relaunch()
+        XCTAssertEqual(tv.store.recordingLink(of: there)?.needsSignIn, true)
+
+        try connect(tv, there, key: "tide-new")
+        await inStep(tv, phone)
+        XCTAssertEqual(phone.store.recordingLogin(of: id)?.key, "tide-new")
+        phone.keychain[LivePlaylistEnvironment.recordingSecret(id)] = nil
+        await inStep(phone, tv)
+        XCTAssertEqual(phone.store.recordingLogin(of: id)?.key, "tide-new", "one that was lost comes back")
+
+        phone.now += 60
+        phone.store.disconnectRecording(id)
+        await inStep(phone, tv)
+        for (device, id) in [(phone, id), (tv, there)] {
+            XCTAssertNil(device.store.recordingLink(of: id), device.name)
+            XCTAssertNil(device.password(LivePlaylistEnvironment.recordingSecret(id)), device.name)
+        }
+        XCTAssertFalse(String(decoding: try XCTUnwrap(cloud.payload), as: UTF8.self).contains("tide-new"))
+        // And it goes with its playlist.
+        try connect(phone, id)
+        await inStep(phone, tv)
+        XCTAssertNotNil(tv.store.recordingLogin(of: there))
+        phone.now += 5
+        phone.store.remove(id)
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.keychain, [:])
+        XCTAssertEqual(phone.keychain, [:])
+        XCTAssertEqual(try cloud.record.entries.count, 1)
+        XCTAssertFalse(String(decoding: try XCTUnwrap(cloud.payload), as: UTF8.self).contains("tide-key"))
+    }
+
+    /// The key is for the account it was connected on, whichever device hears
+    /// of what first.
+    func testAnotherAccountLeavesTheRecordingKeyBehind() async throws {
+        let (phone, tv, cloud) = try devices(), id = try await phone.add()
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id())
+        phone.now += 60
+        try await phone.store.signIn(id, .init(address: "http://other.example", username: "harbour", password: "tide-4417"))
+        tv.now += 120
+        try connect(tv, there)
+        await inStep(phone, tv)
+        for (device, id) in [(phone, id), (tv, there)] {
+            XCTAssertNil(device.store.recordingLink(of: id), device.name)
+            XCTAssertNil(device.password(LivePlaylistEnvironment.recordingSecret(id)), device.name)
+        }
+        XCTAssertFalse(String(decoding: try XCTUnwrap(cloud.payload), as: UTF8.self).contains("tide-key"))
+
+        // Back again, with a device that was away since it was connected there.
+        let away = tv
+        phone.now += 600
+        try await phone.store.signIn(id, .init(address: "http://tv.example", username: "harbour", password: "tide-4417"))
+        try connect(phone, id)
+        await inStep(phone, away)
+        XCTAssertNotNil(away.store.recordingLogin(of: there))
+        for host in ["other.example", "tv.example"] {
+            phone.now += 600
+            try await phone.store.signIn(id, .init(address: "http://" + host, username: "harbour", password: "tide-4417"))
+            await phone.synchronize()
+        }
+        await inStep(away, phone)
+        for (device, id) in [(phone, id), (away, there)] { XCTAssertNil(device.store.recordingLink(of: id), device.name) }
+
+        // Moved and connected at once, the other device gets both together.
+        phone.now += 600
+        try await phone.store.signIn(id, .init(address: "http://tv.example", username: "harbour", password: "tide-4417"))
+        try connect(phone, id, key: "tide-new")
+        await phone.synchronize()
+        await tv.synchronize()
+        XCTAssertEqual(tv.store.recordingLogin(of: there)?.key, "tide-new")
+    }
+
+    func testARecordingKeyTheKeychainRefusesIsTriedAgain() async throws {
+        let (phone, tv, _) = try devices(), id = try await phone.add()
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id())
+        try connect(phone, id)
+        tv.refusesKeychain = true
+        await inStep(phone, tv)
+        XCTAssertNil(tv.store.recordingLink(of: there))
+        XCTAssertNotNil(phone.store.recordingLogin(of: id), "It was never a disconnection")
+        tv.refusesKeychain = false
+        try await until { tv.store.recordingLogin(of: there)?.key == "tide-key" }
+        // One that can't be read is neither newer nor older.
+        tv.locksKeychain = true
+        try connect(phone, id, key: "tide-new")
+        await inStep(phone, tv)
+        XCTAssertEqual(tv.password(LivePlaylistEnvironment.recordingSecret(there)), "tide-key")
+        tv.locksKeychain = false
+        try await until { tv.store.recordingLogin(of: there)?.key == "tide-new" }
+        XCTAssertEqual(phone.store.recordingLogin(of: id)?.key, "tide-new")
+    }
+
+    /// A record with no room for more still has the disconnection.
+    func testADisconnectionGoesUpInAFullRecord() throws {
+        func record(_ key: String?, hidden: Int) -> LivePlaylistsRecord {
+            let account = Synced.account(server: "http://1", username: "u")
+            var playlist = Synced.Playlist(login: .init(value: .init(server: "http://1", username: "u", password: "p"), at: 5)), choices = LiveSidebarChoices()
+            for stream in 0..<hidden { choices.hide(channel: stream, "Channel \(stream)", at: 5) }
+            playlist.sidebar = choices
+            playlist.recordings[account] = .init(value: .init(account: account, login: key.map { .init(server: "s", user: "u", access: .record, isAdmin: false, key: $0) }), at: 7)
+            var record = LivePlaylistsRecord()
+            record.set(Synced(playlists: ["a": playlist]), for: "x")
+            return record
+        }
+        let before = record("tide-key", hidden: 1), limit = 4_000
+        for before in [before, LivePlaylistsRecord()] {
+            let sent = try XCTUnwrap(try record(nil, hidden: 500).fitted(after: before, limit: limit))
+            XCTAssertFalse(String(decoding: sent.data, as: UTF8.self).contains("tide-key"))
+            XCTAssertEqual(sent.record.playlists("x")?.playlists["a"]?.recordings.count, 1)
+            XCTAssertNil(sent.record.playlists("x")?.playlists["a"]?.recordings.values.first?.value?.login)
+        }
+    }
+
+    /// An entry of a later version's is never written over.
+    func testALaterRecordingEntryIsLeftAsItIs() throws {
+        let playlists = Synced(playlists: ["a": .init(login: .init(value: .init(server: "http://1", username: "u", password: "p"), at: 5))])
+        let later = #"{"v":5,"k":"recording","p":{"a":[7,{"account":1,"login":{"server":"s","user":"u","access":"everything","isAdmin":false,"key":"k"}}]}}"#
+        var record = LivePlaylistsRecord(entries: ["x": .playlists(playlists)])
+        record.entries["x.recording"] = try JSONDecoder().decode(LivePlaylistsRecord.Entry.self, from: Data(later.utf8))
+        let before = record.entries["x.recording"]
+        guard case .unknown? = before else { return XCTFail("It's read as \(String(describing: before))") }
+        record.set(try XCTUnwrap(record.playlists("x")), for: "x")
+        XCTAssertEqual(record.entries["x.recording"], before)
+    }
+
     func testNamesReachTheOtherDevice() async throws {
         let (phone, tv, cloud) = try devices(), id = try await phone.add()
         await inStep(phone, tv)
@@ -1379,7 +1618,9 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         let id = try await phone.add()
         phone.guides.answer = Self.guide
         try await phone.store.addExternalGuide("http://epg.example/guide?key=tide-9", to: id)
+        try connect(phone, id)
         await inStep(phone, tv)
+        XCTAssertNotNil(tv.store.recordingLogin(of: tv.id() ?? ""))
         cloud.failsToRead = true
         await inStep(phone, tv)
         for device in [phone, tv] {
@@ -1388,7 +1629,7 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
             XCTAssertFalse(settings.contains { $0.contains("tide-") || $0.contains("epg.example") })
         }
         let record = try cloud.record
-        for value in [record, record.entries.values.first as Any] {
+        for value in [record] + Array(record.entries.values) as [Any] {
             var dumped = "\(value)"
             dump(value, to: &dumped)
             XCTAssertFalse(dumped.contains("tide-") || dumped.contains("harbour"), dumped)
@@ -1424,6 +1665,12 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
                     login: dated(["1", "2"].map { .init(server: "http://\($0)", username: "u", password: "p" + $0) }).flatMap { $0.value == nil ? nil : $0 },
                     name: dated(["x", "y"]), sort: dated(["name", "playlist"]), guide: dated(["g", "h"]),
                     removedAt: Int.random(in: 0...2, using: &random) == 0 ? time() : nil)
+                for server in ["1", "2"] where Int.random(in: 0...2, using: &random) == 0 {
+                    let account = Synced.account(server: "http://" + server, username: "u"), key: String? = [nil, "k", "l"].randomElement(using: &random) ?? nil
+                    synced.playlists[id]?.recordings[account] = .init(value: .init(account: account, login: key.map {
+                        .init(server: "s", user: "u", access: .record, isAdmin: false, key: $0)
+                    }), at: time())
+                }
                 for stream in 1...2 where Bool.random(using: &random) {
                     synced.favourites["broadcast.\(id).\(stream)"] = dated([.init(name: "n"), .init(name: "m", addedAt: 3)])
                 }
@@ -1438,16 +1685,25 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
             let one = Synced.merged(a, b, now: now), other = Synced.merged(b, a, now: now)
             XCTAssertEqual(try JSONEncoder.sorted.encode(one), try JSONEncoder.sorted.encode(other))
             XCTAssertEqual(try JSONEncoder.sorted.encode(Synced.merged(one, one, now: now)), try JSONEncoder.sorted.encode(one))
+            XCTAssertEqual(one.playlists.mapValues(\.recordings), other.playlists.mapValues(\.recordings))
             for copy in [a, b] {
+                XCTAssertEqual(Synced.merged(one, copy, now: now).playlists.mapValues(\.recordings), one.playlists.mapValues(\.recordings))
                 XCTAssertEqual(try JSONEncoder.sorted.encode(Synced.merged(one, copy, now: now)), try JSONEncoder.sorted.encode(one))
             }
             // No two of one account are left, and nothing older than a
             // removal is.
             let accounts = one.playlists.values.compactMap { $0.login?.value?.server }
             XCTAssertEqual(Set(accounts).count, accounts.count)
+            for playlist in one.playlists.values {
+                let account = playlist.login?.value.map { Synced.account(server: $0.server, username: $0.username) }
+                XCTAssertTrue(playlist.recordings.keys.allSatisfy { $0 == account }, "a key for another account")
+            }
             for playlist in one.playlists.values { if let removed = playlist.removedAt, let login = playlist.login { XCTAssertGreaterThan(login.at, removed) } }
-            let data = try JSONEncoder.sorted.encode(one)
-            XCTAssertEqual(try JSONDecoder().decode(Synced.self, from: data), one)
+            var apart = one
+            let recordings = apart.splitRecordings(), data = try JSONEncoder.sorted.encode(one)
+            XCTAssertEqual(try JSONDecoder().decode(Synced.self, from: data), apart, "the keys are never in with the rest")
+            if let recordings { apart.join(try JSONDecoder().decode(SyncedRecordings.self, from: JSONEncoder.sorted.encode(recordings))) }
+            XCTAssertEqual(apart, one)
         }
     }
 

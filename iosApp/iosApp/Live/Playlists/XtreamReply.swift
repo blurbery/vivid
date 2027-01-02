@@ -13,6 +13,8 @@ struct XtreamAccount: Hashable, Sendable {
     var formats: [String] = []
     /// What the service says of its own clock, nil when that's nothing.
     var clock: XtreamClock?
+    /// It's the viewer's own Dispatcharr server, which can record.
+    var isDispatcharr = false
 }
 
 struct XtreamGroup: Hashable, Sendable {
@@ -76,6 +78,9 @@ enum XtreamReply {
         account.maxConnections = info.maxConnections.int.flatMap { $0 > 0 ? $0 : nil }
         account.formats = info.formats.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }
         account.clock = reply.clock
+        // It has said so since 0.9. If that ever changes it's a service like
+        // any other, which still works.
+        account.isDispatcharr = info.message.text?.lowercased().contains("dispatcharr") == true
         // The service's own word comes before the date, as this device's
         // clock may be wrong.
         if let status, !status.isEmpty {
@@ -142,6 +147,7 @@ enum XtreamReply {
             let isEndUnknown: Bool
             let maxConnections: Loose
             let formats: [Loose]
+            let message: Loose
 
             init(from decoder: Decoder) throws {
                 let values = try decoder.container(keyedBy: Key.self)
@@ -154,6 +160,7 @@ enum XtreamReply {
                     || (expires.int == nil && !["", "null", "none", "false", "never", "unlimited"].contains(end))
                 maxConnections = values.loose("max_connections")
                 formats = (try? values.decode(LooseList<Loose>.self, forKey: "allowed_output_formats"))?.elements ?? []
+                message = values.loose("message")
             }
         }
 

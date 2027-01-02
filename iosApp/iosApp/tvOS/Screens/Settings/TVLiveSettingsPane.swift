@@ -180,8 +180,8 @@ private struct TVLiveSettingsFormPage<Content: View>: View {
 
 // MARK: - One playlist
 
-/// A playlist's own settings: refresh, its external guide, what's hidden from
-/// it, its name, signing in again and removing it.
+/// A playlist's own settings: its name and account, refresh, its external
+/// guide, what's hidden from it and removing it.
 struct TVLivePlaylistPage: View {
     let playlistID: String
     @State private var store = LivePlaylistStore.shared
@@ -193,6 +193,7 @@ struct TVLivePlaylistPage: View {
     @State private var signsIn = false
     @State private var asksToRemove = false
     @State private var showsHidden = false
+    @State private var showsRecording = false
     @State private var asksToReset = false
     @State private var guideHost: String?
     @Environment(\.dismiss) private var dismiss
@@ -203,7 +204,7 @@ struct TVLivePlaylistPage: View {
         let refresh = store.refreshState(of: playlistID)
         let isBusy = refresh?.running != nil || guideAsked
         TVLiveSettingsPanePage(title: Text(verbatim: name), picture: .live(.playlist(id: playlistID))) {
-            accountGroup
+            accountGroup(name: name)
             TVSettingsGroup {
                 // Each row says how its own refresh is going.
                 Button { Task { await store.refresh(playlistID) } } label: {
@@ -235,20 +236,17 @@ struct TVLivePlaylistPage: View {
                 .buttonStyle(TVSettingsPaneRowStyle())
             }
             TVSettingsFooter(refreshFooter)
-            sidebarGroup
-            TVSettingsGroup {
-                Button { renames = true } label: {
-                    TVSettingsValueLabel(title: Text("Name"), value: Text(verbatim: name), link: true)
-                        .tvSettingsControl("Name", detail: "What this playlist is called in Live.")
+            if store.offersRecording(playlistID) {
+                TVSettingsGroup {
+                    Button { showsRecording = true } label: {
+                        TVSettingsValueLabel(title: recordingTitle, value: Text(verbatim: LiveSettingsCopy.recordingValue(store.recordingLink(of: playlistID))), link: true)
+                            .tvLiveSettingsInfo(TVSettingsRowInfo(key: "Recording", title: recordingTitle, detail: Text(verbatim: LiveSettingsCopy.recordingRow)))
+                    }
+                    .buttonStyle(TVSettingsPaneRowStyle())
                 }
-                .buttonStyle(TVSettingsPaneRowStyle())
-                Button { signsIn = true } label: {
-                    TVSettingsValueLabel(title: Text("Sign In Again"), link: true)
-                        .tvSettingsControl("Sign In Again", detail: "Use another password or address for this playlist. Its favourites stay.")
-                }
-                .buttonStyle(TVSettingsPaneRowStyle())
+                .padding(.top, 20)
             }
-            .padding(.top, 20)
+            sidebarGroup
             TVSettingsGroup {
                 Button { asksToRemove = true } label: {
                     TVSettingsRowLabel(title: "Remove Playlist")
@@ -260,6 +258,7 @@ struct TVLivePlaylistPage: View {
         }
         .navigationDestination(isPresented: $showsGuide) { TVLiveExternalGuidePage(playlistID: playlistID) }
         .navigationDestination(isPresented: $showsHidden) { TVLiveHiddenChannelsPage(playlistID: playlistID) }
+        .navigationDestination(isPresented: $showsRecording) { TVLiveRecordingPage(playlistID: playlistID) }
         .navigationDestination(isPresented: $renames) { TVLiveRenamePlaylistPage(playlistID: playlistID) }
         .navigationDestination(isPresented: $signsIn) {
             TVLiveAddPlaylistPage(purpose: .signIn(playlistID: playlistID)) { _ in signsIn = false }
@@ -281,7 +280,10 @@ struct TVLivePlaylistPage: View {
                            .cancel("Cancel"),
                        ])
         .onExitCommand { dismiss() }
-        .onAppear { store.open(playlistID) }
+        .onAppear {
+            store.open(playlistID)
+            LivePlaylistCloudSync.shared.look()
+        }
         // Looked up once the guide is known, and again after External EPG
         // or another device has changed it.
         .onChange(of: guide?.source, initial: true) {
@@ -290,13 +292,15 @@ struct TVLivePlaylistPage: View {
         .liveSettingsOwner(of: playlistID) { dismiss() }
     }
 
+    private var recordingTitle: Text { Text("live.settings.recording", comment: "Settings > Live > a playlist: recording on the viewer's own server, and its page's title") }
+
     /// What the viewer has hidden from Live's sidebar, and the way back to how
     /// it came. A row with nothing to do dims and ignores a press, and keeps
     /// its focus: a disabled one would lose it as the last channel is shown.
     private var sidebarGroup: some View {
         let count = store.hiddenChannelCount(in: playlistID), isChanged = store.isSidebarChanged(playlistID)
         return TVSettingsGroup {
-            Button { if count > 0 { showsHidden = true } } label: {
+            Button { showsHidden = true } label: {
                 TVSettingsValueLabel(title: Text("Hidden Channels"), value: count > 0 ? Text(verbatim: count.formatted()) : Text("None"), link: true)
                     .tvSettingsControl("Hidden Channels", detail: "Channels you’ve hidden from this playlist. Open the list to show them again.")
             }
@@ -354,25 +358,34 @@ struct TVLivePlaylistPage: View {
                                       guide.map { LiveSettingsCopy.guideRefreshFailure($0, hasExternal: hasExternal) })
     }
 
-    /// When the account ends and how many streams it plays, as of the last
-    /// refresh. Before the list has been read there's only an account that
-    /// has ended to tell of, and an end that isn't known has no row. The rows only inform, so they never take focus.
-    @ViewBuilder
-    private var accountGroup: some View {
+    /// What the playlist is called, when its account ends, how many streams it
+    /// plays and its login. The two in the middle are as of the last refresh,
+    /// and only inform, so they never take focus. Before the list has been read
+    /// there's only an account that has ended to tell of, and an end that isn't
+    /// known has no row.
+    private func accountGroup(name: String) -> some View {
         let summary = store.summary(of: playlistID), problem = store.problem(with: playlistID)
         let end = LiveAccountEnd(expires: summary?.expires, isUnknown: summary?.isEndUnknown ?? true, problem: problem)
         let streams = summary?.maxConnections.flatMap { $0 > 0 ? $0 : nil }
-        if end != nil || streams != nil {
-            TVSettingsGroup {
-                if let end {
-                    TVSettingsInfoRow(title: "Account Ends", value: LiveSettingsCopy.accountEnds(end), dot: end.isExpired ? .red : nil)
-                }
-                if let streams {
-                    TVSettingsInfoRow(title: "Streams at Once", value: streams.formatted())
-                }
+        return TVSettingsGroup {
+            Button { renames = true } label: {
+                TVSettingsValueLabel(title: Text("Name"), value: Text(verbatim: name), link: true)
+                    .tvSettingsControl("Name", detail: "What this playlist is called in Live.")
             }
-            .padding(.bottom, 12)
+            .buttonStyle(TVSettingsPaneRowStyle())
+            if let end {
+                TVSettingsInfoRow(title: "Account Ends", value: LiveSettingsCopy.accountEnds(end), dot: end.isExpired ? .red : nil)
+            }
+            if let streams {
+                TVSettingsInfoRow(title: "Streams at Once", value: streams.formatted())
+            }
+            Button { signsIn = true } label: {
+                TVSettingsValueLabel(title: Text("Sign In Again"), link: true)
+                    .tvSettingsControl("Sign In Again", detail: "Use another password or address for this playlist. Its favourites stay.")
+            }
+            .buttonStyle(TVSettingsPaneRowStyle())
         }
+        .padding(.bottom, 12)
     }
 
     /// The guide's host and nothing more of its address.
@@ -410,7 +423,7 @@ private struct TVLiveHiddenChannelsPage: View {
                         }
                     }
                 }
-                TVSettingsFooter(LiveSettingsCopy.hiddenChannels(of: name))
+                TVSettingsFooter(TVSettingsScope.footer(LiveSettingsCopy.hiddenChannels(of: name), LiveSettingsCopy.hiddenCategories))
             }
             TVSettingsGroup {
                 // Dims with nothing left to show, and then a press does nothing.
@@ -424,10 +437,17 @@ private struct TVLiveHiddenChannelsPage: View {
                 .buttonStyle(TVSettingsPaneRowStyle())
             }
             .padding(.top, 20)
-            if count > 0, let words = LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) { TVSettingsFooter(words) }
+            if count > 0 {
+                if let words = LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) { TVSettingsFooter(words) }
+            } else if rows.isEmpty {
+                TVSettingsFooter(TVSettingsScope.footer(LiveSettingsCopy.howToHide, LiveSettingsCopy.hiddenCategories))
+            }
         }
         .onExitCommand { dismiss() }
-        .onAppear { store.open(playlistID) }
+        .onAppear {
+            store.open(playlistID)
+            LivePlaylistCloudSync.shared.look()
+        }
         // Its list may still be on the way, and another device can hide one.
         .onChange(of: rows, initial: true) { _, rows in listed = rows }
         .liveSettingsOwner(of: playlistID) { dismiss() }
@@ -575,6 +595,96 @@ private struct TVLiveExternalGuidePage: View {
     private var saveFooter: String? {
         if let failure = model.failure { return failure }
         return model.isReading ? String(localized: "Reading the guide. A large one can take a few minutes.") : nil
+    }
+}
+
+// MARK: - Recording
+
+/// Connects the playlist to its own Dispatcharr server to record there, or
+/// says who it's connected as.
+private struct TVLiveRecordingPage: View {
+    let playlistID: String
+    @State private var store = LivePlaylistStore.shared
+    @State private var model: LiveRecordingModel
+    /// The username is filled in already, so the password is next.
+    @FocusState private var secretFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(playlistID: String) {
+        self.playlistID = playlistID
+        _model = State(initialValue: LiveRecordingModel(playlistID: playlistID))
+    }
+
+    var body: some View {
+        let link = store.recordingLink(of: playlistID)
+        TVLiveSettingsFormPage(title: Text("live.settings.recording", comment: "Settings > Live > a playlist: recording on the viewer's own server, and its page's title")) {
+            if let link, !link.needsSignIn { connected(link) } else {
+                form
+                if link != nil { disconnect }
+            }
+        }
+        .defaultFocus($secretFocused, true)
+        .onDisappear { model.leave() }
+        .onChange(of: store.playlist(playlistID)) { model.follow() }
+        .task { await model.look() }
+        .liveSettingsOwner(of: playlistID) { dismiss() }
+    }
+
+    @ViewBuilder
+    private func connected(_ link: LiveRecordingLink) -> some View {
+        TVSettingsGroup {
+            TVSettingsInfoRow(title: "Connected As", value: link.user)
+            if link.access != .none {
+                TVSettingsInfoRow(title: "live.recording.can", value: link.access == .record ? LiveSettingsCopy.recordAndWatch : LiveSettingsCopy.watchOnly)
+            }
+        }
+        TVSettingsFooter(LiveSettingsCopy.recordingNotes(link))
+        disconnect
+    }
+
+    @ViewBuilder
+    private var disconnect: some View {
+        TVSettingsGroup {
+            Button { model.disconnect() } label: { TVSettingsRowLabel(title: "Disconnect") }
+                .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
+        }
+        .padding(.top, 20)
+        TVSettingsFooter(LiveSettingsCopy.recordingStays)
+    }
+
+    @ViewBuilder
+    private var form: some View {
+        @Bindable var model = model
+        TVSettingsGroup {
+            if model.usesKey {
+                TVSettingsInlineField(title: "API Key") { SecureField("", text: $model.key).textFieldStyle(.plain).focused($secretFocused) }
+            } else {
+                TVSettingsInlineField(title: "Username") {
+                    TextField("", text: $model.username).textFieldStyle(.plain).textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                TVSettingsInlineField(title: "Password") {
+                    SecureField("", text: $model.password, prompt: Text("For Dispatcharr’s web page", comment: "Settings > Live > a playlist > Recording: in the empty Password box"))
+                        .textFieldStyle(.plain)
+                        .focused($secretFocused)
+                }
+            }
+        }
+        .disabled(model.isConnecting)
+        TVSettingsGroup {
+            Button { model.connect() } label: {
+                TVSettingsRowLabel(title: model.isConnecting ? Text("Connecting…") : Text("Connect"), detail: nil)
+            }
+            .buttonStyle(TVSettingsPaneRowStyle())
+            .tvSettingsEnabled(model.canConnect)
+            Button { model.usesKey.toggle() } label: {
+                TVSettingsRowLabel(title: model.usesKey ? Text("Use a Password Instead", comment: "Settings > Live > a playlist > Recording")
+                                       : Text("Use an API Key Instead", comment: "Settings > Live > a playlist > Recording"), detail: nil)
+            }
+            .buttonStyle(TVSettingsPaneRowStyle())
+            .tvSettingsEnabled(!model.isConnecting)
+        }
+        .padding(.top, 20)
+        TVSettingsFooter(model.failure ?? LiveSettingsCopy.recordingHelp(usesKey: model.usesKey, isPlain: model.isPlain))
     }
 }
 
