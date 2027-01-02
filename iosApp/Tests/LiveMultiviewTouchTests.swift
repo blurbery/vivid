@@ -469,5 +469,17 @@ final class LiveMultiviewTouchTests: XCTestCase {
         XCTAssertEqual(LiveMultiviewTouchVoice.value(.init(isOn: true, isOnly: false, limit: nil)), LiveMultiviewText.onScreen)
         XCTAssertEqual(LiveMultiviewTouchVoice.value(.init(isOn: false, isOnly: false, limit: .four)), LiveMultiviewText.line(.four))
     }
+
+    /// The large one has Full Screen in the corner under its minus. Even ones
+    /// on a small iPhone on its side are hardly taller than the two.
+    func testAMinusIsNeverOverFullScreen() {
+        for (height, width) in [(89.5, 159.0), (110, 196), (146, 260), (281, 500), (702, 1_248)] {
+            let size = CGSize(width: width, height: height), inset: CGFloat = width < 260 ? 6 : 12
+            let reach = LiveMultiviewTouchPicture.removeReach(in: size, isLarge: true)
+            XCTAssertLessThanOrEqual(inset + reach, size.height - inset - 44, "\(width)")
+            XCTAssertGreaterThanOrEqual(reach, 33, "\(width)")
+            XCTAssertEqual(LiveMultiviewTouchPicture.removeReach(in: size, isLarge: false), 44)
+        }
+    }
 }
 #endif

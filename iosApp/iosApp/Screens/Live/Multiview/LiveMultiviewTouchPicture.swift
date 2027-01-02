@@ -182,7 +182,8 @@ struct LiveMultiviewTouchPicture: View {
 
     /// Even ones on an iPhone have room for the buttons and no more.
     private var isCompact: Bool { size.width < 260 }
-    private var inset: CGFloat { isCompact ? 6 : 12 }
+    private var inset: CGFloat { Self.inset(size) }
+    private static func inset(_ size: CGSize) -> CGFloat { size.width < 260 ? 6 : 12 }
 
     private var controls: some View {
         VStack(spacing: 0) {
@@ -236,13 +237,19 @@ struct LiveMultiviewTouchPicture: View {
                 .frame(width: side, height: side)
                 .background(.black.opacity(0.5), in: Circle())
                 .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+                .contentShape(Path(CGRect(x: 0, y: 0, width: 44, height: Self.removeReach(in: size, isLarge: look.isLarge))))
         }
         .buttonStyle(LivePhonePressStyle())
         .accessibilityLabel(Text(verbatim: LiveMultiviewTouchRules.remove + ", " + LiveMultiviewText.Words(tile.channel, tile.programme).title))
         .padding(corner)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .modifier(LiveMultiviewTouchCamera(left: look.cameraLeft, right: look.cameraRight))
+    }
+
+    /// How far down a tap is the minus's. The large one has Full Screen under
+    /// it, which a small iPhone on its side leaves less than 44 points above.
+    static func removeReach(in size: CGSize, isLarge: Bool) -> CGFloat {
+        isLarge ? min(44, max(22, size.height - 2 * inset(size) - VividTheme.topBarIconHitSize)) : 44
     }
 
     /// Something outside Vivid stopped every picture. It starts them all.

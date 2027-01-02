@@ -108,9 +108,20 @@ final class LivePlayerGuideList {
     }
 
     private func card(_ channel: LiveBroadcast) -> LiveMultiviewChannels.Card {
-        let event = store.guide.event(channel.id), programme = store.guide.programme(channel.id, at: clock())
-        return .init(channel: channel, name: channel.shownName(event?.channel), title: event?.title ?? programme.flatMap { $0.isFiller ? nil : $0.title.title },
-                     isLive: event?.stage(at: clock()) == .live, note: nil, isDim: false)
+        let date = clock()
+        guard let event = store.guide.event(channel.id) else {
+            let programme = store.guide.programme(channel.id, at: date)
+            return .init(channel: channel, name: channel.shownName(), title: programme.flatMap { $0.isFiller ? nil : $0.title.title }, isLive: false, note: nil, isDim: false)
+        }
+        // As the row's own cards have it.
+        let stage = event.stage(at: date)
+        let note: String? = switch stage {
+        case .upcoming: event.start.map { LiveMultiviewText.start($0, at: date) }
+        case .over: LiveEventText.ended
+        case .live, .unplaced, .none: nil
+        }
+        return .init(channel: channel, name: channel.shownName(event.channel), title: event.title ?? LiveEventText.none, isLive: stage == .live, note: note,
+                     isDim: stage == .over || stage == .none)
     }
 
     /// The cards on screen, which are the ones that ask what's on.

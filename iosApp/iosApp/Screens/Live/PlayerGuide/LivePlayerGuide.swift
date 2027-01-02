@@ -121,8 +121,13 @@ struct LivePlayerGuide: View {
 
     // MARK: The picture
 
+    /// Fills the screen, or tries a channel that wouldn't play again.
+    private func pressPicture() {
+        if player.failure != nil { player.retry() } else { playback.closeGuide() }
+    }
+
     private func picture(_ place: LiveMultiviewLayout.Place) -> some View {
-        Button(action: playback.closeGuide) {
+        Button(action: pressPicture) {
             ZStack {
                 if !player.hasPicture, player.still == nil {
                     RoundedRectangle(cornerRadius: place.cornerRadius, style: .continuous).fill(Color(red: 22 / 255, green: 22 / 255, blue: 24 / 255))
@@ -159,7 +164,7 @@ struct LivePlayerGuide: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Full Screen")
+        .accessibilityLabel(player.failure == nil ? Text("Full Screen") : Text("Try Again"))
         .accessibilityValue(Text(verbatim: player.failure ?? ""))
         .accessibilityIdentifier("live.guide.picture")
     }
