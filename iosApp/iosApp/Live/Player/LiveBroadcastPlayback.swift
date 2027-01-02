@@ -228,7 +228,7 @@ final class LiveBroadcastPlayback {
         multiview?.large?.login = account
         if phase == .idle { phase = .preview }
         #if os(tvOS)
-        if channelID != channel.id { display = LiveBroadcastDisplayPlan() }
+        if channelID != channel.id { display = LiveBroadcastDisplayPlan(after: display) }
         #endif
         let player = player ?? newPlayer()
         player.tune(to: channel, startOrigin: startOrigin, from: moment, goesBack: goesBack)
@@ -938,7 +938,7 @@ extension LiveBroadcastPlayback {
         account = large.login
         programme = nil
         #if os(tvOS)
-        display = LiveBroadcastDisplayPlan()
+        display = LiveBroadcastDisplayPlan(after: display)
         #endif
         describe()
         // After a call it may still have been waiting for its turn to start,

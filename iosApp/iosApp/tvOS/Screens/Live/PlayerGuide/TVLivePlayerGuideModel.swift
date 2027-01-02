@@ -42,7 +42,8 @@ final class TVLivePlayerGuideModel {
     init(playback: LiveBroadcastPlayback, store: LivePlaylistStore = .shared) {
         self.playback = playback
         list = LivePlayerGuideList(playback: playback, store: store)
-        current = .category(list.channels.chosen)
+        // Until it has appeared, which is when the lists are first read.
+        current = .category(.liveNow)
     }
 
     // MARK: Coming and going
