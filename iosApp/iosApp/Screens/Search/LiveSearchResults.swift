@@ -12,6 +12,8 @@ struct LiveSearchResults: View {
     @State private var model = LiveSearchModel()
     @State private var width: CGFloat = 0
     @State private var logos = LiveChannelLogos()
+    /// A row by its section and ID: the same programme could be in two.
+    @FocusState private var focused: String?
 
     /// From here on a row has room for what's next.
     private static let wideWidth: CGFloat = 640
@@ -25,7 +27,7 @@ struct LiveSearchResults: View {
                 TimelineView(.everyMinute) { _ in
                     // One stack, so only the rows on screen are made.
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        section(.channels, Text("search.live.channels", comment: "Search: over the live channels whose names match"),
+                        section(.channels, Text(verbatim: String(localized: "search.live.channels", defaultValue: "Channels", comment: "Search: over the live channels whose names match")),
                                 model.finds.channels, of: model.finds.channelCount) { Array($0.prefix($1)) } row: { channel in
                             LiveSearchRow(channel: channel, isWide: isWide, logos: logos) { onOpen(channel, true) }
                                 .onAppear { model.row(channel.id, isShown: true) }
@@ -35,7 +37,7 @@ struct LiveSearchResults: View {
                                 model.finds.onNow, of: model.finds.onNowCount, best: LiveShowing.best) { showing in
                             LiveSearchRow(channel: showing.channel, showing: showing, isWide: isWide, logos: logos) { onOpen(showing.channel, true) }
                         }
-                        section(.upcoming, Text("search.live.upcoming", comment: "Search: over the programmes and events that match and are still to come on live channels"),
+                        section(.upcoming, Text(verbatim: String(localized: "search.live.upcoming", defaultValue: "Upcoming", comment: "Search: over the programmes and events that match and are still to come on live channels")),
                                 model.finds.upcoming, of: model.finds.upcomingCount, best: LiveShowing.best) { showing in
                             LiveSearchRow(channel: showing.channel, showing: showing, isWide: isWide, logos: logos) { onOpen(showing.channel, false) }
                         }
@@ -71,10 +73,17 @@ struct LiveSearchResults: View {
             .padding(.leading, LiveSearchLook.boxInset)
             .padding(.top, LiveSearchLook.overHeading)
             .padding(.bottom, LiveSearchLook.underHeading)
-            ForEach(shown) { row($0) }
+            ForEach(shown) { item in row(item).focused($focused, equals: Self.place(section, item.id)) }
             if shown.count < items.count {
-                Button { model.show(section) } label: {
-                    Text("search.live.showAll", comment: "Search: shows every live channel or programme that was found, in place of the first few")
+                Button {
+                    // Show All goes, and the first row it brought takes its place.
+                    let before = Set(shown.map(\.id)), first = items.first { !before.contains($0.id) }
+                    model.show(section)
+                    #if os(tvOS)
+                    Task { focused = first.map { Self.place(section, $0.id) } }
+                    #endif
+                } label: {
+                    Text(verbatim: String(localized: "search.live.showAll", defaultValue: "Show All", comment: "Search: shows every live channel or programme that was found, in place of the first few"))
                         .font(.system(size: LiveSearchLook.showAllSize, weight: .semibold))
                         .padding(.horizontal, LiveSearchLook.gap)
                         .frame(height: LiveSearchLook.showAllHeight)
@@ -85,6 +94,8 @@ struct LiveSearchResults: View {
             }
         }
     }
+
+    private static func place(_ section: LiveSearchModel.Section, _ id: some Hashable) -> String { "\(section) \(id)" }
 
     @ViewBuilder
     private var empty: some View {
@@ -143,19 +154,24 @@ private struct LiveSearchRow: View {
         /// In the middle, where there's room.
         var over: String?
         var under: String?
+        /// The channel, where when it starts takes its line.
+        var channel: String?
     }
 
     private var words: Words {
         let now = Date()
         if let showing {
             let isOn = showing.isOn(at: now), range = showing.end.map { (showing.start..<max(showing.start, $0)).formatted(date: .omitted, time: .shortened) }
+            let isToday = Calendar.current.isDate(showing.start, inSameDayAs: now), isSoon = showing.start.timeIntervalSince(now) < 24 * 3600
             let left: String? = if !isOn {
-                LiveEventText.starts(showing.start, at: now)
+                // The times are in the middle where there's room.
+                if !isWide || range == nil { LiveEventText.starts(showing.start, at: now) } else { isSoon ? LiveEventText.wait(until: showing.start, at: now) : nil }
             } else {
                 showing.end.map { LiveGuideText.left(minutes: max(0, Int(($0.timeIntervalSince(now) / 60).rounded(.up)))) }
             }
-            return Words(name: showing.title, isLive: showing.isEvent && isOn, title: channel.shownName(showing.channelName), left: left,
-                         over: range.map { _ in LiveGuideText.day(showing.start) }, under: range)
+            let channel = channel.shownName(showing.channelName), isBelow = !isOn && !isWide
+            return Words(name: showing.title, isLive: showing.isEvent && isOn, title: isBelow ? nil : channel, left: left,
+                         over: range == nil || isToday ? nil : LiveEventText.day(showing.start, at: now), under: range, channel: isBelow ? channel : nil)
         }
         _ = store.guide.revision(channel.id)
         // The event in the channel's name stands in for a guide.
@@ -174,7 +190,7 @@ private struct LiveSearchRow: View {
         let words = words, category = store.categoryName(of: channel) ?? "", playlist = store.playlist(channel.playlistID)?.name ?? ""
         Button(action: open) {
             HStack(spacing: LiveSearchLook.gap) {
-                lead(words, place: isWide ? nil : [playlist, category].filter { !$0.isEmpty }.joined(separator: " · "))
+                lead(words, place: isWide ? nil : [words.channel ?? playlist, category].filter { !$0.isEmpty }.joined(separator: " · "))
                 if isWide {
                     VStack(alignment: .leading, spacing: 2) {
                         if let over = words.over { small(over).monospacedDigit() }
@@ -193,18 +209,15 @@ private struct LiveSearchRow: View {
             .frame(maxWidth: .infinity, minHeight: LiveSearchLook.rowHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
+        .accessibilityLabel(Text(verbatim: [words.name, words.isLive ? LiveEventText.live : nil, words.title ?? words.channel, words.left, category, playlist]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
         .buttonStyle(LiveSearchRowStyle())
         #if os(tvOS)
         .focusEffectDisabled()
         #else
         .hoverEffect(.highlight)
         #endif
-        .contextMenu { menu(name: words.name) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: [words.name, words.isLive ? LiveEventText.live : nil, words.title, words.left, category, playlist]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(.default, open)
+        .contextMenu { menu }
     }
 
     /// The tile, the name and what's on, which Apple TV's box goes round.
@@ -256,8 +269,8 @@ private struct LiveSearchRow: View {
     /// What holding a channel offers in Live, without what belongs to the list
     /// it's held in there.
     @ViewBuilder
-    private func menu(name: String) -> some View {
-        let isFavourite = store.isFavourite(channel.id)
+    private var menu: some View {
+        let isFavourite = store.isFavourite(channel.id), name = channel.shownName()
         Button { LiveFavouriteMark.set(channel.id, name: name, !isFavourite) } label: {
             Label { Text(verbatim: isFavourite ? LiveFavouriteMark.removeTitle : LiveFavouriteMark.addTitle) } icon: {
                 Image(systemName: isFavourite ? "heart.slash" : "heart")

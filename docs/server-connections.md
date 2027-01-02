@@ -1085,7 +1085,7 @@ The searches are in [OtherProfileSearch](../iosApp/iosApp/Screens/Search/OtherPr
 ### Recent searches
 
 Before anything is typed, Search shows the six most recent searches of the saved profile in use, newest first, on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike.
-On Apple TV the searches and a bin sit in a row between the keyboard's divider and the Top Results, Movies and Series tabs, with about the same gap above and below.
+On Apple TV the searches and a bin sit in a row between the keyboard's divider and the Top Results, Movies, Series and Live tabs, with about the same gap above and below.
 On iPhone and iPad they sit at the top of the page, where the tabs appear once something is typed.
 On iPhone, iPad and the iPhone Duo they wrap onto as many centred lines as they need, and a search too long for one line keeps its start and end with the middle shortened.
 On Apple TV a row too wide for the screen scrolls sideways.
@@ -1322,6 +1322,7 @@ Vivid before 1.50 doesn't read the record, and 1.50 reads everything in it but w
 | Its category sort, Auto Refresh and External EPG address | The EPG and any External EPG |
 | Its hidden and pinned categories, its hidden channels, the viewer's own category order, their names for categories and channels, and the order of the playlists | Which category is open |
 | Favourites of both kinds, with their order, chosen sort, when each was added, and the names of a playlist's channels | Logos, and when each playlist was refreshed |
+| The viewer's groups, with their names, their order and the channels in them | Which playlists are closed in the sidebar |
 
 - **When.** After each sync of the saved accounts, unless it has read the record within 15 seconds and there's nothing new, two seconds after a change, and when Live is turned on.
   Someone with no playlist has it read at most every five minutes, or sooner when a saved profile was added or removed, and never with Live off unless this device has synced playlists before.
@@ -1344,9 +1345,13 @@ Vivid before 1.50 doesn't read the record, and 1.50 reads everything in it but w
   Going back to the playlist's name is remembered for a year, so another device doesn't bring the old one back.
   A name stays when the playlist renames the category or channel, and comes back with one that had gone.
   Signed in to another account, only names whose ID still has the same playlist name are kept; a channel that carries an event is told by its short name, without the event.
+- **Groups.** A group's name, each channel in it and the order of the groups each carry the time they were changed, and the later change wins, so channels two devices add to one group are all kept.
+  A deleted group stays deleted unless it was renamed on another device after that.
+  A channel's place in a group goes by when it was added.
 - **Earlier versions.** Vivid 1.50 and earlier would drop these choices from a playlist as they save it, so they're in an entry of their own in the same record, which those versions keep as it came.
   Those versions show every category and channel, and Playlist Order in place of the viewer's own order.
   Vivid 1.51 reads that entry and would drop the names from it, so the names are in a third entry, which 1.50 and 1.51 both keep as it came.
+  Groups are in a fourth entry for the same reason, which earlier versions keep and don't show.
   They show the playlist's own names, and Reset Sidebar on 1.51 leaves the viewer's names as they are.
   A playlist that Vivid 1.51 or earlier signs in to another account loses its names, as nothing there checks them against the new one.
 - **Passwords.** One that arrives goes into the device's own Keychain.
@@ -1364,6 +1369,7 @@ Vivid before 1.50 doesn't read the record, and 1.50 reads everything in it but w
   Up to 1,000 channels can be hidden one by one for each server and profile, over all its playlists.
   The same goes for 1,000 categories chosen one by one, and for how much room their IDs and order take up; Hide All takes none.
   Up to 100 categories can be pinned, over all its playlists, and then Pin Category isn't offered.
+  Up to 30 groups with 1,000 channels between them can be made for each server and profile.
   Up to 500 categories and 500 channels can be renamed, each kind within 48 KB, over all its playlists.
   With no more room, choosing Rename Channel or Rename Category says so before anything is typed, and one that's already renamed can still be changed, to anything that fits.
   One more than there's room for isn't hidden, rather than showing something hidden before, and Vivid says there's no room.
@@ -1658,9 +1664,24 @@ Nothing is looked up online for it.
   Categories come back in Edit Sidebar in Live, channels in Hidden Channels in the playlist's settings and a name by saving Rename Category or Rename Channel empty, and Reset Sidebar undoes all of it for that playlist.
   It tidies the lists and isn't a restriction: anyone using the profile can show everything again.
   [Playlists that sync](#playlists-that-sync) says how the choices are kept, and [the app design guide](app-design.md#playlists-on-iphone-ipad-and-iphone-duo) what's on screen on iPhone, iPad and iPhone Duo.
+- **No category.** Channels the service puts in no category, or in one it doesn't list, are in one called Other at the end of the playlist, which Vivid makes up and doesn't save.
 - **External EPG** is an XMLTV address the viewer adds to one playlist, plain, `.gz` or `.xz`.
   It fills in channels and times the playlist's own EPG leaves out, matched by the channel's guide ID and then its name.
   An address for a playlist rather than a guide is refused, Vivid never adds one by itself, and the one from before is kept when a refresh fails.
+
+#### Searching Live
+
+Search has a Live tab once Live is on and there's a playlist.
+It looks through the channels and guides already on the device, so what's typed never goes to the playlist's service.
+The channels on screen have their own guide asked for as they do in Live, when there's no whole EPG.
+
+- **Channels** are matched on every word typed, in the playlist's name or the viewer's own, in every playlist whose channels have been read.
+  Hidden channels and categories are left out.
+- **On Now and Upcoming** look through the titles in the whole EPG and any External EPG, as far ahead as Vivid keeps them, from two letters on.
+  A service with no whole EPG has nothing under them but events, as the guides read channel by channel aren't searched.
+- **Events** in a channel's name are found by their teams or title, and stand under On Now or Upcoming and not under Channels.
+- **Several of the same.** The first few under a heading show each programme once before the same one on another channel.
+- **Limits.** Up to 200 under each heading, with the whole count beside it.
 
 #### Catch-up
 
@@ -1694,7 +1715,7 @@ This hasn't been checked against a real service yet.
 | What | Where |
 |---|---|
 | The password, and the External EPG address, which can hold a login | Keychain |
-| Name, server address, username, settings, favourites, the service's clock and when each was refreshed | The device's defaults, as `vivid.livePlaylists.v1.<server>.<profile>` |
+| Name, server address, username, settings, favourites, groups, the service's clock and when each was refreshed | The device's defaults, as `vivid.livePlaylists.v1.<server>.<profile>` |
 | Channel lists and guides | Caches, which the system can clear, apart for each server and profile |
 | Channel logos | The artwork cache every poster uses |
 

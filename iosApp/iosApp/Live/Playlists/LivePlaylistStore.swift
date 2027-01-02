@@ -586,7 +586,8 @@ final class LivePlaylistStore {
         shelf(playlistID)?.contents?.groups.first { $0.id == groupID }
     }
 
-    /// Hides a category. If it's open, the one after it is shown instead. Nil for one that isn't in the playlist, or one too many.
+    /// Hides a category. If it's open, the one after it is shown instead. Nil
+    /// for one that isn't in the playlist, or one too many.
     @discardableResult
     func hideCategory(_ groupID: String, in playlistID: String) -> LiveSidebarUndo? {
         guard let group = group(groupID, playlistID), let scope, !isPinned(groupID, in: playlistID) else { return nil }
@@ -641,6 +642,12 @@ final class LivePlaylistStore {
 
     /// What a channel is shown as, with any event in the playlist's name.
     func name(of channel: LiveBroadcast) -> String { viewerName(ofChannel: channel.id) ?? channel.name }
+
+    /// What a short note calls a channel of either kind: the viewer's name for
+    /// it, or the playlist's without the event in it.
+    func noteName(ofChannel id: String, or name: String) -> String {
+        broadcast(id).map { viewerName(ofChannel: id) ?? ownName(of: $0) } ?? name
+    }
 
     /// What the playlist calls a channel, without the event in its name.
     func ownName(of channel: LiveBroadcast) -> String { Self.ownName(channel, environment.now()) }

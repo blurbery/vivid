@@ -424,7 +424,8 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         // Set through bounds and centre: the drawing may be mid-bounce.
         canvas.bounds = CGRect(origin: .zero, size: bounds.size)
         canvas.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        scrollView.frame = bounds
+        // Set again, even to the same, it ends the give past either end.
+        if scrollView.frame != bounds { scrollView.frame = bounds }
         syncScrollView()
         open()
     }

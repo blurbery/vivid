@@ -1106,6 +1106,7 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertEqual(cloud.saves, saves, "Nothing changed, so nothing is sent")
 
         // Both change one before they meet, and nothing is lost.
+        _ = try await shown(tv)
         tv.now += 60
         tv.store.setInGroup(footy, "broadcast.\(tv.id() ?? "").2", true)
         tv.store.moveGroup(sunday, by: -1)

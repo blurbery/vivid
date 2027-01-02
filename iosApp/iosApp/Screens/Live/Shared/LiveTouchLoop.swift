@@ -4,8 +4,9 @@ import UIKit
 /// Round from the end of a guide to its top, on iPhone and iPad.
 ///
 /// A scroll that reaches the end stops there, as any list's does. A pull that
-/// starts there fills the ring under the last channel, and letting go of a full
-/// one goes to the first. Thrown, or let go of early, it only springs back.
+/// starts with the last channel in sight fills the ring under it, and letting
+/// go of a full one goes to the first. Thrown, or let go of early, it only
+/// springs back.
 @MainActor
 final class LiveTouchLoop: UIView {
     /// How far past the end is enough. The list gives about half of what the
@@ -60,13 +61,14 @@ final class LiveTouchLoop: UIView {
 
     private static func end(of scroll: UIScrollView) -> CGFloat { scroll.contentSize.height - scroll.bounds.height }
 
-    /// A finger has started to move the list. Only one that's standing at its
-    /// end, and that there's something to go back through, can be pulled.
+    /// A finger has started to move the list. Only one that's standing with its
+    /// last channel wholly in sight, which looks like its end, and that there's
+    /// something to go back through, can be pulled.
     func dragBegan(in scroll: UIScrollView, room: CGFloat, isAllowed: Bool = true) {
         self.scroll = scroll
         self.room = room
         let end = Self.end(of: scroll)
-        isArmed = isAllowed && !scroll.isDecelerating && end > 1 && scroll.contentOffset.y >= end - 1
+        isArmed = isAllowed && !scroll.isDecelerating && end > 1 && scroll.contentOffset.y >= end - max(1, room)
         guard isArmed else { return }
         if superview !== scroll { scroll.addSubview(self) }
         tick.prepare()

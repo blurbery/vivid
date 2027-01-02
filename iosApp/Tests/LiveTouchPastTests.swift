@@ -48,7 +48,7 @@ final class LiveTouchPastTests: XCTestCase {
         for item in [LivePlaylistGuideItem(id: "broadcast.nobody's.1", name: "One"), LivePlaylistGuideItem(id: "own", name: "Two", kind: .own)] {
             XCTAssertEqual(LiveTouchPastOffer.rows(for: item), [])
             let menu = LiveTouchChannels.menu(for: item, in: section, onEditOrder: {})
-            XCTAssertTrue(menu.children.allSatisfy { $0 is UIAction }, "No divider, and nothing over it")
+            XCTAssertTrue(menu.children.allSatisfy { !$0.title.isEmpty }, "No divider, and nothing over it")
             XCTAssertEqual(menu.children.map(\.title), [LiveFavouriteMark.addTitle, LiveGroups.addTitle] + (item.kind == .own ? [] : [LiveRename.channel, LiveTouchSidebarWords.hideChannel]))
         }
     }

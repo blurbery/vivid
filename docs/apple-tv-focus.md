@@ -547,7 +547,7 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
 - Left from a row's first stop (a channel and what's on, or Add Channel) opens the sidebar.
   Left from a later title still steps back along the row.
   `TVLiveModel` only reports the press; while the sidebar is open or another section shows, the page's own guide is stood down (`standDown`), which disables it and takes its box away, and it returns to the same stop when it stands up again.
-- The sidebar is a native focus zone of ordinary buttons, like the channel's menu: Sort, then My Channels, Favourites, any pinned categories, each playlist and its categories, Add Playlist and Edit Sidebar.
+- The sidebar is a native focus zone of ordinary buttons, like the channel's menu: Sort, then My Channels, Favourites, the viewer's groups, any pinned categories, each playlist and its categories, Add Playlist and Edit Sidebar.
   It opens on the current section, which is scrolled to the middle of a long list first.
   Its rows are made as it opens, so the row is offered focus again for a moment until it has it.
   The rows are revealed through a mask while the glass grows, because a fully clear view can't take focus.
@@ -557,17 +557,19 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
   `TVLiveFocusWall`, a thin focusable view above Sort and another under the list, turns the move down in `shouldUpdateFocus(in:)`, so focus never leaves the panel for the top bar or the scroll view's own filler stop.
 - Select on Sort changes the order in place and keeps focus.
   Select on a section shows it and closes the panel.
+  Select on a playlist's name closes or opens its categories and keeps both focus and the panel.
+  Opened while the current section is in a closed playlist, the sidebar starts on that playlist's name.
   Back closes the panel, and so does Right; both leave the guide as it was.
   Select on Add Playlist opens the form Settings > Live opens, as a full-screen cover over the page.
   A playlist added there is shown as if it had been chosen; closing the form without adding returns focus to Add Playlist.
-- Holding Select for 0.45 seconds on a category or a playlist opens a menu beside the panel (`TVLiveSidebarMenu`), a zone of its own with the sidebar's list disabled while it's open.
+- Holding Select for 0.45 seconds on a category, a group or a playlist opens a menu beside the panel (`TVLiveSidebarMenu`), a zone of its own with the sidebar's list disabled while it's open.
   The hold is a high-priority long press on the row's button, as on the guide.
   Back and Left close only the menu, back onto its row.
 - After a category is hidden, focus goes to the category that took its place, or to the one before when it was its playlist's last, or to the playlist's own row when none are left (`TVLiveSidebarEditing.heir`).
   After Move to Top, Pin Category or Unpin Category it stays on the category, which is scrolled to first, because a row a long way off doesn't exist until then.
   When another device takes away the row that has focus, the same rule finds the next one, and a menu whose row has gone closes.
   Sort and the refresh button keep focus through any of it.
-- If the category that's hidden is the one that's open, the store chooses its playlist and the guide under the panel changes to it at once, with its box still away.
+- If the category that's hidden is the one that's open, the store chooses the next one in its playlist and the guide under the panel changes to it at once, with its box still away.
 - The open panel keeps 40 points from the screen's own edges.
   The grabber it grows out of belongs to the guide's rows and is placed with the page.
 - A playlist's or Favourites' guide is a composite focus target of its own, `TVLivePlaylistGuide`, over `LivePlaylistGuideCanvas`.
@@ -575,10 +577,16 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
   `TVLivePlaylistPressView` watches the arrows as the page's own guide does, counting the repeats.
 - Up from the first channel hands off to the top menu, and Down from it lands on the channel the menu was reached from.
   A section with nothing in it still answers Left and Up.
+- Down on the last channel of a guide longer than the screen goes to the first, in both guides, and only for a press of its own (`TVLiveLoop`).
+  A held Down stops there, and so does a run of quick presses or a swipe, because the press counts only once the box has stood still for 0.3 seconds.
+  There's no way round from the top, as Up from the first channel is the top menu's.
 - Select plays the channel in the preview and a second Select opens it full screen, through the live player (`LiveBroadcastPlayback`), or through the normal player for one of Vivid's own channels among the favourites.
-  Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites and Rename Channel, then Hide Channel in a playlist or category, and in Favourites Edit Order and Sort By, which steps in place with the menu open.
+  Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites, Add to Group and Rename Channel, then Hide Channel in a category or Remove from Group in a group, and in Favourites Edit Order and Sort By, which steps in place with the menu open.
   After a channel is hidden the box is on the channel that took its place, or the one before; with none left the page says why, and Left and Up still work.
-- Rename Channel and Rename Category close their menu first, so the box is back on the channel, or focus on the sidebar's row, before the keyboard comes up.
+- Add to Group is the menu's second step (`TVLiveGroupMenu`): the same panel with the groups and New Group in it, which opens on the first and scrolls when there are more than fit.
+  Back and Left return to the channel, and a press on a group closes the menu with a short note.
+  In the group that's showing, taking a channel out moves the box as hiding one does.
+- Rename Channel, Rename Category, Rename Group and New Group close their menu first, so the box is back on the channel, or focus on the sidebar's row, before the keyboard comes up.
   The keyboard is the system's, brought up by a text field that's never on the page to take focus (`LiveRename`), and focus is where it was when it goes.
   A renamed category that moves under A to Z, or a renamed favourite, takes focus with it.
 - On a channel whose service keeps its past, the menu starts with Start Over, when the guide knows when what's on began and that's at least two minutes ago and still kept, Past Programmes and, while that channel is behind live, Back to Live, and opens on its first row.

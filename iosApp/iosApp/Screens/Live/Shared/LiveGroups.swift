@@ -26,7 +26,7 @@ enum LiveGroups {
     /// Puts a channel of either kind in a group or takes it out, and says so in
     /// the short note Favourites has. A test's own store is changed without it.
     static func set(_ id: String, name: String, in group: LiveChannelGroup, _ isIn: Bool, store: LivePlaylistStore = .shared) {
-        let result = store.setInGroup(group.id, id, isIn)
+        let name = store.noteName(ofChannel: id, or: name), result = store.setInGroup(group.id, id, isIn)
         guard store === LivePlaylistStore.shared else { return }
         switch result {
         case .done:
@@ -44,6 +44,7 @@ enum LiveGroups {
     /// from as its first. `ended` follows, and a way out without one too: Apple
     /// TV's page has to take its focus back.
     static func askForNew(with id: String, name: String, store: LivePlaylistStore = .shared, ended: @escaping () -> Void = {}) {
+        let name = store.noteName(ofChannel: id, or: name)
         let question = LiveNameQuestion(title: newTitle, message: String(localized: "\(name) will be its first channel.",
                                                                          comment: "Live: where a new group's name is typed. The placeholder is a channel's name"),
                                         placeholder: String(localized: "Name"), button: String(localized: "Create"))

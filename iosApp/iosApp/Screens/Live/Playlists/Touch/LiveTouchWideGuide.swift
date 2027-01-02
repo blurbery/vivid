@@ -301,7 +301,8 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         super.layoutSubviews()
         canvas.bounds = CGRect(origin: .zero, size: bounds.size)
         canvas.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        scrollView.frame = bounds
+        // Set again, even to the same, it ends the give past either end.
+        if scrollView.frame != bounds { scrollView.frame = bounds }
         if let rows = keptRows, bounds.height > 0 {
             keptRows = nil
             // The list can have got shorter while another tab was open.

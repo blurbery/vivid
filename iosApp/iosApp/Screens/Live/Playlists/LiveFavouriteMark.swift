@@ -47,6 +47,7 @@ enum LiveFavouriteMark {
         guard store.isFavourite(id) != isFavourite else { return }
         store.setFavourite(id, isFavourite)
         guard store.isFavourite(id) == isFavourite else { return }
+        let name = store.noteName(ofChannel: id, or: name)
         LiveToast.show(isFavourite
             ? String(localized: "\(name) added to Favourites",
                      comment: "Live: a short note after a channel is marked as a favourite. The placeholder is the channel's name")
