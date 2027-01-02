@@ -146,6 +146,8 @@ extension PlayerViewModel {
             return
         }
         #endif
+        // On this device only: no media server has heard of it.
+        if RecordingPlayback.save(context.mediaItemId, position: place, duration: duration, isFinished: watched) { return }
         DownloadManager.shared.recordOfflineProgress(
             mediaItemId: context.mediaItemId,
             position: place,

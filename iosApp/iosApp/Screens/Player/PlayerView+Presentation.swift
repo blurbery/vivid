@@ -95,8 +95,9 @@ extension PlayerView {
         // overtake cleanup's final progress write and cache the old watched
         // state. So the affected items are noted now, and the caches are only
         // cleared and reloaded once the session bridge has finished writing.
+        // The media server knows nothing of a recording, so it's asked nothing.
         let played: Set<String> = player.contentIdsNeedingDetailRefresh.isEmpty
-            ? [contentId]
+            ? (player.isPlayingRecording ? [] : [contentId])
             : player.contentIdsNeedingDetailRefresh
         let finished = player.completedContentIdsNeedingDetailAdvance
         Task { @MainActor in

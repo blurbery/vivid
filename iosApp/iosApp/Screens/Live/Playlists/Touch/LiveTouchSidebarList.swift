@@ -68,7 +68,7 @@ struct LiveTouchSidebarList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
-                        LiveTouchSidebarRowView(title: row.title, symbol: row.symbol, isQuiet: row.section == nil,
+                        LiveTouchSidebarRowView(title: row.title, symbol: row.symbol, isQuiet: row.id == .addPlaylist,
                                                 isCurrent: row.id == current, note: row.playlist, isPinned: row.isPinned, isClosed: row.isClosed) { onChoose(row) }
                             .accessibilityActions { actions(row, in: model) }
                             .accessibilityFocused($spoken, equals: row.id)

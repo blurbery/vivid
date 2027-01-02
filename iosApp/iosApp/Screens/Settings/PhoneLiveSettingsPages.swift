@@ -121,6 +121,13 @@ struct LivePlaylistPage: View {
                     SettingsPanelRow(title: Text("External EPG"), value: guideValue(guide), separatorInset: 16) { EmptyView() }
                 }
             }
+            if store.offersRecording(playlistID) {
+                HomeSettingsGroup(footer: LiveSettingsCopy.recordingRow) {
+                    NavigationLink { LiveRecordingPage(playlistID: playlistID) } label: {
+                        SettingsPanelRow(title: recordingTitle, value: Text(verbatim: LiveSettingsCopy.recordingValue(store.recordingLink(of: playlistID))), separatorInset: nil) { EmptyView() }
+                    }
+                }
+            }
             sidebarGroup(name: name)
             HomeSettingsGroup {
                 Button(role: .destructive) { asksToRemove = true } label: {
@@ -162,6 +169,8 @@ struct LivePlaylistPage: View {
         }
         .liveSettingsOwner(of: playlistID) { dismiss() }
     }
+
+    private var recordingTitle: Text { Text("live.settings.recording", comment: "Settings > Live > a playlist: recording on the viewer's own server, and its page's title") }
 
     /// What's hidden from this playlist's lists, and the way back to how it
     /// came. Categories are shown again in Live, in Edit Sidebar.
@@ -461,6 +470,99 @@ struct LiveExternalGuidePage: View {
     private var saveFooter: String? {
         if let failure = model.failure { return failure }
         return model.isReading ? String(localized: "Reading the guide. A large one can take a few minutes.") : nil
+    }
+}
+
+// MARK: - Recording
+
+/// Connects the playlist to its own Dispatcharr server to record there, or
+/// says who it's connected as.
+private struct LiveRecordingPage: View {
+    let playlistID: String
+    @State private var store = LivePlaylistStore.shared
+    @State private var model: LiveRecordingModel
+    @Environment(\.dismiss) private var dismiss
+
+    init(playlistID: String) {
+        self.playlistID = playlistID
+        _model = State(initialValue: LiveRecordingModel(playlistID: playlistID))
+    }
+
+    var body: some View {
+        let link = store.recordingLink(of: playlistID)
+        HomeSettingsContent(header: SettingsPageHeader(title: Text("live.settings.recording", comment: "Settings > Live > a playlist: recording on the viewer's own server, and its page's title"),
+                                                        subtitle: Text(verbatim: ""), systemImage: LiveSettingsCopy.symbol)) {
+            if let link, !link.needsSignIn { connected(link) } else { form }
+        }
+        .buttonStyle(SettingsPanelRowStyle())
+        .onDisappear { model.leave() }
+        .liveSettingsOwner(of: playlistID) { dismiss() }
+    }
+
+    @ViewBuilder
+    private func connected(_ link: LiveRecordingLink) -> some View {
+        HomeSettingsGroup(footer: LiveSettingsCopy.recordingNotes(link)) {
+            LabeledContent { Text(verbatim: link.user) } label: { Text("Connected As", comment: "Settings > Live > a playlist > Recording: the user on the server") }
+                .homeSettingsRow()
+            LabeledContent { Text(verbatim: link.access == .record ? LiveSettingsCopy.recordAndWatch : LiveSettingsCopy.watchOnly) } label: {
+                Text("live.recording.can", comment: "Settings > Live > a playlist > Recording: what this user can do, before Record and Watch or Watch Only")
+            }
+            .homeSettingsRow(divided: true)
+        }
+        HomeSettingsGroup(footer: LiveSettingsCopy.recordingStays) {
+            Button(role: .destructive) { model.disconnect() } label: {
+                Text("Disconnect")
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity)
+                    .homeSettingsRow()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var form: some View {
+        @Bindable var model = model
+        HomeSettingsGroup {
+            if model.usesKey {
+                LabeledContent { SecureField("API Key", text: $model.key).multilineTextAlignment(.trailing).submitLabel(.done).onSubmit { model.connect() } } label: {
+                    Text("API Key", comment: "Settings > Live > a playlist > Recording: a key from the viewer's own server")
+                }
+                .homeSettingsRow()
+            } else {
+                LabeledContent("Username") { TextField("Username", text: $model.username).multilineTextAlignment(.trailing).textContentType(.username).submitLabel(.next) }
+                    .homeSettingsRow()
+                LabeledContent("Password") {
+                    SecureField("Password", text: $model.password, prompt: Text("For Dispatcharr’s web page", comment: "Settings > Live > a playlist > Recording: in the empty Password box"))
+                        .multilineTextAlignment(.trailing).textContentType(.password).submitLabel(.done).onSubmit { model.connect() }
+                }
+                .homeSettingsRow(divided: true)
+            }
+        }
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .disabled(model.isConnecting)
+        HomeSettingsGroup(footer: model.failure ?? LiveSettingsCopy.recordingHelp(usesKey: model.usesKey)) {
+            Button { model.connect() } label: {
+                (model.isConnecting ? Text("Connecting…") : Text("Connect"))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(SettingsStagePalette.ink)
+                    .frame(maxWidth: .infinity)
+                    .homeSettingsRow()
+            }
+            .disabled(!model.canConnect)
+            .opacity(model.canConnect || model.isConnecting ? 1 : 0.45)
+        }
+        HomeSettingsGroup {
+            Button { model.usesKey.toggle() } label: {
+                Group {
+                    if model.usesKey { Text("Use a Password Instead", comment: "Settings > Live > a playlist > Recording") } else { Text("Use an API Key Instead", comment: "Settings > Live > a playlist > Recording") }
+                }
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(SettingsStagePalette.ink)
+                .homeSettingsRow()
+            }
+            .disabled(model.isConnecting)
+        }
     }
 }
 

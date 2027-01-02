@@ -69,6 +69,13 @@ Seconds played are counted, so skipping along the timeline or watching the same 
 Nor do seconds in Picture in Picture, beside Next Up or with Vivid in the background.
 Each watched mark a server accepts, on Live or anywhere else in Vivid, is told through `watchedMarkDidChange` with the title, its server and its profile.
 
+### Recordings from a live TV server
+
+A finished recording on the viewer's [Dispatcharr server](../server-connections.md#recording-on-a-dispatcharr-server) plays in the ordinary player, as it's a file with an end.
+It takes the road a download takes: `RecordingPlayback.Token` stands where a download's ID does, everything needed is known before it starts, and no playback session is opened anywhere.
+`makeStreamRequest` asks `RecordingPlayback` first, so the recording's server gets its own key and no media server sign-in, and a session that names any other address gets nothing.
+Progress goes to `LiveRecordingPlaces` on the device, and `isPlayingRecording` keeps it from the media server, Prism, detail page reloads and Now Playing's artwork lookup.
+
 ### Live TV's own player
 
 A playlist's real channels don't use the player above.

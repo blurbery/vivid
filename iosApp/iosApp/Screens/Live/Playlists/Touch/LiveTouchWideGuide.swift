@@ -565,8 +565,11 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         else { return nil }
         touchOpenedMenu = true
         let section = section
+        // A hold on a later title is about that one.
+        var held: LiveProgramme?
+        if case .programme(let programme, _) = canvas.hit(at: canvas.convert(location, from: interaction.view)) { held = programme }
         return UIContextMenuConfiguration(identifier: NSNumber(value: index), previewProvider: nil) { [weak self] _ in
-            LiveTouchChannels.menu(for: item, in: section, onHidden: { self?.feed.reload(animated: true) }) { self?.editOrderAfterMenu = true }
+            LiveTouchChannels.menu(for: item, in: section, held: held, isTitle: held != nil, onHidden: { self?.feed.reload(animated: true) }) { self?.editOrderAfterMenu = true }
         }
     }
 

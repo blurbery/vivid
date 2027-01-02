@@ -45,6 +45,9 @@ struct TVLivePlaylistLayer: View {
             if side.section != .library {
                 section
             }
+            if let recordings = side.recordings {
+                TVLiveRecordingsView(side: side, model: recordings, focus: focus, isAway: side.zone != .recordings)
+            }
             if voiceOver {
                 sidebarButton
             }
@@ -167,6 +170,7 @@ struct TVLivePlaylistLayer: View {
     /// what's on it, and from Add Channel.
     private var isNear: Bool {
         guard !isTopMenuFocused else { return false }
+        if side.zone == .recordings { return true }
         if side.zone == .guide { return side.isOnFirstStop && !side.isEditingOrder }
         guard side.zone == .own, page.zone == .guide else { return false }
         // The box isn't observed, but the words above the guide change with

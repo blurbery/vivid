@@ -699,7 +699,7 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
 - A slim grabber stands at the page's leading edge, centred on the guide's rows, and brightens while the box is on a channel.
   Left from a channel, or from Add Channel, opens the sidebar out of it: a Liquid Glass panel over the page, which stays where it is and isn't dimmed.
   With Reduce Motion the panel fades in at its full size.
-- The sidebar lists Sort, My Channels (Vivid's own channels, as above), Favourites, the viewer's groups, any pinned categories, each playlist with its categories exactly as it names them and in its order, Add Playlist and Edit Sidebar.
+- The sidebar lists Sort, My Channels (Vivid's own channels, as above), Favourites, Recordings while a playlist is connected for it, the viewer's groups, any pinned categories, each playlist with its categories exactly as it names them and in its order, Add Playlist and Edit Sidebar.
   A press on a playlist's name closes or opens its categories, with an arrow at the end of the row, and the panel stays open (approved by blurbery, 2 January 2027).
   There's no list of every channel on a playlist.
   Channels the playlist puts in no category are together in one called Other, which is last in Playlist Order.
@@ -746,6 +746,16 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   An hour nothing is known about says No Guide and still plays, and one the service says it didn't keep is dim, says Unavailable and doesn't play.
   When the service can't be asked, Try Again stands over the hours that are known, and the words above say why.
   After two programmes in a row on a channel wouldn't play, a line says so beside the list's title.
+- With a playlist connected to its Dispatcharr server in Settings (approved by blurbery, 2 January 2027), a channel's menu starts with Record on Server, and so does the menu of a later title, which Right reaches in the row.
+  What's recording has Stop Recording there, and what's set to has Cancel Recording, for that programme alone.
+  The box stays on the programme afterwards, with its mark: red beside the channel's name while it records, and quiet beside a later title's time.
+  A channel with no guide asks how long for next, in the same menu.
+- Recordings, after Favourites in the sidebar, takes the guide's place under the same preview and words, and its row is lit like any other section.
+  Recording Now, Scheduled and Recorded stand at the left, and each row has the channel's logo and the title, then the channel, when, and until when, how long or how much is left.
+  The box goes round the logo and the title only, never the whole row (blurbery, 2 January 2027).
+  A press plays a finished one in the main player from where it was left, or the channel of one that's recording, and holding offers Stop, Cancel, or Play from Start and Delete.
+  Only a delete asks first.
+  [Recording on a Dispatcharr server](server-connections.md#recording-on-a-dispatcharr-server) says what the server is asked.
 - While a playlist's channel is paused or behind, the words above the guide say so in place of its time left, such as "7:30 pm to 9:00 pm · 16m behind live", and name the past programme when that's what is playing.
 - At full screen a channel with a past has a timeline under the format pills and the circles, where a film has its own (blurbery, 1 January 2027): what's on from its start to its end, brighter as far as it has been broadcast and white as far as the viewer has got.
   With focus it has a puck with the time over it, and a skip moves that before the picture follows, into the programme before or after if it goes that far.

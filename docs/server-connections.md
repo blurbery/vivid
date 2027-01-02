@@ -1320,6 +1320,7 @@ Vivid before 1.50 doesn't read the record, and 1.50 reads everything in it but w
 |---|---|
 | Each playlist's name, address, username and password | Channel lists |
 | Its category sort, Auto Refresh and External EPG address | The EPG and any External EPG |
+| Who it [records](#recording-on-a-dispatcharr-server) as, and the key | How far each recording was watched, and that a server no longer takes the key |
 | Its hidden and pinned categories, its hidden channels, the viewer's own category order, their names for categories and channels, and the order of the playlists | Which category is open |
 | Favourites of both kinds, with their order, chosen sort, when each was added, and the names of a playlist's channels | Logos, and when each playlist was refreshed |
 | The viewer's groups, with their names, their order and the channels in them | Which playlists are closed in the sidebar |
@@ -1353,6 +1354,7 @@ Vivid before 1.50 doesn't read the record, and 1.50 reads everything in it but w
   Those versions show every category and channel, and Playlist Order in place of the viewer's own order.
   Vivid 1.51 reads that entry and would drop the names from it, so the names are in a third entry, which 1.50 and 1.51 both keep as it came.
   Groups are in a fourth entry for the same reason, which earlier versions keep and don't show.
+  How a playlist records is in a fifth, with the account it was connected on, so a key never follows a playlist that's signed in to another one.
   They show the playlist's own names, and Reset Sidebar on 1.51 leaves the viewer's names as they are.
   A playlist that Vivid 1.51 or earlier signs in to another account loses its names, as nothing there checks them against the new one.
 - **Passwords.** One that arrives goes into the device's own Keychain.
@@ -1715,11 +1717,60 @@ It keeps none of it itself, and for a channel without catch-up it asks for nothi
 
 This hasn't been checked against a real service yet.
 
+#### Recording on a Dispatcharr server
+
+A playlist that comes from a Dispatcharr server can record there, once the viewer connects it in Settings > Live > the playlist > Recording.
+The server makes every recording and keeps it, and Vivid never records or stores one on the device.
+Nothing is asked of a server until its playlist is connected, and no other playlist has the row.
+Vivid knows the server by the message its Xtream account carries.
+
+[DispatcharrClient](../iosApp/iosApp/Live/Recording/DispatcharrClient.swift) holds every request there is, and refuses to send any other.
+
+| What | Request |
+|---|---|
+| Which version the server is, which needs to be 0.30 or later | `GET /api/core/version/` |
+| Signing in, once, as Recording is connected | `POST /api/accounts/token/` |
+| The user's API key | `GET /api/accounts/api-keys/`, or `POST /api/accounts/api-keys/generate/` for a user who has none |
+| Who the key belongs to and what they may do | `GET /api/accounts/users/me/` |
+| The recordings | `GET /api/channels/recordings/` |
+| Recording a programme, now or later | `POST /api/channels/recordings/` |
+| Stopping one that's under way | `POST /api/channels/recordings/<id>/stop/` |
+| Cancelling a later one, or deleting a finished one | `DELETE /api/channels/recordings/<id>/` |
+| Playing a finished one | `GET /api/channels/recordings/<id>/file/` |
+
+- **Signing in.** It takes the username and password of Dispatcharr's own web page, or an API key.
+  The playlist's XC Password can't record, so it isn't tried.
+  The password is used once for a token that lasts half an hour, and neither is kept.
+  A key the user already has is used as it is, because making a new one would break whatever else uses it.
+- **The key.** It goes only in the `X-API-Key` header, only to the playlist's own server, and never in an address, a log or an error.
+  A redirect is followed only to the same page on the same server.
+  These requests keep no cookies and use none of the media server's sign-in.
+  It reaches the viewer's other devices through private iCloud, as the playlist's password does, so Recording is connected once (approved by blurbery, 2 January 2027).
+  Disconnecting on one device disconnects them all, and leaves the key on the server, where another app may use it.
+- **Who can record.** A user whose DVR Access is Manage, or an admin.
+  A user who may only view recordings can watch them, and the menus offer no recording.
+  Settings says so when the user is an admin, as that key could change the whole server.
+- **Which programme.** A recording is asked for with the programme's own times, and the server adds whatever it's set to add before and after.
+  Each one is matched by its channel and its times, so cancelling one leaves every other alone.
+  The list is read again just before recording, so a programme that's set already, here or elsewhere, isn't recorded twice.
+  A channel with no guide asks for how long: 30 minutes, or 1, 2 or 3 hours.
+- **When the list is read.** As Live is on screen, at most every 50 seconds, and as Recordings opens.
+- **Playing.** A finished recording plays in the main player, straight from the file, by the road a download takes (`RecordingPlayback`).
+  The media server is never told about it, and it's in no Continue Watching, history or tracker.
+  How far it was watched is kept on the device, for the last 200.
+- **A provider's streams.** A recording uses one of the provider's streams while it runs, which Settings says.
+
+Series recording, recording for longer than the programme, and watching one while it's still recording aren't offered.
+`LiveRecordingTests`, `LiveRecordingsTests`, `LiveRecordingMarkTests` and `LiveRecordingPlaybackTests` cover this, and it was used in the iOS and tvOS 27.2 simulators against a stand-in server.
+It hasn't been checked against a real Dispatcharr server.
+
 #### Where it's kept
 
 | What | Where |
 |---|---|
 | The password, and the External EPG address, which can hold a login | Keychain |
+| The key for recording | Keychain |
+| Who Recording is connected as, and how far each recording was watched | The device's defaults |
 | Name, server address, username, settings, favourites, groups, the service's clock and when each was refreshed | The device's defaults, as `vivid.livePlaylists.v1.<server>.<profile>` |
 | Channel lists and guides | Caches, which the system can clear, apart for each server and profile |
 | Channel logos | The artwork cache every poster uses |
@@ -1728,6 +1779,7 @@ Logos load from whatever addresses the playlist gives.
 Neither the login nor an External EPG address goes in a log, an error, a diagnostics report or Now Playing.
 
 Removing a playlist removes its password, External EPG address, channel list, guides and favourites.
+It also forgets its recording key and places; the recordings stay on the server.
 Deleting a saved profile does the same for all of its playlists, unless another saved profile still uses the same server and viewing profile.
 A Keychain item that can't be deleted is tried again later.
 Logos already in the artwork cache stay until that's cleared.

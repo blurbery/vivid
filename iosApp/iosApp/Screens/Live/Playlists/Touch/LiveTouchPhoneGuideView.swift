@@ -141,6 +141,12 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         }
         /// Whether what a channel has broadcast can be played.
         var hasPast: @MainActor (LivePlaylistGuideItem) -> Bool = LiveTouchPhoneGuideView.hasPast
+        /// What's recording or set to on a channel, at the time that's chosen.
+        var recording: @MainActor (LivePlaylistGuideItem, LiveTouchNowNext, Date?) -> LiveTouchPhoneRow.Recording = { item, content, chosen in
+            guard item.kind == .broadcast, LiveRecordings.shared.isOffered else { return .init() }
+            return .init(on: content.on.flatMap { LiveRecordingMark.of($0) } ?? (chosen == nil ? LiveRecordingMark.now(on: item.id) : nil),
+                         next: content.next.flatMap { LiveRecordingMark.of($0) })
+        }
         /// Whether any channel's guide is still being read.
         var isReading: @MainActor () -> Bool = { LivePlaylistStore.shared.guide.load.reading > 0 }
     }
@@ -210,7 +216,7 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
             return (LivePlayback.shared.asItAirs(listed, on: item.id), LiveGuideText.message(for: status) ?? "", library.revision(item.id))
         case .broadcast:
             let guide = LivePlaylistStore.shared.guide
-            return (guide.programmes(item.id, from: start, to: end), LivePlaylistGuideRow(state: .listed).words, guide.revision(item.id))
+            return (guide.programmes(item.id, from: start, to: end), LivePlaylistGuideRow(state: .listed).words, revision(item))
         }
     }
 
@@ -218,7 +224,8 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         switch item.kind {
         case .heading: 0
         case .own: LiveStore.shared.revision(item.id)
-        case .broadcast: LivePlaylistStore.shared.guide.revision(item.id)
+        // Its titles and the marks on them, which change apart.
+        case .broadcast: LivePlaylistStore.shared.guide.revision(item.id) &+ LiveRecordings.shared.revision &* 1_000_003
         }
     }
 
@@ -613,7 +620,7 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         row.stamp = stamp
         row.readAt = time
         row.show(content, message: row.item.kind == .own ? result.words : "", isWaiting: !isKnown,
-                 chosen: chosen.map { timeText($0) }, event: event.map { .init($0, at: time, now: now) }, hasPast: source.hasPast(row.item), animated: animated)
+                 chosen: chosen.map { timeText($0) }, event: event.map { .init($0, at: time, now: now) }, hasPast: source.hasPast(row.item), recording: source.recording(row.item, content, chosen), animated: animated)
         if row.item.kind == .own { setArt(on: row, for: content.on?.title, animated: animated) }
         if let end = content.reach {
             let before = reaches.updateValue(end, forKey: row.item.id)
@@ -1407,8 +1414,10 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
                 return UIMenu(children: [UIMenu(options: .displayInline, children: [open])] + menu.children)
             }
         }
+        // With a later time chosen, recording is about what's on then.
+        let held = chosen == nil ? nil : row.content.on
         return UIContextMenuConfiguration(identifier: NSNumber(value: row.index), previewProvider: nil) { [weak self, weak row] _ in
-            LiveTouchChannels.menu(for: item, in: section, onHidden: { self?.hidden(row) }) { self?.editOrderAfterMenu = true }
+            LiveTouchChannels.menu(for: item, in: section, held: held, onHidden: { self?.hidden(row) }) { self?.editOrderAfterMenu = true }
         }
     }
 

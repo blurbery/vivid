@@ -343,6 +343,8 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
         // The guide changes under the panel as it goes.
         if let section = row.section {
             stage.model.choose(section)
+        } else if row.id == .recordings {
+            LiveTouchRecordings.shared.open()
         } else {
             stage.isAddingPlaylist = true
         }

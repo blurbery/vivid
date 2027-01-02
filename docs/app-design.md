@@ -782,7 +782,7 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   A tap beside the panel, a drag back, Escape on a keyboard or VoiceOver's scrub closes it.
   With Reduce Motion the panel fades in at its full size.
   The sidebar isn't there while a picture fills the screen.
-- **Sections:** the sidebar lists My Channels, Favourites, the viewer's groups, any pinned categories, each playlist and its categories, then Add Playlist and Edit Sidebar in a dimmer type at its end.
+- **Sections:** the sidebar lists My Channels, Favourites, Recordings while a playlist is connected for it, the viewer's groups, any pinned categories, each playlist and its categories, then Add Playlist and Edit Sidebar in a dimmer type at its end.
   A category's name starts where the symbols above it do, as playlists give them long names (approved by blurbery, 1 January 2027).
   Choosing one closes the sidebar and lists that section, starting at Now.
   A playlist's own name isn't a section: a tap on it closes or opens its list of categories, with a small arrow at the end of the row, and each device remembers which are closed (approved by blurbery, 2 January 2027).
@@ -895,6 +895,22 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
     When the service can't be asked it says Couldn't Load with Try Again, over whatever the guide on the device knows.
     Once two different programmes in a row haven't played, a line over the list says so, and the mark stays.
     It closes by itself when its playlist goes, the profile changes or a picture fills the screen.
+- **Recording:** a playlist from a Dispatcharr server can record there once it's connected in Settings (approved by blurbery, 2 January 2027).
+  [Recording on a Dispatcharr server](server-connections.md#recording-on-a-dispatcharr-server) says what Vivid asks for.
+  Nothing is recorded on the device, and the words always say it's on the viewer's server.
+  - **The menu:** pressing and holding a channel, or a later programme, starts with Record on Server, and says under it which programme and until when or from when.
+    What's recording has Stop Recording in its place, and what's set to has Cancel Recording.
+    Each acts on that one programme only, so cancelling one of several leaves the others.
+    A channel with no guide asks how long for next, from 30 minutes to 3 hours.
+    A short note says what was done, or why it wasn't.
+  - **The mark** is `record.circle`: red at the end of the channel's name while it records, where the catch-up clock otherwise stands, and quiet beside a later programme's time once it's set.
+    It's the only red in the guide beside LIVE.
+  - **Recordings** is a row in the sidebar after Favourites, with the same lit look as any other section, and is there only while a playlist is connected.
+    It lists Recording Now, Scheduled, soonest first, and Recorded, newest first, each with its channel's logo, title, time and channel, then until when, how long, or how much is left to watch.
+    On iPhone and the closed Duo it's a sheet, and on iPad and the open Duo a popover from the sidebar's edge.
+    A press on a finished one plays it in the main player from where it was left, and its menu has Play from Start and Delete Recording.
+    Deleting asks first, as it goes for everyone who uses the server; stopping and cancelling don't.
+  - **Settings > Live > a playlist > Recording** takes a username and password, or an API key, then says who it's connected as, what they can do, and Disconnect.
 - **Behind live:** pausing a playlist's channel holds it, and Play carries on from there, whether or not it has catch-up.
   From two seconds behind, Back to Live stands in words where the pills do on the preview, and beside the round buttons at full screen.
   Full screen says how far behind beside the channel's name, such as "6m behind live", or when a programme that's over was on, such as "Yesterday, 7:30 pm".

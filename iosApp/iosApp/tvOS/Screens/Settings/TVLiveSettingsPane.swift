@@ -193,6 +193,7 @@ struct TVLivePlaylistPage: View {
     @State private var signsIn = false
     @State private var asksToRemove = false
     @State private var showsHidden = false
+    @State private var showsRecording = false
     @State private var asksToReset = false
     @State private var guideHost: String?
     @Environment(\.dismiss) private var dismiss
@@ -235,6 +236,16 @@ struct TVLivePlaylistPage: View {
                 .buttonStyle(TVSettingsPaneRowStyle())
             }
             TVSettingsFooter(refreshFooter)
+            if store.offersRecording(playlistID) {
+                TVSettingsGroup {
+                    Button { showsRecording = true } label: {
+                        TVSettingsValueLabel(title: recordingTitle, value: Text(verbatim: LiveSettingsCopy.recordingValue(store.recordingLink(of: playlistID))), link: true)
+                            .tvLiveSettingsInfo(TVSettingsRowInfo(key: "Recording", title: recordingTitle, detail: Text(verbatim: LiveSettingsCopy.recordingRow)))
+                    }
+                    .buttonStyle(TVSettingsPaneRowStyle())
+                }
+                .padding(.top, 20)
+            }
             sidebarGroup
             TVSettingsGroup {
                 Button { asksToRemove = true } label: {
@@ -247,6 +258,7 @@ struct TVLivePlaylistPage: View {
         }
         .navigationDestination(isPresented: $showsGuide) { TVLiveExternalGuidePage(playlistID: playlistID) }
         .navigationDestination(isPresented: $showsHidden) { TVLiveHiddenChannelsPage(playlistID: playlistID) }
+        .navigationDestination(isPresented: $showsRecording) { TVLiveRecordingPage(playlistID: playlistID) }
         .navigationDestination(isPresented: $renames) { TVLiveRenamePlaylistPage(playlistID: playlistID) }
         .navigationDestination(isPresented: $signsIn) {
             TVLiveAddPlaylistPage(purpose: .signIn(playlistID: playlistID)) { _ in signsIn = false }
@@ -279,6 +291,8 @@ struct TVLivePlaylistPage: View {
         }
         .liveSettingsOwner(of: playlistID) { dismiss() }
     }
+
+    private var recordingTitle: Text { Text("live.settings.recording", comment: "Settings > Live > a playlist: recording on the viewer's own server, and its page's title") }
 
     /// What the viewer has hidden from Live's sidebar, and the way back to how
     /// it came. A row with nothing to do dims and ignores a press, and keeps
@@ -581,6 +595,83 @@ private struct TVLiveExternalGuidePage: View {
     private var saveFooter: String? {
         if let failure = model.failure { return failure }
         return model.isReading ? String(localized: "Reading the guide. A large one can take a few minutes.") : nil
+    }
+}
+
+// MARK: - Recording
+
+/// Connects the playlist to its own Dispatcharr server to record there, or
+/// says who it's connected as.
+private struct TVLiveRecordingPage: View {
+    let playlistID: String
+    @State private var store = LivePlaylistStore.shared
+    @State private var model: LiveRecordingModel
+    /// The username is filled in already, so the password is next.
+    @FocusState private var secretFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(playlistID: String) {
+        self.playlistID = playlistID
+        _model = State(initialValue: LiveRecordingModel(playlistID: playlistID))
+    }
+
+    var body: some View {
+        let link = store.recordingLink(of: playlistID)
+        TVLiveSettingsFormPage(title: Text("live.settings.recording", comment: "Settings > Live > a playlist: recording on the viewer's own server, and its page's title")) {
+            if let link, !link.needsSignIn { connected(link) } else { form }
+        }
+        .defaultFocus($secretFocused, true)
+        .onDisappear { model.leave() }
+        .liveSettingsOwner(of: playlistID) { dismiss() }
+    }
+
+    @ViewBuilder
+    private func connected(_ link: LiveRecordingLink) -> some View {
+        TVSettingsGroup {
+            TVSettingsInfoRow(title: "Connected As", value: link.user)
+            TVSettingsInfoRow(title: "live.recording.can", value: link.access == .record ? LiveSettingsCopy.recordAndWatch : LiveSettingsCopy.watchOnly)
+        }
+        TVSettingsFooter(LiveSettingsCopy.recordingNotes(link))
+        TVSettingsGroup {
+            Button { model.disconnect() } label: { TVSettingsRowLabel(title: "Disconnect") }
+                .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
+        }
+        .padding(.top, 20)
+        TVSettingsFooter(LiveSettingsCopy.recordingStays)
+    }
+
+    @ViewBuilder
+    private var form: some View {
+        @Bindable var model = model
+        TVSettingsGroup {
+            if model.usesKey {
+                TVSettingsInlineField(title: "API Key") { SecureField("", text: $model.key).textFieldStyle(.plain).focused($secretFocused) }
+            } else {
+                TVSettingsInlineField(title: "Username") {
+                    TextField("", text: $model.username).textFieldStyle(.plain).textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                TVSettingsInlineField(title: "Password") {
+                    SecureField("", text: $model.password, prompt: Text("For Dispatcharr’s web page", comment: "Settings > Live > a playlist > Recording: in the empty Password box"))
+                        .textFieldStyle(.plain)
+                        .focused($secretFocused)
+                }
+            }
+        }
+        .disabled(model.isConnecting)
+        TVSettingsGroup {
+            Button { model.connect() } label: {
+                TVSettingsRowLabel(title: model.isConnecting ? Text("Connecting…") : Text("Connect"), detail: nil)
+            }
+            .buttonStyle(TVSettingsPaneRowStyle())
+            .tvSettingsEnabled(model.canConnect)
+            Button { model.usesKey.toggle() } label: {
+                TVSettingsRowLabel(title: model.usesKey ? Text("Use a Password Instead", comment: "Settings > Live > a playlist > Recording")
+                                       : Text("Use an API Key Instead", comment: "Settings > Live > a playlist > Recording"), detail: nil)
+            }
+            .buttonStyle(TVSettingsPaneRowStyle())
+        }
+        .padding(.top, 20)
+        TVSettingsFooter(model.failure ?? LiveSettingsCopy.recordingHelp(usesKey: model.usesKey))
     }
 }
 

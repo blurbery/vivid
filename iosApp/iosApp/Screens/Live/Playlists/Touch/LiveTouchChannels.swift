@@ -70,7 +70,10 @@ enum LiveTouchChannels {
     /// channel whose past can be played has that over all of it, and Add to
     /// Multiview is over that while another channel plays.
     /// `onHidden` is told once a channel has gone from the list.
-    static func menu(for item: LivePlaylistGuideItem, in section: LiveSection, onHidden: @escaping () -> Void = {},
+    /// `held` is the programme recording is about: a later title, or what's on
+    /// at the time that's chosen. Nil for now. `isTitle` when the title itself
+    /// was held, which has no past to offer beside it.
+    static func menu(for item: LivePlaylistGuideItem, in section: LiveSection, held: LiveProgramme? = nil, isTitle: Bool = false, onHidden: @escaping () -> Void = {},
                      onEditOrder: @escaping () -> Void) -> UIMenu {
         let store = LivePlaylistStore.shared
         let isFavourite = store.isFavourite(item.id)
@@ -80,7 +83,8 @@ enum LiveTouchChannels {
         let rename = UIAction(title: LiveRename.channel, image: UIImage(systemName: LiveRename.symbol)) { _ in
             LiveRename.ask(store.renaming(channel: item.id))
         }
-        let past = LiveTouchPastOffer.rows(for: item).map(action)
+        let recording = recording(item, held)
+        let past = (isTitle && !recording.isEmpty ? [] : LiveTouchPastOffer.rows(for: item).map(action)) + recording
         let earlier = multiview(item) + (past.isEmpty ? [] : [UIMenu(options: .displayInline, children: past)])
         let group = LiveGroups.menu(for: item.id, name: item.name)
         if case .channelGroup(let id) = section {
@@ -120,15 +124,26 @@ enum LiveTouchChannels {
         return [UIMenu(options: .displayInline, children: [add])]
     }
 
+    /// Record on Server, or its opposite for one that's set. It names the
+    /// programme, so there's no doubt which it is.
+    private static func recording(_ item: LivePlaylistGuideItem, _ held: LiveProgramme?) -> [UIMenuElement] {
+        guard item.kind == .broadcast, let offer = LiveRecordingOffer.offer(for: item.id, held) else { return [] }
+        let image = offer.symbol.flatMap { UIImage(systemName: $0) }
+        if let lengths = offer.lengths {
+            return [UIMenu(title: offer.title, image: image, children: lengths.map { length in UIAction(title: length.title) { _ in length.perform() } })]
+        }
+        return [UIAction(title: offer.title, subtitle: offer.subject(), image: image) { _ in offer.perform() }]
+    }
+
     private static func action(_ offer: LiveTouchPastOffer) -> UIAction {
         UIAction(title: offer.title, image: UIImage(systemName: offer.symbol)) { _ in offer.perform() }
     }
 
     /// The same menu, item for item, as VoiceOver actions. Sort By's choices
     /// follow it by name.
-    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, onHidden: @escaping () -> Void = {},
+    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, held: LiveProgramme? = nil, onHidden: @escaping () -> Void = {},
                         onEditOrder: @escaping () -> Void) -> [UIAccessibilityCustomAction] {
-        actions(of: menu(for: item, in: section, onHidden: onHidden, onEditOrder: onEditOrder))
+        actions(of: menu(for: item, in: section, held: held, onHidden: onHidden, onEditOrder: onEditOrder))
     }
 
     /// Any menu's rows as VoiceOver actions, a submenu's with its name.

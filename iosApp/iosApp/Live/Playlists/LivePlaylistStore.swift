@@ -40,7 +40,10 @@ struct LivePlaylistEnvironment: Sendable {
         removePassword: { PendingCredentialDeletions().delete(keychainAccount($0)) },
         library: { LiveStore.shared.channels },
         playing: { LiveBroadcastPlayback.shared.channelID.flatMap(LiveBroadcast.parts)?.playlistID },
-        edited: { LivePlaylistCloudSync.shared.playlistsChanged() }, watched: { LivePlaylistCloudSync.shared.look() }
+        edited: { LivePlaylistCloudSync.shared.playlistsChanged() }, watched: {
+            LivePlaylistCloudSync.shared.look()
+            LiveRecordings.shared.look()
+        }
     )
 
     /// Not among the names `VividCloudPreferences` syncs, and not shared with
@@ -51,6 +54,8 @@ struct LivePlaylistEnvironment: Sendable {
     /// An external guide's address is kept exactly as a password is, under
     /// this name in place of the playlist's.
     static func guideSecret(_ playlistID: String) -> String { playlistID + ".guide" }
+    /// And so is the key a server records with.
+    static func recordingSecret(_ playlistID: String) -> String { playlistID + ".recording" }
 
     #if DEBUG
     /// Beside Live's fixture library: nothing is kept once the app closes.
@@ -1103,7 +1108,12 @@ final class LivePlaylistStore {
             entry.take(found.account)
         }
         shelf(playlistID)?.cancel()
-        if isAnother, let scope { forgetAccount(playlistID, scope) }
+        if isAnother, let scope {
+            forgetAccount(playlistID, scope)
+            // The server it recorded on may be another one.
+            environment.removePassword(LivePlaylistEnvironment.recordingSecret(playlistID))
+            LiveRecordings.shared.forget(playlistID)
+        }
         shelf(playlistID)?.takesOne = found.takesOne
         take(contents, playlistID)
         // The guide the viewer added is matched to the new channels at once.
@@ -1131,6 +1141,41 @@ final class LivePlaylistStore {
         edit(playlistID, .name) { $0.playlist.name = name }
     }
 
+    // MARK: Recording
+
+    /// Whether the playlist comes from a Dispatcharr server, which can record.
+    func offersRecording(_ playlistID: String) -> Bool {
+        entry(playlistID).map { $0.isDispatcharr == true || $0.recording != nil } ?? false
+    }
+
+    func recordingLink(of playlistID: String) -> LiveRecordingLink? { entry(playlistID)?.recording }
+
+    /// Nil when it isn't connected, or the Keychain can't be read just now.
+    func recordingLogin(of playlistID: String) -> LiveRecordingLogin? {
+        guard let link = entry(playlistID)?.recording, let key = try? environment.password(LivePlaylistEnvironment.recordingSecret(playlistID)), !key.isEmpty else { return nil }
+        return LiveRecordingLogin(server: link.server, key: key)
+    }
+
+    /// Keeps the key in the Keychain, and who it's for with the playlist.
+    func connectRecording(_ link: LiveRecordingLink, key: String, to playlistID: String) throws {
+        guard entry(playlistID) != nil else { throw CancellationError() }
+        guard environment.savePassword(key, LivePlaylistEnvironment.recordingSecret(playlistID)) else { throw NotSaved() }
+        edit(playlistID, .recording) { $0.recording = link }
+    }
+
+    /// On all the person's devices. Another app may be using the same key, so
+    /// the server isn't told to throw it away.
+    func disconnectRecording(_ playlistID: String) {
+        guard entry(playlistID)?.recording != nil else { return }
+        environment.removePassword(LivePlaylistEnvironment.recordingSecret(playlistID))
+        edit(playlistID, .recording) { $0.recording = nil }
+    }
+
+    func recordingNeedsSignIn(_ playlistID: String) {
+        guard entry(playlistID)?.recording?.needsSignIn == false else { return }
+        change(playlistID) { $0.recording?.needsSignIn = true }
+    }
+
     /// Takes its password, saved list and favourites with it.
     func remove(_ playlistID: String) {
         guard entry(playlistID) != nil, let scope else { return }
@@ -1146,10 +1191,12 @@ final class LivePlaylistStore {
         if scope == self.scope {
             shelves.removeValue(forKey: playlistID)?.cancel()
             pastTables.forget(playlistID)
+            LiveRecordingPlaces.forget(playlistID)
             if chosen.playlistID == playlistID { chosen = .library }
         }
         environment.removePassword(playlistID)
         environment.removePassword(LivePlaylistEnvironment.guideSecret(playlistID))
+        environment.removePassword(LivePlaylistEnvironment.recordingSecret(playlistID))
         environment.disk.remove(playlistID, scope)
     }
 
@@ -2517,6 +2564,12 @@ final class LivePlaylistStore {
                 environment.removePassword(LivePlaylistEnvironment.guideSecret(playlistID))
             }
         }
+        for playlistID in Set(arrival.recordings + arrival.accounts) {
+            if document.entries.first(where: { $0.playlist.id == playlistID })?.recording == nil {
+                environment.removePassword(LivePlaylistEnvironment.recordingSecret(playlistID))
+            }
+            if isShown { LiveRecordings.shared.forget(playlistID) }
+        }
         // Read again from here on if they had been, on any page.
         let opened = isShown ? arrival.accounts.filter { shelves[$0]?.contents != nil || shelves[$0]?.opening != nil } : []
         for playlistID in arrival.accounts { forgetAccount(playlistID, scope) }
@@ -2580,6 +2633,7 @@ final class LivePlaylistStore {
         for entry in document?.entries ?? [] {
             environment.removePassword(entry.playlist.id)
             environment.removePassword(LivePlaylistEnvironment.guideSecret(entry.playlist.id))
+            environment.removePassword(LivePlaylistEnvironment.recordingSecret(entry.playlist.id))
         }
         environment.disk.removeAll(scope)
         environment.save(nil, scope)

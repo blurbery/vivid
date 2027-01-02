@@ -1777,6 +1777,48 @@
         }
       }
     },
+    "%@ deleted from your server" : {
+      "comment" : "Live: a short note once a recording is deleted. The placeholder is the programme",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wurde von deinem Server gelöscht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ se ha eliminado de tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a été supprimé de votre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@をサーバから削除しました"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is van je server verwijderd"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已从你的服务器中删除 %@"
+          }
+        }
+      }
+    },
     "%@ depending on server choice" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2793,6 +2835,48 @@
         }
       }
     },
+    "%@ stopped. What was recorded is kept." : {
+      "comment" : "Live: a short note once a recording is stopped. The placeholder is the programme",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wurde gestoppt. Das bereits Aufgenommene bleibt erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ se ha detenido. Se conserva lo que se grabó."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ : enregistrement arrêté. Ce qui a été enregistré est conservé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@の録画を停止しました。録画済みの部分は残ります。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is gestopt. Wat is opgenomen, blijft bewaard."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已停止录制。已录制的部分会保留。"
+          }
+        }
+      }
+    },
     "%@ suggests age %lld and up" : {
       "comment" : "VoiceOver label for the advisory age on a movie or series page, e.g. Common Sense suggests age 13 and up",
       "extractionState" : "manual",
@@ -3014,6 +3098,48 @@
         }
       }
     },
+    "%@ will be recorded on your server" : {
+      "comment" : "Live: a short note once a later programme is set to record. The placeholder is the programme",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wird auf deinem Server aufgenommen, sobald es losgeht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ se grabará en tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sera enregistré sur votre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はサーバに録画されます"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wordt straks op je server opgenomen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 将录制到你的服务器"
+          }
+        }
+      }
+    },
     "%@ will be removed from this server on your Vivid devices through iCloud." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3051,6 +3177,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 将通过 iCloud 在你的 Vivid 设备上从此服务器中移除。"
+          }
+        }
+      }
+    },
+    "%@ won’t be recorded" : {
+      "comment" : "Live: a short note once a later recording is cancelled. The placeholder is the programme",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wird nicht aufgenommen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no se grabará"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ne sera pas enregistré"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@は録画されません"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wordt niet opgenomen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将不会录制 %@"
           }
         }
       }
@@ -13602,6 +13770,48 @@
         }
       }
     },
+    "A recording uses one of your provider’s streams while it runs." : {
+      "comment" : "Settings > Live > a playlist > Recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine laufende Aufnahme belegt einen der Streams deines Anbieters."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una grabación usa una de las transmisiones de tu proveedor mientras está en curso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un enregistrement en cours utilise l’un des flux de votre fournisseur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画中は、プロバイダのストリームを1つ使用します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een opname gebruikt een van de streams van je aanbieder zolang die loopt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制进行时会占用你的提供商的一路串流。"
+          }
+        }
+      }
+    },
     "A request is ready to watch." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14533,6 +14743,48 @@
         }
       }
     },
+    "API Key" : {
+      "comment" : "Settings > Live > a playlist > Recording: a key from the viewer's own server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API-Schlüssel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clave de API"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé d’API"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "APIキー"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API-sleutel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API 密钥"
+          }
+        }
+      }
+    },
     "Adding…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14987,6 +15239,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已存在使用你电子邮件地址的账户。请使用密码登录，然后在 Silo 中连接 %@。"
+          }
+        }
+      }
+    },
+    "An admin can change DVR Access to Manage to let this user record." : {
+      "comment" : "Settings > Live > a playlist > Recording: DVR Access and Manage are Dispatcharr's own words",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Admin kann „DVR Access“ auf „Manage“ setzen, damit dieser Benutzer aufnehmen kann."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un administrador puede cambiar DVR Access a Manage para que este usuario pueda grabar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un administrateur peut régler DVR Access sur Manage pour permettre à cet utilisateur d’enregistrer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理者がDVR AccessをManageに変更すると、このユーザも録画できます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een beheerder kan DVR Access op Manage zetten, zodat deze gebruiker kan opnemen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理员可以将 DVR Access 改为 Manage，以允许此用户录制。"
           }
         }
       }
@@ -21582,6 +21876,90 @@
         }
       }
     },
+    "That key isn’t right. Check it and try again." : {
+      "comment" : "Settings > Live > a playlist > Recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Schlüssel stimmt nicht. Prüfe ihn und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esa clave no es correcta. Revísala e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette clé est incorrecte. Vérifiez-la et réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーが正しくありません。確認して、もう一度お試しください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die sleutel klopt niet. Controleer de sleutel en probeer het opnieuw."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该密钥不正确。请检查后重试。"
+          }
+        }
+      }
+    },
+    "That programme is over." : {
+      "comment" : "Live recording: it ended before it could be recorded",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Sendung ist vorbei."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese programa ya ha terminado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce programme est terminé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その番組は終了しました。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dat programma is afgelopen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该节目已结束。"
+          }
+        }
+      }
+    },
     "The clipboard doesn’t hold a playlist link." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21826,6 +22204,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用户名或密码不正确。请检查后重试。"
+          }
+        }
+      }
+    },
+    "The username or password isn’t right. Use the ones for Dispatcharr’s web page." : {
+      "comment" : "Settings > Live > a playlist > Recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benutzername oder Passwort ist falsch. Verwende die Angaben für die Webseite von Dispatcharr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El nombre de usuario o la contraseña no son correctos. Usa los de la página web de Dispatcharr."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nom d’utilisateur ou le mot de passe est incorrect. Utilisez ceux de la page web de Dispatcharr."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ユーザ名またはパスワードが正しくありません。DispatcharrのWebページ用のものを使ってください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De gebruikersnaam of het wachtwoord klopt niet. Gebruik de gegevens voor de webpagina van Dispatcharr."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户名或密码不正确。请使用 Dispatcharr 网页的用户名和密码。"
           }
         }
       }
@@ -24226,6 +24646,150 @@
         }
       }
     },
+    "live.recording.can" : {
+      "comment" : "Settings > Live > a playlist > Recording: what this user can do, before Record and Watch or Watch Only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaubt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permiso"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisé à"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "できること"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mag"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "权限"
+          }
+        }
+      }
+    },
+    "live.recordings.recorded" : {
+      "comment" : "Live > Recordings: a heading over finished recordings",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgenommen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recorded"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrés"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画済み"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opgenomen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已录制"
+          }
+        }
+      }
+    },
+    "live.settings.recording" : {
+      "comment" : "Settings > Live > a playlist: recording on the viewer's own server, and its page's title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufnahme"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opnemen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制"
+          }
+        }
+      }
+    },
     "tab.live" : {
       "comment" : "Title of the Live tab: the viewer's own channels, like live TV. Not the verb",
       "extractionState" : "manual",
@@ -24808,6 +25372,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立即观看"
+          }
+        }
+      }
+    },
+    "Watch Only" : {
+      "comment" : "Settings > Live > a playlist > Recording: this user can watch recordings and not make them",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur ansehen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo ver"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regarder uniquement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視聴のみ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alleen kijken"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅观看"
           }
         }
       }
@@ -34687,6 +35293,48 @@
         }
       }
     },
+    "Cancel Recording" : {
+      "comment" : "Live: a programme that was going to be recorded on the viewer's own server won't be",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufnahme abbrechen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancelar grabación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler l’enregistrement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画予約を取り消す"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuleer opname"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消录制"
+          }
+        }
+      }
+    },
     "Cancel Request" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -40817,6 +41465,48 @@
         }
       }
     },
+    "Connected As" : {
+      "comment" : "Settings > Live > a playlist > Recording: the user on the server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbunden als"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectado como"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecté en tant que"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続中のユーザ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbonden als"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已连接用户"
+          }
+        }
+      }
+    },
     "Connected. Available to request is now enabled in Search." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -44177,6 +44867,90 @@
         }
       }
     },
+    "Couldn’t reach your server. Try again in a minute." : {
+      "comment" : "Live recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server ist nicht erreichbar. Versuche es in einer Minute erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido conectar con tu servidor. Inténtalo de nuevo en un minuto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre votre serveur. Réessayez dans une minute."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバに接続できませんでした。1分後にもう一度お試しください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je server is niet bereikbaar. Probeer het over een minuut opnieuw."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接你的服务器。请一分钟后重试。"
+          }
+        }
+      }
+    },
+    "Couldn’t record" : {
+      "comment" : "Live > Recordings: nothing came of this one",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufnahme fehlgeschlagen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo grabar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l’enregistrement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画できませんでした"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opname mislukt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能录制"
+          }
+        }
+      }
+    },
     "Couldn’t refresh this row." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -44542,6 +45316,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法存储地址。请重试。"
+          }
+        }
+      }
+    },
+    "Couldn’t save the key on this device. Try again." : {
+      "comment" : "Settings > Live > a playlist > Recording: the Keychain refused it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Schlüssel konnte nicht auf diesem Gerät gespeichert werden. Versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido guardar la clave en este dispositivo. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’enregistrer la clé sur cet appareil. Réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーをこのデバイスに保存できませんでした。もう一度お試しください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kan de sleutel niet op dit apparaat bewaren. Probeer het opnieuw."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在此设备上存储密钥。请重试。"
           }
         }
       }
@@ -47006,6 +47822,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要删除个人资料吗？"
+          }
+        }
+      }
+    },
+    "Delete Recording" : {
+      "comment" : "Live > Recordings: takes a recording off the viewer's own server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufnahme löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar grabación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer l’enregistrement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画を削除"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijder opname"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除录制内容"
           }
         }
       }
@@ -55459,6 +56317,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已完成的分集会保留。"
+          }
+        }
+      }
+    },
+    "Finishing…" : {
+      "comment" : "Live > Recordings: the server is still making the file",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird abgeschlossen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finalizando…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finalisation…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仕上げ中…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt afgerond…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在完成…"
           }
         }
       }
@@ -72773,6 +73673,48 @@
         }
       }
     },
+    "No recordings yet" : {
+      "comment" : "Live > Recordings: nothing has been recorded",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Aufnahmen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay grabaciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun enregistrement pour l’instant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画はまだありません"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nog geen opnamen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有录制内容"
+          }
+        }
+      }
+    },
     "No reports" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -75314,6 +76256,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "即将上线"
+          }
+        }
+      }
+    },
+    "On your %@ server" : {
+      "comment" : "Live > Recordings: where they are kept. The placeholder is the playlist's name, such as On your Harbour TV server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf deinem Server %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En tu servidor %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur votre serveur %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@サーバに保存"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Op je server %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你的 %@ 服务器上"
           }
         }
       }
@@ -79773,6 +80757,48 @@
         }
       }
     },
+    "Play from Start" : {
+      "comment" : "Live > Recordings: plays one from its beginning and not from where it was left",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von Anfang an abspielen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproducir desde el principio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire depuis le début"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初から再生"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speel vanaf het begin af"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从头播放"
+          }
+        }
+      }
+    },
     "Play louder than Vivid’s standard volume." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -83784,6 +84810,48 @@
         }
       }
     },
+    "Press and hold a programme to record it on your server." : {
+      "comment" : "Live > Recordings: under No recordings yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halte eine Sendung gedrückt, um sie auf deinem Server aufzunehmen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsado un programa para grabarlo en tu servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenez un programme pour l’enregistrer sur votre serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "番組を長押しすると、サーバに録画できます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Houd een programma ingedrukt om het op je server op te nemen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按住节目即可将其录制到你的服务器。"
+          }
+        }
+      }
+    },
     "Press and hold a tile to rearrange. Changes save automatically." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -86477,6 +87545,132 @@
         }
       }
     },
+    "Record and Watch" : {
+      "comment" : "Settings > Live > a playlist > Recording: what this user can do",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufnehmen und ansehen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabar y ver"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer et regarder"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画と視聴"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opnemen en kijken"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制和观看"
+          }
+        }
+      }
+    },
+    "Record on Server" : {
+      "comment" : "Live: asks the viewer's own server to record a programme. In a channel's hold menu",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf Server aufnehmen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabar en el servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer sur le serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバに録画"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neem op server op"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制到服务器"
+          }
+        }
+      }
+    },
+    "Record programmes on your own Dispatcharr server, and watch them in Live." : {
+      "comment" : "Settings > Live > a playlist: what Recording is for",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimm Sendungen auf deinem eigenen Dispatcharr-Server auf und sieh sie in „Live“ an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Graba programas en tu propio servidor Dispatcharr y míralos en En directo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrez des programmes sur votre propre serveur Dispatcharr et regardez-les dans En direct."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "番組を自分のDispatcharrサーバに録画し、「ライブ」で視聴できます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neem programma’s op je eigen Dispatcharr-server op en bekijk ze in Live."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将节目录制到你自己的 Dispatcharr 服务器，并在“直播”中观看。"
+          }
+        }
+      }
+    },
     "Recorded" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -86514,6 +87708,258 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "记录时间"
+          }
+        }
+      }
+    },
+    "Recording" : {
+      "comment" : "Live, spoken by VoiceOver: this is being recorded on the viewer's own server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird aufgenommen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabando"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En cours d’enregistrement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt opgenomen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在录制"
+          }
+        }
+      }
+    },
+    "Recording %@ on your server" : {
+      "comment" : "Live: a short note once recording has begun. The placeholder is the programme",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wird auf deinem Server aufgenommen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabando %@ en tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s’enregistre sur votre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@をサーバに録画しています"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wordt op je server opgenomen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在将 %@ 录制到你的服务器"
+          }
+        }
+      }
+    },
+    "Recording Now" : {
+      "comment" : "Live > Recordings: a heading over what the viewer's server is recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird aufgenommen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabando ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En cours d’enregistrement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画中"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt nu opgenomen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在录制"
+          }
+        }
+      }
+    },
+    "Recording needs Dispatcharr 0.30 or later. This server has %@." : {
+      "comment" : "Live recording: the placeholder is a version number",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für Aufnahmen ist Dispatcharr 0.30 oder neuer nötig. Dieser Server hat %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para grabar se necesita Dispatcharr 0.30 o posterior. Este servidor tiene la %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’enregistrement nécessite Dispatcharr 0.30 ou version ultérieure. Ce serveur utilise la version %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画にはDispatcharr 0.30以降が必要です。このサーバは%@です。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opnemen vereist Dispatcharr 0.30 of nieuwer. Deze server heeft %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制需要 Dispatcharr 0.30 或更高版本。此服务器为 %@。"
+          }
+        }
+      }
+    },
+    "Recordings" : {
+      "comment" : "Live: the recordings on the viewer's own server. A row in the sidebar, and the title of its list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufnahmen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabaciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrements"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opnamen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制内容"
+          }
+        }
+      }
+    },
+    "Recordings stay on your server." : {
+      "comment" : "Settings > Live > a playlist > Recording: under Disconnect",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Aufnahmen bleiben auf deinem Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las grabaciones se quedan en tu servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les enregistrements restent sur votre serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画はサーバに残ります。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opnamen blijven op je server staan."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制内容会保留在你的服务器上。"
           }
         }
       }
@@ -93576,6 +95022,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用手机扫描以打开包含这些报告摘要的电子邮件。发送前请先检查。"
+          }
+        }
+      }
+    },
+    "Scheduled" : {
+      "comment" : "Live > Recordings: a heading over what the viewer's server is going to record",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geplant"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programmés"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画予約"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gepland"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已预约"
           }
         }
       }
@@ -102402,6 +103890,48 @@
         }
       }
     },
+    "For Dispatcharr’s web page" : {
+      "comment" : "Settings > Live > a playlist > Recording: in the empty Password box",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für die Webseite von Dispatcharr"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La de la página web de Dispatcharr"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Celui de la page web de Dispatcharr"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DispatcharrのWebページ用"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voor de webpagina van Dispatcharr"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于 Dispatcharr 网页"
+          }
+        }
+      }
+    },
     "Skip" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -105594,6 +107124,48 @@
         }
       }
     },
+    "Stop Recording" : {
+      "comment" : "Live: ends a recording on the viewer's own server. What there is of it is kept",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufnahme stoppen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detener grabación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter l’enregistrement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画を停止"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop opname"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止录制"
+          }
+        }
+      }
+    },
     "Stop after" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -105666,6 +107238,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已停止"
+          }
+        }
+      }
+    },
+    "Stopped early" : {
+      "comment" : "Live > Recordings: it was stopped or cut short, and can be watched",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorzeitig gestoppt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detenida antes de tiempo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêté avant la fin"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "途中で停止"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voortijdig gestopt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提前停止"
           }
         }
       }
@@ -110247,6 +111861,48 @@
         }
       }
     },
+    "That address didn’t answer as Dispatcharr. If there’s a sign-in page in front of it, use an address that goes straight to the server." : {
+      "comment" : "Live recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unter dieser Adresse hat Dispatcharr nicht geantwortet. Falls eine Anmeldeseite davor liegt, verwende eine Adresse, die direkt zum Server führt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esa dirección no ha respondido como Dispatcharr. Si hay una página de inicio de sesión delante, usa una dirección que vaya directa al servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dispatcharr n’a pas répondu à cette adresse. Si une page de connexion la précède, utilisez une adresse qui mène directement au serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのアドレスはDispatcharrとして応答しませんでした。手前にサインインページがある場合は、サーバに直接つながるアドレスを使ってください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dat adres antwoordde niet als Dispatcharr. Staat er een inlogpagina voor, gebruik dan een adres dat rechtstreeks naar de server gaat."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该地址没有以 Dispatcharr 的方式响应。如果前面有登录页面，请使用直接连接服务器的地址。"
+          }
+        }
+      }
+    },
     "That address reaches a different server." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -110360,6 +112016,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不允许使用该值。"
+          }
+        }
+      }
+    },
+    "That’s no longer on your server." : {
+      "comment" : "Live recording: the channel or the recording has gone",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist nicht mehr auf deinem Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso ya no está en tu servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet élément n’est plus sur votre serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その項目はもうサーバにありません。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dat staat niet meer op je server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它已不在你的服务器上。"
           }
         }
       }
@@ -111712,6 +113410,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法更新该项目。请重试。"
+          }
+        }
+      }
+    },
+    "The key is in Dispatcharr, under API & XC on your user." : {
+      "comment" : "Settings > Live > a playlist > Recording: where to find an API key. API & XC is Dispatcharr's own name for a tab",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den Schlüssel findest du in Dispatcharr bei deinem Benutzer unter „API & XC“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clave está en Dispatcharr, en API & XC de tu usuario."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé se trouve dans Dispatcharr, sous API & XC de votre utilisateur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーはDispatcharrの自分のユーザのAPI & XCにあります。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De sleutel staat in Dispatcharr, onder API & XC bij je gebruiker."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥位于 Dispatcharr 中你的用户的 API & XC 下。"
           }
         }
       }
@@ -114916,6 +116656,48 @@
         }
       }
     },
+    "This deletes the recording from your server, for everyone who uses it." : {
+      "comment" : "Live > Recordings: under the question asked before one is deleted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Aufnahme wird von deinem Server gelöscht, für alle, die ihn nutzen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La grabación se eliminará de tu servidor para todas las personas que lo usan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’enregistrement sera supprimé de votre serveur, pour tous ceux qui l’utilisent."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画がサーバから削除され、サーバを使うすべての人が見られなくなります。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De opname wordt van je server verwijderd, voor iedereen die de server gebruikt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制内容将从你的服务器中删除，所有使用该服务器的人都无法再观看。"
+          }
+        }
+      }
+    },
     "This device family has a more specific subtitle setting. Changes here update the profile default, but the family override still applies." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -115606,6 +117388,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这是一台 Emby 服务器。"
+          }
+        }
+      }
+    },
+    "This is an admin. A standard user with DVR Access set to Manage is safer." : {
+      "comment" : "Settings > Live > a playlist > Recording: an admin's key can change the whole server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist ein Admin. Ein Standardbenutzer mit „DVR Access“ auf „Manage“ ist sicherer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es un administrador. Es más seguro un usuario estándar con DVR Access en Manage."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il s’agit d’un administrateur. Un utilisateur standard avec DVR Access réglé sur Manage est plus sûr."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これは管理者です。DVR AccessをManageに設定した一般ユーザのほうが安全です。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit is een beheerder. Een gewone gebruiker met DVR Access op Manage is veiliger."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是管理员。使用 DVR Access 设为 Manage 的普通用户更安全。"
           }
         }
       }
@@ -116970,6 +118794,90 @@
         }
       }
     },
+    "This user can’t do that. An admin can change DVR Access to Manage." : {
+      "comment" : "Live recording: DVR Access and Manage are Dispatcharr's own words",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Benutzer darf das nicht. Ein Admin kann „DVR Access“ auf „Manage“ setzen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este usuario no puede hacer eso. Un administrador puede cambiar DVR Access a Manage."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet utilisateur n’y est pas autorisé. Un administrateur peut régler DVR Access sur Manage."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このユーザにはその操作が許可されていません。管理者がDVR AccessをManageに変更できます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze gebruiker mag dat niet. Een beheerder kan DVR Access op Manage zetten."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此用户无法执行该操作。管理员可以将 DVR Access 改为 Manage。"
+          }
+        }
+      }
+    },
+    "This user can’t use recordings. An admin can change DVR Access to Manage." : {
+      "comment" : "Settings > Live > a playlist > Recording: DVR Access and Manage are Dispatcharr's own words",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Benutzer kann keine Aufnahmen nutzen. Ein Admin kann „DVR Access“ auf „Manage“ setzen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este usuario no puede usar las grabaciones. Un administrador puede cambiar DVR Access a Manage."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet utilisateur n’a pas accès aux enregistrements. Un administrateur peut régler DVR Access sur Manage."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このユーザは録画を利用できません。管理者がDVR AccessをManageに変更できます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze gebruiker kan geen opnamen gebruiken. Een beheerder kan DVR Access op Manage zetten."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此用户无法使用录制功能。管理员可以将 DVR Access 改为 Manage。"
+          }
+        }
+      }
+    },
     "This version can't be made smaller on this server. Choose another version for a smaller download." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -118019,6 +119927,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请求过多。请稍等片刻后重试。"
+          }
+        }
+      }
+    },
+    "Too many tries. Wait a minute, then try again." : {
+      "comment" : "Live recording: the server is refusing sign-ins for now",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Versuche. Warte eine Minute und versuche es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiados intentos. Espera un minuto e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de tentatives. Patientez une minute, puis réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試行回数が多すぎます。1分待ってから、もう一度お試しください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te veel pogingen. Wacht een minuut en probeer het opnieuw."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尝试次数过多。请等一分钟后重试。"
           }
         }
       }
@@ -120827,6 +122777,48 @@
         }
       }
     },
+    "Until %@" : {
+      "comment" : "Live: when what's on ends, such as Until 8:15 pm",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bis %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hasta las %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jusqu’à %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@まで"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tot %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直到 %@"
+          }
+        }
+      }
+    },
     "Untitled" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -122097,6 +124089,48 @@
         }
       }
     },
+    "Use a Password Instead" : {
+      "comment" : "Settings > Live > a playlist > Recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stattdessen Passwort verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar una contraseña"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser un mot de passe"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代わりにパスワードを使用"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruik liever een wachtwoord"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改用密码"
+          }
+        }
+      }
+    },
     "Use a custom subtitle style on this Apple TV." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -122210,6 +124244,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "改用密码"
+          }
+        }
+      }
+    },
+    "Use an API Key Instead" : {
+      "comment" : "Settings > Live > a playlist > Recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stattdessen API-Schlüssel verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar una clave de API"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser une clé d’API"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代わりにAPIキーを使用"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruik liever een API-sleutel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改用 API 密钥"
           }
         }
       }
@@ -122643,6 +124719,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用自定的字幕样式。"
+          }
+        }
+      }
+    },
+    "Use your password for Dispatcharr’s web page, not your XC Password. Vivid doesn’t keep it." : {
+      "comment" : "Settings > Live > a playlist > Recording: XC Password is Dispatcharr's own name for the other one",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwende dein Passwort für die Webseite von Dispatcharr, nicht dein XC Password. Vivid speichert es nicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa tu contraseña de la página web de Dispatcharr, no tu XC Password. Vivid no la guarda."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez votre mot de passe de la page web de Dispatcharr, et non votre XC Password. Vivid ne le conserve pas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "XC Passwordではなく、DispatcharrのWebページのパスワードを使ってください。Vividには保存されません。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruik je wachtwoord voor de webpagina van Dispatcharr, niet je XC Password. Vivid bewaart het niet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请使用 Dispatcharr 网页的密码，而不是 XC Password。Vivid 不会保存该密码。"
           }
         }
       }
@@ -127325,6 +129443,48 @@
         }
       }
     },
+    "Will be recorded" : {
+      "comment" : "Live, spoken by VoiceOver: this is going to be recorded on the viewer's own server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird noch aufgenommen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se grabará"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sera enregistré"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画予約済み"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt nog opgenomen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将会录制"
+          }
+        }
+      }
+    },
     "With All Unwatched, also covers episodes on Home. Series artwork stays as it is." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -129567,6 +131727,48 @@
         }
       }
     },
+    "Your server couldn’t do that. Try again in a minute." : {
+      "comment" : "Live recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server konnte das nicht ausführen. Versuche es in einer Minute erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor no ha podido hacerlo. Inténtalo de nuevo en un minuto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur n’a pas pu le faire. Réessayez dans une minute."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバがその操作を実行できませんでした。1分後にもう一度お試しください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je server kon dat niet doen. Probeer het over een minuut opnieuw."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的服务器未能执行该操作。请一分钟后重试。"
+          }
+        }
+      }
+    },
     "Your server couldn’t finish its last sync. It will try again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -129649,6 +131851,48 @@
         }
       }
     },
+    "Your server doesn’t allow this from your network. Check Network Access in Dispatcharr." : {
+      "comment" : "Live recording: Network Access is Dispatcharr's own name for a setting",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server erlaubt das aus deinem Netzwerk nicht. Prüfe „Network Access“ in Dispatcharr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor no permite esto desde tu red. Revisa Network Access en Dispatcharr."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur ne l’autorise pas depuis votre réseau. Vérifiez Network Access dans Dispatcharr."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバがこのネットワークからの操作を許可していません。DispatcharrのNetwork Accessを確認してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je server staat dit niet toe vanaf je netwerk. Controleer Network Access in Dispatcharr."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的服务器不允许从你的网络执行此操作。请检查 Dispatcharr 中的 Network Access。"
+          }
+        }
+      }
+    },
     "Your server keeps this connection for the profile and syncs it for every app that uses the server. Disconnecting removes it from the server and keeps your history and lists." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -129686,6 +131930,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "服务器会为此个人资料保存该连接，并为使用该服务器的每个应用同步。断开连接会将其从服务器移除，你的历史记录和列表会保留。"
+          }
+        }
+      }
+    },
+    "Your server makes and keeps the recordings, and nothing is recorded on this device." : {
+      "comment" : "Settings > Live > a playlist > Recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server erstellt und speichert die Aufnahmen. Auf diesem Gerät wird nichts aufgenommen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor hace y guarda las grabaciones, y en este dispositivo no se graba nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur effectue et conserve les enregistrements, et rien n’est enregistré sur cet appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画と保存はサーバが行い、このデバイスには何も録画されません。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je server maakt en bewaart de opnamen. Op dit apparaat wordt niets opgenomen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录制和保存都由你的服务器完成，此设备上不会录制任何内容。"
+          }
+        }
+      }
+    },
+    "Your server no longer accepts this connection. Connect again in Settings, under Live." : {
+      "comment" : "Live recording: the server refused the key",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server akzeptiert diese Verbindung nicht mehr. Verbinde ihn in den Einstellungen unter „Live“ erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor ya no acepta esta conexión. Vuelve a conectarlo en Ajustes, en En directo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur n’accepte plus cette connexion. Reconnectez-le dans les réglages, sous En direct."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバがこの接続を受け付けなくなりました。設定の「ライブ」でもう一度接続してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je server accepteert deze verbinding niet meer. Maak opnieuw verbinding in Instellingen, onder Live."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的服务器不再接受此连接。请在“设置”的“直播”中重新连接。"
           }
         }
       }
@@ -129932,6 +132260,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的服务器会翻译你选择的字幕。靠近当前观看位置的内容会先显示。"
+          }
+        }
+      }
+    },
+    "Your server’s certificate isn’t trusted on this device." : {
+      "comment" : "Live recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dem Zertifikat deines Servers wird auf diesem Gerät nicht vertraut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo no confía en el certificado de tu servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le certificat de votre serveur n’est pas approuvé sur cet appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバの証明書はこのデバイスで信頼されていません。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het certificaat van je server wordt op dit apparaat niet vertrouwd."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备不信任你服务器的证书。"
           }
         }
       }

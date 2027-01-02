@@ -482,6 +482,7 @@ final class LivePlaylistGuideCanvas: UIView {
         row.cell.show(title: current.map(titleFor), words: words.text, tone: words.tone, metrics: metrics)
         showEvent(row)
         row.cell.showPast(row.data.hasPast, metrics: metrics)
+        row.cell.showRecording(row.data.isRecording || current.flatMap { row.data.recordings[$0.id] } == .recording, metrics: metrics)
     }
 
     /// The event in the channel's name, for the few channels that have one.
@@ -900,7 +901,7 @@ final class LivePlaylistGuideCanvas: UIView {
     private func makeBlock(_ programme: LiveProgramme, start: CGFloat, in row: Row) -> LiveGuideBlock {
         let block = idleBlocks.popLast() ?? LiveGuideBlock(mirrored: isMirrored)
         let length = max(0, place(of: programme.end) - start - guide.gap)
-        block.configure(programme, title: titleFor(programme), start: start, length: length, metrics: guide, fonts: fonts)
+        block.configure(programme, title: titleFor(programme), start: start, length: length, recording: row.data.recordings[programme.id], metrics: guide, fonts: fonts)
         row.strip.addSubview(block)
         return block
     }
