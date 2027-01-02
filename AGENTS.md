@@ -209,11 +209,24 @@ Apple tests use XCTest under `iosApp/Tests/`.
 Do not add tests for small changes or UI changes unless requested.
 For shared logic changes, add focused tests only for critical or high-risk behaviour.
 
-Run simulator tests with `scripts/dev/simulator-test.py`, never with `xcodebuild test` directly: two runs on one simulator kill each other.
-Run only the test classes your change needs, and leave the full suites to CI, which runs the ones an app change needs before it merges.
-Don't write your own wait for a free simulator; the script waits, says who is using it and gives up after a time limit.
-Give it a choice, because it waits for a simulator you name on its own even while another sits idle: `--platform ios`, `--platform tvos`, or `--simulator 'iPhone 18 Pro' --simulator 'iPhone Duo'` when it has to be an iPhone.
-Name only simulators you have installed, because one missing name stops the run.
+Check a change once, when its edits are finished: one build and one test run for each platform that needs it, then look at the changed screen.
+Then stop and leave the rest to CI, which runs the full suites an app change needs before it merges.
+
+- Strings, docs and layout need no test run unless the screen has its own tests.
+  Changes to shared logic, the player, sync or saved data need one on iOS and one on Apple TV.
+- Run simulator tests with `scripts/dev/simulator-test.py`, never with `xcodebuild test` directly: two runs on one simulator kill each other.
+  It builds first, then waits for a free simulator, says who is using it and gives up after a time limit, so don't write your own wait.
+- Put every class the change needs in that one run, and aim for under three minutes of tests.
+  Name classes, not files, because one file can hold several, and check that the number of tests is what you expect.
+- After a failure, fix every confirmed fault it showed within the task, then run only the failed classes again.
+  Don't repeat a pass unless the code it covers has changed since, and find the cause before a third run.
+- Don't run a full suite locally unless CI can't or blurbery asks; `--full` needs the reason.
+- Give the script a choice, because it waits for a simulator you name on its own even while another sits idle: `--platform ios`, `--platform tvos`, or `--simulator 'iPhone 18 Pro' --simulator 'iPhone Duo'` when it has to be an iPhone.
+  Name only simulators you have installed, because one missing name stops the run.
+- Look at layout, focus and remote presses yourself, with every check in one launch where you can.
+  CI can't see them, and it tests on iOS and tvOS 26.
+
+[Proving high-risk regression tests](#acting-on-review-findings) still takes its extra run without the fix.
 
 ## Testing status
 

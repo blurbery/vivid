@@ -3,7 +3,7 @@
 
 Two xcodebuild test runs on one simulator kill each other's test host, so
 every checkout on this Mac shares one lock per simulator, and at most two
-runs go at once. Generate iosApp/Vivid.xcodeproj for the platform first, then:
+builds and runs go at once. Generate iosApp/Vivid.xcodeproj for the platform first, then:
 
   scripts/dev/simulator-test.py --platform ios \\
     --only-testing VividTests/SleepTimerTests
@@ -12,8 +12,11 @@ runs go at once. Generate iosApp/Vivid.xcodeproj for the platform first, then:
 
 --platform takes whichever of the usual test simulators is free. Name one or
 more with --simulator to choose from those instead. Everything after -- goes
-to xcodebuild. To hold the simulator for less time, run
-xcodebuild build-for-testing first and add --without-building here.
+to xcodebuild. It builds first and takes the simulator only once there is
+something to run, so nobody waits for a build they don't need, and a build
+that fails never touches a simulator. --without-building runs what was built
+last. Runs of this script can share a finished build, but none can build into
+its folder until their tests are done.
 
 It never creates, clones, erases or deletes a simulator, never uninstalls an
 app and never stops anyone else's process. It shuts the simulator down again
@@ -23,6 +26,7 @@ opening Vivid there.
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -36,6 +40,11 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_RUNS = 2
+# Options that only mean something to the tests, so the build goes without them.
+TEST_ONLY = {"-resultBundlePath": 1, "-test-timeouts-enabled": 1, "-collect-test-diagnostics": 1,
+             "-maximum-test-execution-time-allowance": 1, "-default-test-execution-time-allowance": 1,
+             "-test-iterations": 1, "-test-repetition-relaunch-enabled": 1, "-skip-testing": 1,
+             "-testLanguage": 1, "-testRegion": 1, "-retry-tests-on-failure": 0, "-run-tests-until-failure": 0}
 # The simulators --platform may use, in order. Never "any installed one":
 # the rest may be kept for something else.
 USUAL = {
@@ -71,6 +80,10 @@ DRIVER = re.compile(r"\s-only-testing[: ]AgentDeviceRunner\w*/")
 # What a result says when something outside the run killed its test host. A
 # crash in the app (signal abrt, trap or segv) is an ordinary test failure.
 KILLED = re.compile(r"signal (?:kill|term)\b", re.IGNORECASE)
+# What it says when the simulator lost the request to open the app, so the app
+# never started. The iPhone Duo does this often with a new build soon after it
+# boots, and waiting longer or installing first doesn't help.
+LOST = "did not return a process handle nor launch error"
 
 
 class Refused(Exception):
@@ -243,7 +256,9 @@ class Locks:
         # for the tests; runs using different folders don't see each other.
         self.folder = Path(os.environ.get("VIVID_SIMULATOR_LOCK_DIR")
                            or Path.home() / "Library/Caches/vivid-simulator-tests")
-        self.fd = None
+        self.fd = None  # the simulator, or the turn to build
+        self.folder_fd = None
+        self.waited = 0
 
     def open(self, name):
         try:
@@ -253,9 +268,9 @@ class Locks:
             raise Refused(NO_SIMULATOR, f"can't open the shared simulator lock: {error}")
 
     @staticmethod
-    def lock(fd):
+    def lock(fd, kind=fcntl.LOCK_EX):
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, kind | fcntl.LOCK_NB)
             return True
         except BlockingIOError:
             return False
@@ -271,6 +286,8 @@ class Locks:
     def held(self):
         """The record of every lock some live run holds. Call with the guard held."""
         found = {}
+        # build-N.lock is a turn to build. Older copies of this script take it
+        # for a simulator, so they count it too.
         for path in self.folder.glob("*.lock"):
             fd = self.open(path.name)
             try:
@@ -280,74 +297,120 @@ class Locks:
                 os.close(fd)
         return found
 
-    def take(self, device):
-        fd = self.open(device["udid"] + ".lock")
+    def take(self, name, what):
+        """The lock of this name, or None if someone has it."""
+        fd = self.open(name)
         if not self.lock(fd):
             os.close(fd)
-            return False
-        self.fd = fd
+            return None
         old = self.record(fd)
         if old.get("pid"):
-            say(f"taking over the lock on {device['name']} left by pid {old['pid']}, which has ended")
+            say(f"taking over the lock on {what} left by pid {old['pid']}, which has ended")
         os.ftruncate(fd, 0)
         os.pwrite(fd, json.dumps(dict(pid=os.getpid(), worktree=str(ROOT), started=time.time(),
-                                      simulator=device["name"])).encode(), 0)
-        return True
+                                      simulator=what)).encode(), 0)
+        return fd
 
-    def release(self):
-        if self.fd is not None:
-            fd, self.fd = self.fd, None
+    @staticmethod
+    def drop(fd):
+        if fd is not None:
             os.ftruncate(fd, 0)
+            # Not just closed: xcodebuild was given it, and a helper may live on.
+            fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
 
-    def attempt(self, candidates, devices, patience):
-        """Take a free candidate, or say what is in the way."""
-        # One caller at a time looks and takes, so two can't both be the second run.
-        guard = self.open("guard")
+    def release(self, folder=True):
+        fd, self.fd = self.fd, None
+        self.drop(fd)
+        if folder and self.folder_fd is not None:
+            fd, self.folder_fd = self.folder_fd, None
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)  # its record may be someone else's by now
+
+    @contextlib.contextmanager
+    def guard(self, patience):
+        """One caller at a time looks and takes, so two can't both be the second run. False if it stays busy."""
+        fd = self.open("guard")
         try:
-            deadline = time.monotonic() + min(5, patience)
-            while not self.lock(guard):
-                if time.monotonic() > deadline:
-                    return None, ["another run is checking the simulators"]
+            deadline = time.monotonic() + patience
+            while not (mine := self.lock(fd)) and time.monotonic() <= deadline:
                 time.sleep(0.05)
+            yield mine
+        finally:
+            os.close(fd)
+
+    def attempt_folder(self, products, building, patience):
+        """Keep the folder the tests are built in: alone to build, shared to test. Or say who has it."""
+        with self.guard(min(5, patience)) as mine:
+            if not mine:
+                return None, ["another run is checking the simulators"]
+            fd = self.open("folder-" + hashlib.sha256(products.encode()).hexdigest()[:16])
+            if self.lock(fd, fcntl.LOCK_EX if building else fcntl.LOCK_SH):
+                os.ftruncate(fd, 0)
+                os.pwrite(fd, json.dumps(dict(pid=os.getpid(), worktree=str(ROOT), started=time.time(),
+                                              simulator=products)).encode(), 0)
+                self.folder_fd = fd
+                return True, []
+            blocker = self.describe(self.record(fd), products)
+            os.close(fd)
+            return None, [blocker]
+
+    def share_folder(self):
+        """After building. Changing the lock lets go of it for a moment, so nobody may look meanwhile."""
+        with self.guard(60) as mine:
+            if not mine or not self.lock(self.folder_fd, fcntl.LOCK_SH):
+                raise Refused(WAIT_LIMIT, "couldn't keep the finished build; no tests were run")
+
+    @staticmethod
+    def describe(record, otherwise="unknown"):
+        return "{}: pid {} in {}, for {}".format(
+            record.get("simulator", otherwise), record.get("pid", "unknown"),
+            record.get("worktree", "an unknown checkout"), duration(time.time() - record.get("started", time.time())))
+
+    def attempt(self, candidates, devices, patience):
+        """Take a free candidate, or a turn to build when there are none to choose from, or say what is in the way."""
+        with self.guard(min(5, patience)) as mine:
+            if not mine:
+                return None, ["another run is checking the simulators"]
             held = self.held()
-            runs = [({udid}, "{}: pid {} in {}, for {}".format(
-                        record.get("simulator", udid), record.get("pid", "unknown"),
-                        record.get("worktree", "an unknown checkout"),
-                        duration(time.time() - record.get("started", time.time()))), True)
-                    for udid, record in held.items()]
+            runs = [({udid}, self.describe(record, udid), True) for udid, record in held.items()]
             # A locked simulator's own xcodebuild is already counted.
             runs += [run for run in test_processes(devices) if not run[0] or run[0] - set(held)]
             counted = [text for _, text, counts in runs if counts]
             if len(counted) >= MAX_RUNS:
-                return None, [f"{len(counted)} test runs are going, and the limit is {MAX_RUNS}"] + counted
+                return None, [f"{len(counted)} builds or test runs are going, and the limit is {MAX_RUNS}"] + counted
+            if not candidates:
+                turns = (self.take(f"build-{turn}.lock", "a build") for turn in range(MAX_RUNS))
+                self.fd = next((turn for turn in turns if turn is not None), None)
+                return self.fd, []
             for device in candidates:
-                if not any(device["udid"] in on for on, *_ in runs) and self.take(device):
-                    return device, []
+                if not any(device["udid"] in on for on, *_ in runs):
+                    self.fd = self.take(device["udid"] + ".lock", device["name"])
+                    if self.fd is not None:
+                        return device, []
             return None, [text for on, text, _ in runs if on & {device["udid"] for device in candidates}]
-        finally:
-            os.close(guard)
 
-    def wait(self, candidates, devices, limit):
-        started = time.monotonic()
+    def wait(self, what, attempt, limit):
+        """Try until it works. All of a run's waits share one limit, which leaves out the building and testing."""
+        before, started = self.waited, time.monotonic()
         poll = float(os.environ.get("VIVID_SIMULATOR_POLL_SECONDS") or 5)
         last_people, last_said = None, 0
         while True:
-            device, blockers = self.attempt(candidates, devices, max(0, limit - (time.monotonic() - started)))
-            waited = time.monotonic() - started
-            if device:
-                say(f"using {device['name']}" + (f" after waiting {duration(waited)}" if waited >= 1 else ""))
-                return device
+            self.waited = before + time.monotonic() - started
+            found, blockers = attempt(max(0, limit - self.waited))
+            self.waited = before + time.monotonic() - started
+            if found is not None:
+                return found
             # The ages change every time; only a different holder is news.
             people = [re.sub(r", (?:running )?for .*", "", text) for text in blockers]
-            if waited >= limit or people != last_people or time.monotonic() - last_said >= 60:
-                say(f"waiting for a simulator, {duration(waited)} of {duration(limit)}:")
+            if self.waited >= limit or people != last_people or time.monotonic() - last_said >= 60:
+                say(f"waiting for {what}, {duration(self.waited)} of {duration(limit)}:")
                 for text in blockers:
                     say(f"  {text}")
                 last_people, last_said = people, time.monotonic()
-            if waited >= limit:
-                raise Refused(WAIT_LIMIT, f"gave up after {duration(waited)}; nothing was run")
-            time.sleep(min(poll, max(0, limit - waited)))
+            if self.waited >= limit:
+                raise Refused(WAIT_LIMIT, f"gave up after {duration(self.waited)}; no tests were run")
+            time.sleep(min(poll, max(0, limit - self.waited)))
 
 
 # The run
@@ -408,14 +471,48 @@ def stop(child):
             return
 
 
-def command_for(options, device, bundle):
-    extra = options.xcodebuild
-    command = ["xcodebuild", "test-without-building" if options.without_building else "test"]
+def after(extra, option):
+    return extra[extra.index(option) + 1] if option in extra[:-1] else None
+
+
+def project(extra, platform):
+    chosen = []
     if "-xctestrun" not in extra:
         if not {"-project", "-workspace"} & set(extra):
-            command += ["-project", str(ROOT / "iosApp/Vivid.xcodeproj")]
+            chosen += ["-project", str(ROOT / "iosApp/Vivid.xcodeproj")]
         if "-scheme" not in extra:
-            command += ["-scheme", SCHEMES[device["platform"]]]
+            chosen += ["-scheme", SCHEMES[platform]]
+    return chosen
+
+
+def products_of(extra):
+    """What the build and its tests share: the folder given, or the project, which Xcode gives a folder of its own."""
+    where = after(extra, "-derivedDataPath")
+    if where is None and (where := after(extra, "-xctestrun")):
+        where = Path(where).absolute()
+        where = where.parents[2] if where.parts[-3:-1] == ("Build", "Products") else where
+    where = where or after(extra, "-project") or after(extra, "-workspace") or ROOT / "iosApp/Vivid.xcodeproj"
+    return str(Path(where).resolve())
+
+
+def build_command(extra, platform):
+    """For any simulator of the platform, because which one will be free isn't known yet."""
+    kept, skip = [], 0
+    for argument in extra:
+        if skip:
+            skip -= 1
+        elif argument in TEST_ONLY:
+            skip = TEST_ONLY[argument]
+        elif not argument.startswith("-skip-testing:"):
+            kept.append(argument)
+    system = "iOS" if platform == "ios" else "tvOS"
+    return (["xcodebuild", "build-for-testing"] + project(kept, platform)
+            + ["-destination", f"generic/platform={system} Simulator"] + kept)
+
+
+def command_for(options, device, bundle):
+    extra = options.xcodebuild
+    command = ["xcodebuild", "test-without-building"] + project(extra, device["platform"])
     command += ["-destination", f"platform={'iOS' if device['platform'] == 'ios' else 'tvOS'} Simulator,id={device['udid']}"]
     command += [f"-only-testing:{name}" for name in options.only_testing]
     # Parallel testing clones the simulator.
@@ -423,6 +520,10 @@ def command_for(options, device, bundle):
     if "-test-timeouts-enabled" not in extra:
         # As in CI, so a hung test can't keep the simulator.
         command += ["-test-timeouts-enabled", "YES", "-maximum-test-execution-time-allowance", "60"]
+    if "-collect-test-diagnostics" not in extra:
+        # Left on, xcodebuild often spends 10 seconds or more after the last
+        # test collecting a dump of the simulator, even when everything passed.
+        command += ["-collect-test-diagnostics", "never"]
     if "-resultBundlePath" not in extra:
         command += ["-resultBundlePath", str(bundle)]
     return command + extra
@@ -434,6 +535,12 @@ def result(bundle, what):
                                "--compact", timeout=180))
     except (Refused, ValueError):
         return None
+
+
+def never_opened(bundle):
+    summary = result(bundle, "summary") or {}
+    return not summary.get("passedTests") and any(LOST in failure.get("failureText", "")
+                                                  for failure in summary.get("testFailures", []))
 
 
 def test_names(nodes, target=""):
@@ -494,19 +601,52 @@ def run(options, signals):
         scratch = Path(tempfile.mkdtemp(prefix="vivid-simulator-test-"))
         bundle = scratch / "result.xcresult"
     locks, child, device, booted, code = Locks(), None, None, False, None
+
+    def xcodebuild(command, *locked):
+        # xcodebuild holds these locks too, so if this script is killed they
+        # last until what it started has ended.
+        nonlocal child
+        with signals.held():
+            try:
+                # Its own process group, so stopping reaches only this run.
+                child = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True, pass_fds=locked)
+            except OSError as error:
+                raise Refused(NO_SIMULATOR, f"can't start xcodebuild: {error}")
+        return child.wait()
+
     try:
-        device = locks.wait(candidates, devices, options.wait)
+        building = not options.without_building and "-xctestrun" not in given
+        locks.wait("the build folder", lambda patience: locks.attempt_folder(products_of(given), building, patience),
+                   options.wait)
+        if building:
+            locks.wait("a turn to build", lambda patience: locks.attempt([], devices, patience), options.wait)
+            check_memory(options.memory_limit)
+            began = time.monotonic()
+            code = xcodebuild(build_command(given, candidates[0]["platform"]), locks.folder_fd, locks.fd)
+            if code:
+                code = code if code > 0 else ENDED_EARLY
+                say(f"FAILED, exit {code}: the build failed, so no simulator was used")
+                return code
+            say(f"built in {duration(time.monotonic() - began)}")
+            child, code = None, None
+            # Kept until here when a stop signal comes, so the clean-up ends
+            # the build before anyone else gets its turn.
+            locks.share_folder()
+            locks.release(folder=False)
+        waited = locks.waited
+        device = locks.wait("a simulator", lambda patience: locks.attempt(candidates, devices, patience), options.wait)
+        waited = locks.waited - waited
+        say(f"using {device['name']}" + (f" after waiting {duration(waited)}" if waited >= 1 else ""))
         check_memory(options.memory_limit)
         with signals.held():
             booted = boot(device["udid"])
         command = command_for(options, device, bundle)
-        with signals.held():
-            try:
-                # Its own process group, so stopping reaches only this run.
-                child = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True)
-            except OSError as error:
-                raise Refused(NO_SIMULATOR, f"can't start xcodebuild: {error}")
-        code, reason = judge(child.wait(), bundle, options.only_testing)
+        code = xcodebuild(command, locks.folder_fd)
+        if code and never_opened(bundle):
+            say("the simulator lost the request to open Vivid, so no test ran; trying once more")
+            shutil.rmtree(bundle)
+            code = xcodebuild(command, locks.folder_fd)
+        code, reason = judge(code, bundle, options.only_testing)
         say(f"{'PASSED' if code == 0 else f'FAILED, exit {code}'} on {device['name']}: {reason}")
         return code
     finally:
@@ -515,7 +655,7 @@ def run(options, signals):
             stop(child)
         if booted:
             shut_down(device, devices)
-        elif child:
+        elif child and device:
             say(f"{device['name']} was already running; restart it before opening Vivid there")
         locks.release()
         if child and bundle.exists() and (code != 0 or not scratch):
@@ -541,11 +681,11 @@ def parse(arguments):
                         help="an existing simulator's name or UDID; repeat it to accept any of several")
     parser.add_argument("--only-testing", action="append", default=[], metavar="TARGET/CLASS[/TEST]",
                         help="the tests to run; repeat it for more")
-    parser.add_argument("--full", action="store_true",
-                        help="run a whole suite, which CI does before app changes merge")
-    parser.add_argument("--without-building", action="store_true", help="run tests that are already built")
+    parser.add_argument("--full", nargs="?", const="", metavar="REASON",
+                        help="run a whole suite, which CI does before app changes merge, and say why here")
+    parser.add_argument("--without-building", action="store_true", help="run the tests as they were last built")
     parser.add_argument("--wait", type=float, default=1800, metavar="SECONDS",
-                        help="how long to wait for a simulator (default: %(default)s)")
+                        help="how long to wait in all, building and testing left out (default: %(default)s)")
     parser.add_argument("--memory-limit", type=int, default=75, metavar="PERCENT",
                         help="don't start with this much memory in use; 100 skips the check (default: %(default)s)")
     options = parser.parse_args(own)
@@ -553,10 +693,13 @@ def parse(arguments):
     if not options.platform and not options.simulator:
         parser.error("say which simulator to use with --platform or --simulator")
     wide = [name for name in options.only_testing if not re.fullmatch(r"[^/\s]+/[^/].*", name)]
+    if options.full is not None and not options.full.strip():
+        parser.error("--full needs a reason, such as --full 'GitHub is down'. CI runs the full suites before app "
+                     "changes merge, and they take several minutes here")
     if not options.full and (wide or not options.only_testing):
         parser.error((f"{wide[0]} is a whole suite" if wide else "no tests chosen")
                      + "; pass --only-testing TARGET/CLASS for the tests your change needs. CI runs the full suites "
-                     "before app changes merge, so use --full only when you need one here")
+                     "before app changes merge, so give --full a reason only when you need one here")
     for argument in extra:
         if argument in BLOCKED or argument.startswith("-only-testing:"):
             parser.error(f"{argument} can't go after --; this script sets it")
@@ -564,11 +707,15 @@ def parse(arguments):
             parser.error("a test run installs the app, and Vivid can crash at launch without local signing")
     if extra[-1:] == ["-resultBundlePath"]:
         parser.error("-resultBundlePath needs a path")
+    if (bundle := after(extra, "-resultBundlePath")) and os.path.lexists(bundle):
+        parser.error(f"{bundle} already exists, and xcodebuild won't write over a result")
     return options
 
 
 def main():
     options = parse(sys.argv[1:])
+    if options.full:
+        say(f"a whole suite, because: {options.full}")
     signals = Signals()
     signals.install()
     try:
