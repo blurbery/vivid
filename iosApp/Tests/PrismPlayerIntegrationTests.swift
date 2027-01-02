@@ -22,6 +22,24 @@ final class PrismPlayerIntegrationTests: XCTestCase {
         }
     }
 
+    /// Who's watching closes the player on Apple TV, and the viewer can close it
+    /// anywhere.
+    func testAnInvitationThatsStillWaitingIsNotThePlayers() throws {
+        let center = PrismCenter.shared
+        defer { center.debugJoining(waitsForLibrary: false, player: nil) }
+        for waits in [false, true] {
+            let closed = try PlayerPolishFixture.make(in: self).model
+            center.debugJoining(waitsForLibrary: waits, player: closed)
+            center.playerClosed(closed)
+            XCTAssertEqual(center.phase, waits ? .joining : .idle)
+
+            let asleep = try PlayerPolishFixture.make(in: self).model
+            center.debugJoining(waitsForLibrary: waits, player: asleep)
+            center.sleepTimerStopped(asleep)
+            XCTAssertEqual(center.phase, waits ? .joining : .idle)
+        }
+    }
+
     func testWithoutASessionTheSavedSpeedApplies() throws {
         let fixture = try PlayerPolishFixture.make(in: self)
         let model = fixture.model

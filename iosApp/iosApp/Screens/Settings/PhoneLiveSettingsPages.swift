@@ -500,6 +500,7 @@ private struct LiveRecordingPage: View {
         .buttonStyle(SettingsPanelRowStyle())
         .onDisappear { model.leave() }
         .onChange(of: store.playlist(playlistID)) { model.follow() }
+        .modifier(SignInPageHold(isSigningIn: link.map(\.needsSignIn) ?? true))
         .task { await model.look() }
         .liveSettingsOwner(of: playlistID) { dismiss() }
     }
@@ -669,6 +670,7 @@ struct LiveAddPlaylistPage: View {
         .onChange(of: model.phase) { _, phase in
             if phase == .done, model.purpose != .add { onDone(nil) }
         }
+        .modifier(SignInPageHold())
         .onDisappear { model.formDisappeared() }
         .liveSettingsOwner {
             model.scopeChanged()

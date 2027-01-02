@@ -34,6 +34,7 @@ struct OpenSubtitlesSettingsView: View {
             }
         }
         .task { store.reload() }
+        .modifier(SignInPageHold(isSigningIn: !store.isConnected || !key.isEmpty))
     }
 
     /// Keep the connection sheet opened from subtitle search independent of Settings.
@@ -60,6 +61,7 @@ struct OpenSubtitlesSettingsView: View {
         }
         .background(SettingsBackdrop())
         .task { store.reload() }
+        .modifier(SignInPageHold(isSigningIn: !store.isConnected || !key.isEmpty))
     }
     #endif
 
@@ -99,6 +101,7 @@ struct OpenSubtitlesSettingsView: View {
             }
         }
         .task { store.reload() }
+        .modifier(SignInPageHold(isSigningIn: !store.isConnected || !key.isEmpty))
         #endif
     }
 

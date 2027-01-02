@@ -38,6 +38,9 @@ To find the plugins:
 - **iPhone and iPad:** open the tab bar by tapping the current page's symbol, tap your profile picture to open Settings, then choose **Plugins**.
 - **Apple TV:** select your profile picture in the top bar to open Settings, then choose **Plugins**.
 
+You can leave Vivid for a moment to approve a code or copy an API key.
+The plugin's page stays open, even with [Always Ask Who's Watching](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad) on, unless you're away for 15 minutes or more.
+
 TMDb and OpenSubtitles come first, then MDBList, Simkl and Trakt under **Watchlists**.
 Simkl and Trakt each appear only in builds that include the app registration for that service.
 

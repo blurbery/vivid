@@ -158,6 +158,16 @@ struct LiveBroadcastDisplayPlan {
     /// Not before this, after the TV wouldn't be asked.
     private var asksAgain: TimeInterval = 0
     static let tryAgain: TimeInterval = 5
+    /// What the TV was asked for by the channel before, whose mode it's still
+    /// in. Nil once it's in this one's, or at rest.
+    private var inherited: Mode?
+    private var unmatchedSince: TimeInterval?
+
+    init() {}
+
+    /// For another channel, on a TV that stays in the mode it's in until the
+    /// new one is known.
+    init(after old: Self) { inherited = old.asked ?? old.inherited }
 
     /// Takes in what the channel is now, and answers with the mode to ask for,
     /// if any. `isOpen` once the picture fills the screen and stands still.
@@ -167,8 +177,9 @@ struct LiveBroadcastDisplayPlan {
         guard reading.width > 0, reading.height > 0, rate != nil || reading.range != .sdr else {
             // Nothing worth asking for, and no reason to change what is.
             next = nil
-            return nil
+            return leavesInherited(reading, at: time, isOpen: isOpen)
         }
+        unmatchedSince = nil
         let mode = Mode(rate: rate ?? 60, range: reading.range)
         guard mode != asked else {
             next = nil
@@ -183,13 +194,27 @@ struct LiveBroadcastDisplayPlan {
         return mode
     }
 
+    /// A channel that can't be matched doesn't stay in a film's rate or an HDR
+    /// range that another left behind. Not before there has been time to tell.
+    private mutating func leavesInherited(_ reading: LiveBroadcastReading, at time: TimeInterval, isOpen: Bool) -> Mode? {
+        guard let inherited, inherited.rate < 48 || inherited.range != .sdr, isOpen, reading.width > 0, reading.height > 0 else {
+            unmatchedSince = nil
+            return nil
+        }
+        let since = unmatchedSince ?? time
+        unmatchedSince = since
+        return time - since >= Self.givesUp && time >= asksAgain ? Mode(rate: 60, range: .sdr) : nil
+    }
+
     /// The TV was asked for `mode`, or it wasn't: matching is off in its
     /// settings, or its window was gone for a moment. Then it's in no mode of
     /// the channel's, and is tried again a little later.
     mutating func answered(_ mode: Mode, wasAsked: Bool, at time: TimeInterval) {
         if wasAsked {
-            asked = mode
+            // Leaving another channel's mode is rest, and not this one's own.
+            asked = next == mode ? mode : nil
             next = nil
+            inherited = nil
         } else {
             asked = nil
             asksAgain = time + Self.tryAgain
@@ -199,6 +224,7 @@ struct LiveBroadcastDisplayPlan {
     /// The TV has gone back to the rate the page runs at.
     mutating func rested() {
         asksAgain = 0
+        inherited = nil
         guard let asked else { return }
         self.asked = nil
         // Still what the channel is, as far as anyone knows.

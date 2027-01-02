@@ -57,6 +57,29 @@ final class ReturnWithVideoTests: XCTestCase {
         XCTAssertFalse(alone.selectionIsPending, "one plain profile is never asked for")
     }
 
+    func testAlwaysAskingStillWaitsForTheVideo() throws {
+        let watching = try makeStore(pin: false)
+        watching.alwaysAsks = true
+        comeBack(to: watching, afterMinutes: 1, video: playing)
+        XCTAssertFalse(watching.showsSelector)
+        XCTAssertTrue(watching.selectorWaitsForVideo)
+        watching.waitedForVideoClosed(continuingInWindow: false)
+        XCTAssertTrue(watching.showsSelector)
+
+        let left = try makeStore(pin: true)
+        left.alwaysAsks = true
+        comeBack(to: left, afterMinutes: 1, video: notPlaying)
+        XCTAssertTrue(left.showsSelector, "a PIN doesn't wait for one left paused")
+
+        let window = try makeStore(pin: true)
+        window.alwaysAsks = true
+        comeBack(to: window, afterMinutes: 1, video: playingInWindow)
+        XCTAssertTrue(window.showsSelector)
+        XCTAssertTrue(window.selectorKeepsVideo)
+        comeBack(to: window, afterMinutes: 1, video: pausedInWindow)
+        XCTAssertFalse(window.selectorKeepsVideo, "left paused, it closes on the next return")
+    }
+
     func testAnUnknownActiveProfileIsTreatedAsHavingAPIN() throws {
         let store = try makeStore(pin: false, active: false)
         comeBack(to: store, afterMinutes: 16, video: notPlaying)

@@ -35,6 +35,7 @@ struct TraktSettingsView: View {
             TVSettingsFooter(TVSettingsScope.footer(message ?? store.signInMessage, footer))
         }
         .task { await store.refreshServer() }
+        .modifier(SignInPageHold(isSigningIn: store.signIn != nil))
         // A newer sign-in message or connection change replaces an old Disconnect error.
         .onChange(of: store.signInMessage) { message = nil }
         .onChange(of: store.isConnected) { message = nil }
@@ -74,6 +75,7 @@ struct TraktSettingsView: View {
         }
         .buttonStyle(SettingsActionRowStyle())
         .task { await store.refreshServer() }
+        .modifier(SignInPageHold(isSigningIn: store.signIn != nil))
         .onChange(of: store.signInMessage) { message = nil }
         .onChange(of: store.isConnected) { message = nil }
         #endif

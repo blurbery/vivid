@@ -45,6 +45,7 @@ struct ServerSetupView: View {
         .navigationDestination(item: $form.foundServer) { server in
             LoginView(router: router, adding: server)
         }
+        .modifier(SignInPageHold())
         // Back, or anything else that takes the page away, stops the search.
         .onDisappear {
             form.cancel()

@@ -5,8 +5,9 @@ import SwiftUI
 /// panel. Plain on purpose, until their final look is chosen.
 ///
 /// With nothing showing, one press sink has the remote: Select and the arrows
-/// show what's on, and Down opens the options. Otherwise every control is a
-/// real button and the focus engine moves between them.
+/// show what's on, and Down, pressed or swiped, opens the guide. Otherwise
+/// every control is a real button and the focus engine moves between them. The
+/// last of them going down is the guide's, which opens as focus reaches it.
 ///
 /// A channel whose service keeps its past has a timeline under the circles, one
 /// focusable control, and a circle for Past Programmes. Back to Live is there
@@ -33,8 +34,10 @@ struct LiveBroadcastTVControls: View {
     /// Goes up with each skip, so the timeline shows one that hasn't gone yet.
     @State private var skips = 0
     @State private var isSkipping = false
+    @State private var swipe = TVLivePlayerGuideSwipe()
     @FocusState private var control: Control?
     @FocusState private var field: Field?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     private enum Panel: Hashable {
         /// Its circle opens the pictures, and never a panel.
@@ -42,12 +45,12 @@ struct LiveBroadcastTVControls: View {
         case past, subtitles, options
     }
     /// What can take focus while the bar shows.
-    private enum Control: Hashable { case timeline, backToLive, circle(Panel) }
+    private enum Control: Hashable { case timeline, backToLive, circle(Panel), guide }
     private enum Field: Hashable { case aspect, delay, sleep, stats, off, track(Int64), pastStatus, past(Date) }
 
     var body: some View {
         ZStack {
-            if isInPictures {
+            if isInPictures || playback.showsGuide {
                 EmptyView()
             } else if let failure = player.failure {
                 PlaybackFailurePanel(error: failure, onRetry: player.retry, onBack: onBack,
@@ -56,9 +59,14 @@ struct LiveBroadcastTVControls: View {
                 if !state.isShown, panel == nil {
                     TVPressCaptureView(onArrowTap: { direction in
                         guard !isLeaving else { return }
-                        if direction == .down { open(.options) } else { show() }
+                        if direction == .down { pressDown() } else { show() }
                     }, onSelect: { if !isLeaving { show() } })
                     .ignoresSafeArea()
+                    .background {
+                        TVSwipeObserver(isActive: playback.offersGuide && !isLeaving, onSwipeBegan: { swipe = .init() },
+                                        onSwipeMoved: { if swipe.move(by: $0) { openGuide() } })
+                            .frame(width: 1, height: 1)
+                    }
                 }
                 if state.isShown, panel == nil { transport.transition(.opacity) }
                 if let panel { options(panel).transition(.opacity) }
@@ -67,11 +75,16 @@ struct LiveBroadcastTVControls: View {
         }
         .animation(.easeOut(duration: VividTheme.fastDuration), value: panel)
         .animation(.easeOut(duration: VividTheme.fastDuration), value: state.isShown)
-        .onPlayPauseCommand { if !isLeaving, !isInPictures { player.togglePause() } }
+        .onPlayPauseCommand { if !isLeaving, !isInPictures, !playback.showsGuide { player.togglePause() } }
         .onExitCommand(perform: back)
         .onChange(of: control) { _, control in
             if control != nil { show() }
-            if control != .timeline, control != nil { overTimeline = control }
+            if control == .guide {
+                // VoiceOver goes past it, and a press opens it there.
+                if !voiceOver { openGuide() }
+            } else if control != .timeline, control != nil {
+                overTimeline = control
+            }
         }
         .onChange(of: player.isPaused) { _, paused in
             if panel == nil { state.show(staying: paused) }
@@ -105,7 +118,21 @@ struct LiveBroadcastTVControls: View {
                 show()
             }
         }
+        .onChange(of: playback.showsGuide) { _, shows in
+            // The picture is by itself again, or still says it's paused.
+            if shows || !player.isPaused { state.hide() } else { show() }
+        }
         .onDisappear { closePast() }
+    }
+
+    /// Down with nothing showing. Beside multiview there's no guide, and it
+    /// opens the options as it always has there.
+    private func pressDown() {
+        if playback.offersGuide { openGuide() } else { open(.options) }
+    }
+
+    private func openGuide() {
+        if !isLeaving { playback.openGuide() }
     }
 
     /// Multiview has the screen and the remote.
@@ -121,7 +148,7 @@ struct LiveBroadcastTVControls: View {
     /// Back closes one thing at a time: a list, the options, the bar, and then
     /// full screen. Paused, it leaves rather than hide the bar over a still.
     private func back() {
-        guard !isInPictures else { return }
+        guard !isInPictures, !playback.showsGuide else { return }
         if player.failure != nil {
             onBack()
         } else if picker.isPresented {
@@ -199,7 +226,7 @@ struct LiveBroadcastTVControls: View {
     /// Up from the timeline.
     private var controlOverTimeline: Control {
         switch overTimeline {
-        case .backToLive? where !showsBackToLive, .circle(.past)? where !player.hasPast, .timeline?, nil: firstCircle
+        case .backToLive? where !showsBackToLive, .circle(.past)? where !player.hasPast, .timeline?, .guide?, nil: firstCircle
         case let known?: known
         }
     }
@@ -222,6 +249,7 @@ struct LiveBroadcastTVControls: View {
             }
             .padding(.horizontal, 80)
             .padding(.bottom, 48)
+            if playback.offersGuide { guideHint }
         }
         .defaultFocus($control, firstCircle)
         .onAppear {
@@ -235,6 +263,29 @@ struct LiveBroadcastTVControls: View {
         .onChange(of: player.hasPast) { _, hasPast in
             if !hasPast, control == .timeline || control == .circle(.past) { control = .circle(.options) }
         }
+    }
+
+    /// Under everything else. It's as wide as the screen to the focus engine,
+    /// so Down finds it from any circle and from the timeline.
+    private var guideHint: some View {
+        Button(action: openGuide) {
+            VStack(spacing: 7) {
+                Text("Guide", comment: "Live TV at full screen: opens the channel guide under the picture")
+                Image(systemName: "chevron.down").font(.system(size: 20, weight: .semibold))
+            }
+            .font(.system(size: 21, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.72))
+            .shadow(color: .black.opacity(0.6), radius: 4, y: 1)
+        }
+        .buttonStyle(CircleStyle())
+        .focused($control, equals: .guide)
+        // Never where focus starts.
+        .disabled(control == nil)
+        .frame(maxWidth: .infinity)
+        .focusSection()
+        .padding(.bottom, 42)
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .ignoresSafeArea()
     }
 
     private var buttons: some View {

@@ -21,6 +21,10 @@ struct LiveBroadcastTouchControls: View {
     /// The iPhone Duo upright, where the channel's name has a row of its own
     /// under the buttons, as a film's title does.
     let isTall: Bool
+    /// An upright iPhone, and the closed iPhone Duo. The buttons leave too
+    /// little beside them for the pills, which are under the channel's name
+    /// instead (blurbery, 2 January 2027).
+    let isNarrow: Bool
     let onBack: () -> Void
 
     @State private var state = LiveBroadcastControlsState()
@@ -43,7 +47,10 @@ struct LiveBroadcastTouchControls: View {
 
     var body: some View {
         ZStack {
-            if let failure = player.failure {
+            if playback.showsGuide {
+                // The guide has the screen, and its own way back.
+                EmptyView()
+            } else if let failure = player.failure {
                 PlaybackFailurePanel(error: failure, onRetry: player.retry, onBack: leave,
                                      onBackToLive: player.isInPast ? { player.backToLive() } : nil)
             } else {
@@ -58,7 +65,7 @@ struct LiveBroadcastTouchControls: View {
                 if isShown { overlay.transition(.opacity) }
                 if player.isWaiting { PlayerBufferingCapsule() }
             }
-            keys
+            if !playback.showsGuide { keys }
         }
         .animation(.easeOut(duration: 0.18), value: isShown)
         .environment(\.mobilePlayerControlPressChanged) { pressed in
@@ -101,6 +108,14 @@ struct LiveBroadcastTouchControls: View {
         .onChange(of: player.isPaused) { _, paused in state.show(staying: paused) }
         // Its button has gone, and the list with it.
         .onChange(of: player.hasPast && player.failure == nil) { _, has in if !has, panel == .past { panel = nil } }
+        .onChange(of: playback.showsGuide) { _, shows in
+            if shows {
+                panel = nil
+                state.hide()
+            } else if player.isPaused {
+                state.show(staying: true)
+            }
+        }
         .onDisappear { past?.close() }
         // They say what's on, and go again by themselves.
         .onAppear { state.show(staying: player.isPaused) }
@@ -153,6 +168,7 @@ struct LiveBroadcastTouchControls: View {
         VStack(alignment: .leading, spacing: 10) {
             buttons
             if isTall { caption }
+            if isNarrow { LiveBroadcastPills(player: player) }
         }
     }
 
@@ -263,7 +279,7 @@ struct LiveBroadcastTouchControls: View {
                 .opacity(receding)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
                 .background {
-                    if playback.offersMultiview {
+                    if playback.offersGuide || playback.offersMultiview {
                         LiveTouchBackToLive {}
                             .fixedSize()
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { backWidth = $0 }
@@ -280,10 +296,10 @@ struct LiveBroadcastTouchControls: View {
         }
     }
 
-    /// On an upright iPhone a channel with a past has five round buttons, which
+    /// On an upright iPhone a channel with a past has six round buttons, which
     /// leave too little beside them for its words.
     private var backNeedsItsOwnLine: Bool {
-        isBehind && Self.backNeedsItsOwnLine(row: rowWidth, back: backWidth, buttons: 3 + (playback.offersMultiview ? 1 : 0) + (player.hasPast ? 1 : 0))
+        isBehind && Self.backNeedsItsOwnLine(row: rowWidth, back: backWidth, buttons: 3 + (playback.offersGuide ? 1 : 0) + (playback.offersMultiview ? 1 : 0) + (player.hasPast ? 1 : 0))
     }
 
     static func backNeedsItsOwnLine(row: CGFloat, back: CGFloat, buttons: Int) -> Bool {
@@ -297,7 +313,7 @@ struct LiveBroadcastTouchControls: View {
         // fit beside it in one line.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                LiveBroadcastPills(player: player).fixedSize()
+                if !isNarrow { LiveBroadcastPills(player: player).fixedSize() }
                 Spacer(minLength: 0)
                 if player.sleepTimer.isActive { sleepChip.fixedSize() }
             }
@@ -317,10 +333,19 @@ struct LiveBroadcastTouchControls: View {
             } else if isBehind {
                 pillsAndBack
             } else {
-                LiveBroadcastPills(player: player)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .alignmentGuide(VerticalAlignment.center, computeValue: { LiveBroadcastPills.besideButtons($0) })
+                if isNarrow {
+                    Spacer(minLength: 0)
+                } else {
+                    LiveBroadcastPills(player: player)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .alignmentGuide(VerticalAlignment.center, computeValue: { LiveBroadcastPills.besideButtons($0) })
+                }
                 if player.sleepTimer.isActive { sleepChip }
+            }
+            if playback.offersGuide {
+                button("list.bullet", size: 17, weight: .medium, action: playback.openGuide)
+                    .accessibilityLabel(Text("Guide", comment: "Live TV at full screen: opens the channel guide under the picture"))
+                    .accessibilityIdentifier("live.guide")
             }
             if playback.offersMultiview {
                 button("rectangle.grid.2x2", size: 17, weight: .medium, action: openMultiview)

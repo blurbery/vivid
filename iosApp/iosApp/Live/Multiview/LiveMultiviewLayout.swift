@@ -4,6 +4,14 @@ import CoreGraphics
 /// `LiveMultiviewLayout+TV.swift` and `LiveMultiviewLayout+Touch.swift` have
 /// the numbers.
 enum LiveMultiviewLayout {
+    /// How the pictures share the screen. The viewer changes it under them.
+    enum Style: CaseIterable, Sendable {
+        /// One large, and the others small beside it.
+        case large
+        /// All the same size, each in a spot it keeps.
+        case even
+    }
+
     struct Room: Equatable, Sendable {
         /// The whole screen, or Vivid's part of it.
         var size: CGSize
@@ -31,13 +39,14 @@ enum LiveMultiviewLayout {
     /// From a picture's depth to what belongs to it, and less than to the next.
     static let overPicture = 0.005
 
-    /// One place for each picture, the large one first. Every one is 16:9 but
-    /// full screen's, and then the others keep the places they'd go back to.
-    static func places(_ count: Int, _ stage: LiveMultiview.Stage, in room: Room) -> [Place] {
+    /// One place for each picture, the large one first, or from the top when
+    /// they're even. Every one is 16:9 but full screen's, and then the others
+    /// keep the places they'd go back to. `filling` is the one that fills it.
+    static func places(_ count: Int, _ stage: LiveMultiview.Stage, _ style: Style = .large, filling: Int = 0, in room: Room) -> [Place] {
         #if os(tvOS)
-        tvPlaces(count, stage, in: room)
+        tvPlaces(count, stage, style, filling: filling, in: room)
         #else
-        touchPlaces(count, stage, in: room)
+        touchPlaces(count, stage, style, filling: filling, in: room)
         #endif
     }
 }

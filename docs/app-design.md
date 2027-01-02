@@ -929,8 +929,9 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   The time on the clock stands over the finger, and dragging back past the start goes into the programme before, which is named under it when the guide knows it.
   Letting go within 10 seconds of now is live.
   The skip on is dim at live, skips pressed close together add up, and no picture is shown while dragging, as each would be another stream.
-  Where Back to Live leaves no room for the pills in one line, as on an upright iPhone, they step aside.
-  With the [multiview](#multiview-on-iphone-ipad-and-iphone-duo) button and Past Programmes both there, it has a line over the buttons on an upright iPhone, with the pills at its other end.
+  On an upright iPhone and the closed Duo the format pills are in a line of their own under the channel's name, because the buttons leave too little room beside them (approved by blurbery, 2 January 2027).
+  Everywhere else they're at the bottom, opposite the buttons, and step aside where Back to Live leaves no room for them in one line.
+  With the [multiview](#multiview-on-iphone-ipad-and-iphone-duo) button and Past Programmes both there, Back to Live has a line of its own over the buttons on an upright iPhone.
   Right to left, the line fills from the right.
 - **Catch-up in VoiceOver:** a channel's row ends with "Catch-up", and the menu's rows are actions.
   The day names in the list are headings, and each programme reads its time and title, then its length.
@@ -957,13 +958,40 @@ They haven't been checked on a physical iPhone or iPad, with VoiceOver in use, o
 Catch-up and Back to Live have automated tests for their rules and haven't been looked at on a device, or with VoiceOver, right to left or larger text.
 Hiding, moving and Edit Sidebar were checked in the simulator on iPhone, iPad and iPhone Duo, folded and unfolded while editing, with a stand-in playlist; they haven't been used on a physical device or with VoiceOver yet.
 
+### The guide in the player on iPhone, iPad and iPhone Duo
+
+At a playlist channel's full screen a round button with a list, before multiview's, opens the guide under the picture (approved by blurbery, 2 January 2027).
+It's a button because a swipe up from the bottom goes Home, and a swipe elsewhere would be hard to find.
+Apple TV opens [the same guide](apple-tv-browsing.md#live) with Down.
+
+- **On its side,** and on the open Duo: the picture moves up, with the categories and a row of cards along the bottom.
+  Each card has the logo over a line for how far what's on has got, the channel's name with how long is left, what's on, and when the next title starts and what it is.
+- **Upright,** on the closed Duo and in a narrow iPad window: the picture is as wide as the screen, with the categories and a list of channels that say the same.
+  Half folded, the picture is over the crease and the list under it.
+- The screen turns with the device while the guide is open, and it changes from one to the other.
+  A rotation lock that was on is back as it closes.
+- It opens on the category the channel was chosen from in the guide, then the one the Live page is on if the channel is in it, then its own, with the channel in sight.
+  One with more than the 1,000 channels a row takes comes after any that has room, and if there's no other, the channel stands first.
+- The categories are multiview's, in the same bar, and so is the order of the channels.
+  An event has LIVE, its start time or Ended in place of how long is left.
+- A tap on a channel plays it in the picture with the guide still open.
+  A tap on that channel again, on the picture or on the down arrow beside the categories, or Escape on a keyboard, fills the screen.
+  The arrow is multiview's, in every layout (blurbery, 2 January 2027).
+- A channel that's opening has its logo and the loading dots in the picture's place.
+  One that won't play says why there, and a tap on it tries again.
+- A full screen that goes back to multiview's pictures has no such button, as another channel would close them.
+  My Channels has none, as its titles play in the film player.
+
+It was used on a physical iPhone Duo on 2 January 2027, and in the simulator on iPhone, iPad and the Duo, closed, open and half folded.
+It hasn't been tried with VoiceOver, larger text or right to left.
+
 ### Multiview on iPhone, iPad and iPhone Duo
 
-Up to four of a playlist's channels play at once: one large, and up to three small (approved by blurbery, 1 January 2027).
+Up to four of a playlist's channels play at once: one large and up to three small (approved by blurbery, 1 January 2027), or all the same size (approved by blurbery, 2 January 2027).
 This section covers the screens on touch.
 My Channels have no multiview, and a device that shows fewer than four says so.
 
-- **The way in:** a round button with four small pictures is the first of the controls at the bottom of a playlist channel's full screen, before Past Programmes, Audio, Subtitles and More.
+- **The way in:** a round button with four small pictures is among the controls at the bottom of a playlist channel's full screen, after [the guide's](#the-guide-in-the-player-on-iphone-ipad-and-iphone-duo) and before Past Programmes, Audio, Subtitles and More.
   Pressing and holding another channel of a playlist offers Add to Multiview first, over a divider, while a playlist's channel plays and there's room beside it on that channel's account.
   It isn't offered for the channel that's playing, or for a second channel on an account that allows one stream.
 - **The size Vivid has picks the layout,** so turning an iPhone, folding the Duo, Split View and resizing all keep every picture on and only change their places.
@@ -974,16 +1002,33 @@ My Channels have no multiview, and a device that shows fewer than four says so.
     The large one's corners are 14 points and the small ones' 10.
     The channels are a row of cards along the bottom that comes and goes, and the pictures grow when it has gone.
   - **The Duo half folded:** the pictures are over the crease, laid out as on its side, and the list is under it.
-  - Every picture is 16:9, and adding a third changes the size of nothing that's on.
+  - Every picture is 16:9, and with one large, adding a third changes the size of nothing that's on.
     Right to left the large one is at the right, and no picture is mirrored.
-- **The Duo's camera:** pictures run under the strip beside it, as the player does, but the large one's top row keeps 70 points clear of it on the closed Duo, and the row of cards ends with 70 points of room on the open one.
+- **Two layouts:** one large, as above, or all the same size.
+  - Two the same size are side by side, or one over the other upright.
+    Three are two over one, and four are a grid.
+    They're as large as the room for pictures allows, with the same gaps, and their corners are 10 points, or square upright.
+  - With two or more on, a small bar beside the categories has a button for each layout.
+    Each is a drawing of the screen, and its lines follow how many pictures are on and which way up they're laid out.
+    Where the channels are a row, it comes and goes with them.
+  - The one chosen last is kept until Vivid closes.
+- **The Duo's camera:** pictures run under the strip beside it, as the player does, but on the closed Duo the buttons and name of a picture in that corner keep 70 points clear of it, and the row of cards ends with 70 points of room on the open one.
 - **The large picture's controls:** Close and the channel's name at the top, Channels (while the row is away) and Full Screen at the bottom.
-  They're all on that picture, so the small ones stay clear, and show for five seconds after a tap on it, a swap or a change of layout.
+  They're all on that picture, or on the one that's heard where they're the same size, and show for five seconds after a tap on it, a swap, a change of layout or removing a picture with its minus or hold menu.
+  A picture under 260 points wide has no room for the name, so it has only the buttons.
   They stay while the large picture couldn't load, while something outside Vivid has stopped the pictures, and with VoiceOver or Switch Control.
   There's no Pause: every picture is at live.
+- **Removing:** while the controls show, every picture has a small minus in its top corner, across from where Close is, that takes it off.
+  The last one left has none.
+- **Close:** with two or more on, it opens a menu (approved by blurbery, 2 January 2027).
+  Back to Guide goes to the Live page, and the same channels come back when multiview is opened again.
+  Close Multiview stops every channel and goes to the Live page with nothing in the preview, and none of them come back.
+  With one on, Close goes straight to the Live page.
 - **Fingers on a picture:**
-  - A tap on a small one swaps it with the large one.
-  - A small one can be dragged onto the large one, which gets a white edge, and swaps from where it's let go.
+  - With one large, a tap on a small one swaps it with the large one.
+  - Where they're the same size, a tap moves the sound to that picture and nothing changes place.
+    A tap on the one that's heard shows or hides its controls.
+  - With one large, a small one can be dragged onto the large one, which gets a white edge, and swaps from where it's let go.
     Let go anywhere else, it goes back to its place.
   - Holding any picture offers Hear This One, Full Screen and Remove.
     The only picture on can't be removed.
@@ -1000,32 +1045,37 @@ My Channels have no multiview, and a device that shows fewer than four says so.
     One line says why, beside the categories or under them, and a tap on a dimmed channel only brightens it.
   - The first time on a mobile connection, that line says "Each channel uses its own mobile data." until a second channel is added.
     It isn't said again.
-- **Sound** is the large picture's.
+- **Sound** is the large picture's, or the one chosen where they're the same size.
   A small speaker at the bottom left of the picture that's heard shows with the controls and while channels are being chosen in the row.
   After Hear This One it stays on that small picture until the next swap or full screen.
+  Where they're the same size it stays for as long as the one that's heard isn't in the first place.
 - **A picture that isn't there** keeps its place with the channel's logo: Vivid's four dots while it opens, and a reason over Try Again once it has closed.
   A tap tries again.
   One that dropped out keeps its last picture, dimmed, under the dots.
   After a call or headphones coming out, Play stands in the middle of the large one, and it or a tap on any picture starts them all at live.
-- **Motion:** every change of place is one movement on Live's own curve, 0.46 seconds: swapping, adding, removing, the channels coming and going, and full screen.
+- **Motion:** every change of place is one movement on Live's own curve, 0.46 seconds: swapping, changing the layout, adding, removing, the channels coming and going, and full screen.
   A picture's corners, controls, speaker and words travel with it, and a tap part-way carries on from where the pictures are.
   With Reduce Motion everything changes place at once and the row fades in.
   Leaving for the Live page, the controls and the channels fade before the large picture shrinks into the preview.
 - **Full Screen** is the ordinary player.
-  Close and the multiview button there both go back to the pictures, and Close there goes to the Live page.
+  Close and the multiview button there both go back to the pictures, each in its own place, and Close on those leaves multiview, asking how with two or more on.
 - **Larger text:** the list's rows grow with it.
   The row of cards grows upwards into the room under the pictures, with two lines for the event, and the line that says why moves under the categories.
   Pictures never shrink for text, so the row stops growing where it would reach them, which on an iPhone on its side is straight away.
   Holding a card shows it large there.
-- **A keyboard:** Escape puts the row of channels away, and then closes multiview.
+- **A keyboard:** Escape puts the row of channels away, and then goes back to the Live page without asking, with the set kept.
+  VoiceOver's escape does the same.
   Space starts the pictures again after something outside Vivid stopped them.
 - **VoiceOver** has one element for each picture: its channel, what's on, where it stands and whether it's heard.
   A double tap makes a small one large, or opens the large one full screen, and the hold menu's rows are actions.
-  It says when a channel is added, removed, made large or closed, and why.
+  Where they're the same size, a double tap moves the sound, or opens the one that's heard full screen.
+  It says when a channel is added, removed, made large, heard instead or closed, and why.
 
 All of it was checked in the simulator on iPhone Duo (closed, open and half folded, both ways up) and iPad (both ways up and in a narrow window), with a stand-in playlist, right to left, in German, at larger text and with Reduce Motion.
 The layouts, the limits and VoiceOver's words have automated tests.
 It was also used on a physical iPhone Duo on 1 January 2027.
+The same-size layout, the minus on each picture and Close's menu came after that, on 2 January 2027.
+They were checked in the simulator on iPhone 18 Pro (both ways up) and iPhone Duo (closed and open), in English and left to right only, and not yet on a physical device or an iPad.
 It hasn't been used on a physical iPad, with VoiceOver in use or with a hardware keyboard, and calls and mobile data weren't tried.
 
 ### Add to Live
@@ -1159,7 +1209,7 @@ On the [iPhone Duo](#iphone-duo), the side strip can hold the account controls.
 They stay under the X when the keyboard opens; a column too long for the space left runs under the keyboard.
 Settings pages keep their panels 20 points clear of the side strip and of the inner screen's Settings sidebar.
 Pages from elsewhere in the app opened inside Settings, such as My Requests, a request's page and Add Server, sit to the right of that sidebar.
-Settings > Profiles lists the saved profiles, marks the current one with a tick and offers Search All Profiles when there’s more than one (see [Other saved profiles](server-connections.md#other-saved-profiles)).
+Settings > Profiles lists the saved profiles, marks the current one with a tick and, when there’s more than one, offers Always Ask Who’s Watching (see [Saved accounts](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad)) and Search All Profiles (see [Other saved profiles](server-connections.md#other-saved-profiles)).
 Renaming a server in Settings > Servers changes its name for that profile only (see [Rename Server](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad)).
 Profile rows use an explicit editor destination: the signed-in or a signed-out profile opens that saved account, while Add Profile opens a new-account form.
 Selecting another signed-in profile in Settings > Profiles switches to it, after its PIN if it has one.
