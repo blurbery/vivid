@@ -56,7 +56,8 @@ It is an external service, not a bundled SDK, and Vivid doesn't redistribute the
 
 Vivid can record live TV on a person's own [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr) server, through that server's own API.
 Thank you to the Dispatcharr project for making it.
-Dispatcharr is licensed under AGPL-3.0. Vivid only sends requests to it: none of its code is in Vivid, and it isn't a bundled SDK.
+Dispatcharr is licensed under AGPL-3.0.
+Vivid only sends requests to it: none of its code is in Vivid, and it isn't a bundled SDK.
 Its name says which server and sign-in is meant, and its logo is only on its card in Acknowledgements, both with the permission of its developers.
 Vivid isn't an official Dispatcharr app.
 
