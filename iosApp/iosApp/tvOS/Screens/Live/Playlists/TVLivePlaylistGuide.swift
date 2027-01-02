@@ -24,7 +24,7 @@ struct TVLivePlaylistGuide: View {
         // Only a swipe's move commands step. An arrow press has stepped
         // already, as its button went down.
         .onMoveCommand { direction in
-            if remote.isSwipe(direction) { side.move(direction) }
+            if remote.isSwipe(direction) { side.move(direction, isSwipe: true) }
         }
         .onExitCommand { side.back() }
         .onPlayPauseCommand { side.playPause() }

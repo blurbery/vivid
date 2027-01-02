@@ -27,6 +27,14 @@ struct LivePlaylistGroup: Codable, Identifiable, Hashable, Sendable {
     let name: String
     /// How many live channels are in it.
     var count: Int
+
+    /// Where the channels go that the playlist has in no category. Only
+    /// categories are listed, so without it nobody could get to them.
+    static let otherID = "vivid.other"
+    static var otherName: String { String(localized: "Other") }
+    /// What the viewer's choices know it by, which for that one isn't a name
+    /// that changes with the language.
+    var lastingName: String { id == Self.otherID ? id : name }
 }
 
 /// A real channel on a playlist, broadcasting whether anyone watches or not.
@@ -51,6 +59,8 @@ enum LiveSection: Codable, Hashable, Sendable {
     case library
     /// Channels of either kind marked as favourites.
     case favourites
+    /// A group the viewer has made, with channels of either kind.
+    case channelGroup(id: String)
     case playlist(id: String)
     case group(playlistID: String, groupID: String)
 }

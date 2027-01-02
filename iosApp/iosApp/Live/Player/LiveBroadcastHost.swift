@@ -15,6 +15,7 @@ import UIKit
 struct LiveBroadcastHost<Page: View>: View {
     private let page: Page
     @State private var playback: LiveBroadcastPlayback
+    @State private var opening = LiveOpening.shared
     @State private var insets = EdgeInsets()
     /// The page's size while the screen is turned on its side for full
     /// screen, so it doesn't lay itself out for a shape it's never seen in.
@@ -72,6 +73,10 @@ struct LiveBroadcastHost<Page: View>: View {
             .onChange(of: playback.fillsScreen) { _, fills in router.isLiveFullScreen = fills }
             .onChange(of: isCovered) { _, covered in
                 if covered { playback.stop() }
+            }
+            // One chosen in Search plays as Search gets out of the way.
+            .task(id: opening.channel?.id != nil && !isCovered) {
+                if opening.channel != nil, !isCovered, let channel = opening.take() { playback.press(channel) }
             }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {

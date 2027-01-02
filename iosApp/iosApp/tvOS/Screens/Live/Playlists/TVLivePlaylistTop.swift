@@ -66,7 +66,7 @@ struct TVLivePlaylistPoster: View {
                     .transition(.opacity)
             }
         case .message:
-            symbol(side.section == .favourites ? "heart" : LiveSidebarModel.librarySymbol, size: 54)
+            symbol(side.emptySymbol, size: 54)
         case .editOrder:
             symbol("arrow.up.arrow.down", size: 54)
         }

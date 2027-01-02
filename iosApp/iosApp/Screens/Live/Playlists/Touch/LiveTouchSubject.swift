@@ -130,6 +130,7 @@ struct LiveTouchSectionMessage: View {
     private enum Words {
         case none
         case noFavourites
+        case emptyGroup
         case couldNotLoad(playlistID: String)
         case empty
     }
@@ -140,6 +141,8 @@ struct LiveTouchSectionMessage: View {
             return .none
         case .favourites:
             return store.favourites.isEmpty ? .noFavourites : .none
+        case .channelGroup:
+            return store.channels(in: section).isEmpty ? .emptyGroup : .none
         case .playlist(let id), .group(let id, _):
             guard store.broadcasts(in: section).isEmpty, !store.isEverythingHidden(in: section) else { return .none }
             switch store.status(of: id) {
@@ -158,6 +161,9 @@ struct LiveTouchSectionMessage: View {
             case .noFavourites:
                 line(String(localized: "No favourites yet", comment: "Live: the Favourites section with no channels in it"))
                 detail(String(localized: "Press and hold a channel to add it to Favourites.", comment: "Live: under No favourites yet"))
+            case .emptyGroup:
+                line(LiveGroups.emptyTitle)
+                detail(LiveGroups.emptyWords)
             case .couldNotLoad(let id):
                 line(String(localized: "Couldn’t Load", comment: "A Live channel whose titles couldn't be loaded"))
                 Button {

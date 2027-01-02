@@ -100,9 +100,9 @@ struct TVLivePlaylistAccessibleList: View {
             .focused(focus, equals: .playlists(.list(item.id)))
             .accessibilityLabel(Text(verbatim: [name, words, left ?? "", hasPast ? TVLivePastText.catchUp : ""].filter { !$0.isEmpty }.joined(separator: ", ")))
             .accessibilityActions {
-                ForEach(side.actions(for: item).flatMap { $0 }) { action in
+                ForEach(side.spokenActions(for: item)) { action in
                     if action != .editOrder {
-                        Button(action.title) { side.perform(listed: action, on: item) }
+                        Button(action.spoken) { side.perform(listed: action, on: item) }
                     }
                 }
                 // The order by a step each way, in place of picking a row up.

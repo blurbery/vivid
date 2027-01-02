@@ -160,7 +160,7 @@ final class LiveMultiviewChannels {
     // MARK: What's listed
 
     private func readCategories() {
-        let sections = sidebar.rows.compactMap { row -> Category? in
+        let sections = sidebar.everyRow.compactMap { row -> Category? in
             // A category with nothing that plays is only a heading.
             guard let section = row.section, section != .library, !row.isEmpty else { return nil }
             return Category(kind: .section(section), title: row.title)
@@ -182,7 +182,8 @@ final class LiveMultiviewChannels {
     /// taken off.
     private var currentVersions: [String] {
         let lists = store.playlists.map { "\($0.id) \(store.listVersion(of: $0.id))" }
-        return chosen == .section(.favourites) ? lists + store.favourites.map(\.id) : lists
+        guard case .section(let section) = chosen, section.isPicked else { return lists }
+        return lists + store.channels(in: section).map(\.id)
     }
 
     private func follow(at now: Date) {

@@ -83,6 +83,8 @@ final class TVLivePlaylists {
         let rowTop: CGFloat
         /// Its rows, a section at a time.
         let actions: [[TVLivePlaylistMenu.Action]]
+        /// Its second step, the viewer's groups.
+        var isGroups = false
     }
 
     /// The sidebar's own menu, over one of its rows.
@@ -118,6 +120,9 @@ final class TVLivePlaylists {
     private(set) var isEditingOrder = false
     /// The box is on a channel, where Left opens the sidebar.
     private(set) var isOnFirstStop = false
+    /// The box is at the end of a list too long for the screen, where another
+    /// press of Down goes round to the top.
+    private(set) var isAtEnd = false
     /// Goes up once a minute, for words that count minutes.
     private(set) var minute = 0
     /// Goes up as a channel moves on to its next title, for the VoiceOver
@@ -146,6 +151,7 @@ final class TVLivePlaylists {
     }()
     @ObservationIgnored private(set) var focus: Focus?
     @ObservationIgnored private var anchor: Date?
+    @ObservationIgnored private var loop = TVLiveLoop()
     @ObservationIgnored private var edit = LiveEditOrderRemote()
     /// The favourites' order as this device last left it, while one is picked
     /// up. Any other order came from somewhere else.
@@ -239,19 +245,27 @@ final class TVLivePlaylists {
         // kept while the app stays open. Someone who is adding a channel
         // stays where they are.
         if page.zone == .guide { store.openOnPlaylist() }
+        let wanted = store.wantedChannel.flatMap { $0.section == section ? $0.channelID : nil }
+        store.wantedChannel = nil
         guard section != .library else { return }
         if zone == .own {
             zone = .guide
             page.standDown()
             // Another tab was open, and this is a new page: the box is back
             // on the channel it was on.
-            showSection(from: nil, on: store.leftOn.flatMap { $0.section == section ? $0.channelID : nil })
+            showSection(from: nil, on: store.leftOn.flatMap { $0.section == section ? $0.channelID : nil }, wanted: wanted)
             claimFocus()
         } else if hasFeed, feed.section != section {
-            // The store chose another section while the page was away with
-            // the sidebar open: a category had gone from its playlist.
-            showSection(from: nil)
+            // The store chose another section while the page was away: a
+            // category had gone from its playlist, or a channel was chosen in
+            // Search.
+            showSection(from: nil, wanted: wanted)
         } else {
+            // The box goes to it and not back to where it was left.
+            if hasFeed, let wanted, zone == .guide, let row = list.index(of: wanted, near: nil) {
+                hasLeftForTopBar = false
+                show(.channel(wanted, row: row), animated: false)
+            }
             feed.start(at: clockNow())
             startClock()
             if drawnSpoilers != TVLiveWords.spoilerSettings { redrawWords() }
@@ -359,7 +373,7 @@ final class TVLivePlaylists {
         unmounting?.cancel()
         endSidebarLayers()
         sidebar.opened()
-        sidebarRow = .section(section)
+        sidebarRow = sidebar.currentRow
         pendingRow = sidebarRow
         if zone == .guide { feed.canvas.setFocus(nil) }
         zone = .sidebar
@@ -403,6 +417,13 @@ final class TVLivePlaylists {
             onAddPlaylist()
             return
         }
+        // A playlist's name opens and closes it, and keeps the remote.
+        if case .playlist(let id) = wanted { return Self.sliding { sidebar.toggle(id) } }
+        show(wanted)
+    }
+
+    /// Shows a section and closes the panel.
+    private func show(_ wanted: LiveSection) {
         let was = section
         // Said again, it's still what the viewer chose, for the next time the
         // page opens.
@@ -434,13 +455,13 @@ final class TVLivePlaylists {
     /// Add Playlist's form added one: it's shown, as if it had been chosen.
     func added(_ playlist: LivePlaylist) {
         let wanted = LiveSection.playlist(id: playlist.id)
-        guard let row = sidebar.rows.first(where: { $0.section == wanted }) else { return }
-        if zone == .sidebar { return choose(row) }
+        if zone == .sidebar { return show(wanted) }
         // The form's cover took the page away, and the open sidebar with it:
         // the new playlist is shown all the same.
-        guard zone == .own || zone == .guide, section != wanted else { return }
+        guard zone == .own || zone == .guide else { return }
+        let was = section
         sidebar.choose(wanted)
-        guard section == wanted else { return }
+        guard section != was else { return }
         if isEditingOrder { leaveEditOrder(animated: false) }
         if zone == .own { page.standDown() }
         zone = .guide
@@ -572,6 +593,21 @@ final class TVLivePlaylists {
         case .moveUp: Self.sliding { sidebar.move(section, by: -1) }
         case .moveDown: Self.sliding { sidebar.move(section, by: 1) }
         case .edit: return startEditing(on: section)
+        case .renameGroup:
+            land(on: row.id)
+            guard case .channelGroup(let id) = section else { return }
+            return LiveGroups.askToRename(id, store: store, saving: { Self.sliding($0) }, ended: { [weak self] in
+                // Another device can have deleted it meanwhile.
+                if let self, zone == .sidebar, editing == nil { land(on: heir(of: row.id, from: before, to: sidebar.rows)) }
+            })
+        case .deleteGroup:
+            land(on: row.id)
+            guard case .channelGroup(let id) = section else { return }
+            return LiveGroups.askToDelete(id, store: store, deleting: { Self.sliding($0) }, ended: { [weak self] in
+                guard let self, zone == .sidebar, editing == nil else { return }
+                showOpenSection()
+                land(on: heir(of: row.id, from: before, to: sidebar.rows))
+            })
         case .rename:
             land(on: row.id)
             return LiveRename.ask(sidebar.renaming(section), saving: { Self.sliding($0) }, ended: { [weak self] in
@@ -639,7 +675,7 @@ final class TVLivePlaylists {
         editing.finish()
         self.editing = nil
         let rows = sidebar.rows
-        land(on: rows.first { $0.section != nil && $0.section == box }?.id ?? .section(section))
+        land(on: rows.first { $0.section != nil && $0.section == box }?.id ?? sidebar.currentRow)
     }
 
     /// The panel is closing or gone, so nothing in it is left open. A category
@@ -662,11 +698,11 @@ final class TVLivePlaylists {
         let ids = Set(new.map(\.id))
         if ids.contains(row) { return row }
         return old.firstIndex { $0.id == row }.flatMap { TVLiveSidebarEditing.heir(of: $0, in: old.map { ($0.id, $0.isCategory || $0.isPinned) }, among: ids) }
-            ?? .section(section)
+            ?? sidebar.currentRow
     }
 
-    /// The category that was open has been hidden, so the store shows its
-    /// playlist instead: the guide under the panel does too.
+    /// The category that was open has been hidden, so the store shows another
+    /// instead: the guide under the panel does too.
     private func showOpenSection() {
         guard zone == .sidebar, hasFeed, section != .library, feed.section != section else { return }
         showSection(from: nil)
@@ -683,7 +719,7 @@ final class TVLivePlaylists {
     /// Shows the chosen section from its top, with the box on the channel
     /// that's playing if the section has it, otherwise on the first. `old`
     /// is where the now line stood in the guide it takes over from.
-    private func showSection(from old: LiveNowLineMove.Place?, on channelID: String? = nil) {
+    private func showSection(from old: LiveNowLineMove.Place?, on channelID: String? = nil, wanted: String? = nil) {
         hasFeed = true
         let now = clockNow()
         lastMinute = Int((now.timeIntervalSinceReferenceDate / 60).rounded(.down))
@@ -696,7 +732,7 @@ final class TVLivePlaylists {
         anchor = nil
         hasLeftForTopBar = false
         changes &+= 1
-        land(preferring: playingID ?? channelID, animated: false)
+        land(preferring: wanted ?? playingID ?? channelID, animated: false)
         if let old { LiveNowLineMove.play(from: old, on: feed.canvas) }
         relist()
     }
@@ -908,6 +944,8 @@ final class TVLivePlaylists {
         if next != subject { subject = next }
         let onFirst = first && !isBoxAway
         if onFirst != isOnFirstStop { isOnFirstStop = onFirst }
+        let atEnd = !isBoxAway && !isEditingOrder && focus.map { Navigation.isAtEnd($0, in: list, metrics: feed.canvas.guide, viewport: viewport) } == true
+        if atEnd != isAtEnd { isAtEnd = atEnd }
     }
 
     /// A playlist's programme as its guide has it now. A whole guide brings
@@ -939,10 +977,20 @@ final class TVLivePlaylists {
         return fresh ?? programme
     }
 
+    /// Over the words of a section with nothing in it.
+    var emptySymbol: String {
+        switch section {
+        case .favourites: "heart"
+        case .channelGroup: LiveSidebarModel.groupSymbol
+        case .library, .playlist, .group: LiveSidebarModel.librarySymbol
+        }
+    }
+
     /// What to say of a section with nothing in it: the page's own plain
     /// words for loading, for something that couldn't be read and for
     /// nothing to play.
     private func emptyWords() -> Subject {
+        if case .channelGroup = section { return .message(title: LiveGroups.emptyTitle, words: LiveGroups.emptyWords) }
         guard let playlist = section.playlistID else {
             return .message(title: String(localized: "No favourites yet", comment: "Live: the Favourites section with no channels in it"),
                             words: String(localized: "Press and hold a channel to add it to Favourites.", comment: "Live: under No favourites yet"))
@@ -1069,8 +1117,13 @@ final class TVLivePlaylists {
         case .rename:
             return LiveRename.ask(store.renaming(channel: item.id), ended: { [weak self] in
                 guard let self, zone == .guide, hasFeed else { return }
-                if section == .favourites { feed.reload(animated: false) }
+                if section.isPicked { feed.reload(animated: false) }
                 claimFocus()
+            })
+        case .addToGroup, .removeFromGroup, .group: group(action, item)
+        case .newGroup:
+            return LiveGroups.askForNew(with: item.id, name: item.name, store: store, ended: { [weak self] in
+                if let self, zone == .guide { claimFocus() }
             })
         case .hideChannel:
             hide(item)
@@ -1080,7 +1133,29 @@ final class TVLivePlaylists {
         case .sortBy: store.setFavouriteSort(store.favouriteSort.next)
         case .editOrder: break
         }
-        if section == .favourites { feed.reload(animated: false) }
+        guard section.isPicked else { return }
+        feed.reload(animated: false)
+        // Its row has gone from under VoiceOver.
+        if list.index(of: item.id, near: nil) == nil { claimFocus() }
+    }
+
+    /// The same rows for VoiceOver, which has no second step: the groups are
+    /// in Add to Group's place.
+    func spokenActions(for item: Item) -> [TVLivePlaylistMenu.Action] {
+        actions(for: item).joined().flatMap { $0 == .addToGroup ? Array(TVLiveGroupMenu.actions(for: item.id, in: store).joined()) : [$0] }
+    }
+
+    /// Add to Group's rows for a channel, as the groups are now.
+    func groupActions(for item: Item) -> [[TVLivePlaylistMenu.Action]] { TVLiveGroupMenu.actions(for: item.id, in: store) }
+
+    /// Puts a channel in a group or takes it out.
+    private func group(_ action: TVLivePlaylistMenu.Action, _ item: Item) {
+        switch action {
+        case .group(let group, let isIn): LiveGroups.set(item.id, name: item.name, in: group, !isIn, store: store)
+        case .removeFromGroup:
+            if case .channelGroup(let id) = section, let group = store.channelGroup(id) { LiveGroups.set(item.id, name: item.name, in: group, false, store: store) }
+        default: break
+        }
     }
 
     /// Favourites' order by a step, for VoiceOver.
@@ -1123,7 +1198,7 @@ final class TVLivePlaylists {
     }
 
     /// One press of a direction, or one repeat while it's held.
-    func move(_ direction: MoveCommandDirection, repeats: Int = 0) {
+    func move(_ direction: MoveCommandDirection, repeats: Int = 0, isSwipe: Bool = false) {
         let heading: Navigation.Direction
         switch direction {
         case .up: heading = .up
@@ -1132,10 +1207,10 @@ final class TVLivePlaylists {
         case .right: heading = page.isRightToLeft ? .left : .right
         @unknown default: return
         }
-        move(heading, repeats: repeats)
+        move(heading, repeats: repeats, isSwipe: isSwipe)
     }
 
-    func move(_ direction: Navigation.Direction, repeats: Int = 0) {
+    func move(_ direction: Navigation.Direction, repeats: Int = 0, isSwipe: Bool = false, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard zone == .guide, hasFeed else { return }
         if isEditingOrder {
             switch direction {
@@ -1159,7 +1234,9 @@ final class TVLivePlaylists {
             show(present, animated: false)
             focus = present
         }
-        let step = Navigation.move(direction, from: focus, anchor: anchor, repeats: repeats, in: guide)
+        let loops = loop.takes(isPress: direction == .down && repeats == 0 && !isSwipe, at: time)
+            && Navigation.isAtEnd(focus, in: list, metrics: feed.canvas.guide, viewport: viewport)
+        let step = Navigation.move(direction, from: focus, anchor: anchor, repeats: repeats, loops: loops, in: guide)
         anchor = step.anchor
         switch step.result {
         case .stay: break
@@ -1324,6 +1401,21 @@ final class TVLivePlaylists {
                 // Favourites can be in A to Z.
                 feed.reload(animated: true)
                 land(backOn: item.id, animated: true)
+            })
+        case .addToGroup:
+            guard let menu else { return }
+            self.menu = Menu(item: menu.item, rowTop: menu.rowTop, actions: TVLiveGroupMenu.actions(for: item.id, in: store), isGroups: true)
+            claimFocus()
+        case .group, .removeFromGroup:
+            // Out of the group that's showing, its row goes.
+            removedRow = list.index(of: item.id, near: focus?.row)
+            group(action, item)
+            if section.isPicked { feed.reload(animated: true) }
+            closeMenu()
+        case .newGroup:
+            closeMenu()
+            LiveGroups.askForNew(with: item.id, name: item.name, store: store, ended: { [weak self] in
+                if let self, zone == .guide, hasFeed { claimFocus() }
             })
         case .hideChannel:
             removedRow = list.index(of: item.id, near: focus?.row)

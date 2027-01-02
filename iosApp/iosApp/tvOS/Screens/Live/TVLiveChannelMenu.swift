@@ -30,12 +30,11 @@ struct TVLiveChannelMenu: View {
 
     var height: CGFloat {
         let groups = groups
-        let extra = showsFavourite ? 1 : 0
-        return Self.height(rows: groups.reduce(0) { $0 + $1.count } + extra, groups: groups.count + extra)
+        return Self.height(rows: groups.reduce(0) { $0 + $1.count } + (showsFavourite ? 2 : 0), groups: groups.count + (showsFavourite ? 1 : 0))
     }
 
-    /// While there's a playlist there are Favourites, and one of Vivid's own
-    /// channels can be one: a section of its own after Edit Channel's. With
+    /// While there's a playlist there are Favourites and groups, and one of
+    /// Vivid's own channels can be in them: a section of its own after Edit Channel's. With
     /// no playlist the menu is exactly as it was.
     private var showsFavourite: Bool { TVLivePlaylists.isOffered }
 
@@ -77,6 +76,15 @@ struct TVLiveChannelMenu: View {
                     }
                     .buttonStyle(RowStyle())
                     .focused(focus, equals: .playlists(.menu(mark)))
+                    Button { model.showGroups() } label: {
+                        HStack {
+                            Text(verbatim: LiveGroups.addTitle)
+                            Spacer(minLength: 12)
+                            Symbol(name: LiveGroups.addSymbol)
+                        }
+                    }
+                    .buttonStyle(RowStyle())
+                    .focused(focus, equals: .playlists(.menu(.addToGroup)))
                 }
             }
         }

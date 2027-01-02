@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Run scripts/dev/simulator-test.py against fake Apple tools, with no simulator or Xcode."""
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
 from pathlib import Path
+import plistlib
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -52,6 +55,19 @@ if name == "xcrun" and args[0] == "simctl":
         (folder / args[2]).write_text("Booted" if args[1] == "boot" else "Shutdown")
 elif name == "xcrun":
     print((Path(args[args.index("--path") + 1]) / args[3]).read_text())
+elif name == "xcodebuild" and "build-for-testing" in args:
+    me = folder / "building" / str(os.getpid())
+    me.touch()
+    log("build", *args)
+    def stop(*_):
+        time.sleep(float(os.environ.get("FAKE_STOP_SECONDS", "0")))
+        me.unlink(missing_ok=True)
+        log("build-end")
+        sys.exit(int(os.environ.get("FAKE_BUILD_CODE", "0")))
+    signal.signal(signal.SIGINT, stop)
+    while (folder / "hold-builds").exists():
+        time.sleep(0.02)
+    stop()
 elif name == "xcodebuild":
     udid = args[args.index("-destination") + 1].split("id=")[1]
     me = folder / "running" / str(os.getpid())
@@ -68,9 +84,13 @@ elif name == "xcodebuild":
         time.sleep(0.02)
     bundle = Path(args[args.index("-resultBundlePath") + 1])
     bundle.mkdir()
+    started = sum(line.startswith("start ") for line in (folder / "calls").read_text().splitlines())
+    lost = started <= int(os.environ.get("FAKE_LOST", "0"))
     for part in ("summary", "tests"):
         if (folder / part).exists():
-            (bundle / part).write_text((folder / part).read_text())
+            (bundle / part).write_text((folder / (f"lost-{part}" if lost else part)).read_text())
+    if lost:
+        os.environ["FAKE_CODE"] = "65"
     end()
 elif name == "ps":
     fakes = {}
@@ -114,6 +134,7 @@ class SimulatorTests(unittest.TestCase):
         self.folder = Path(folder.name)
         (self.folder / "bin").mkdir()
         (self.folder / "running").mkdir()
+        (self.folder / "building").mkdir()
         (self.folder / "calls").touch()
         (self.folder / "devices").write_text(json.dumps(DEVICES))
         self.results(summary(), listing("SleepTimerTests/testA()"))
@@ -129,8 +150,11 @@ class SimulatorTests(unittest.TestCase):
         for name, part in zip(("summary", "tests"), parts):
             (self.folder / name).write_text(json.dumps(part))
 
-    def start(self, *arguments, filters=("--only-testing", CHOSEN), extra=(), **env):
-        process = subprocess.Popen([sys.executable, SCRIPT, *arguments, *filters, "--", "-project", "Fake.xcodeproj", *extra],
+    def start(self, *arguments, filters=("--only-testing", CHOSEN), extra=(), project=None, **env):
+        # Each has a build folder of its own unless it names a project.
+        self.started_so_far = getattr(self, "started_so_far", 0) + 1
+        project = project or f"Fake{self.started_so_far}.xcodeproj"
+        process = subprocess.Popen([sys.executable, SCRIPT, *arguments, *filters, "--", "-project", project, *extra],
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=dict(self.env, **env))
         self.addCleanup(process.stdout.close)
         self.addCleanup(process.wait)
@@ -156,10 +180,23 @@ class SimulatorTests(unittest.TestCase):
     def says(self, process, text):
         """Read what a waiting run prints until it says this."""
         seen = ""
-        while text not in seen:
-            line = process.stdout.readline()
-            self.assertTrue(line, f"ended without saying {text!r}: {seen}")
-            seen += line
+
+        def give_up():
+            process.kill()
+            # The fake tools would keep its output open.
+            for entry in [*(self.folder / "running").iterdir(), *(self.folder / "building").iterdir()]:
+                with contextlib.suppress(OSError):
+                    os.kill(int(entry.name), signal.SIGKILL)
+
+        late = threading.Timer(20, give_up)
+        late.start()
+        try:
+            while text not in seen:
+                line = process.stdout.readline()
+                self.assertTrue(line, f"ended or timed out without saying {text!r}: {seen}")
+                seen += line
+        finally:
+            late.cancel()
         return seen
 
     def ends(self, process, code):
@@ -198,7 +235,7 @@ class SimulatorTests(unittest.TestCase):
         first, second = self.start("--simulator", "iPhone Duo"), self.start("--platform", "tvos")
         self.started(2)
         third = self.start("--simulator", "iPad Pro 13-inch (M5)")
-        self.says(third, "2 test runs are going, and the limit is 2")
+        self.says(third, "2 builds or test runs are going, and the limit is 2")
         self.assertEqual(len(self.calls("start")), 2)
         self.finish(DUO, PAD)
         self.ends(first, 0)
@@ -224,10 +261,148 @@ class SimulatorTests(unittest.TestCase):
         second = self.start("--simulator", "iPhone Duo", "--wait", "0.3")
         output = self.ends(second, runner.WAIT_LIMIT)
         self.assertIn(f"pid {first.pid}", output)
-        self.assertIn("nothing was run", output)
+        self.assertIn("no tests were run", output)
         self.assertEqual(len(self.calls("start")), 1)
         self.finish(DUO)
         self.ends(first, 0)
+
+    # Building first
+
+    def hold_builds(self):
+        (self.folder / "hold-builds").touch()
+
+    def let_builds_finish(self):
+        (self.folder / "hold-builds").unlink()
+
+    def building(self, count):
+        self.until(lambda: len(self.calls("build ")) >= count, f"{count} builds")
+
+    def test_a_build_does_not_hold_a_simulator(self):
+        self.hold_builds()
+        builder = self.start("--simulator", "iPhone Duo")
+        self.building(1)
+        self.finish(DUO)
+        self.ends(self.start("--simulator", "iPhone Duo", "--without-building", "--wait", "0"), 0)
+        self.assertEqual(len(self.calls("build ")), 1)
+        self.let_builds_finish()
+        self.assertIn("PASSED", self.ends(builder, 0))
+        self.assertIn("-destination generic/platform=iOS Simulator -project Fake1.xcodeproj", self.calls("build ")[0])
+        self.assertNotIn("-only-testing", self.calls("build ")[0])
+        self.assertIn(f"start {DUO} test-without-building ", self.calls("start")[-1])
+
+    def test_a_failed_build_touches_no_simulator(self):
+        output = self.ends(self.start("--simulator", "iPhone Duo", FAKE_BUILD_CODE="65"), 65)
+        self.assertIn("the build failed, so no simulator was used", output)
+        self.assertEqual(self.calls("start") + self.calls("simctl boot"), [])
+        self.assertEqual(list(self.folder.glob("vivid-simulator-test-*")), [])
+
+    def test_builds_and_runs_share_the_limit(self):
+        running = self.start("--simulator", "iPhone Duo")
+        self.started(1)
+        self.hold_builds()
+        builder = self.start("--platform", "tvos")
+        self.building(2)
+        third, fourth = self.start("--simulator", "iPad Pro 13-inch (M5)"), self.start("--simulator", "iPhone 18 Pro", "--without-building")
+        for waiting in (third, fourth):
+            self.says(waiting, "2 builds or test runs are going, and the limit is 2")
+        self.assertEqual((len(self.calls("build ")), len(self.calls("start"))), (2, 1))
+        # Copies from before builds were counted look only at *.lock.
+        self.assertTrue((self.folder / "locks/build-0.lock").read_text())
+        self.finish(DUO, TV, PAD, PHONE)
+        self.let_builds_finish()
+        for caller in (running, builder, third, fourth):
+            self.ends(caller, 0)
+
+    def test_nobody_builds_over_a_build_that_is_being_tested(self):
+        first = self.start("--simulator", "iPhone Duo", project="Same.xcodeproj")
+        self.started(1)
+        again = self.start("--simulator", "iPhone 18 Pro", project="./Same.xcodeproj")
+        self.says(again, f"pid {first.pid} in {ROOT}")
+        self.assertEqual(len(self.calls("build ")), 1)
+        # But another run can test the same finished build.
+        self.finish(PAD)
+        self.ends(self.start("--simulator", "iPad Pro 13-inch (M5)", "--without-building", project="Same.xcodeproj"), 0)
+        self.finish(DUO, PHONE)
+        self.ends(first, 0)
+        self.ends(again, 0)
+        self.assertEqual(len(self.calls("build ")), 2)
+
+    def test_stopping_a_build_ends_it_before_the_next_gets_its_turn(self):
+        self.hold_builds()
+        first = self.start("--simulator", "iPhone Duo", project="Same.xcodeproj", FAKE_STOP_SECONDS="0.5")
+        self.building(1)
+        second = self.start("--simulator", "iPhone Duo", project="Same.xcodeproj")
+        self.says(second, "waiting for the build folder")
+        self.finish(DUO)
+        first.send_signal(signal.SIGTERM)
+        self.ends(first, 128 + signal.SIGTERM)
+        self.building(2)
+        self.let_builds_finish()
+        self.ends(second, 0)
+        self.assertEqual([line.split()[0] for line in self.calls("build")], ["build", "build-end"] * 2)
+
+    def test_a_build_outliving_its_killed_script_keeps_its_folder_and_turn(self):
+        self.hold_builds()
+        first = self.start("--simulator", "iPhone Duo", project="Same.xcodeproj")
+        self.building(1)
+        first.kill()
+        first.wait()
+        build = next((self.folder / "building").iterdir())
+        self.addCleanup(lambda: build.exists() and os.kill(int(build.name), signal.SIGKILL))
+        self.assertIn("gave up", self.ends(
+            self.start("--simulator", "iPhone Duo", "--wait", "0.3", project="Same.xcodeproj"), runner.WAIT_LIMIT))
+        self.assertTrue(runner.Locks.record(os.open(self.folder / "locks/build-0.lock", os.O_RDONLY)))
+        self.finish(DUO)
+        second = self.start("--simulator", "iPhone Duo", project="Same.xcodeproj")
+        self.says(second, "waiting for the build folder")
+        self.let_builds_finish()
+        self.ends(second, 0)
+        self.assertEqual([line.split()[0] for line in self.calls("build")], ["build", "build-end"] * 2)
+
+    def test_the_limit_counts_only_waiting(self):
+        first = self.start("--simulator", "iPhone Duo", "--without-building")
+        self.started(1)
+        self.hold_builds()
+        builder = self.start("--simulator", "iPhone Duo", "--wait", "3")
+        self.building(1)
+        time.sleep(3.5)
+        self.let_builds_finish()
+        self.says(builder, "waiting for a simulator, 0s of 3s")
+        self.finish(DUO)
+        self.ends(first, 0)
+        self.ends(builder, 0)
+
+    def test_the_build_goes_without_the_tests_options(self):
+        extra = ["-resultBundlePath", str(self.folder / "mine"), "-quiet", "-collect-test-diagnostics", "on-failure",
+                 "-skip-testing:VividTests/A", "-retry-tests-on-failure", "-derivedDataPath", "Products"]
+        self.finish(DUO)
+        self.ends(self.start("--simulator", "iPhone Duo", extra=extra), 0)
+        self.assertTrue(self.calls("build ")[0].endswith("-project Fake1.xcodeproj -quiet -derivedDataPath Products"))
+        run = self.calls("start")[0]
+        self.assertTrue(run.endswith(" ".join(extra)))
+        self.assertEqual(run.count("-collect-test-diagnostics"), 1)
+
+    def test_what_a_build_and_its_tests_share(self):
+        here = Path.cwd().resolve()
+        for extra, expected in (
+                (["-derivedDataPath", "a/../b", "-project", "P"], here / "b"), (["-project", "P"], here / "P"),
+                (["-xctestrun", "b/Build/Products/V.xctestrun"], here / "b"), (["-xctestrun", "V.xctestrun"], here / "V.xctestrun"),
+                ([], ROOT / "iosApp/Vivid.xcodeproj")):
+            self.assertEqual(runner.products_of(extra), str(expected))
+        # Xcode's own folder is locked by the project it belongs to, as a build of that project locks it.
+        builds = self.folder / "DerivedData"
+        products = builds / "Vivid-abc/Build/Products"
+        products.mkdir(parents=True)
+        with patch.object(runner, "XCODE_BUILDS", builds):
+            run = ["-xctestrun", str(products / "V.xctestrun")]
+            self.assertEqual(runner.products_of(run), str((builds / "Vivid-abc").resolve()))
+            (builds / "Vivid-abc/info.plist").write_bytes(plistlib.dumps({"WorkspacePath": str(here / "P")}))
+            self.assertEqual(runner.products_of(run), runner.products_of(["-project", "P"]))
+
+    def test_a_given_test_run_file_needs_no_build(self):
+        self.finish(DUO)
+        self.ends(self.start("--simulator", "iPhone Duo", extra=["-xctestrun", "Vivid.xctestrun"]), 0)
+        self.assertEqual(self.calls("build "), [])
 
     # Locks left behind
 
@@ -365,7 +540,7 @@ class SimulatorTests(unittest.TestCase):
             self.addCleanup(os.close, guard)
             self.assertTrue(locks.lock(guard))
             with self.assertRaises(runner.Refused):
-                locks.wait([], {}, 0.1)
+                locks.wait("a simulator", lambda patience: locks.attempt([], {}, patience), 0.1)
             self.assertLess(time.monotonic() - began, 2)
 
     def test_a_closed_pipe_keeps_the_exit_code(self):
@@ -392,9 +567,12 @@ class SimulatorTests(unittest.TestCase):
         for filters in ((), ("--only-testing", "VividTests"), ("-only-testing:VividTests",)):
             with self.subTest(filters):
                 self.assertIn("CI runs the full suites", self.ends(self.start("--platform", "ios", filters=filters), 2))
+        for arguments in (("--full",), ("--full", " ")):
+            self.assertIn("--full needs a reason", self.ends(self.start("--platform", "ios", *arguments, filters=()), 2))
         self.assertEqual(self.calls(), [])
         self.finish(PHONE)
-        self.ends(self.start("--platform", "ios", "--full", filters=()), 0)
+        self.assertIn("a whole suite, because: GitHub is down",
+                      self.ends(self.start("--platform", "ios", "--full", "GitHub is down", filters=()), 0))
 
     def test_refuses_arguments_that_undo_its_choices(self):
         for extra in (["-parallel-testing-enabled", "YES"], ["-destination", "x"], ["CODE_SIGNING_ALLOWED=NO"]):
@@ -405,7 +583,7 @@ class SimulatorTests(unittest.TestCase):
     def test_refuses_when_memory_is_short(self):
         output = self.ends(self.start("--platform", "ios", "--memory-limit", "50"), runner.MEMORY)
         self.assertIn("50% of memory is in use", output)
-        self.assertEqual(self.calls("start") + self.calls("simctl boot"), [])
+        self.assertEqual(self.calls("start") + self.calls("build") + self.calls("simctl boot"), [])
 
     def test_shuts_down_only_what_it_booted(self):
         self.finish(PHONE, DUO)
@@ -416,6 +594,52 @@ class SimulatorTests(unittest.TestCase):
                          [f"simctl boot {PHONE}", f"simctl shutdown {PHONE}"])
         for call in self.calls("start"):
             self.assertIn(f"-only-testing:{CHOSEN} -parallel-testing-enabled NO", call)
+            self.assertIn("-collect-test-diagnostics never", call)
+
+    # An app the simulator never opened
+
+    def lose(self, text="No such process. (Underlying Error: Application launch for 'x' did not return a process handle nor launch error."):
+        (self.folder / "lost-summary").write_text(json.dumps(summary(1, failed=1, result="Failed", failures=[text])))
+        (self.folder / "lost-tests").write_text(json.dumps(listing("Vivid encountered an error", ended="Failed")))
+
+    def test_a_lost_launch_is_tried_once_more(self):
+        self.lose()
+        self.finish(DUO)
+        output = self.ends(self.start("--simulator", "iPhone Duo", FAKE_LOST="1"), 0)
+        self.assertIn("trying once more", output)
+        self.assertEqual(len(self.calls("start")), 2)
+        output = self.ends(self.start("--simulator", "iPhone Duo", FAKE_LOST="9"), 65)
+        self.assertEqual(output.count("trying once more"), 1)
+        self.assertEqual(len(self.calls("start")), 4)
+
+    def test_no_other_failure_is_tried_again(self):
+        self.finish(DUO)
+        for text in ("Vivid crashed in main()", "XCTAssertEqual failed", "Test crashed with signal kill."):
+            self.lose(text)
+            (self.folder / "calls").write_text("")
+            self.assertNotIn("trying once more", self.start("--simulator", "iPhone Duo", FAKE_LOST="1").communicate(timeout=30)[0])
+            self.assertEqual(len(self.calls("start")), 1)
+
+    def test_a_failure_before_the_lost_launch_is_kept(self):
+        self.finish(DUO)
+        lost = f"No such process. {runner.LOST}"
+        for first in (summary(2, failed=2, result="Failed", failures=["XCTAssertEqual failed", lost]),
+                      summary(2, failed=2, result="Failed", failures=[lost]),
+                      summary(2, failed=1, skipped=1, result="Failed", failures=[lost]),
+                      summary(2, failed=1, result="Failed", failures=[lost])):
+            self.lose()
+            (self.folder / "lost-summary").write_text(json.dumps(first))
+            (self.folder / "calls").write_text("")
+            output = self.ends(self.start("--simulator", "iPhone Duo", FAKE_LOST="1"), 65)
+            self.assertNotIn("trying once more", output)
+            self.assertIn("result bundle:", output)
+
+    def test_an_existing_result_is_left_alone(self):
+        mine = self.folder / "mine"
+        mine.mkdir()
+        output = self.ends(self.start("--simulator", "iPhone Duo", extra=["-resultBundlePath", str(mine)]), 2)
+        self.assertIn("already exists", output)
+        self.assertEqual(self.calls(), [])
 
     # Reading the result
 

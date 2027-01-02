@@ -1750,7 +1750,9 @@ final class SiloDirectConnectionTests: XCTestCase {
         var rounds = 0
         while !session.isStopped, rounds < 12 {
             rounds += 1
-            guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
+            // The last refusal stops the session, and its timers with it.
+            guard await eventually(5, { session.isStopped || self.harness.clock.pendingSleeps.contains(5) }) else { return }
+            if session.isStopped { break }
             // The engine tries its coordination again every thirty seconds
             // at most, and reports each refusal as a new event.
             session.emit("ticket_rejected", code: 24, error: "ticket_rejected", httpStatus: 401, op: "netmap")
@@ -1792,10 +1794,10 @@ final class SiloDirectConnectionTests: XCTestCase {
         while !session.isStopped, rounds < 12 {
             rounds += 1
             // The path is direct between one refusal and the next.
-            await run(25)
+            await run(25, whileRunning: session)
             XCTAssertTrue(session.isStopped || connection.readyGateway(for: harness.context) != nil)
             session.emit("ticket_rejected", code: 24, error: "ticket_rejected", httpStatus: 401, op: "netmap")
-            await run(5)
+            await run(5, whileRunning: session)
         }
         XCTAssertTrue(session.isStopped)
         guard await eventually(5, { await connection.state == .ineligible(.ticketRejectedRepeatedly) }) else { return }
@@ -2746,12 +2748,16 @@ final class SiloDirectConnectionTests: XCTestCase {
 
     /// Lets `seconds` pass one status interval at a time, as they do for a
     /// process that keeps running. One big step would look like a
-    /// suspension: every timer overdue at once.
-    private func run(_ seconds: TimeInterval, harness: Harness? = nil) async {
+    /// suspension: every timer overdue at once. A session that stops on the
+    /// way takes its timers with it, so there's nothing left to wait for.
+    private func run(_ seconds: TimeInterval, harness: Harness? = nil, whileRunning session: FakeSession? = nil) async {
         let harness = harness ?? self.harness!
         var left = seconds
         while left > 0 {
-            guard await eventually(5, { harness.clock.pendingSleeps.contains { $0 > 0 && $0 <= 5 } }) else { return }
+            guard await eventually(5, {
+                session?.isStopped == true || harness.clock.pendingSleeps.contains { $0 > 0 && $0 <= 5 }
+            }) else { return }
+            if session?.isStopped == true { break }
             let step = min(5, left)
             harness.clock.advance(by: step)
             left -= step

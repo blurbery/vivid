@@ -41,6 +41,8 @@ final class TVLiveModel {
         let channel: LiveChannel
         /// The row's top on screen, where the menu opens.
         let rowTop: CGFloat
+        /// Add to Group's rows, once that has been chosen.
+        var groups: [[TVLivePlaylistMenu.Action]]?
     }
 
     struct Setup {
@@ -74,6 +76,9 @@ final class TVLiveModel {
     private(set) var handovers = 0
     /// Goes up when the page should hand focus to what the zone owns.
     private(set) var focusClaim = 0
+    /// The box is at the end of a guide too long for the screen, where another
+    /// press of Down goes round to the top.
+    private(set) var isAtEnd = false
     /// True while a new channel's titles fly onto the guide.
     private(set) var isLanding = false
     var kind: LiveSource.Kind = .collection
@@ -97,8 +102,9 @@ final class TVLiveModel {
         return flight
     }()
     @ObservationIgnored let catalogue: LiveCatalogue
-    @ObservationIgnored private(set) var focus: Focus?
+    @ObservationIgnored private(set) var focus: Focus? { didSet { lookForEnd() } }
     @ObservationIgnored private var anchor: Date?
+    @ObservationIgnored private var loop = TVLiveLoop()
     @ObservationIgnored private var guide = Navigation.Guide(rows: [], canAdd: true, now: .now)
     @ObservationIgnored private var clock: Timer?
     /// The posters of what's on now, kept ready so moving between channels
@@ -302,6 +308,8 @@ final class TVLiveModel {
         } else {
             keepInView()
             refreshSubject()
+            // The same channel can be the last one now, or no longer.
+            lookForEnd()
         }
     }
 
@@ -316,6 +324,11 @@ final class TVLiveModel {
         canvas.setFocus(isStoodDown ? nil : focus, animated: animated && !jump)
         canvas.setOffset(target, animated: animated && !jump)
         refreshSubject()
+    }
+
+    private func lookForEnd() {
+        let atEnd = focus.map { Navigation.isAtEnd($0, in: guide, metrics: canvas.metrics, viewport: viewport) } ?? false
+        if atEnd != isAtEnd { isAtEnd = atEnd }
     }
 
     /// Keeps the box on screen while nobody presses anything. A later title
@@ -435,7 +448,7 @@ final class TVLiveModel {
         canvas.setFocus(nil)
     }
 
-    func move(_ direction: MoveCommandDirection) {
+    func move(_ direction: MoveCommandDirection, isHeld: Bool = false, isSwipe: Bool = false) {
         let heading: Navigation.Direction
         switch direction {
         case .up: heading = .up
@@ -444,10 +457,10 @@ final class TVLiveModel {
         case .right: heading = isRightToLeft ? .left : .right
         @unknown default: return
         }
-        move(heading)
+        move(heading, isHeld: isHeld, isSwipe: isSwipe)
     }
 
-    func move(_ direction: Navigation.Direction) {
+    func move(_ direction: Navigation.Direction, isHeld: Bool = false, isSwipe: Bool = false, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard zone == .guide, !isLanding, var focus else { return }
         dropReading()
         // Never step from something the clock has since taken away.
@@ -456,7 +469,9 @@ final class TVLiveModel {
             show(present, animated: false)
             focus = present
         }
-        let step = Navigation.move(direction, from: focus, anchor: anchor, in: guide)
+        let loops = loop.takes(isPress: direction == .down && !isHeld && !isSwipe, at: time)
+            && Navigation.isAtEnd(focus, in: guide, metrics: canvas.metrics, viewport: viewport)
+        let step = Navigation.move(direction, from: focus, anchor: anchor, loops: loops, in: guide)
         anchor = step.anchor
         switch step.result {
         case .stay:
@@ -596,6 +611,27 @@ final class TVLiveModel {
     /// has while there's a playlist.
     func markFavourite(_ channel: LiveChannel) {
         playlistSide?.markFavourite(channel)
+        closeMenu()
+    }
+
+    /// Add to Group: the viewer's groups in the menu's place.
+    func showGroups() {
+        guard zone == .menu, let menu else { return }
+        self.menu = Menu(channel: menu.channel, rowTop: menu.rowTop, groups: TVLiveGroupMenu.actions(for: menu.channel.id, in: .shared))
+        focusClaim &+= 1
+    }
+
+    /// One of those, or the same as a named action for VoiceOver.
+    func perform(_ action: TVLivePlaylistMenu.Action, on channel: LiveChannel) {
+        switch action {
+        case .group(let group, let isIn): LiveGroups.set(channel.id, name: channel.name, in: group, !isIn)
+        case .newGroup:
+            closeMenu()
+            return LiveGroups.askForNew(with: channel.id, name: channel.name, ended: { [weak self] in
+                if let self, zone == .guide { focusClaim &+= 1 }
+            })
+        default: break
+        }
         closeMenu()
     }
 

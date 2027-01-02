@@ -338,6 +338,8 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
 
     private func choose(_ row: LiveSidebarModel.Row) {
         guard !isMenuOpen else { return }
+        // A playlist's name opens and closes it, and the panel stays.
+        if case .playlist(let id)? = row.section { return stage.glide { stage.model.toggle(id) } }
         // The guide changes under the panel as it goes.
         if let section = row.section {
             stage.model.choose(section)
@@ -465,7 +467,7 @@ final class LiveTouchSidebarController: UIViewController, UIGestureRecognizerDel
         return UIContextMenuConfiguration(identifier: LiveTouchSidebarHeldRow(section: section), previewProvider: nil) { [weak self] _ in
             UIMenu(children: menu.map { group in
                 UIMenu(options: .displayInline, children: group.map { action in
-                    UIAction(title: action.title, image: UIImage(systemName: action.symbol)) { _ in self?.chosen(action, on: section, titled: held.unchangingTitle) }
+                    UIAction(title: action.title, image: UIImage(systemName: action.symbol), attributes: action.isDestructive ? .destructive : []) { _ in self?.chosen(action, on: section, titled: held.unchangingTitle) }
                 })
             })
         }

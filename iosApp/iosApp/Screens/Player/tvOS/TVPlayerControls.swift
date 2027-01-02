@@ -628,7 +628,7 @@ struct TVPlayerControls: View {
                 viewModel.skipCredits()
             } label: {
                 Label("Skip Credits", systemImage: "forward.end.fill")
-                    .skipPromptText(size: 26, width: Layout.wideSkipWidth)
+                    .skipPromptText(size: 26, minWidth: Layout.wideSkipWidth)
             }
             .focused($creditsSkipFocused)
             .accessibilityLabel("Skip Credits")
@@ -647,7 +647,7 @@ struct TVPlayerControls: View {
                             viewModel.skipCinemaIntro(all: true)
                         } label: {
                             Text("Skip All")
-                                .cinemaIntroPromptText(size: 24, minWidth: Layout.cancelWidth)
+                                .skipPromptText(size: 24, minWidth: Layout.cancelWidth)
                         }
                         .focused($focusedIntroButton, equals: .cancel)
                         .accessibilityLabel("Skip All")
@@ -656,7 +656,7 @@ struct TVPlayerControls: View {
                         viewModel.skipCinemaIntro()
                     } label: {
                         Label("Skip", systemImage: "forward.end.fill")
-                            .cinemaIntroPromptText(size: 26, minWidth: Layout.wideSkipWidth)
+                            .skipPromptText(size: 26, minWidth: Layout.wideSkipWidth)
                     }
                     .focused($focusedIntroButton, equals: .skip)
                     .accessibilityLabel("Skip")
@@ -697,7 +697,7 @@ struct TVPlayerControls: View {
             viewModel.cancelIntroAutoSkip()
         } label: {
             Label("Cancel", systemImage: "xmark")
-                .skipPromptText(size: 24, width: Layout.cancelWidth)
+                .skipPromptText(size: 24, minWidth: Layout.cancelWidth)
         }
         .focused($focusedIntroButton, equals: .cancel)
         .accessibilityLabel(viewModel.introSkipCancelLabel)
@@ -710,7 +710,7 @@ struct TVPlayerControls: View {
             viewModel.skipIntro()
         } label: {
             Label(title, systemImage: "forward.end.fill")
-                .skipPromptText(size: 26, width: Layout.wideSkipWidth)
+                .skipPromptText(size: 26, minWidth: Layout.wideSkipWidth)
         }
         .focused($focusedIntroButton, equals: .skip)
         .accessibilityLabel(countingDown ? viewModel.introSkipNowLabel : viewModel.introSkipLabel)
@@ -800,17 +800,9 @@ struct TVPlayerControls: View {
 }
 
 private extension View {
-    /// One line of skip prompt text at its fixed width.
-    func skipPromptText(size: CGFloat, width: CGFloat) -> some View {
-        font(.system(size: size, weight: .semibold))
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(width: width)
-    }
-
-    /// One line of cinema intro prompt text. The width is a minimum, so a
-    /// longer translation widens its button instead of spilling out of it.
-    func cinemaIntroPromptText(size: CGFloat, minWidth: CGFloat) -> some View {
+    /// One line of skip prompt text. The width is a minimum, so a longer
+    /// translation widens its button instead of spilling out of it.
+    func skipPromptText(size: CGFloat, minWidth: CGFloat) -> some View {
         font(.system(size: size, weight: .semibold))
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)

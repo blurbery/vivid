@@ -76,7 +76,7 @@ struct LivePlaylistGuideList: Sendable {
     init(_ section: LiveSection, in store: LivePlaylistStore) {
         switch section {
         case .library: self = .empty
-        case .favourites: self.init(favourites: store.favourites, names: store.channelNames(in: section))
+        case .favourites, .channelGroup: self.init(favourites: store.channels(in: section), names: store.channelNames(in: section))
         case .playlist, .group: self.init(broadcasts: store.broadcasts(in: section), places: store.places(in: section), names: store.channelNames(in: section))
         }
     }

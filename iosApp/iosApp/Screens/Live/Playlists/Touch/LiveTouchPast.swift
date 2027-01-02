@@ -56,7 +56,7 @@ enum LiveTouchPastOffer: Hashable {
 
 /// A guide that knows where its rows are.
 @MainActor
-protocol LiveTouchPastRows: AnyObject {
+protocol LiveTouchPastRows: UIView {
     /// In the window. Nil for a channel with no row on screen.
     func rowInWindow(of channelID: String) -> CGRect?
 }
@@ -117,7 +117,7 @@ final class LiveTouchPast {
     /// The guide on the page, each time it's laid out.
     func stand(by guide: any LiveTouchPastRows) {
         // One that's being swapped for another is laid out on its way out.
-        guard (guide as? UIView)?.window != nil else { return }
+        guard guide.window != nil else { return }
         self.guide = guide
         guard list != nil else { return }
         // Laid out as the page is being drawn, which isn't the time to change

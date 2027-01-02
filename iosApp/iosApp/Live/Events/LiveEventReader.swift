@@ -42,6 +42,22 @@ struct LiveEventReader {
         ["event", "ppv", "pay-per-view", "game", "match"].contains { name.range(of: $0, options: .caseInsensitive) != nil }
     }
 
+    /// Whether a name has a time in it at all, as one whose event can be placed
+    /// does. Search looks at every channel it finds, and most have none.
+    nonisolated static func saysATime(_ name: String) -> Bool {
+        // The digit before, its colon, and the "p" of its "pm".
+        var digit = false, colon = false, half = false
+        for letter in name.unicodeScalars {
+            let isDigit = ("0"..."9").contains(letter)
+            if colon, isDigit { return true }
+            if half, letter == "M" || letter == "m" { return true }
+            (colon, half) = (digit && letter == ":", digit && ["A", "a", "P", "p"].contains(letter))
+            // "7 PM" as well as "7PM", with any space that `read(_:)` takes.
+            digit = isDigit || (digit && letter.properties.isWhitespace)
+        }
+        return false
+    }
+
     // MARK: The channel
 
     /// A name, taken apart where its channel ends.

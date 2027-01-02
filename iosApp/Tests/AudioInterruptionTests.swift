@@ -112,6 +112,14 @@ final class AudioInterruptionTests: XCTestCase {
         try await body(controller, activations)
     }
 
+    /// A pause a few milliseconds after a Play, as these tests make, can read
+    /// `playing` again for a moment, when the engine's word on the Play comes
+    /// in behind it.
+    private func letThePauseSettle(_ controller: VividPlaybackController) async throws {
+        try await settle()
+        try await wait("The pause settles") { controller.engine.state == .paused }
+    }
+
     /// Long enough for a Play that shouldn't happen to have shown.
     private func settle() async throws {
         try await Task.sleep(for: .milliseconds(400))
@@ -552,6 +560,7 @@ final class AudioInterruptionTests: XCTestCase {
             let source = try self.pictureSource(of: controller)
             controller.audioSessionChanged(.personalOutputLost)
             try await self.wait("Losing the headphones pauses") { controller.engine.state == .paused }
+            try await self.letThePauseSettle(controller)
             XCTAssertTrue(controller.isLocallyHeld)
             XCTAssertEqual(activations.value, 0)
 
@@ -570,6 +579,7 @@ final class AudioInterruptionTests: XCTestCase {
             controller.audioSessionChanged(.interruptionBegan)
             controller.audioSessionChanged(.personalOutputLost)
             try await self.wait("The interruption pauses") { controller.engine.state == .paused }
+            try await self.letThePauseSettle(controller)
             controller.audioSessionChanged(.interruptionEnded)
             XCTAssertTrue(controller.isLocallyHeld)
             XCTAssertEqual(activations.value, 0)

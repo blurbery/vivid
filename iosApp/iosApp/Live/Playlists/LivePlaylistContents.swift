@@ -46,6 +46,8 @@ struct LivePlaylistContents: Sendable {
     /// When a channel's name was first read, for the few that say a time and
     /// no day, where that was before this list.
     private let heldSince: [Int: Date]
+    /// The playlist's own categories, without Vivid's for the channels in none.
+    var ownGroupCount: Int { groups.last?.id == LivePlaylistGroup.otherID ? groups.count - 1 : groups.count }
     /// Where each channel is in the whole list, and in its category.
     private let places: [Int: Int]
     private let groupPlaces: [Int: Int]
@@ -127,14 +129,19 @@ struct LivePlaylistContents: Sendable {
     private init(groups: [(id: String, name: String)], channels: [LiveBroadcast], guideless: Set<Int>, guideIDs: [Int: String]?,
                  readAt: Date, heldSince: [Int: Date]) {
         var seen = Set<String>()
-        let groups = groups.filter { seen.insert($0.id).inserted }
-        // One whose category isn't in the list is still in the playlist.
+        var groups = groups.filter { seen.insert($0.id).inserted && $0.id != LivePlaylistGroup.otherID }
+        // One whose category isn't in the list, or that has none, is still in
+        // the playlist. Those come last, under a category of Vivid's own.
+        seen.remove(LivePlaylistGroup.otherID)
+        func isLoose(_ channel: LiveBroadcast) -> Bool { channel.groupID.map { !seen.contains($0) } ?? true }
+        let hasOther = channels.contains { isLoose($0) && !$0.isHeading }
         let channels = channels.map { channel in
-            guard let group = channel.groupID, !seen.contains(group) else { return channel }
+            guard isLoose(channel) else { return channel }
             var channel = channel
-            channel.groupID = nil
+            channel.groupID = hasOther ? LivePlaylistGroup.otherID : nil
             return channel
         }
+        if hasOther { groups.append((id: LivePlaylistGroup.otherID, name: LivePlaylistGroup.otherName)) }
         var byGroup: [String: [LiveBroadcast]] = [:], counts: [String: Int] = [:], places: [Int: Int] = [:], count = 0
         var groupPlaces: [Int: Int] = [:]
         places.reserveCapacity(channels.count)
@@ -187,7 +194,9 @@ struct LivePlaylistContents: Sendable {
         var heldSince: [Int: Date]?
     }
 
+    /// Without Vivid's own category, which is worked out again as it's opened.
     var saved: Saved {
+        let groups = groups.filter { $0.id != LivePlaylistGroup.otherID }
         let places = Dictionary(uniqueKeysWithValues: groups.enumerated().map { ($0.element.id, $0.offset) })
         return Saved(readAt: readAt, groupIDs: groups.map(\.id), groupNames: groups.map(\.name), ids: channels.map(\.streamID),
                      names: channels.map(\.name), groups: channels.map { $0.groupID.flatMap { places[$0] } ?? -1 },
@@ -260,12 +269,15 @@ struct LiveNameIndex: Sendable {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
 
-    /// The places of the names with every word in them: those that begin with
-    /// what was typed, then those with words that do, then the rest, each in
-    /// the list's order. Stops early, with nothing, once its task is cancelled.
-    func matches(_ text: String, limit: Int) -> [Int] {
+    /// The places of the names with every word in them, best first.
+    func matches(_ text: String, limit: Int) -> [Int] { Array(ranks(of: text).joined().prefix(limit)) }
+
+    /// The same apart: those that begin with what was typed, then those with
+    /// words that do, then the rest, each in the list's order. Stops early,
+    /// with nothing, once its task is cancelled.
+    func ranks(of text: String) -> [[Int]] {
         let words = Self.folded(text).split(whereSeparator: \.isWhitespace).map { Array($0.utf8) }
-        guard let first = words.first else { return [] }
+        guard let first = words.first else { return [[], [], []] }
         var ranks: [[Int]] = [[], [], []]
         bytes.withUnsafeBytes { bytes in
             guard let base = bytes.baseAddress else { return }
@@ -289,7 +301,7 @@ struct LiveNameIndex: Sendable {
                 ranks[name.starts(with: first) ? 0 : isAtStarts ? 1 : 2].append(place)
             }
         }
-        return Array(ranks.joined().prefix(limit))
+        return ranks
     }
 
     /// Whether the word is there, and whether any of its places starts a word.

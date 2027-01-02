@@ -275,6 +275,14 @@ While the field is empty, the profile's [recent searches](server-connections.md#
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 People whose names match show in a [People row](server-connections.md#people) above the results, under the type tabs, on the same cards and heading as a title's Cast & Crew rail, and a person opens their person page inside Search.
 Collections, playlists, studios and networks whose names match show in [their own row](server-connections.md#collections-playlists-and-studios) above it.
+With Live on and a playlist added, a Live tab stands after Series (approved by blurbery, 2 January 2027).
+It lists the channels, what's on now and what's coming up that match, under Channels, On Now and Upcoming, each with how many there are ([Searching Live](server-connections.md#searching-live)).
+A channel's row has its logo, its name, what's on with the time left, and its playlist and category; iPad and the open Duo add what's next.
+A heading by itself lists everything, and with more than one each starts with up to four rows, with Show All when it has more.
+Under On Now and Upcoming the programme's name leads, over the channel it's on, and each moves to its own heading as it starts or ends.
+A playlist that couldn't be read says so when nothing was found.
+A tap on a channel or on something that's on now opens Live with it playing, and a tap on something to come opens Live with its channel in sight.
+Pressing and holding offers Add to Favourites and Add to Group.
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
 The request button is the page's Play button, so it has the same glass, with its own rounded shape in iPad's hero, where a library page's Play is a capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
 It fills the width on a narrow page and is as wide as its title on a wide one.
@@ -774,9 +782,12 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   A tap beside the panel, a drag back, Escape on a keyboard or VoiceOver's scrub closes it.
   With Reduce Motion the panel fades in at its full size.
   The sidebar isn't there while a picture fills the screen.
-- **Sections:** the sidebar lists My Channels, Favourites, any pinned categories, each playlist and its categories, then Add Playlist and Edit Sidebar in a dimmer type at its end.
+- **Sections:** the sidebar lists My Channels, Favourites, the viewer's groups, any pinned categories, each playlist and its categories, then Add Playlist and Edit Sidebar in a dimmer type at its end.
   A category's name starts where the symbols above it do, as playlists give them long names (approved by blurbery, 1 January 2027).
   Choosing one closes the sidebar and lists that section, starting at Now.
+  A playlist's own name isn't a section: a tap on it closes or opens its list of categories, with a small arrow at the end of the row, and each device remembers which are closed (approved by blurbery, 2 January 2027).
+  There's no list of every channel on a playlist, and none that joins two playlists, as that's what Favourites and groups are for.
+  Channels the playlist puts in no category are together in one called Other, which is last in Playlist Order.
   A section with nothing in it says why in the guide's place.
 - **Sort and refresh:** Sort, at the top of the sidebar, lists a playlist's categories in Playlist Order or A to Z, and in Custom Order once the viewer has moved one.
   Choosing another sort never loses the viewer's own order.
@@ -794,16 +805,28 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
 - **Hiding and moving:** pressing and holding a category in the sidebar, or right-clicking it, lifts its row into a menu of Pin Category, Move to Top, Rename Category, Hide Category and Edit Sidebar (approved by blurbery, 1 January 2027).
   Move to Top is left out for the first one.
   A playlist's name offers Edit Sidebar, and Move Up and Move Down when there's more than one playlist.
+  A playlist whose list is closed has the same menu.
   My Channels and Favourites have no menu, as they always stay at the top.
   The rows move as the menu closes.
-  A playlist's channel gains Rename Channel and then Hide Channel after Add to Favourites.
+  A playlist's channel gains Rename Channel and then Hide Channel after Add to Favourites and Add to Group.
   Favourites has no Hide Channel, as taking a channel out is the way to be rid of it there.
   Hiding asks nothing and stops nothing: a channel that's playing plays on, and one in Favourites stays there.
-  The playlist's own list leaves out what's in a hidden category as well.
   A pill where the sidebar's refresh notes stand, 84 points from the bottom of the screen, says "Sport Events hidden" with Undo for five seconds, or twenty with VoiceOver or Switch Control.
   When a refresh's note is there too, the later of the two stands above the other.
-  Hiding the category that's open shows its playlist's own list instead, and Undo opens it again.
+  Hiding the category that's open shows the next one in its playlist, or the one before when it was the last, and Undo opens it again.
   A playlist or category with nothing left to show says "Every channel here is hidden." in the middle of the guide's place.
+- **Groups:** a group is the viewer's own list of channels from any of their playlists, and of Vivid's own channels (approved by blurbery, 2 January 2027).
+  Each is a row under Favourites with a folder for its symbol, and its channels are in the order they were added.
+  Pressing and holding a channel offers Add to Group, which opens the groups, ticked where the channel already is, over New Group.
+  New Group asks for a name in the system's box, over a line that says which channel will be its first.
+  A channel can be in several groups, and in Favourites as well, and hiding or removing it from one changes nothing in the others.
+  In a group a channel's menu has Remove from Group in place of Hide Channel.
+  A group's own row offers Move Up, Move Down, Rename Group and Delete Group, which asks first and leaves the channels in their playlists.
+  A group with nothing in it says how to add a channel.
+- **Round to the top:** a pull that starts with a guide's last channel in sight, in My Channels, a playlist, Favourites or a group, fills a ring under the last channel, and letting go of a full one goes back to the first (approved by blurbery, 2 January 2027).
+  The words under it say "Pull for the top" and then "Let go for the top", and a light tap marks the moment.
+  A list that's thrown to its end only springs back, and one that fits the screen has nothing to pull.
+  With VoiceOver the ring isn't there, as its own gestures reach the top.
 - **Renaming:** Rename Category, after Move to Top or after Unpin Category on a pinned one, and Rename Channel open the system's box with a text field (approved by blurbery, 1 January 2027).
   The current name is in it with a clear button, over a line with the playlist's own name for it, and Save keeps what's typed.
   Saved empty, it goes back to the playlist's own name, which the empty field shows faintly.
@@ -814,8 +837,8 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   Nothing that's playing stops, and the logo stays the playlist's.
   The viewer's own channels in My Channels have no Rename Channel, there or in Favourites, as Edit Channel has their Name.
   Folding or unfolding an iPhone Duo keeps the box and what's been typed.
-- **Pinned categories:** Pin Category moves a category out of its playlist's list to just under Favourites, with a pin for its symbol and after any pinned before it (approved by blurbery, 1 January 2027).
-  It stays there whatever Sort, Hide All or a refresh does, and its channels are still in the playlist's own list.
+- **Pinned categories:** Pin Category moves a category out of its playlist's list to under Favourites and the viewer's groups, with a pin for its symbol and after any pinned before it (approved by blurbery, 1 January 2027).
+  It stays there whatever Sort, Hide All or a refresh does, and while its playlist is closed.
   Its menu is Unpin Category, which puts it back where it was in its playlist, Rename Category and Edit Sidebar.
   Two pinned categories with the same name each show their playlist's name at the end of the row.
   One the service drops isn't listed, and is back in its place if it returns.
@@ -944,7 +967,7 @@ My Channels have no multiview, and a device that shows fewer than four says so.
     Let go anywhere else, it goes back to its place.
   - Holding any picture offers Hear This One, Full Screen and Remove.
     The only picture on can't be removed.
-- **The channels:** Live Now, Favourites, pinned categories and the rest in the sidebar's order, in a bar like Live's bar of times.
+- **The channels:** Live Now, Favourites, the viewer's groups, pinned categories and the rest in the sidebar's order, those of a closed playlist too, in a bar like Live's bar of times.
   Live ones come first, then ordinary programmes, events to come, and ones that are over or empty.
   The order is set as a category opens and never moves while it shows.
   - A tap on a channel adds it, or takes it off when it's on.

@@ -52,8 +52,15 @@ enum LivePlaylistGuideNavigation {
     }
 
     /// One press of a direction, or one repeat while it's held. `repeats` is
-    /// how many times it has repeated, and 0 for the press itself.
-    static func move(_ direction: Direction, from focus: Focus, anchor: Date?, repeats: Int = 0, in guide: Guide) -> Step {
+    /// how many times it has repeated, and 0 for the press itself. `loops`
+    /// when Down from the last channel goes round to the first.
+    static func move(_ direction: Direction, from focus: Focus, anchor: Date?, repeats: Int = 0, loops: Bool = false, in guide: Guide) -> Step {
+        let step = step(direction, from: focus, anchor: anchor, repeats: repeats, in: guide)
+        guard loops, direction == .down, step.result == .stay, let first = landing(from: -1, by: 1, in: guide.list), first != focus.row else { return step }
+        return Step(result: .focus(.channel(guide.list[first].id, row: first)), anchor: nil)
+    }
+
+    private static func step(_ direction: Direction, from focus: Focus, anchor: Date?, repeats: Int, in guide: Guide) -> Step {
         let stay = Step(result: .stay, anchor: anchor)
         switch direction {
         case .up, .down:
@@ -181,7 +188,16 @@ enum LivePlaylistGuideNavigation {
         // No further than the last row's own bottom margin.
         let furthest = max(0, metrics.contentSize(rows: guide.list.count).height - viewport.height)
         target.y = min(max(0, target.y), furthest)
+        // Headings can follow the last channel, which stays in sight over them.
+        if furthest > 0, landing(from: row, by: 1, in: guide.list) == nil { target.y = min(furthest + TVLiveLoop.room, top) }
         return target
+    }
+}
+
+extension LivePlaylistGuideNavigation {
+    /// Whether the box is on the last channel of a list that scrolls.
+    static func isAtEnd(_ focus: Focus, in list: LivePlaylistGuideList, metrics: LiveGuideMetrics, viewport: CGSize) -> Bool {
+        metrics.contentSize(rows: list.count).height > viewport.height && landing(from: focus.row, by: 1, in: list) == nil
     }
 }
 

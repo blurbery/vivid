@@ -44,6 +44,9 @@ struct LiveTouchWideGuide: UIViewRepresentable {
 
     private func update(_ view: LiveTouchWideGuideView) {
         view.onRequest = onRequest
+        // A channel chosen in Search is brought in sight, even in the section
+        // that's showing.
+        _ = LiveOpening.shared.count
         view.update(metrics: metrics)
         view.update(spoilers: "\(settings.episodeSpoilerScope) \(settings.hidesEpisodeTitles)")
         view.show(section, arrival: arrival, from: LiveNowLineMove.Place(LiveTouchWideMetrics.own(pageWidth: pageWidth, typeSize: typeSize)))
@@ -65,6 +68,7 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
     let feed: LivePlaylistGuideFeed
     var canvas: LivePlaylistGuideCanvas { feed.canvas }
     let scrollView = UIScrollView()
+    private let loop = LiveTouchLoop()
     var onRequest: ((LiveTouchGuideRequest) -> Void)?
 
     private var section = LiveSection.library
@@ -93,6 +97,8 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
     private let place: LiveTouchGuidePlace
     /// A place kept from another layout, taken once this one has a size.
     private var keptRows: CGFloat?
+    /// The channel chosen in Search, until the guide is laid out.
+    private var wantedChannel: String?
     private var elements: [Int: LiveTouchGuideElement] = [:]
     private lazy var nowElement = LiveTouchGuideElement(accessibilityContainer: self)
     private let focusColumn = UIView()
@@ -166,6 +172,10 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
     }
 
     func show(_ next: LiveSection, arrival: LiveTouchArrival, from library: LiveNowLineMove.Place) {
+        if let wanted = place.takeWanted(in: next) {
+            wantedChannel = wanted
+            setNeedsLayout()
+        }
         if next != section {
             // A guide that's new to the page opens where the last layout's
             // was. Another section starts at its first row.
@@ -293,13 +303,21 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         super.layoutSubviews()
         canvas.bounds = CGRect(origin: .zero, size: bounds.size)
         canvas.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        scrollView.frame = bounds
+        // Set again, even to the same, it ends the give past either end.
+        if scrollView.frame != bounds { scrollView.frame = bounds }
+        if let wanted = wantedChannel, bounds.height > 0 {
+            wantedChannel = nil
+            keptRows = LiveTouchGuidePlace.rows(to: wanted, in: feed.list) ?? keptRows
+        }
+        let isPlaced = keptRows != nil && bounds.height > 0
         if let rows = keptRows, bounds.height > 0 {
             keptRows = nil
             // The list can have got shorter while another tab was open.
             position.y = min(rows * canvas.guide.rowHeight, max(0, furthest.y))
         }
         syncScrollView()
+        // For the next layout, as nothing says it has scrolled.
+        if isPlaced { remember() }
         layoutFocusTargets()
         playArrival()
         LiveTouchPast.shared.stand(by: self)
@@ -351,8 +369,13 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         }
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        loop.dragBegan(in: scrollView, room: canvas.guide.rowsBottomInset, isAllowed: !isEditing)
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !isAdjustingOffset else { return }
+        loop.scrolled()
         let raw = scrollView.contentOffset
         let limit = furthest
         let held = CGPoint(x: min(max(0, raw.x), limit.x), y: min(max(0, raw.y), limit.y))
@@ -365,7 +388,27 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         placeFocusColumn()
     }
 
+    /// Pulled past its end: the first channel, at now.
+    private func goRound() {
+        LiveTouchLoop.goRound(self) { [self] in
+            // Stops the spring back from the end.
+            scrollView.setContentOffset(scrollView.contentOffset, animated: false)
+            isAdjustingOffset = true
+            position = .zero
+            scrollView.contentOffset = scrollOffset(for: .zero)
+            canvas.transform = .identity
+            isAdjustingOffset = false
+            canvas.setOffset(.zero, animated: false, isMoving: false)
+            remember()
+            placeFocusColumn()
+            loop.reset()
+        }
+        scrollSettled()
+    }
+
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        // Once the scroll view is done with this touch.
+        if loop.dragEnds(velocity: velocity) { DispatchQueue.main.async { [weak self] in self?.goRound() } }
         canvas.willLand(at: targetContentOffset.pointee.y)
     }
 

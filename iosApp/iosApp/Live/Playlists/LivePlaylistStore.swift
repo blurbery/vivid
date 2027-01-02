@@ -183,8 +183,8 @@ struct LiveSidebarUndo: Equatable, Sendable {
     fileprivate let scope: LiveScope
     /// Whose numbers they are. Another account's can mean anything.
     fileprivate let account: String
-    /// It was the category that was open.
-    fileprivate var wasOpen = false
+    /// It was the category that was open, and this was shown in its place.
+    fileprivate var shownInstead: LiveSection?
 }
 
 /// A category as Edit Sidebar lists it, hidden or not.
@@ -345,6 +345,9 @@ final class LivePlaylistStore {
     /// The channel Apple TV's box was on as the viewer left Live, for when
     /// they're back. Only while the app is open, like the section.
     @ObservationIgnored var leftOn: (section: LiveSection, channelID: String)?
+    /// The one chosen in Search, which comes before that and before the one
+    /// that's playing. Taken once.
+    @ObservationIgnored var wantedChannel: (section: LiveSection, channelID: String)?
     private var everything = LiveRefreshEverything.idle
     @ObservationIgnored private let environment: LivePlaylistEnvironment
     @ObservationIgnored private var scope: LiveScope?
@@ -384,6 +387,10 @@ final class LivePlaylistStore {
         followScope()
         guard isKnown(section) else { return }
         hasChosen = true
+        show(landing(for: section))
+    }
+
+    private func show(_ section: LiveSection) {
         if chosen != section {
             let old = chosen
             chosen = section
@@ -391,9 +398,7 @@ final class LivePlaylistStore {
             if case .group(let id, let group) = old, let shelf = shelves[id], shelf.filter?.hides(group) == true { arrange(id, shelf) }
         }
         if let id = section.playlistID { open(id) }
-        if section == .favourites {
-            for id in Set(document.favourites.compactMap { $0.broadcast?.playlistID }) { open(id) }
-        }
+        for id in Set(members(of: section).compactMap { $0.broadcast?.playlistID }) { open(id) }
     }
 
     /// Live is opening. A viewer with a playlist and no channels of Vivid's
@@ -410,7 +415,46 @@ final class LivePlaylistStore {
         if chosen != .library { chosen = .library }
     }
 
+    /// A playlist lists its categories and never all its channels, so one
+    /// that's chosen by itself shows its first category with something to
+    /// play, as the sidebar has them. It stays as it is while its list isn't
+    /// here yet or everything in it is hidden, which the page then says.
+    private func landing(for section: LiveSection, besides hidden: String? = nil) -> LiveSection {
+        guard case .playlist(let id) = section, let shelf = shelf(id) else { return section }
+        let groups = shelf.groups.filter { $0.id != hidden }
+        let pinned = pins.filter { $0.playlistID == id }.map(\.group)
+        guard let group = groups.first(where: { $0.count > 0 }) ?? pinned.first(where: { $0.count > 0 }) else { return section }
+        return .group(playlistID: id, groupID: group.id)
+    }
+
+    /// What takes an open category's place as it's hidden: the one after it,
+    /// or before it at the end, which is where the sidebar's focus goes too.
+    private func successor(of groupID: String, in playlistID: String) -> LiveSection {
+        let groups = groups(in: playlistID), place = groups.firstIndex { $0.id == groupID }
+        let next = place.flatMap { place in (groups[(place + 1)...] + groups[..<place].reversed()).first { $0.count > 0 } }
+        return next.map { .group(playlistID: playlistID, groupID: $0.id) } ?? landing(for: .playlist(id: playlistID), besides: groupID)
+    }
+
+    /// Nothing was listed for a playlist until now. Its list has arrived, or
+    /// something in it shows again.
+    private func landIfWaiting(_ playlistID: String) {
+        guard chosen == .playlist(id: playlistID) else { return }
+        let landing = landing(for: chosen)
+        if chosen != landing { chosen = landing }
+    }
+
+    /// Whether a playlist's categories are put away in the sidebar.
+    func isClosed(_ playlistID: String) -> Bool { entry(playlistID)?.isClosed == true }
+
+    /// Puts them away, or brings them back. Only on this device, and the guide
+    /// stays as it is.
+    func setClosed(_ isClosed: Bool, _ playlistID: String) {
+        guard self.isClosed(playlistID) != isClosed else { return }
+        change(playlistID) { $0.isClosed = isClosed ? true : nil }
+    }
+
     private func isKnown(_ section: LiveSection) -> Bool {
+        if case .channelGroup(let id) = section { return document.channelGroups.contains { $0.id == id } }
         guard let id = section.playlistID else { return true }
         return document.entries.contains { $0.playlist.id == id }
     }
@@ -446,7 +490,7 @@ final class LivePlaylistStore {
     func broadcasts(in section: LiveSection) -> [LiveBroadcast] {
         switch section {
         case .library: []
-        case .favourites: favourites.compactMap { if case .broadcast(let broadcast) = $0 { broadcast } else { nil } }
+        case .favourites, .channelGroup: channels(in: section).compactMap { if case .broadcast(let broadcast) = $0 { broadcast } else { nil } }
         case .playlist(let id): shelf(id).flatMap { $0.filter?.shown(in: nil)?.channels ?? $0.contents?.channels } ?? []
         case .group(let id, let group): shelf(id).flatMap { $0.filter?.shown(in: group)?.channels ?? $0.contents?.byGroup[group] } ?? []
         }
@@ -454,7 +498,7 @@ final class LivePlaylistStore {
 
     func broadcast(_ id: String) -> LiveBroadcast? {
         guard let (playlistID, streamID) = LiveBroadcast.parts(of: id), let shelf = shelf(playlistID) else { return nil }
-        return shelf.contents?.channel(streamID) ?? document.favourites.first { $0.id == id }?.broadcast
+        return shelf.contents?.channel(streamID) ?? (document.favourites + document.channelGroups.flatMap(\.channels)).first { $0.id == id }?.broadcast
     }
 
     /// Only from its playlist's list, and not a favourite that has left it.
@@ -498,7 +542,7 @@ final class LivePlaylistStore {
     /// What's known of the account. Nil until its list has been read.
     func summary(of playlistID: String) -> LivePlaylistSummary? {
         guard let entry = entry(playlistID), let contents = shelf(playlistID)?.contents else { return nil }
-        return LivePlaylistSummary(channelCount: contents.count, groupCount: contents.groups.count, expires: entry.expires,
+        return LivePlaylistSummary(channelCount: contents.count, groupCount: contents.ownGroupCount, expires: entry.expires,
                                    maxConnections: entry.maxConnections, isEndUnknown: entry.isEndUnknown == true)
     }
 
@@ -508,6 +552,7 @@ final class LivePlaylistStore {
     /// choice or an order has changed. `sorts` when the order may have.
     private func arrange(_ playlistID: String, _ shelf: Shelf, sorts: Bool = false) {
         guard let contents = shelf.contents else { return }
+        defer { landIfWaiting(playlistID) }
         let entry = entry(playlistID), choices = entry?.sidebar
         if sorts {
             shelf.ordered = switch sort(of: playlistID) {
@@ -544,15 +589,15 @@ final class LivePlaylistStore {
         shelf(playlistID)?.contents?.groups.first { $0.id == groupID }
     }
 
-    /// Hides a category. If it's open, its playlist's own list is shown
-    /// instead. Nil for one that isn't in the playlist, or one too many.
+    /// Hides a category. If it's open, the one after it is shown instead. Nil
+    /// for one that isn't in the playlist, or one too many.
     @discardableResult
     func hideCategory(_ groupID: String, in playlistID: String) -> LiveSidebarUndo? {
         guard let group = group(groupID, playlistID), let scope, !isPinned(groupID, in: playlistID) else { return nil }
-        let wasOpen = chosen == .group(playlistID: playlistID, groupID: groupID)
+        let old = chosen
         guard setCategory(groupID, in: playlistID, isHidden: true) else { return nil }
         return LiveSidebarUndo(name: name(of: group, in: playlistID), hidden: .category(playlistID: playlistID, groupID: groupID), scope: scope,
-                               account: account(of: playlistID), wasOpen: wasOpen)
+                               account: account(of: playlistID), shownInstead: chosen == old ? nil : chosen)
     }
 
     /// Edit Sidebar's eye. False when there's no room for another choice:
@@ -560,10 +605,11 @@ final class LivePlaylistStore {
     @discardableResult
     func setCategory(_ groupID: String, in playlistID: String, isHidden: Bool) -> Bool {
         guard let group = group(groupID, playlistID) else { return false }
+        let successor = successor(of: groupID, in: playlistID)
         if entry(playlistID)?.sidebar?.isHidden(category: groupID) ?? false != isHidden {
-            guard editSidebar(playlistID, { $0.set(category: groupID, group.name, isHidden: isHidden, at: $1) }) else { return false }
+            guard editSidebar(playlistID, { $0.set(category: groupID, group.lastingName, isHidden: isHidden, at: $1) }) else { return false }
         }
-        if isHidden, !isPinned(groupID, in: playlistID), chosen == .group(playlistID: playlistID, groupID: groupID) { choose(.playlist(id: playlistID)) }
+        if isHidden, !isPinned(groupID, in: playlistID), chosen == .group(playlistID: playlistID, groupID: groupID) { show(successor) }
         return true
     }
 
@@ -571,8 +617,10 @@ final class LivePlaylistStore {
     /// follow: after Hide All they stay hidden.
     func setAllCategories(in playlistID: String, areHidden: Bool) {
         guard let entry = entry(playlistID) else { return }
-        // A pinned one still shows.
-        if areHidden, case .group(playlistID, let open) = chosen, !isPinned(open, in: playlistID) { choose(.playlist(id: playlistID)) }
+        // A pinned one still shows, and otherwise there's nothing to.
+        if areHidden, case .group(playlistID, let open) = chosen, !isPinned(open, in: playlistID) {
+            chosen = pins.first { $0.playlistID == playlistID }.map { .group(playlistID: playlistID, groupID: $0.group.id) } ?? .playlist(id: playlistID)
+        }
         // Shown already, there's nothing to say.
         guard areHidden || entry.sidebar.map({ $0.hidesNew || $0.categories.values.contains { $0.value?.isHidden == true } }) == true else { return }
         editSidebar(playlistID) { $0.setAll(isHidden: areHidden, at: $1) }
@@ -598,6 +646,12 @@ final class LivePlaylistStore {
     /// What a channel is shown as, with any event in the playlist's name.
     func name(of channel: LiveBroadcast) -> String { viewerName(ofChannel: channel.id) ?? channel.name }
 
+    /// What a short note calls a channel of either kind: the viewer's name for
+    /// it, or the playlist's without the event in it.
+    func noteName(ofChannel id: String, or name: String) -> String {
+        broadcast(id).map { viewerName(ofChannel: id) ?? ownName(of: $0) } ?? name
+    }
+
     /// What the playlist calls a channel, without the event in its name.
     func ownName(of channel: LiveBroadcast) -> String { Self.ownName(channel, environment.now()) }
 
@@ -609,7 +663,7 @@ final class LivePlaylistStore {
     func channelNames(in section: LiveSection) -> [String: String] {
         followScope()
         var names: [String: String] = [:]
-        for entry in document.entries where section == .favourites || section.playlistID == entry.playlist.id {
+        for entry in document.entries where section.isPicked || section.playlistID == entry.playlist.id {
             for (stream, name) in entry.sidebar?.channelNames ?? [:] {
                 if let text = name.value?.text { names["\(LiveBroadcast.prefix)\(entry.playlist.id).\(stream)"] = text }
             }
@@ -651,13 +705,13 @@ final class LivePlaylistStore {
         followScope()
         guard renaming.scope == scope else { return true }
         let text = LiveSidebarChoices.Name.tidied(typed)
-        func name(_ own: String...) -> LiveSidebarChoices.Name? {
-            text.isEmpty || own.contains { LiveSidebarChoices.Name.tidied($0) == text } ? nil : .init(text: text, own: LiveSidebarChoices.hash(of: own[0]))
+        func name(_ own: String..., lasting: String? = nil) -> LiveSidebarChoices.Name? {
+            text.isEmpty || own.contains { LiveSidebarChoices.Name.tidied($0) == text } ? nil : .init(text: text, own: LiveSidebarChoices.hash(of: lasting ?? own[0]))
         }
         switch renaming.subject {
         case .category(let playlistID, let groupID):
             guard let group = group(groupID, playlistID), account(of: playlistID) == renaming.account else { return true }
-            let name = name(group.name)
+            let name = name(group.name, lasting: group.lastingName)
             guard name?.text != viewerName(ofCategory: groupID, in: playlistID) else { return true }
             return editSidebar(playlistID, sorts: true) { $0.rename(category: groupID, name, at: $1) }
         case .channel(let id):
@@ -708,7 +762,7 @@ final class LivePlaylistStore {
     func pinCategory(_ groupID: String, in playlistID: String) -> Bool {
         guard let group = group(groupID, playlistID), !isPinned(groupID, in: playlistID) else { return false }
         let place = min((allPins.last?.place ?? 0) + 1, LiveSidebarChoices.lastPlace)
-        return editSidebar(playlistID) { $0.pin(groupID, group.name, place: place, at: $1) }
+        return editSidebar(playlistID) { $0.pin(groupID, group.lastingName, place: place, at: $1) }
     }
 
     /// Puts it back in its playlist's list.
@@ -916,7 +970,7 @@ final class LivePlaylistStore {
         case .category(let playlistID, let groupID):
             guard account(of: playlistID) == undo.account else { return }
             setCategory(groupID, in: playlistID, isHidden: false)
-            if undo.wasOpen, chosen == .playlist(id: playlistID), group(groupID, playlistID) != nil {
+            if let shown = undo.shownInstead, chosen == shown || chosen == landing(for: shown), group(groupID, playlistID) != nil {
                 choose(.group(playlistID: playlistID, groupID: groupID))
             }
         case .channel(let id):
@@ -1380,7 +1434,7 @@ final class LivePlaylistStore {
                 known = await savedList(playlistID, scope)
                 guard isWanted() else { return false }
             }
-            let lists = try await client.lists(login, takesOne: shelf.takesOne, needsGroups: known?.groups.isEmpty == false)
+            let lists = try await client.lists(login, takesOne: shelf.takesOne, needsGroups: known.map { $0.ownGroupCount > 0 } == true)
             guard isWanted() else { return false }
             shelf.takesOne = lists.takesOne
             let (contents, isSame) = await Self.contents(lists, playlistID, login, environment.now(), known, isShown: before != nil)
@@ -1628,9 +1682,11 @@ final class LivePlaylistStore {
                 $0.check(channels: contents.channel, at: $1)
                 $0.check(channelNames: { contents.channel($0).map { Self.ownName($0, now) } }, at: $1)
             }
-            $0.check(contents.groups, at: $1)
+            // Until its categories come there's only Vivid's own, which says
+            // nothing of them.
+            if contents.ownGroupCount > 0 { $0.check(contents.groups, at: $1) }
         }
-        change(playlistID) { $0.isUnchecked = contents.groups.isEmpty ? true : nil }
+        change(playlistID) { $0.isUnchecked = contents.ownGroupCount == 0 ? true : nil }
         if document != before { saveEdit() }
     }
 
@@ -1645,6 +1701,7 @@ final class LivePlaylistStore {
         if case .group(playlistID, let group) = chosen, contents.byGroup[group] == nil, !contents.groups.contains(where: { $0.id == group }) {
             chosen = .playlist(id: playlistID)
         }
+        landIfWaiting(playlistID)
         guideStore?.channelsChanged()
         // Letting go of 50,000 channels takes a moment, which isn't spent here.
         if let old { Task.detached(priority: .utility) { withExtendedLifetime(old) {} } }
@@ -1653,7 +1710,7 @@ final class LivePlaylistStore {
     /// Another playlist was put in the viewer's own order before this one was
     /// here: it keeps the A to Z it was in, as an order of its own.
     private func keepOrder(_ playlistID: String, _ contents: LivePlaylistContents) {
-        guard let entry = entry(playlistID), entry.isCustomOrder == true, entry.sort == .name, entry.sidebar?.hasOrder != true, !contents.groups.isEmpty else { return }
+        guard let entry = entry(playlistID), entry.isCustomOrder == true, entry.sort == .name, entry.sidebar?.hasOrder != true, contents.ownGroupCount > 0 else { return }
         let groups = contents.groupsByName(entry.sidebar)
         var document = document
         // With more than an order can hold it stays in the A to Z it's in.
@@ -1669,13 +1726,7 @@ final class LivePlaylistStore {
     /// removed isn't listed, and is again if it's added back.
     var favourites: [LiveFavourite] {
         followScope()
-        guard !document.favourites.isEmpty else { return [] }
-        let hasOwn = document.favourites.contains { LiveBroadcast.parts(of: $0.id) == nil }
-        let own = hasOwn ? Dictionary(environment.library().map { ($0.id, $0) }) { first, _ in first } : [:]
-        let listed = document.favourites.compactMap { favourite -> (item: LiveFavourite, addedAt: Date)? in
-            let item = favourite.broadcast.map(LiveFavourite.broadcast) ?? own[favourite.id].map(LiveFavourite.channel)
-            return item.map { ($0, favourite.addedAt ?? .distantPast) }
-        }
+        let listed = listed(document.favourites)
         // Two that are level stay in the viewer's own order.
         let isBefore: ((item: LiveFavourite, addedAt: Date), (item: LiveFavourite, addedAt: Date)) -> Bool
         switch document.favouriteSort ?? .custom {
@@ -1689,6 +1740,16 @@ final class LivePlaylistStore {
         return listed.enumerated().sorted { lhs, rhs in
             isBefore(lhs.element, rhs.element) || (!isBefore(rhs.element, lhs.element) && lhs.offset < rhs.offset)
         }.map(\.element.item)
+    }
+
+    private func listed(_ channels: [Document.Favourite]) -> [(item: LiveFavourite, addedAt: Date)] {
+        guard !channels.isEmpty else { return [] }
+        let hasOwn = channels.contains { LiveBroadcast.parts(of: $0.id) == nil }
+        let own = hasOwn ? Dictionary(environment.library().map { ($0.id, $0) }) { first, _ in first } : [:]
+        return channels.compactMap { channel in
+            let item = channel.broadcast.map(LiveFavourite.broadcast) ?? own[channel.id].map(LiveFavourite.channel)
+            return item.map { ($0, channel.addedAt ?? .distantPast) }
+        }
     }
 
     /// Remembered for this server and profile on this device. The viewer's own
@@ -1753,6 +1814,101 @@ final class LivePlaylistStore {
         let listed = favourites.map(\.id)
         guard let place = listed.firstIndex(of: id), listed.indices.contains(place + offset) else { return }
         moveFavourite(id, to: place + offset)
+    }
+
+    // MARK: Groups
+
+    /// The viewer's own, in their order.
+    var channelGroups: [LiveChannelGroup] {
+        followScope()
+        return document.channelGroups.map { LiveChannelGroup(id: $0.id, name: $0.name) }
+    }
+
+    func channelGroup(_ id: String) -> LiveChannelGroup? { channelGroups.first { $0.id == id } }
+
+    /// What Favourites or a group lists, channels of either kind. Empty for
+    /// any other section.
+    func channels(in section: LiveSection) -> [LiveFavourite] {
+        section == .favourites ? favourites : listed(members(of: section)).map(\.item)
+    }
+
+    private func members(of section: LiveSection) -> [Document.Favourite] {
+        followScope()
+        switch section {
+        case .favourites: return document.favourites
+        case .channelGroup(let id): return document.channelGroups.first { $0.id == id }?.channels ?? []
+        case .library, .playlist, .group: return []
+        }
+    }
+
+    func isInGroup(_ groupID: String, _ id: String) -> Bool { members(of: .channelGroup(id: groupID)).contains { $0.id == id } }
+
+    /// Makes one under the others, with its first channel in it.
+    @discardableResult
+    func addGroup(named typed: String, with id: String) -> LiveGroupResult {
+        followScope()
+        let name = LiveSidebarChoices.Name.tidied(typed)
+        guard !name.isEmpty else { return .nothing }
+        guard document.channelGroups.count < LiveChannelGroup.limit else { return .tooManyGroups }
+        guard hasRoomInGroups else { return .tooMany }
+        let broadcast = broadcast(id)
+        guard broadcast != nil || isOwn(id) else { return .nothing }
+        let groupID = UUID().uuidString.lowercased()
+        document.addGroup(groupID, name: name, now: environment.now())
+        document.add(id, broadcast, toGroup: groupID, now: environment.now())
+        saveEdit()
+        return .done
+    }
+
+    /// One of Vivid's own that's still here. Another device can have taken it
+    /// away while its menu was open.
+    private func isOwn(_ id: String) -> Bool { environment.library().contains { $0.id == id } }
+
+    private var hasRoomInGroups: Bool { document.channelGroups.reduce(0) { $0 + $1.channels.count } < LiveChannelGroup.channelLimit }
+
+    /// Puts a channel of either kind in a group, after the ones that are
+    /// there, or takes it out.
+    @discardableResult
+    func setInGroup(_ groupID: String, _ id: String, _ isIn: Bool) -> LiveGroupResult {
+        followScope()
+        guard document.channelGroups.contains(where: { $0.id == groupID }), isInGroup(groupID, id) != isIn else { return .nothing }
+        if isIn {
+            guard hasRoomInGroups else { return .tooMany }
+            let broadcast = broadcast(id)
+            guard broadcast != nil || isOwn(id) else { return .nothing }
+            document.add(id, broadcast, toGroup: groupID, now: environment.now())
+        } else {
+            document.remove(id, fromGroup: groupID, now: environment.now())
+        }
+        saveEdit()
+        return .done
+    }
+
+    /// An empty name changes nothing.
+    func renameGroup(_ id: String, to typed: String) {
+        followScope()
+        let name = LiveSidebarChoices.Name.tidied(typed)
+        guard !name.isEmpty, channelGroup(id).map({ $0.name != name }) == true else { return }
+        document.renameGroup(id, to: name, now: environment.now())
+        saveEdit()
+    }
+
+    /// Its channels stay in their playlists and in Favourites. If it's open,
+    /// Favourites is shown instead.
+    func deleteGroup(_ id: String) {
+        guard channelGroup(id) != nil else { return }
+        document.removeGroup(id, now: environment.now())
+        if chosen == .channelGroup(id: id) { chosen = .favourites }
+        saveEdit()
+    }
+
+    func moveGroup(_ id: String, by offset: Int) {
+        var groups = document.channelGroups
+        guard channelGroup(id) != nil, let old = groups.firstIndex(where: { $0.id == id }), groups.indices.contains(old + offset) else { return }
+        groups.insert(groups.remove(at: old), at: old + offset)
+        document.channelGroups = groups
+        document.groupOrderEdited(now: environment.now())
+        saveEdit()
     }
 
     // MARK: Guide, player and search
@@ -2016,31 +2172,201 @@ final class LivePlaylistStore {
     /// doesn't say.
     func maxConnections(of playlistID: String) -> Int? { entry(playlistID)?.maxConnections }
 
+    /// What a search finds: the best of it, and how many there are in all.
+    struct Finds: Equatable, Sendable {
+        var channels: [LiveBroadcast] = []
+        var channelCount = 0
+        var onNow: [LiveShowing] = []
+        var onNowCount = 0
+        /// The soonest first.
+        var upcoming: [LiveShowing] = []
+        var upcomingCount = 0
+
+        var isEmpty: Bool { channels.isEmpty && onNow.isEmpty && upcoming.isEmpty }
+    }
+
+    private struct Searched: Sendable {
+        let contents: LivePlaylistContents
+        let names: LiveNameIndex
+        let shown: LivePlaylistShown?
+        /// Rows the viewer has given a name, and those names. A channel is
+        /// found by either of its two.
+        let renamed: (rows: [Int], names: [String])
+        var own: LiveGuideLibrary.Searchable?
+        var external: LiveGuideLibrary.Searchable?
+    }
+
     /// Channels with every word typed in their name, best first. In one
-    /// playlist, or in all that have been opened.
+    /// playlist, or in all that have been opened. Hidden ones are left out.
     func search(_ text: String, in playlistID: String? = nil, limit: Int = 200) async -> [LiveBroadcast] {
-        var lists: [(LivePlaylistContents, LiveNameIndex, LivePlaylistShown?)] = []
+        await find(text, in: playlistID, limit: limit, hasGuide: false).channels
+    }
+
+    /// The same with what's on and to come in the guides that are here, and
+    /// the events in channels' names, which are among those and not the
+    /// channels. Nobody is asked for anything.
+    func find(_ text: String, in playlistID: String? = nil, limit: Int = 200, hasGuide: Bool = true) async -> Finds {
+        var lists: [Searched] = []
         for playlist in playlists where playlistID == nil || playlist.id == playlistID {
             guard let shelf = shelf(playlist.id), let contents = shelf.contents else { continue }
             let version = shelf.version
             let names: LiveNameIndex
             if let known = shelf.names { names = known } else { names = await Self.names(contents) }
             if shelf.version == version { shelf.names = names }
-            lists.append((contents, names, shelf.contents?.id == contents.id ? shelf.filter?.shown(in: nil) : nil))
+            let renamed = (entry(playlist.id)?.sidebar?.channelNames ?? [:]).compactMap { stream, name in
+                name.value.flatMap { name in contents.place(of: stream, in: nil).map { ($0, name.text) } }
+            }
+            lists.append(Searched(contents: contents, names: names, shown: shelf.contents?.id == contents.id ? shelf.filter?.shown(in: nil) : nil,
+                                  renamed: (renamed.map(\.0), renamed.map(\.1))))
+            // One letter is in everything.
+            guard hasGuide, text.trimmingCharacters(in: .whitespacesAndNewlines).count > 1 else { continue }
+            lists[lists.count - 1].own = await libraryStore?.searchable(playlist.id, .own)
+            lists[lists.count - 1].external = await libraryStore?.searchable(playlist.id, .external)
+            guard !Task.isCancelled else { return Finds() }
         }
-        return await Self.search(text, lists, limit)
+        let now = environment.now(), found = await Self.find(text, lists, hasGuide: hasGuide, now: now)
+        guard !Task.isCancelled else { return Finds() }
+        guard hasGuide else { return Finds(channels: Array(found.channels.prefix(limit)), channelCount: found.channels.count) }
+        return await sortedOut(text, found, lists, limit, now: now)
+    }
+
+    /// By the clock that searches go by.
+    var now: Date { environment.now() }
+
+    /// Search has closed.
+    func searchEnded() { libraryStore?.forgetTitles() }
+
+    /// A channel found by the event in its name goes with what's on or to
+    /// come. Its guide, if it has one, says nothing better. Every one that was
+    /// found is looked at before any heading is cut to its limit.
+    private func sortedOut(_ text: String, _ found: Matches, _ lists: [Searched], _ limit: Int, now: Date) async -> Finds {
+        var finds = Finds(), events: [LiveShowing] = [], clock = ContinuousClock.now
+        // Reading a name is quick, and thousands still aren't read at once.
+        func hasTurn() async -> Bool {
+            guard ContinuousClock.now - clock > .milliseconds(6) else { return true }
+            await Task.yield()
+            clock = .now
+            return !Task.isCancelled
+        }
+        for channel in found.channels {
+            guard await hasTurn() else { return Finds() }
+            guard LiveEventReader.saysATime(channel.name), let event = guide.named(channel), let title = event.title, let start = event.start, [.live, .upcoming].contains(event.stage(at: now)),
+                  LiveNameIndex([title]).ranks(of: text).contains(where: { !$0.isEmpty }) else { continue }
+            events.append(LiveShowing(channel: channel, title: title, start: start, guessedEnd: event.ends, isEvent: true, channelName: event.channel))
+        }
+        let moved = Set(events.map(\.channel.id))
+        let channels = found.channels.filter { !moved.contains($0.id) }
+        finds.channelCount = channels.count
+        finds.channels = Array(channels.prefix(limit))
+        // Live shows an event that has a time in place of its channel's guide,
+        // whatever was searched for, so nothing in that guide is found either.
+        var covered: [Listed.Place: Bool] = [:]
+        for place in (found.onNow + found.upcoming).lazy.map(\.place) where covered[place] == nil {
+            guard await hasTurn() else { return Finds() }
+            let channel = lists[place.list].contents.channels[place.row]
+            covered[place] = LiveEventReader.saysATime(channel.name) && guide.named(channel)?.start != nil
+        }
+        func rest(_ listed: [Listed]) -> (first: [LiveShowing], count: Int) {
+            let shown = listed.filter { covered[$0.place] == false }
+            return (shown.prefix(limit).compactMap { $0.showing(in: lists) }, shown.count)
+        }
+        let on = events.filter { $0.isOn(at: now) }, later = events.filter { !$0.isOn(at: now) }, onNow = rest(found.onNow), upcoming = rest(found.upcoming)
+        finds.onNowCount = on.count + onNow.count
+        finds.onNow = Array((on + onNow.first).prefix(limit))
+        finds.upcomingCount = later.count + upcoming.count
+        finds.upcoming = Array((later + upcoming.first).sorted { $0.start < $1.start }.prefix(limit))
+        return finds
     }
 
     private nonisolated static func names(_ contents: LivePlaylistContents) async -> LiveNameIndex { contents.makeNames() }
 
-    private nonisolated static func search(_ text: String, _ lists: [(LivePlaylistContents, LiveNameIndex, LivePlaylistShown?)], _ limit: Int) async -> [LiveBroadcast] {
-        var found: [LiveBroadcast] = []
-        for (list, names, shown) in lists where found.count < limit {
-            // Hidden ones are left out, so more have to be looked at.
-            let places = names.matches(text, limit: shown == nil ? limit : .max).filter { row in shown.map { $0.place(ofRow: row) != nil } ?? true }
-            found += places.lazy.map { list.channels[$0] }.filter { !$0.isHeading }.prefix(limit - found.count)
+    /// All there is, best first, before any heading is cut short.
+    private struct Matches: Sendable {
+        var channels: [LiveBroadcast] = []
+        var onNow: [Listed] = [], upcoming: [Listed] = []
+    }
+
+    private nonisolated static func find(_ text: String, _ lists: [Searched], hasGuide: Bool, now: Date) async -> Matches {
+        var ranked: [[LiveBroadcast]] = [[], [], []]
+        for list in lists {
+            let own = list.names.ranks(of: text)
+            let given = LiveNameIndex(list.renamed.names).ranks(of: text).map { rows in rows.map { list.renamed.rows[$0] } }
+            var seen = Set<Int>()
+            for rank in ranked.indices {
+                let rows = given[rank].isEmpty ? own[rank] : (own[rank] + given[rank]).sorted()
+                for row in rows where seen.insert(row).inserted {
+                    guard list.shown.map({ $0.place(ofRow: row) != nil }) ?? true else { continue }
+                    let channel = list.contents.channels[row]
+                    if !channel.isHeading { ranked[rank].append(channel) }
+                }
+            }
         }
-        return Task.isCancelled ? [] : found
+        var matches = Matches(channels: Array(ranked.joined()))
+        if hasGuide, !Task.isCancelled { addShowings(text, lists, now: now, to: &matches) }
+        return matches
+    }
+
+    /// A programme in one of the guides, before its words are made.
+    private struct Listed: Sendable {
+        struct Place: Hashable {
+            let list: Int, row: Int
+        }
+
+        let place: Place, isExternal: Bool
+        /// When Live shows it, which can be a part of what an added guide says.
+        let time: Range<Int>
+        let found: LiveGuideFile.Found
+
+        func showing(in lists: [Searched]) -> LiveShowing? {
+            let list = lists[place.list]
+            guard let guide = isExternal ? list.external : list.own else { return nil }
+            return LiveShowing(channel: list.contents.channels[place.row], title: guide.file.title(of: found),
+                               start: Date(timeIntervalSince1970: TimeInterval(time.lowerBound)), end: Date(timeIntervalSince1970: TimeInterval(time.upperBound)))
+        }
+    }
+
+    private nonisolated static func addShowings(_ text: String, _ lists: [Searched], now: Date, to matches: inout Matches) {
+        let moment = Int(now.timeIntervalSince1970)
+        var onNow: [Listed] = [], upcoming: [Listed] = []
+        for (place, list) in lists.enumerated() {
+            // With two guides, one's programme runs on over a short gap to the
+            // other's next, so one that has just ended can still be on.
+            let hasBoth = list.own != nil && list.external != nil, from = hasBoth ? moment - LivePlaylistTimeline.shortGap : moment
+            for (guide, other, isExternal) in [(list.own, list.external, false), (list.external, list.own, true)] {
+                guard let guide, let marks = guide.file.marks(for: text, in: guide.titles) else { continue }
+                for (row, channel) in list.contents.channels.enumerated() {
+                    if row % 2048 == 0, Task.isCancelled { return }
+                    guard let slot = guide.map.slots[channel.streamID], list.shown.map({ $0.place(ofRow: row) != nil }) ?? true, !channel.isHeading else { continue }
+                    let others = other.flatMap { other in other.map.slots[channel.streamID].map { (other.file, $0) } }
+                    guide.file.found(slot, marks, from: from) { found in
+                        var time = found.start..<max(found.start, found.end)
+                        // The playlist's own guide comes first where it says
+                        // anything, by the rule Live fills its gaps with.
+                        if isExternal, let (own, theirs) = others {
+                            let taken = own.times(theirs, from: found.start, to: found.end)
+                            guard let room = LivePlaylistTimeline.room(for: LiveGuideFile.Time(start: found.start, end: found.end), among: taken) else { return }
+                            time = room
+                        }
+                        if let (file, theirs) = others {
+                            let end = time.upperBound, next = file.times(theirs, from: end, to: end + LivePlaylistTimeline.shortGap).first { $0.start >= end }
+                            if let next, guide.file.times(slot, from: end, to: next.start).isEmpty { time = time.lowerBound..<next.start }
+                        }
+                        guard time.upperBound > moment else { return }
+                        let listed = Listed(place: .init(list: place, row: row), isExternal: isExternal, time: time, found: found)
+                        if time.lowerBound <= moment { onNow.append(listed) } else { upcoming.append(listed) }
+                    }
+                }
+            }
+        }
+        matches.onNow = onNow.sorted { ($0.found.rank, $0.place.list, $0.place.row) < ($1.found.rank, $1.place.list, $1.place.row) }
+        matches.upcoming = upcoming.sorted {
+            ($0.time.lowerBound, $0.found.rank, $0.place.list, $0.place.row) < ($1.time.lowerBound, $1.found.rank, $1.place.list, $1.place.row)
+        }
+    }
+
+    /// The category a channel is in, by the name it goes by.
+    func categoryName(of channel: LiveBroadcast) -> String? {
+        channel.groupID.flatMap { group($0, channel.playlistID) }.map { name(of: $0, in: channel.playlistID) }
     }
 
     // MARK: Following the account
@@ -2175,6 +2501,8 @@ final class LivePlaylistStore {
                 if let contents = shelf.contents { document.describeFavourites(of: playlistID, contents.channel) }
             }
             if self.document != document { self.document = document }
+            // A group that was open was deleted elsewhere.
+            if case .channelGroup = chosen, !isKnown(chosen) { chosen = .favourites }
         }
         save(document, scope)
         for playlistID in arrival.removed { forget(playlistID, scope) }
@@ -2270,9 +2598,17 @@ struct LivePlaylistPlaces: Sendable {
 }
 
 extension LiveSection {
+    /// Channels the viewer has put there, from anywhere.
+    var isPicked: Bool {
+        switch self {
+        case .favourites, .channelGroup: true
+        case .library, .playlist, .group: false
+        }
+    }
+
     var playlistID: String? {
         switch self {
-        case .library, .favourites: nil
+        case .library, .favourites, .channelGroup: nil
         case .playlist(let id), .group(let id, _): id
         }
     }

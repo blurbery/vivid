@@ -139,6 +139,7 @@ private extension LiveGuideMetrics {
 final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate, UIContextMenuInteractionDelegate {
     let canvas: LiveGuideCanvas
     let scrollView = UIScrollView()
+    private let loop = LiveTouchLoop()
     var onRequest: ((LiveWideGuideRequest) -> Void)?
 
     private var content = LiveWideGuideContent()
@@ -423,7 +424,8 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         // Set through bounds and centre: the drawing may be mid-bounce.
         canvas.bounds = CGRect(origin: .zero, size: bounds.size)
         canvas.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        scrollView.frame = bounds
+        // Set again, even to the same, it ends the give past either end.
+        if scrollView.frame != bounds { scrollView.frame = bounds }
         syncScrollView()
         open()
     }
@@ -470,8 +472,13 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         }
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        loop.dragBegan(in: scrollView, room: canvas.metrics.rowsBottomInset)
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard !isAdjustingOffset else { return }
+        loop.scrolled()
         heldMoment = nil
         let raw = scrollView.contentOffset
         let limit = furthest
@@ -485,6 +492,28 @@ final class LiveWideGuideView: UIView, UIScrollViewDelegate, UIGestureRecognizer
         if focusColumn.frame.minX != raw.x + (isMirrored ? scrollView.bounds.width - focusColumn.frame.width : 0) {
             placeFocusColumn()
         }
+    }
+
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        // Once the scroll view is done with this touch.
+        if loop.dragEnds(velocity: velocity) { DispatchQueue.main.async { [weak self] in self?.goRound() } }
+    }
+
+    /// Pulled past its end: the first channel, at now.
+    private func goRound() {
+        LiveTouchLoop.goRound(self) { [self] in
+            // Stops the spring back from the end.
+            scrollView.setContentOffset(scrollView.contentOffset, animated: false)
+            isAdjustingOffset = true
+            position = .zero
+            scrollView.contentOffset = scrollOffset(for: .zero)
+            canvas.transform = .identity
+            isAdjustingOffset = false
+            canvas.setOffset(.zero, animated: false)
+            placeFocusColumn()
+            loop.reset()
+        }
+        scrollSettled()
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { scrollSettled() }

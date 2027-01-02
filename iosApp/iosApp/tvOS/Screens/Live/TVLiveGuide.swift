@@ -25,7 +25,7 @@ struct TVLiveGuide: View {
         // Only a swipe's move commands step. An arrow press has stepped
         // already, as its button went down.
         .onMoveCommand { direction in
-            if remote.isSwipe(direction) { model.move(direction) }
+            if remote.isSwipe(direction) { model.move(direction, isSwipe: true) }
         }
         .onExitCommand { model.back() }
         .onPlayPauseCommand { model.playPause() }
@@ -33,7 +33,7 @@ struct TVLiveGuide: View {
         // while the button is still down, so its release never also opens.
         .highPriorityGesture(LongPressGesture(minimumDuration: Self.holdDuration).onEnded { _ in model.hold() })
         .background {
-            TVLiveArrowPresses(isActive: isFocused, remote: remote) { model.move($0) }
+            TVLiveArrowPresses(isActive: isFocused, remote: remote) { model.move($0, isHeld: $1) }
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
         }
@@ -103,7 +103,8 @@ final class TVLiveRemote {
 private struct TVLiveArrowPresses: UIViewRepresentable {
     var isActive: Bool
     let remote: TVLiveRemote
-    var onStep: (MoveCommandDirection) -> Void
+    /// Each step, and whether it's the arrow still being held.
+    var onStep: (MoveCommandDirection, Bool) -> Void
 
     func makeUIView(context: Context) -> TVLiveArrowPressView {
         let view = TVLiveArrowPressView()
@@ -118,7 +119,7 @@ private struct TVLiveArrowPresses: UIViewRepresentable {
 }
 
 final class TVLiveArrowPressView: TVWindowRemoteObserverView {
-    fileprivate var settings = TVLiveArrowPresses(isActive: false, remote: TVLiveRemote()) { _ in }
+    fileprivate var settings = TVLiveArrowPresses(isActive: false, remote: TVLiveRemote()) { _, _ in }
     override var isActive: Bool { settings.isActive }
 
     /// How long an arrow is held before it repeats, and how often then.
@@ -159,7 +160,7 @@ final class TVLiveArrowPressView: TVWindowRemoteObserverView {
         stop()
         // Another control has the remote: the press is its own business.
         guard isActive, settings.remote.arrowWentDown(direction, at: time) else { return }
-        settings.onStep(direction)
+        settings.onStep(direction, false)
         // The step may have handed the remote to the top bar.
         guard isActive else { return }
         held = direction
@@ -185,7 +186,7 @@ final class TVLiveArrowPressView: TVWindowRemoteObserverView {
             stop()
             return
         }
-        settings.onStep(held)
+        settings.onStep(held, true)
     }
 
     private func ended(_ direction: MoveCommandDirection) {

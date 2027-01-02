@@ -491,7 +491,11 @@ final class ManagedStreamReaderTests: XCTestCase {
                 } else {
                     XCTAssertNil(readAll(reader))
                     player.debugReceiveProperty("eof-reached", value: true)
-                    try await Task.sleep(for: .milliseconds(400))
+                    // The player looks again before it takes that for the end.
+                    let deadline = ContinuousClock.now + .seconds(10)
+                    while player.errorInfo == nil, ContinuousClock.now < deadline {
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
                 }
                 XCTAssertTrue(model.isExpiredPlaybackSessionSource(player.errorInfo))
                 reader.cancel()

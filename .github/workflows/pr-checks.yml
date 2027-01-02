@@ -2,15 +2,22 @@ name: PR checks
 
 # Cheap checks for every pull request, on standard Ubuntu runners. They read
 # the event and the checkout only, and never see a secret, so pull requests
-# from forks run them too, once blurbery approves the run.
-# - scripts/ci/check-pr.py checks the PR title (a Conventional Commit, with
-#   [skip release] when nothing in the app changes), the branch name and the
-#   description. Editing the title or description runs it again.
-# - When the release tooling, the release workflow, the diagnostics or TMDb relay,
-#   the PR, docs, action pin, translation, Silo upstream or Swift 6 warning
-#   checker, the PR template, round preparation, player regression or this
-#   workflow change, their tests run here before merge.
+# from forks run them too, once blurbery approves the run. Branch protection
+# on main requires all three jobs by name, so there is no job that adds them
+# up: an edit or a label starts all three again, and a merge waits for them.
+# - "PR checks result" runs scripts/ci/check-action-pins.py, which fails any
+#   workflow that uses an action or reusable workflow by tag or branch rather
+#   than a full commit SHA with its version in a trailing comment, and
+#   scripts/ci/check-translations.py, which fails when a string the app uses
+#   has no translation in one of its languages, or a translation's format
+#   specifiers don't match English's. When the release tooling, a relay, the
+#   translation site, one of the checkers, round preparation, the PR template
+#   or a workflow they cover changes, their tests run there too, before merge.
 #   The release workflow runs only the release tests, and only after merge.
+# - "PR title, branch and description" runs scripts/ci/check-pr.py, which
+#   checks the PR title (a Conventional Commit, with [skip release] when
+#   nothing in the app changes), the branch name and the description. Editing
+#   the title or description runs it again.
 # - "Docs" runs scripts/ci/check-docs.py: every relative Markdown link and
 #   anchor (a broken one the base already had is only reported), repository
 #   paths a change makes stale or names on new lines without them existing,
@@ -21,23 +28,7 @@ name: PR checks
 #   docs-not-needed label.
 #   It also checks the bundled licence texts. Adding or removing a label runs
 #   the workflow again.
-# - "Action pins, translations and changed tooling" does three quick things on
-#   one checkout. Besides detecting the changes above, it runs
-#   scripts/ci/check-action-pins.py, which fails any workflow that uses an
-#   action or reusable workflow by tag or branch rather than a full commit
-#   SHA with its version in a trailing comment.
-#   It also runs scripts/ci/check-translations.py, which fails when a string
-#   the app uses has no translation in one of its languages, or a
-#   translation's format specifiers don't match English's.
-# "PR checks result" always runs and fails when any job above failed or was
-# cancelled; a job skipped because its files did not change counts as passed.
-# Branch protection on main requires it, "PR title, branch and description"
-# and "Docs". The last two matter after an edit or a label change: neither
-# changes the commit, and the result job only reports once the jobs it waits
-# for finish, but those two are queued at once, so the PR can't be merged on
-# the old pass in between. The checking jobs skip closed PRs;
-# the result job still runs there and passes. A run cancelled by a newer one
-# reports a failed result until the newer run's result replaces it.
+# They skip closed PRs.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
@@ -50,15 +41,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  changes:
-    name: Action pins, translations and changed tooling
+  content:
+    name: PR checks result
     if: github.event.pull_request.state == 'open'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      tooling: ${{ steps.filter.outputs.tooling }}
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -89,6 +79,11 @@ jobs:
               scripts/tests/check-silo-direct-upstream-tests.py|\
               scripts/ci/check-swift6-warnings.py|\
               scripts/tests/check-swift6-warnings-tests.py|\
+              scripts/ci/check-player-result.py|scripts/tests/check-player-result-tests.py|\
+              .github/workflows/pr-labels.yml|scripts/tests/pr-labels-tests.py|\
+              engine/find_green_run.py|engine/publish_package.py|\
+              engine/tests/find_green_run_tests.py|\
+              .github/workflows/lucid-engine.yml|\
               scripts/ci/prepare-round.py|scripts/tests/prepare-round-tests.py|\
               .github/workflows/player-regression.yml|\
               .github/workflows/release.yml|\
@@ -99,14 +94,42 @@ jobs:
             esac
           done < "$changed"
           echo "tooling=$tooling" >> "$GITHUB_OUTPUT"
-      # Both checks run whatever happened above, and either one failing fails
-      # this job and so the result.
+      # From here every step runs even when an earlier check failed, so one
+      # run reports them all, but not without what it needs.
       - name: Check that every action is pinned to a commit SHA
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 scripts/ci/check-action-pins.py
       - name: Check that every string is translated into every language
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 scripts/ci/check-translations.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        id: node
+        if: ${{ !cancelled() && steps.filter.outputs.tooling == 'true' }}
+        with:
+          node-version: '26.14.0'
+      - name: Install pinned release tools
+        id: tools
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check version rules and release notes
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: npm run test:release
+      - name: Check the diagnostics and TMDb relays and the translation site
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: npm run test:relay
+      - name: Check the PR, docs, action pin, translation, Silo upstream, Swift 6 warning and player result checkers, round preparation, PR labels and the engine lookup
+        if: ${{ !cancelled() && steps.filter.outputs.tooling == 'true' }}
+        run: |
+          python3 scripts/tests/check-pr-tests.py
+          python3 scripts/tests/check-docs-tests.py
+          python3 scripts/tests/check-action-pins-tests.py
+          python3 scripts/tests/check-translations-tests.py
+          python3 scripts/tests/check-silo-direct-upstream-tests.py
+          python3 scripts/tests/check-swift6-warnings-tests.py
+          python3 scripts/tests/check-player-result-tests.py
+          python3 scripts/tests/prepare-round-tests.py
+          python3 scripts/tests/pr-labels-tests.py
+          python3 engine/tests/find_green_run_tests.py
 
   pr:
     name: PR title, branch and description
@@ -133,36 +156,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci/check-pr.py
 
-  tooling:
-    name: Tooling tests
-    needs: changes
-    # Still runs when an action pin or a translation failed the job above.
-    if: ${{ !cancelled() && needs.changes.outputs.tooling == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26.14.0'
-      - name: Install pinned release tools
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Check version rules and release notes
-        run: npm run test:release
-      - name: Check the diagnostics and TMDb relays and the translation site
-        run: npm run test:relay
-      - name: Check the PR, docs, action pin, translation, Silo upstream and Swift 6 warning checkers and round preparation
-        run: |
-          python3 scripts/tests/check-pr-tests.py
-          python3 scripts/tests/check-docs-tests.py
-          python3 scripts/tests/check-action-pins-tests.py
-          python3 scripts/tests/check-translations-tests.py
-          python3 scripts/tests/check-silo-direct-upstream-tests.py
-          python3 scripts/tests/check-swift6-warnings-tests.py
-          python3 scripts/tests/prepare-round-tests.py
-
   docs:
     name: Docs
     if: github.event.pull_request.state == 'open'
@@ -172,6 +165,7 @@ jobs:
       # The pull request's merge commit and its first parent, the base it
       # merges into, so HEAD^1...HEAD is exactly what the PR changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -181,22 +175,5 @@ jobs:
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: python3 scripts/ci/check-docs.py --base HEAD^1
       - name: Check the bundled licence texts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 scripts/tests/licence-texts-tests.py
-
-  result:
-    name: PR checks result
-    if: always()
-    needs: [changes, pr, tooling, docs]
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Fail when any check failed or was cancelled
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          if jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' <<< "$NEEDS" > /dev/null; then
-            echo "::error::A PR check failed or was cancelled. See the jobs above."
-            exit 1
-          fi

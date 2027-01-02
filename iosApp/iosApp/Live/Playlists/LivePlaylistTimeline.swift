@@ -74,23 +74,29 @@ struct LivePlaylistTimeline: Sendable {
         var all = own, place = 0
         for listing in external {
             while place < own.count, own[place].end <= listing.start { place += 1 }
-            var start = listing.start, next = place
-            while start < listing.end {
-                let end = min(listing.end, next < own.count ? own[next].start : listing.end)
-                let isWhole = start == listing.start && end == listing.end
-                if isWhole || (end - start >= shortGap && (end - start) * 2 >= listing.end - listing.start) {
-                    var piece = listing
-                    piece.start = start
-                    piece.end = end
-                    all.append(piece)
-                    break
-                }
-                guard next < own.count else { break }
-                start = max(start, own[next].end)
-                next += 1
-            }
+            guard let room = room(for: listing, among: own[place...]) else { continue }
+            var piece = listing
+            piece.start = room.lowerBound
+            piece.end = room.upperBound
+            all.append(piece)
         }
         return tidy(all)
+    }
+
+    /// The part of something in another guide that the channel's own leaves
+    /// room for, if that's enough of it. `own` is in order, and nothing in it
+    /// is over by then.
+    static func room<Own: Collection>(for listing: some LiveTimed, among own: Own) -> Range<Int>? where Own.Element: LiveTimed {
+        var start = listing.start, next = own.startIndex
+        while start < listing.end {
+            let end = min(listing.end, next < own.endIndex ? own[next].start : listing.end)
+            let isWhole = start == listing.start && end == listing.end
+            if isWhole || (end - start >= shortGap && (end - start) * 2 >= listing.end - listing.start) { return start..<max(start, end) }
+            guard next < own.endIndex else { return nil }
+            start = max(start, own[next].end)
+            next = own.index(after: next)
+        }
+        return nil
     }
 
     /// The same channel with an event at its time and nothing else.

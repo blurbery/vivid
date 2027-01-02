@@ -423,7 +423,7 @@ final class LiveSidebarChoicesTests: XCTestCase {
         store.choose(sport)
         let undo = try XCTUnwrap(store.hideCategory("2", in: id))
         XCTAssertEqual(undo.name, "UK| Sport")
-        XCTAssertEqual(store.section, .playlist(id: id), "The page goes to the playlist's own list")
+        XCTAssertEqual(store.section, .group(playlistID: id, groupID: "3"), "The page goes to the next category")
         XCTAssertEqual(store.groups(in: id).map(\.id), ["1", "3", "4"])
         XCTAssertEqual(names(store, .playlist(id: id)), ["Lantern", "Tide", "Gull"])
         XCTAssertEqual(store.favourites.map(\.name), ["Harbour One"], "A favourite stays")
@@ -548,8 +548,11 @@ final class LiveSidebarChoicesTests: XCTestCase {
         XCTAssertEqual(store.groups(in: id).map(\.id), [])
         await serve([("9", "New"), ("10", "Newer"), ("4", "Coast")])
         XCTAssertEqual(store.groups(in: id).map(\.name), ["Coast"])
-        XCTAssertEqual(names(store, .playlist(id: id)), ["Harbour One", "Harbour Two", "## X ##", "Lantern", "Tide", "Gull"],
-                       "Channels with no category left in the list are still in the playlist")
+        // Channels with no category left in the list are in Vivid's own, which
+        // is hidden as any new one is.
+        XCTAssertEqual(names(store, .playlist(id: id)), ["Tide", "Gull"])
+        XCTAssertEqual(store.categories(in: id).last.map { [$0.id, $0.name] }, [LivePlaylistGroup.otherID, LivePlaylistGroup.otherName])
+        XCTAssertEqual(names(store, .group(playlistID: id, groupID: LivePlaylistGroup.otherID)), ["Harbour One", "Harbour Two", "## X ##", "Lantern"])
         assertInStep(store, id)
         store.setAllCategories(in: id, areHidden: false)
         await serve([("11", "Newest")] + usual)
@@ -599,7 +602,7 @@ final class LiveSidebarChoicesTests: XCTestCase {
         // One the service adds goes last, and one that's back where it was.
         service.groups = #"[{"category_id":"9","category_name":"New"},{"category_id":"3","category_name":"Docks"},{"category_id":"4","category_name":"UK| Sport"}]"#
         await store.refresh(id)
-        XCTAssertEqual(order(id), ["4", "3", "9"])
+        XCTAssertEqual(order(id), ["4", "3", "9", LivePlaylistGroup.otherID])
         store.moveCategoryToTop("9", in: id)
         service.groups = nil
         await store.refresh(id)
@@ -1087,7 +1090,7 @@ final class LiveSidebarChoicesTests: XCTestCase {
         let again = makeStore()
         await again.refresh(id)
         XCTAssertEqual(again.pins.map(\.group.id), ["4"])
-        XCTAssertEqual(again.groups(in: id).map(\.id), ["1", "3"])
+        XCTAssertEqual(again.groups(in: id).map(\.id), ["1", "3", LivePlaylistGroup.otherID])
     }
 
     /// Two categories now, and 2,000 remembered that the service has dropped:
@@ -1100,9 +1103,9 @@ final class LiveSidebarChoicesTests: XCTestCase {
         XCTAssertTrue(store.placeCategory("2", in: id, at: 0))
         serve(5_001...5_002)
         await store.refresh(id)
-        XCTAssertEqual(store.categories(in: id).map(\.id), ["5001", "5002"])
+        XCTAssertEqual(store.categories(in: id).map(\.id), ["5001", "5002", LivePlaylistGroup.otherID])
         XCTAssertFalse(store.placeCategory("5002", in: id, at: 0))
-        XCTAssertEqual(store.categories(in: id).map(\.id), ["5001", "5002"])
+        XCTAssertEqual(store.categories(in: id).map(\.id), ["5001", "5002", LivePlaylistGroup.otherID])
     }
 
     /// An order has a limit. A move that comes back as it was made is kept,
@@ -1137,14 +1140,25 @@ final class LiveSidebarChoicesTests: XCTestCase {
         service.channels[3]["name"] = "Beacon"
         try await store.signIn(id, .init(address: "http://third.example", username: "harbour", password: "tide-4417"))
         XCTAssertEqual(store.groups(in: id).map(\.id), ["3"])
-        XCTAssertEqual(store.categories(in: id).map(\.id), ["3", "4"])
+        XCTAssertEqual(store.categories(in: id).map(\.id), ["3", "4", LivePlaylistGroup.otherID])
         XCTAssertEqual(store.hiddenChannelCount(in: id), 0)
 
         // With none left of the few that were shown, hiding the rest would
         // leave nothing.
         service.groups = #"[{"category_id":"3","category_name":"Series"},{"category_id":"4","category_name":"Kids"}]"#
         try await store.signIn(id, .init(address: "http://fourth.example", username: "harbour", password: "tide-4417"))
-        XCTAssertEqual(store.groups(in: id).count, 2)
+        XCTAssertEqual(store.groups(in: id).count, 3)
         XCTAssertFalse(store.hidesNewCategories(in: id))
+    }
+
+    /// Vivid's own category has its name in the viewer's language, and the
+    /// choices made about it outlast a change of that.
+    func testChoicesAboutOtherOutlastItsName() {
+        func other(_ name: String) -> LivePlaylistGroup { LivePlaylistGroup(id: LivePlaylistGroup.otherID, name: name, count: 1) }
+        var choices = LiveSidebarChoices()
+        choices.set(category: other("Other").id, other("Other").lastingName, isHidden: true, at: 1)
+        choices.check([other("Sonstige")], at: 2)
+        XCTAssertTrue(choices.isHidden(category: LivePlaylistGroup.otherID))
+        XCTAssertEqual(LivePlaylistGroup(id: "3", name: "Sport", count: 1).lastingName, "Sport")
     }
 }

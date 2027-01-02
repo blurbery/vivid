@@ -43,7 +43,7 @@ enum LiveRename {
     static func ask(_ renaming: LiveRenaming?, saving: @escaping (() -> Void) -> Void = { $0() }, ended: @escaping () -> Void = {}) {
         guard let renaming else { return }
         guard LivePlaylistStore.shared.hasRoom(for: renaming) else { return sayFull(renaming) }
-        LiveRenameBox.show(renaming) { typed in
+        LiveNameBox.show(.init(title: title(renaming), message: message(renaming), text: renaming.name, placeholder: renaming.ownName)) { typed in
             // Someone else may be about to watch.
             if let typed, !TVSavedAccountStore.shared.showsSelector { saving { save(renaming, typed) } }
             ended()
@@ -61,28 +61,42 @@ enum LiveRename {
     }
 }
 
+/// What a name is asked for with. Apple TV's keyboard shows only the
+/// placeholder and what's been typed.
+struct LiveNameQuestion {
+    let title: String
+    var message: String?
+    var text = ""
+    let placeholder: String
+    var button = String(localized: "Save")
+}
+
 #if os(iOS)
 /// The system's own box with a text field, over whatever is showing. It stays,
 /// with what's been typed, while the page under it changes, as when an iPhone
 /// Duo unfolds.
 @MainActor
-private enum LiveRenameBox {
+enum LiveNameBox {
     /// `done` has nil when it's left without saving.
-    static func show(_ renaming: LiveRenaming, done: @escaping (String?) -> Void) {
-        let box = UIAlertController(title: LiveRename.title(renaming), message: LiveRename.message(renaming), preferredStyle: .alert)
+    static func show(_ question: LiveNameQuestion, done: @escaping (String?) -> Void) {
+        let box = UIAlertController(title: question.title, message: question.message, preferredStyle: .alert)
         box.addTextField { field in
-            field.text = renaming.name
-            field.placeholder = renaming.ownName
+            field.text = question.text
+            field.placeholder = question.placeholder
             field.clearButtonMode = .whileEditing
             field.returnKeyType = .done
-            field.accessibilityLabel = LiveRename.title(renaming)
+            field.accessibilityLabel = question.title
         }
-        let save = UIAlertAction(title: String(localized: "Save"), style: .default) { [weak box] _ in done(box?.textFields?.first?.text ?? "") }
+        let save = UIAlertAction(title: question.button, style: .default) { [weak box] _ in done(box?.textFields?.first?.text ?? "") }
         box.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in done(nil) })
         box.addAction(save)
         box.preferredAction = save
         box.overrideUserInterfaceStyle = .dark
         box.view.tintColor = .white
+        present(box)
+    }
+
+    static func present(_ box: UIAlertController) {
         Task {
             // The menu it was chosen from may still be on its way out, and
             // UIKit won't present over that.
@@ -100,8 +114,8 @@ private enum LiveRenameBox {
 /// as `TVLiveTextEntry` does, from any page. What had focus has it again when
 /// the keyboard goes.
 @MainActor
-private final class LiveRenameBox: NSObject, UITextFieldDelegate {
-    private static var open: LiveRenameBox?
+final class LiveNameBox: NSObject, UITextFieldDelegate {
+    private static var open: LiveNameBox?
 
     private let field = Field()
     private let done: (String?) -> Void
@@ -111,10 +125,10 @@ private final class LiveRenameBox: NSObject, UITextFieldDelegate {
     }
 
     /// `done` has nil when it's left without saving.
-    static func show(_ renaming: LiveRenaming, done: @escaping (String?) -> Void) {
+    static func show(_ question: LiveNameQuestion, done: @escaping (String?) -> Void) {
         guard let window = LiveToast.keyWindow else { return }
         open?.field.removeFromSuperview()
-        let box = LiveRenameBox(renaming, done: done)
+        let box = LiveNameBox(question, done: done)
         open = box
         window.addSubview(box.field)
         // Becoming first responder is what presents the keyboard. The menu it
@@ -122,12 +136,12 @@ private final class LiveRenameBox: NSObject, UITextFieldDelegate {
         DispatchQueue.main.async { box.field.becomeFirstResponder() }
     }
 
-    private init(_ renaming: LiveRenaming, done: @escaping (String?) -> Void) {
+    private init(_ question: LiveNameQuestion, done: @escaping (String?) -> Void) {
         self.done = done
         super.init()
         field.alpha = 0
-        field.text = renaming.name
-        field.placeholder = renaming.ownName
+        field.text = question.text
+        field.placeholder = question.placeholder
         field.returnKeyType = .done
         field.autocorrectionType = .no
         field.delegate = self
