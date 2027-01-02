@@ -2,6 +2,7 @@
 import CloudKit
 import Foundation
 import OSLog
+import UIKit
 
 /// Keeps Live's playlists and favourites in step between the person's devices.
 ///
@@ -112,6 +113,8 @@ final class LivePlaylistCloudSync {
     private var identities: Set<String> = []
     private var lastRead: ContinuousClock.Instant?
     private(set) var pending: Task<Void, Never>?
+    /// A change is waiting for more like it, and hasn't been sent.
+    private var isWaiting = false
     private(set) var running: Task<Void, Never>?
     private var runsAgain = false
     /// Something the Keychain refused, or a playlist that was playing.
@@ -189,7 +192,19 @@ final class LivePlaylistCloudSync {
             || identities != self.identities
         self.identities = identities
         keepUnusedRemovals(own: own)
-        if !isNews, let lastRead, ContinuousClock.now < lastRead + (hasSomething ? spacing : idleSpacing) { return }
+        if !isNews, wasJustRead { return }
+        synchronize()
+    }
+
+    private var wasJustRead: Bool {
+        lastRead.map { ContinuousClock.now < $0 + (hasSomething ? spacing : idleSpacing) } ?? false
+    }
+
+    /// Live is on screen, or a playlist's page in Settings. There's no word of
+    /// what another device changes, so this looks. Live asks as it opens and
+    /// once a minute after that.
+    func look() {
+        guard cloud != nil, accountsAreCurrent, running == nil, isUsed, !wasJustRead else { return }
         synchronize()
     }
 
@@ -222,12 +237,52 @@ final class LivePlaylistCloudSync {
     func playlistsChanged() {
         guard cloud != nil else { return }
         pending?.cancel()
+        isWaiting = true
         pending = Task { [weak self, settle] in
             do { try await Task.sleep(for: settle) } catch { return }
-            // Live can be off again by now, with nothing here to send.
-            guard let self, isUsed || owesRemovals else { return }
-            synchronize()
+            self?.sendWhatChanged()
         }
+    }
+
+    private func sendWhatChanged() {
+        isWaiting = false
+        // Live can be off again by now, with nothing here to send.
+        guard isUsed || owesRemovals else { return }
+        synchronize()
+    }
+
+    /// Vivid is being left, and may be stopped in a few seconds. What was just
+    /// changed goes up now and not when Vivid is next opened, so it's on the
+    /// device they turn to. `time` asks the system to let it finish.
+    func finishBeforeLeaving(time: @MainActor (_ ended: @escaping @MainActor () -> Void) -> @MainActor () -> Void = LivePlaylistCloudSync.backgroundTime) {
+        guard isWaiting || running != nil else { return }
+        if isWaiting {
+            pending?.cancel()
+            sendWhatChanged()
+        }
+        guard let running else { return }
+        let end = time { running.cancel() }
+        Task {
+            await running.value
+            end()
+        }
+    }
+
+    /// Asks for the time, and gives back what ends it. `ended` is called when
+    /// the system wants it back first.
+    private static func backgroundTime(_ ended: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
+        let app = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        let end: @MainActor () -> Void = {
+            guard id != .invalid else { return }
+            app.endBackgroundTask(id)
+            id = .invalid
+        }
+        id = app.beginBackgroundTask(withName: "Vivid live TV playlists") {
+            ended()
+            end()
+        }
+        return end
     }
 
     private func synchronize() {

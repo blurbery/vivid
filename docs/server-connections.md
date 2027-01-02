@@ -1324,10 +1324,11 @@ Vivid before 1.50 doesn't read the record, and 1.50 reads everything in it but w
 | Favourites of both kinds, with their order, chosen sort, when each was added, and the names of a playlist's channels | Logos, and when each playlist was refreshed |
 | The viewer's groups, with their names, their order and the channels in them | Which playlists are closed in the sidebar |
 
-- **When.** After each sync of the saved accounts, unless it has read the record within 15 seconds and there's nothing new, two seconds after a change, and when Live is turned on.
+- **When.** After each sync of the saved accounts, unless it has read the record within 15 seconds and there's nothing new, two seconds after a change, or as Vivid is left if that's sooner, and when Live is turned on.
+  It's also read as Live opens, once a minute while Live is on screen and as a playlist's page opens in Settings, and never twice in 15 seconds.
   Someone with no playlist has it read at most every five minutes, or sooner when a saved profile was added or removed, and never with Live off unless this device has synced playlists before.
   Deleting a saved profile is the exception: the record is read then to clear that profile's playlists from it, and with Live off nothing comes back from it.
-  There's no push, so another device takes a change when Vivid next syncs there.
+  There's no push, so another device takes a change when Vivid next reads the record there.
 - **Merging.** Each part of a playlist and each favourite carries the time it was changed, and the later change wins.
   Playlists added on two devices are both kept.
   Two with the same address and username become one, with both sets of favourites.

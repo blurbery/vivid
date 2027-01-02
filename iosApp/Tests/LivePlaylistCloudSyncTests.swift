@@ -129,7 +129,8 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
                 },
                 removePassword: { [weak self] in self?.keychain[$0] = nil }, library: { [weak self] in self?.library ?? [] },
                 guides: guides.downloader, guidePatience: .milliseconds(10),
-                playing: { [weak self] in self?.playing }, edited: { [weak self] in self?.sync.playlistsChanged() }
+                playing: { [weak self] in self?.playing }, edited: { [weak self] in self?.sync.playlistsChanged() },
+                watched: { [weak self] in self?.sync.look() }
             )
         }
 
@@ -254,6 +255,57 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertEqual(Set(phone.favourites), ["Lantern", "Tide", "Gull"])
         phone.relaunch()
         XCTAssertEqual(phone.names, ["Ours"])
+    }
+
+    /// A device with Live open takes what another one hides, without being
+    /// left and opened again.
+    func testAnOpenLiveTakesWhatAnotherDeviceHides() async throws {
+        let (phone, tv, cloud) = try devices()
+        let id = try await phone.add()
+        await inStep(phone, tv)
+        let there = try XCTUnwrap(tv.id())
+        tv.store.pageAppeared()
+        try await until { tv.store.broadcasts(in: .playlist(id: there)).count == 6 }
+        try await until { tv.sync.running == nil }
+        XCTAssertNotNil(phone.store.hideChannel("broadcast.\(id).4"))
+        await phone.synchronize()
+        XCTAssertEqual(tv.store.hiddenChannelCount(in: there), 0)
+
+        // As it does once a minute.
+        tv.sync.look()
+        await tv.sync.running?.value
+        XCTAssertEqual(tv.store.hiddenChannels(in: there).map(\.name), ["Lantern"])
+        XCTAssertEqual(tv.store.broadcasts(in: .playlist(id: there)).count, 5)
+
+        // And as Live opens, but never before the saved profiles have synced.
+        tv.store.pageDisappeared()
+        tv.relaunch()
+        let reads = cloud.reads
+        tv.store.pageAppeared()
+        XCTAssertNil(tv.sync.running)
+        await tv.synchronize()
+        XCTAssertEqual(cloud.reads, reads + 1)
+        tv.store.pageDisappeared()
+    }
+
+    /// A change that's still waiting goes up as Vivid is left, and the system
+    /// is asked for the time only when there's something to finish.
+    func testWhatWasJustChangedGoesUpAsVividIsLeft() async throws {
+        let (phone, tv, _) = try devices()
+        let id = try await phone.add()
+        await inStep(phone, tv)
+        var asked = 0, ended = 0
+        func leave() { phone.sync.finishBeforeLeaving { _ in asked += 1; return { ended += 1 } } }
+        // What was sent since is still waiting its turn.
+        leave()
+        try await until { ended == asked }
+        leave()
+        XCTAssertEqual(asked, 1, "nothing to finish the second time")
+        XCTAssertNotNil(phone.store.hideChannel("broadcast.\(id).4"))
+        leave()
+        try await until { ended == 2 }
+        await tv.synchronize()
+        XCTAssertEqual(tv.store.hiddenChannelCount(in: try XCTUnwrap(tv.id())), 1)
     }
 
     private static let guide = Data("""

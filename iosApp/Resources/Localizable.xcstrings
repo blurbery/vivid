@@ -57928,6 +57928,48 @@
         }
       }
     },
+    "Hidden categories aren’t listed here. Show them again with Edit Sidebar, at the end of Live’s sidebar." : {
+      "comment" : "Settings > Live > a playlist > Hidden Channels: where hidden categories are shown again. Edit Sidebar is a row in Live's sidebar",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgeblendete Kategorien stehen hier nicht. Blende sie mit „Seitenleiste bearbeiten“ am Ende der Live-Seitenleiste wieder ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las categorías ocultas no aparecen aquí. Vuelve a mostrarlas con Editar barra lateral, al final de la barra lateral de En directo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les catégories masquées ne figurent pas ici. Réaffichez-les avec Modifier la barre latérale, à la fin de la barre latérale d’En direct."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "非表示のカテゴリはここには表示されません。「ライブ」のサイドバーの最後にある「サイドバーを編集」で再表示できます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verborgen categorieën staan hier niet. Toon ze weer met ‘Bewerk navigatiekolom’, onder aan de navigatiekolom van Live."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏的类别不会列在这里。可使用“直播”边栏末尾的“编辑边栏”重新显示。"
+          }
+        }
+      }
+    },
     "Hidden channels stay out of %@ and its categories. One in Favourites still shows there." : {
       "comment" : "Settings > Live: under the hidden channels. The placeholder is the playlist's name",
       "extractionState" : "manual",
@@ -117523,6 +117565,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要选择其他行，请先关闭一个已选择的行。"
+          }
+        }
+      }
+    },
+    "To hide a channel, press and hold it in Live, then choose Hide Channel." : {
+      "comment" : "Settings > Live > a playlist > Hidden Channels: said when none is hidden. Hide Channel is in the channel's menu",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um einen Kanal auszublenden, halte ihn in „Live“ gedrückt und wähle „Kanal ausblenden“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para ocultar un canal, mantenlo pulsado en En directo y elige Ocultar canal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour masquer une chaîne, maintenez-la dans En direct, puis choisissez Masquer la chaîne."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャンネルを非表示にするには、「ライブ」でチャンネルを長押しして「チャンネルを非表示」を選びます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Om een kanaal te verbergen, houd je het in Live ingedrukt en kies je ‘Verberg kanaal’."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要隐藏频道，请在“直播”中按住该频道，然后选取“隐藏频道”。"
           }
         }
       }

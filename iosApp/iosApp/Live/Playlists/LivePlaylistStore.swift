@@ -27,6 +27,8 @@ struct LivePlaylistEnvironment: Sendable {
     var playing: @MainActor @Sendable () -> String? = { nil }
     /// Something the person's other devices should have was changed here.
     var edited: @MainActor @Sendable () -> Void = {}
+    /// Live is on screen, and may have changes from another device to take.
+    var watched: @MainActor @Sendable () -> Void = {}
 
     static let live = LivePlaylistEnvironment(
         scope: { LiveScope.current }, isOn: LiveEnvironment.live.isOn, client: .live, disk: .shared,
@@ -38,7 +40,7 @@ struct LivePlaylistEnvironment: Sendable {
         removePassword: { PendingCredentialDeletions().delete(keychainAccount($0)) },
         library: { LiveStore.shared.channels },
         playing: { LiveBroadcastPlayback.shared.channelID.flatMap(LiveBroadcast.parts)?.playlistID },
-        edited: { LivePlaylistCloudSync.shared.playlistsChanged() }
+        edited: { LivePlaylistCloudSync.shared.playlistsChanged() }, watched: { LivePlaylistCloudSync.shared.look() }
     )
 
     /// Not among the names `VividCloudPreferences` syncs, and not shared with
@@ -1609,16 +1611,19 @@ final class LivePlaylistStore {
 
     /// Live is on screen. What's due is refreshed now, once a minute while it
     /// stays, and whenever Vivid comes back to the front. Nothing at all for
-    /// someone with no playlist.
+    /// someone with no playlist. What another device changed is looked for with
+    /// it, but not on the way back, as every saved profile is synced then.
     func pageAppeared() {
         pages += 1
         refreshDue()
+        environment.watched()
         guard minder == nil else { return }
         minder = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
-                guard !Task.isCancelled else { return }
-                self?.refreshDue()
+                guard !Task.isCancelled, let self else { return }
+                refreshDue()
+                environment.watched()
             }
         }
         guard frontWatch == nil else { return }

@@ -779,6 +779,7 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   The note can't take focus, so there's no Undo on Apple TV.
 - Settings > Live > a playlist has Hidden Channels, with how many there are, and Reset Sidebar.
   In Hidden Channels a press shows a channel again, its row stays with an open eye until the page closes, and Show All shows every one.
+  With none hidden it still opens, and says how to hide one and where hidden categories are shown again.
   Reset Sidebar asks first, then shows everything under its own name, unpins what's pinned and goes back to Playlist Order, for that playlist only; it dims when there's nothing to reset.
   Sort is one setting for every playlist, so the others go back to Playlist Order too, unless it's Custom Order and one of them has an order of its own.
   In Favourites a playlist's channel has Rename Channel too, and the menu also has Edit Order and Sort By, which steps through Custom Order, A to Z and Recently Added behind the open menu without losing the viewer's own order.

@@ -65,6 +65,18 @@ enum LiveSettingsCopy {
                comment: "Settings > Live: under the hidden channels. The placeholder is the playlist's name")
     }
 
+    /// On Hidden Channels: how one gets there.
+    static var howToHide: String {
+        String(localized: "To hide a channel, press and hold it in Live, then choose Hide Channel.",
+               comment: "Settings > Live > a playlist > Hidden Channels: said when none is hidden. Hide Channel is in the channel's menu")
+    }
+
+    /// A hidden category isn't among them, and comes back somewhere else.
+    static var hiddenCategories: String {
+        String(localized: "Hidden categories aren’t listed here. Show them again with Edit Sidebar, at the end of Live’s sidebar.",
+               comment: "Settings > Live > a playlist > Hidden Channels: where hidden categories are shown again. Edit Sidebar is a row in Live's sidebar")
+    }
+
     /// Why no hidden channel is listed, when there are some. Nil once the
     /// playlist has been read.
     @MainActor

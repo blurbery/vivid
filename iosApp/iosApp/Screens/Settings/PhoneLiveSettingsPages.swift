@@ -151,7 +151,10 @@ struct LivePlaylistPage: View {
             Text(verbatim: LiveSettingsCopy.removal(of: name))
         }
         .settingsLiveStage(.playlist(id: playlistID))
-        .onAppear { store.open(playlistID) }
+        .onAppear {
+            store.open(playlistID)
+            LivePlaylistCloudSync.shared.look()
+        }
         // Looked up once the guide is known, and again after External EPG
         // or another device has changed it.
         .onChange(of: guide?.source, initial: true) {
@@ -169,7 +172,6 @@ struct LivePlaylistPage: View {
                 SettingsPanelRow(title: Text("Hidden Channels", comment: "Settings > Live: the channels hidden from a playlist"),
                                  value: hidden == 0 ? Text("None") : Text(verbatim: hidden.formatted()), separatorInset: nil) { EmptyView() }
             }
-            .disabled(hidden == 0)
             Button { asksToReset = true } label: {
                 Text("Reset Sidebar", comment: "Settings > Live: shows everything on a playlist again, in the playlist's own order")
                     .font(.system(size: 17, weight: .medium))
@@ -289,7 +291,8 @@ private struct LiveHiddenChannelsPage: View {
         HomeSettingsContent(header: SettingsPageHeader(title: Text("Hidden Channels", comment: "Settings > Live: the channels hidden from a playlist"),
                                                         subtitle: Text(verbatim: ""), systemImage: LiveSettingsCopy.symbol)) {
             if !rows.isEmpty {
-                HomeSettingsGroup(footer: LiveSettingsCopy.hiddenChannels(of: store.playlist(playlistID)?.name ?? "")) {
+                HomeSettingsGroup(footer: HomeSettingsCopy.footer(LiveSettingsCopy.hiddenChannels(of: store.playlist(playlistID)?.name ?? ""),
+                                                                  LiveSettingsCopy.hiddenCategories)) {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, channel in
                             row(channel, category: channel.groupID.flatMap { categories[$0] }, divided: index > 0)
@@ -297,7 +300,7 @@ private struct LiveHiddenChannelsPage: View {
                     }
                 }
             }
-            HomeSettingsGroup(footer: store.hiddenChannelCount(in: playlistID) > 0 ? LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) : nil) {
+            HomeSettingsGroup(footer: footer(hasRows: !rows.isEmpty)) {
                 Button { store.showAllChannels(in: playlistID) } label: {
                     Text("Show All", comment: "Live: shows every hidden category or channel of a playlist again")
                         .font(.system(size: 17, weight: .medium))
@@ -310,10 +313,19 @@ private struct LiveHiddenChannelsPage: View {
             }
         }
         .buttonStyle(SettingsPanelRowStyle())
-        .onAppear { store.open(playlistID) }
+        .onAppear {
+            store.open(playlistID)
+            LivePlaylistCloudSync.shared.look()
+        }
         // One that's hidden on another device meanwhile joins them.
         .onChange(of: rows, initial: true) { _, rows in listed = rows }
         .liveSettingsOwner(of: playlistID) { dismiss() }
+    }
+
+    /// Under Show All: why those hidden aren't listed yet, or how to hide one.
+    private func footer(hasRows: Bool) -> String? {
+        if store.hiddenChannelCount(in: playlistID) > 0 { return LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) }
+        return hasRows ? nil : HomeSettingsCopy.footer(LiveSettingsCopy.howToHide, LiveSettingsCopy.hiddenCategories)
     }
 
     private func row(_ channel: LiveBroadcast, category: String?, divided: Bool) -> some View {

@@ -1108,6 +1108,7 @@ Settings > Live has the Live switch and, once it's on, a Playlists group: each p
 A playlist's page starts with one group: its Name, which a press changes, when its account ends, Streams at Once and Sign In Again (approved by blurbery, 2 January 2027).
 Then come Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Hidden Channels, Reset Sidebar and Remove Playlist.
 Hidden Channels shows how many there are, and its page lists each with its category; a press shows one again and leaves it listed with its eye open until the page is left, and Show All shows them all.
+With none hidden the page still opens, and says how to hide one and that hidden categories are in Edit Sidebar (approved by blurbery, 2 January 2027).
 Reset Sidebar is about that one playlist and asks first: it shows every category and channel again under its own name, unpins what is pinned and goes back to Playlist Order.
 Sort is one setting for every playlist, so the others go back to Playlist Order too, unless it's Custom Order and one of them has an order of its own.
 An order of its own is kept either way, for when Custom Order is chosen again.

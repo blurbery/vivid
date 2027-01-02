@@ -268,7 +268,10 @@ struct TVLivePlaylistPage: View {
                            .cancel("Cancel"),
                        ])
         .onExitCommand { dismiss() }
-        .onAppear { store.open(playlistID) }
+        .onAppear {
+            store.open(playlistID)
+            LivePlaylistCloudSync.shared.look()
+        }
         // Looked up once the guide is known, and again after External EPG
         // or another device has changed it.
         .onChange(of: guide?.source, initial: true) {
@@ -283,7 +286,7 @@ struct TVLivePlaylistPage: View {
     private var sidebarGroup: some View {
         let count = store.hiddenChannelCount(in: playlistID), isChanged = store.isSidebarChanged(playlistID)
         return TVSettingsGroup {
-            Button { if count > 0 { showsHidden = true } } label: {
+            Button { showsHidden = true } label: {
                 TVSettingsValueLabel(title: Text("Hidden Channels"), value: count > 0 ? Text(verbatim: count.formatted()) : Text("None"), link: true)
                     .tvSettingsControl("Hidden Channels", detail: "Channels you’ve hidden from this playlist. Open the list to show them again.")
             }
@@ -406,7 +409,7 @@ private struct TVLiveHiddenChannelsPage: View {
                         }
                     }
                 }
-                TVSettingsFooter(LiveSettingsCopy.hiddenChannels(of: name))
+                TVSettingsFooter(TVSettingsScope.footer(LiveSettingsCopy.hiddenChannels(of: name), LiveSettingsCopy.hiddenCategories))
             }
             TVSettingsGroup {
                 // Dims with nothing left to show, and then a press does nothing.
@@ -420,10 +423,17 @@ private struct TVLiveHiddenChannelsPage: View {
                 .buttonStyle(TVSettingsPaneRowStyle())
             }
             .padding(.top, 20)
-            if count > 0, let words = LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) { TVSettingsFooter(words) }
+            if count > 0 {
+                if let words = LiveSettingsCopy.hiddenWaits(store.status(of: playlistID)) { TVSettingsFooter(words) }
+            } else if rows.isEmpty {
+                TVSettingsFooter(TVSettingsScope.footer(LiveSettingsCopy.howToHide, LiveSettingsCopy.hiddenCategories))
+            }
         }
         .onExitCommand { dismiss() }
-        .onAppear { store.open(playlistID) }
+        .onAppear {
+            store.open(playlistID)
+            LivePlaylistCloudSync.shared.look()
+        }
         // Its list may still be on the way, and another device can hide one.
         .onChange(of: rows, initial: true) { _, rows in listed = rows }
         .liveSettingsOwner(of: playlistID) { dismiss() }
