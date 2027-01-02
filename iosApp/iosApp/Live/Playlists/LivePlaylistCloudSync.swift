@@ -118,6 +118,8 @@ final class LivePlaylistCloudSync {
     private var isWaiting = false
     private(set) var running: Task<Void, Never>?
     private var runsAgain = false
+    /// The last one didn't get through.
+    private var hasFailed = false
     /// Something the Keychain refused, or a playlist that was playing.
     private var owed: Task<Void, Never>?
     private var wait: Double
@@ -275,6 +277,9 @@ final class LivePlaylistCloudSync {
             let latest = ContinuousClock.now + .seconds(25)
             while isWaiting, !Task.isCancelled, ContinuousClock.now < latest { try? await Task.sleep(for: .milliseconds(100)) }
             await running?.value
+            // Sent early in place of a moment later, and it didn't get there:
+            // it has that moment after all, if Vivid is still here or back.
+            if hasFailed { playlistsChanged() }
             end()
         }
     }
@@ -303,7 +308,9 @@ final class LivePlaylistCloudSync {
         running = Task {
             repeat {
                 runsAgain = false
+                hasFailed = false
                 do { try await synchronizeOnce() } catch {
+                    hasFailed = true
                     // The error can say more than it should.
                     Self.logger.notice("Private iCloud playlist sync is temporarily unavailable.")
                 }

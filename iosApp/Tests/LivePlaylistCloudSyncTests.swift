@@ -305,7 +305,7 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
     /// A change that's still waiting goes up as Vivid is left, and the system
     /// is asked for the time only when there's something to finish.
     func testWhatWasJustChangedGoesUpAsVividIsLeft() async throws {
-        let (phone, tv, _) = try devices()
+        let (phone, tv, cloud) = try devices()
         let id = try await phone.add()
         await inStep(phone, tv)
         var asked = 0, ended = 0
@@ -333,6 +333,18 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         try await until { ended == 2 }
         await tv.synchronize()
         XCTAssertEqual(tv.names, ["Later"])
+
+        // One that fails on the way out is tried again if Vivid comes back.
+        cloud.failsToRead = true
+        phone.store.rename(id, to: "Last")
+        leave()
+        try await until { ended == 3 }
+        cloud.failsToRead = false
+        try await until { phone.sync.pending != nil && phone.sync.running == nil }
+        try await Task.sleep(for: .milliseconds(60))
+        await phone.sync.running?.value
+        await tv.synchronize()
+        XCTAssertEqual(tv.names, ["Last"])
     }
 
     private static let guide = Data("""
