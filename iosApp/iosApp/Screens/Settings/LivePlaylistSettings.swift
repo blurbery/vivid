@@ -816,7 +816,7 @@ final class LiveRecordingModel {
                 try store.connectRecording(LiveRecordingLink(server: server, user: user.name, access: user.access, isAdmin: user.isAdmin), key: key, to: playlistID)
                 recordings.forget(playlistID)
                 finish()
-                Task { await recordings.read(playlistID) }
+                Task { [recordings] in await recordings.read(playlistID) }
             } catch {
                 guard let self, isCurrent(run) else { return }
                 isConnecting = false
