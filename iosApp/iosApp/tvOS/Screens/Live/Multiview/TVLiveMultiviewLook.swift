@@ -176,8 +176,11 @@ struct TVLiveMultiviewCaption: View {
     let isShown: Bool
     /// The remote is on the button.
     let isLit: Bool
+    let top: CGFloat
 
-    static let top: CGFloat = 961
+    /// Over the lowest pictures, where they reach down behind it, it's clear of
+    /// their speaker.
+    static func top(isOverPictures: Bool) -> CGFloat { isOverPictures ? 935 : 961 }
 
     var body: some View {
         HStack(spacing: 24) {
@@ -198,7 +201,7 @@ struct TVLiveMultiviewCaption: View {
         }
         .frame(height: 72)
         .padding(.horizontal, 80)
-        .padding(.top, Self.top)
+        .padding(.top, top)
         .opacity(isShown ? 1 : 0)
         .animation(LiveMultiviewTVScreen.fade, value: isShown)
         .allowsHitTesting(false)

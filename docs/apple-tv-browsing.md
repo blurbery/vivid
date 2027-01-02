@@ -763,6 +763,18 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   The caption says how far behind live the viewer is, or when a past programme was on, and a Past Programmes circle opens the same list in the player's own panel, with the same still bars on the programme that's playing.
   A channel with no past has none of these, and once it's paused or behind it gains Back to Live and a caption such as "6m held", or "12m held, then live" when no more of it can be kept.
   A past programme that won't play offers Retry and Back to Live.
+- At full screen Down opens the guide under the picture, pressed or with a clear swipe, and the controls have Guide over a small arrow at the bottom to say so (approved by blurbery, 2 January 2027).
+  The picture moves up to 1040 by 585 points, with the categories and a row of channels under it, which are the ones and the order [Multiview](#multiview) has.
+  It opens on the channel that's on, in the category it was chosen from in this guide, then the one the Live page is on if the channel is in it, then its own.
+  One with more than the 1,000 channels a row takes comes after any that has room, and if there's no other, the channel stands first.
+  Each card has the logo over a line for how far what's on has got, the channel's name with how long is left, what's on, and when the next title starts and what it is.
+  An event has LIVE, its start time or Ended instead, as nothing says when one ends.
+  Going along the cards plays nothing: a press plays a channel in the picture, with the guide still open, and another fills the screen with it.
+  One that's opening has its logo and the loading dots in the picture's place, and one that won't play says why, with Try Again for another press.
+  Back, Up from the categories or 15 seconds alone closes it.
+  The TV stays in the mode it's matched to, and is matched to another channel once the picture fills the screen again, so going through several never turns it black.
+  It isn't there at a full screen that goes back to multiview's pictures, where another channel would close them, and Down opens the playback options there.
+  My Channels has none, as its titles play in the film player.
 - On an Apple TV that has multiview, holding Select on a playlist's channel offers Add to Multiview over everything else, while another playlist's channel is playing that it can go beside.
   It isn't there when both are on one account that allows a single stream.
 - Holding Select on a category in the sidebar offers Pin Category, Move to Top, Rename Category, Hide Category and Edit Sidebar, in the channel menu's dark panel beside the glass.
@@ -808,35 +820,53 @@ The focus model is described in [Apple TV Focus](apple-tv-focus.md#lives-sidebar
 
 ### Multiview
 
-Up to four of the playlists' channels at once, one large and the others small beside it (design approved by blurbery, 1 January 2027).
+Up to four of the playlists' channels at once, one large and the others small beside it (design approved by blurbery, 1 January 2027), or all the same size (approved by blurbery, 2 January 2027).
 Apple TV 4K (1st generation) shows two, and it and the 2nd generation show a 4K channel only by itself; Apple TV HD has no button for it, and neither does My Channels.
 
 - The four-picture circle at full screen opens it with the channels up, or brings back the last set of pictures while the channel that's on is one of them.
-  Add to Multiview in a channel's menu opens on the pictures, with the playing channel large and the chosen one small.
+  Add to Multiview in a channel's menu opens on the pictures in the layout chosen last: with one large that's the playing channel, and where they're the same size the playing one keeps the sound.
 - **Choosing:** the pictures move up and the channels stand under them: the categories, with Live Now first (every event that's on, in any playlist), then Favourites, the viewer's groups, pinned categories and the rest in the sidebar's order, those of a closed playlist too, without hidden ones.
   Under those is a row of cards, each with the channel's logo on Live's grey tile, its short name with LIVE, a start time or Ended after it, and what's on.
   What's live comes first, then channels with programmes, events to come, and what's over or empty; the order is set as the row opens and doesn't move.
   A category shows at most 1,000 cards, with what was live as the row opened always among them.
 - A press adds a channel, whose tile flies up from its card, and a press on one that's on removes it, marked by the plus or minus in its corner.
   The only one on has neither.
+- **Layouts:** with two or more on, two small buttons stand in the middle between the pictures and the categories.
+  Each is a drawing of the screen, and its lines follow how many pictures are on.
+  One is for one large picture and the other for pictures the same size: two side by side, three as two over one, and four as a grid.
+  The layout changes as the remote goes from one button to the other, and the pictures glide there as they do in a swap, with nothing loading again.
+  The one chosen last is kept until Vivid closes.
+- While choosing, the large picture is 1024 by 576 points with others beside it, which leaves room for the layouts, and a picture on its own is 1120 by 630.
 - At a limit the channels that can't be added dim and a line beside the categories says why: four are on, what the playlist allows, or what this Apple TV can show.
   They can still be looked at, and a press on one brightens the line.
-- **Watching:** Back, a swipe up from the categories to the pictures, or 15 seconds alone puts the channels away and the pictures grow to fill the width of the screen, with 18 points between them.
+- **Watching:** Back, a swipe up from the layouts to the pictures (or from the categories, with one picture on), or 15 seconds alone puts the channels away and the pictures grow, with 18 points between them.
+  They fill the width of the screen, except that three or four the same size fill its height.
   The name of the picture with the ring stands under them with a button that brings the channels back, and both go with the ring after 5 seconds.
-- A press on a small picture grows it into the large place while the large one shrinks into the one it left, in 0.56 seconds on Live's own curve.
+  Over three or four the same size, the name and the button show on the lowest, with a shade behind them.
+- With one large, a press on a small picture grows it into the large place while the large one shrinks into the one it left, in 0.56 seconds on Live's own curve.
   A press on the large one fills the screen, and Back from there returns to the same pictures.
   With Reduce Motion the pictures change place at once.
-- The large picture is the one that's heard.
-  Holding Select on a small one offers Hear This One, Full Screen and Remove, and a speaker shows which is heard: with the ring, or for as long as it's a small one.
+- Where they're the same size, a press on a picture moves the sound to it and nothing changes place.
+  A press on the one that's heard fills the screen, and it goes back to its own spot afterwards.
+- With one large, the large picture is the one that's heard.
+  Holding Select on any other picture offers Hear This One, Full Screen and Remove.
+  A speaker shows which is heard: with the ring, or for as long as it isn't the picture in the first place.
 - A picture that isn't there keeps its place, with its logo and the dots while it opens, or why it closed and Try Again, which a press does.
 - There's no pausing.
   After a call or anything else outside Vivid stops the pictures, Play stands in the large one and a press on any of them, or Play/Pause, starts them all at live.
+- **Leaving:** Back from the pictures opens a small menu in the middle of the screen (approved by blurbery, 2 January 2027).
+  Back to Guide goes to the Live page, and the same channels come back when multiview is opened again.
+  The picture that was large, or heard where they're the same size, plays on in the preview.
+  Close Multiview stops every channel and goes there with nothing in the preview, and none of them come back.
+  Another Back takes the menu away, and so does Left, or Right in right-to-left languages.
 
 With right-to-left languages the large picture is at the right and the rest is mirrored with it.
 Increase Contrast dims the channels that can't be added less.
 The remote's rules are in [Apple TV Focus](apple-tv-focus.md#multiview).
 It was checked in the tvOS 27.2 simulator on 1 January 2027, on a stand-in playlist with up to four channels on, and the swap was looked at frame by frame in a recording.
-It was also used on a physical Apple TV 4K (3rd generation) with HomePods that day, with four channels on.
+The two layouts and both ways of leaving were checked there on 2 January 2027, and so was the change of layout frame by frame.
+blurbery used them that evening on a physical Apple TV 4K (3rd generation), and they worked well.
+It was also used on a physical Apple TV 4K (3rd generation) with HomePods on 1 January 2027, before the two layouts, with four channels on.
 How many pictures it drops there hasn't been measured.
 
 ## Startup and Settings

@@ -37,6 +37,8 @@ final class LiveMultiviewTests: XCTestCase {
         var accounts = ["list": "harbour", "twin": "harbour", "other": "island"]
         var allowances: [String: Int] = [:]
         var unlisted: Set<String> = []
+        /// The channels whose service has nothing but HLS.
+        var onlyHLS: Set<Int> = []
         var viewer = "ann"
         var multiview: LiveMultiview { get throws { try XCTUnwrap(playback.multiview) } }
 
@@ -52,7 +54,7 @@ final class LiveMultiviewTests: XCTestCase {
             let own = LivePlayback(timetable: .init(channels: { [] }, on: { _, _ in nil }, after: { _ in nil }, couldNotPlay: { _ in }))
             playback = LiveBroadcastPlayback(
                 feed: .init(
-                    streams: { [base.appendingPathComponent("live/harbour/pass/\($0.streamID).ts")] },
+                    streams: { [unowned self] in [base.appendingPathComponent("live/harbour/pass/\($0.streamID).\(self.onlyHLS.contains($0.streamID) ? "m3u8" : "ts")")] },
                     account: { [unowned self] in self.accounts[$0.playlistID].map { [$0] } },
                     allowance: { [unowned self] in self.allowances[$0.playlistID] },
                     programme: { _, _ in nil },
@@ -173,6 +175,58 @@ final class LiveMultiviewTests: XCTestCase {
         }
         XCTAssertEqual(room.player(two)?.role, .large(canPause: false))
         XCTAssertEqual(room.player(one)?.role, .beside)
+    }
+
+    /// The layout changes where they are and nothing else, and where they're
+    /// even a press only moves the sound.
+    func testTheLayoutChangesWithoutALoadAndEvenOnesStayPut() async throws {
+        let room = try await Room(self)
+        let one = channel(1), two = channel(2), three = channel(3)
+        try await show([one, two, three], in: room)
+        let multiview = try room.multiview, screen = LiveMultiviewLayout.Room(size: CGSize(width: 1920, height: 1080))
+        let asked = room.server.opened, loads = room.players.map(\.controller.activeLoadEpoch)
+        func places() -> [String: CGRect] {
+            Dictionary(uniqueKeysWithValues: zip(multiview.shown.map(\.id), multiview.places(in: screen).map(\.frame)))
+        }
+
+        multiview.hear(two.id)
+        multiview.setStyle(.even)
+        XCTAssertEqual(multiview.shown.map(\.id), [one.id, two.id, three.id])
+        XCTAssertEqual(multiview.large?.id, two.id, "the page goes by the one that's heard")
+        XCTAssertTrue(room.playback.player === room.player(two))
+        try await stand(still: room)
+
+        let even = places()
+        multiview.makeLarge(three.id)
+        XCTAssertEqual(multiview.heardID, three.id)
+        XCTAssertEqual(room.playback.channelID, three.id)
+        XCTAssertEqual(places(), even, "nothing moves")
+        try await stand(still: room)
+        multiview.hear(one.id)
+        XCTAssertEqual(room.playback.channelID, one.id)
+        XCTAssertEqual(places(), even)
+        multiview.putChannelsAway()
+        try await stand(still: room)
+        let watching = places()
+        multiview.openFullScreen(three.id)
+        XCTAssertEqual(places()[three.id]?.size, screen.size)
+        try await settle("full screen") { room.player(three)?.role == .large(canPause: true) }
+        multiview.returnToPictures()
+        // A screen with a list under the pictures brings that back by itself.
+        try await settle("it goes back to its own place") { places() == watching }
+        try await stand(still: room)
+
+        multiview.setStyle(.large)
+        XCTAssertEqual(multiview.shown.first?.id, three.id, "the one that's heard is the large one")
+        try await stand(still: room)
+        XCTAssertEqual(room.server.opened, asked)
+        XCTAssertEqual(room.players.map(\.controller.activeLoadEpoch), loads)
+        XCTAssertTrue(room.players.allSatisfy { $0.hasPicture && !$0.isPaused })
+
+        multiview.setStyle(.even)
+        multiview.remove(two.id)
+        XCTAssertEqual(multiview.shown.map(\.id), [one.id, three.id])
+        XCTAssertEqual(multiview.heardID, three.id)
     }
 
     /// On Apple TV the others have no output, as HomePods play whichever
@@ -512,6 +566,39 @@ final class LiveMultiviewTests: XCTestCase {
         XCTAssertNil(room.playback.multiview)
     }
 
+    /// Back to Guide keeps the set and its layout. Close Multiview stops them
+    /// all and keeps nothing.
+    func testClosingMultiviewBringsNothingBack() async throws {
+        let room = try await Room(self)
+        let one = channel(1), two = channel(2), three = channel(3)
+        try await show([one, two, three], in: room)
+        try room.multiview.setStyle(.even)
+        try room.multiview.makeLarge(two.id)
+        try await stand(still: room)
+        room.playback.leaveMultiview()
+        try await settle("the page") { room.playback.phase == .preview }
+        XCTAssertEqual(room.playback.channelID, two.id)
+        room.playback.expand()
+        XCTAssertEqual(try room.multiview.style, .even)
+        XCTAssertEqual(try room.multiview.shown.map(\.id), [one.id, two.id, three.id], "each in its own place")
+        try await settle("all of them") { [one, two, three].allSatisfy { room.state($0) == .playing } && room.playback.phase == .fullScreen }
+
+        room.playback.closeMultiview()
+        XCTAssertEqual(room.playback.phase, .idle)
+        XCTAssertNil(room.playback.multiview)
+        XCTAssertNil(room.playback.player)
+        XCTAssertTrue(room.players.allSatisfy(\.isClosed))
+        try await settle("every stream") { room.server.nowOpen == 0 }
+
+        room.playback.press(two)
+        try await settle("a picture") { room.playback.hasPicture }
+        room.playback.expand()
+        XCTAssertNil(room.playback.multiview)
+        try await settle("full screen") { room.playback.phase == .fullScreen }
+        room.playback.openMultiview()
+        XCTAssertEqual(try room.multiview.tiles.map(\.id), [two.id])
+    }
+
     func testAnotherViewerHasNoneOfTheLastOnesSet() async throws {
         let room = try await Room(self)
         try await show([channel(1), channel(2)], in: room)
@@ -553,6 +640,108 @@ final class LiveMultiviewTests: XCTestCase {
         XCTAssertTrue(room.players.allSatisfy(\.isLive))
         XCTAssertFalse(VividPlaybackHold.shared.isHeld)
     }
+
+    /// The others start once the large one has a picture. One that's made large
+    /// before its turn starts there and then, whichever way it got there.
+    func testOneMadeLargeAsTheyStartAgainIsNotLeftPaused() async throws {
+        for way in ["press", "layout", "remove"] {
+            let room = try await Room(self)
+            try await show([channel(1), channel(2), channel(3)], in: room)
+            let multiview = try room.multiview
+            multiview.hear(channel(2).id)
+            VividPlaybackHold.shared.audioSessionChanged(.interruptionBegan)
+            try await settle("all paused") { room.players.allSatisfy(\.isPaused) }
+            VividPlaybackHold.shared.audioSessionChanged(.interruptionEnded)
+            // Long enough that each has to ask for its stream again.
+            try await Task.sleep(for: .milliseconds(500))
+            room.server.isHeld = true
+            multiview.startAgain()
+            switch way {
+            case "press": multiview.makeLarge(channel(2).id)
+            case "layout": multiview.setStyle(.even)
+            default: multiview.remove(channel(1).id)
+            }
+            XCTAssertEqual(multiview.large?.id, channel(2).id, way)
+            try await Task.sleep(for: .milliseconds(300))
+            room.server.isHeld = false
+            try await settle("all play, \(way)") { multiview.tiles.allSatisfy { $0.player?.isPlaying == true && $0.player?.hasPicture == true } }
+            room.playback.stop()
+            VividPlaybackHold.shared.resetForTesting()
+        }
+    }
+
+    /// The service goes on counting an HLS viewer for a while, whether the
+    /// channel was large or small when multiview closed.
+    func testClosingMultiviewRemembersWhomTheServiceStillCounts() async throws {
+        let room = try await Room(self)
+        room.onlyHLS = [1, 2]
+        try await show([channel(1), channel(2)], in: room)
+        let memory = try room.multiview.memory
+        room.playback.closeMultiview()
+        XCTAssertEqual(memory.ledger.lingering(on: ["harbour"], at: ProcessInfo.processInfo.systemUptime), 2)
+    }
+
+    #if os(tvOS)
+    /// A playlist can go while a picture's hold menu is open, and the others
+    /// close up. The menu never passes to another channel.
+    func testTheHoldMenuClosesWhenItsPlaceIsAnothers() async throws {
+        let room = try await Room(self)
+        try await show([channel(1, in: "other"), channel(2), channel(3)], in: room)
+        let multiview = try room.multiview
+        multiview.setStyle(.even)
+        multiview.makeLarge(channel(2).id)
+        let model = TVLiveMultiviewModel(playback: room.playback, multiview: multiview)
+        model.hold(1)
+        XCTAssertEqual(model.navigation.menu, 1)
+        model.tilesChanged()
+        XCTAssertEqual(model.navigation.menu, 1, "nothing has moved")
+        room.unlisted = ["other"]
+        room.playback.removePicturesWithoutPlaylist()
+        XCTAssertEqual(multiview.shown.map(\.id), [channel(2).id, channel(3).id])
+        model.tilesChanged()
+        XCTAssertNil(model.navigation.menu)
+        XCTAssertEqual(model.navigation.current, .place(0), "the remote stays with its channel")
+    }
+
+    /// A press can come before the page has heard that the pictures moved.
+    func testTheHoldMenuNeverActsOnAnotherChannel() async throws {
+        let room = try await Room(self)
+        try await show([channel(1, in: "other"), channel(2), channel(3)], in: room)
+        let multiview = try room.multiview
+        multiview.setStyle(.even)
+        multiview.makeLarge(channel(2).id)
+        let model = TVLiveMultiviewModel(playback: room.playback, multiview: multiview)
+        model.hold(1)
+        room.unlisted = ["other"]
+        room.playback.removePicturesWithoutPlaylist()
+        model.perform(.remove, on: 1)
+        XCTAssertNil(model.navigation.menu)
+        XCTAssertEqual(multiview.shown.map(\.id), [channel(2).id, channel(3).id], "3 has the place now, and the menu was for 2")
+    }
+
+    /// One that hasn't got a player yet can't be heard, so nothing says it is.
+    func testOnlyASoundThatMovedIsSpokenOf() async throws {
+        let room = try await Room(self)
+        try await show([channel(1), channel(2)], in: room)
+        try room.multiview.setStyle(.even)
+        try await stand(still: room)
+        room.playback.leaveMultiview()
+        try await settle("the page") { room.playback.phase == .preview }
+        room.playback.expand()
+        let multiview = try room.multiview
+        let model = TVLiveMultiviewModel(playback: room.playback, multiview: multiview)
+        var said: [String] = []
+        model.say = { said.append($0) }
+        XCTAssertNil(multiview.shown[1].player)
+        model.press(1)
+        XCTAssertEqual(said, [])
+        XCTAssertEqual(multiview.heardID, channel(1).id)
+        try await settle("both") { room.state(self.channel(2)) == .playing && room.playback.phase == .fullScreen }
+        model.press(1)
+        XCTAssertEqual(said, [LiveMultiviewText.isNowHeard("Channel 2")])
+        XCTAssertEqual(multiview.heardID, channel(2).id)
+    }
+    #endif
 
     func testFullScreenCanBePausedAndThePicturesAreAtLiveAgain() async throws {
         let room = try await Room(self)
