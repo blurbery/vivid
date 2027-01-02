@@ -9,6 +9,8 @@ final class LiveMultiviewMemory {
         let viewer: [String]
         var channels: [LiveBroadcast]
         let accounts: [LiveStreamLedger.Account]
+        /// Where each was while they're even.
+        let order: [String]
     }
 
     /// One that has left its place, and fades where it was.
@@ -18,11 +20,19 @@ final class LiveMultiviewMemory {
     }
 
     var ledger = LiveStreamLedger()
+    /// The layout chosen last, for the next ones as well.
+    var style = LiveMultiviewLayout.Style.large
     private var last: LastSet?
     private var leavers: [Leaver] = []
 
-    func remember(_ tiles: [LiveMultiviewTile], viewer: [String]) {
-        last = tiles.count > 1 ? LastSet(viewer: viewer, channels: tiles.map(\.channel), accounts: tiles.map(\.account)) : nil
+    func remember(_ tiles: [LiveMultiviewTile], order: [String], viewer: [String]) {
+        last = tiles.count > 1 ? LastSet(viewer: viewer, channels: tiles.map(\.channel), accounts: tiles.map(\.account), order: order) : nil
+    }
+
+    /// The spots these had, when they're the last set's.
+    func order(of channelIDs: [String]) -> [String] {
+        let known = (last?.order ?? []).filter(channelIDs.contains)
+        return known + channelIDs.filter { !known.contains($0) }
     }
 
     /// Another channel was chosen.

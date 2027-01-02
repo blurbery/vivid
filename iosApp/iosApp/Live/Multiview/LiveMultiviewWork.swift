@@ -45,7 +45,10 @@ extension LiveMultiview {
         startAgain()
         let tile = LiveMultiviewTile(channel: channel, player: nil, login: playback.feed.account(channel))
         added.append(channel.id)
-        playback.arrange { tiles.append(tile) }
+        playback.arrange {
+            tiles.append(tile)
+            order.append(channel.id)
+        }
         open(tile, .viewer(VividPlaybackHold.shared.viewerStamp()))
         return true
     }
@@ -64,6 +67,7 @@ extension LiveMultiview {
         added.removeAll { $0 == channelID }
         playback.arrange {
             tiles.remove(at: place)
+            order.removeAll { $0 == channelID }
             if place == 0, let from = tiles.firstIndex(where: { $0 === next }), from > 0 { tiles.insert(tiles.remove(at: from), at: 0) }
             if place == 0 || heardID == channelID { heardID = next.id }
             playback.largeChanged()
@@ -77,11 +81,18 @@ extension LiveMultiview {
     }
 
     /// It and the large one change places, and it's heard. Nothing is opened
-    /// again.
+    /// again. Where they're even it's only heard, and nothing moves.
     func makeLarge(_ channelID: String) {
         guard let playback, canAct, let place = tiles.firstIndex(where: { $0.id == channelID }), place > 0 else { return }
         guard !isStoppedFromOutside else { return startAgain() }
         guard !tiles[place].isClosed, tiles[place].player != nil else { return tryAgain(channelID) }
+        guard !isEven else {
+            // No picture moves, so there's nothing to animate or to wait for.
+            swap(place)
+            playback.largeChanged()
+            applySound()
+            return settle()
+        }
         playback.arrange { swap(place) }
         playback.largeChanged()
         applySound()
@@ -90,7 +101,25 @@ extension LiveMultiview {
     /// Hears a small one where it is, until the next swap or full screen.
     func hear(_ channelID: String) {
         guard canAct, tile(channelID)?.player != nil else { return }
+        // The one that's heard is the one the page goes by there.
+        guard !isEven else { return makeLarge(channelID) }
         heardID = channelID
+        applySound()
+    }
+
+    /// One large or all the same size. They go there from where they are, and
+    /// nothing is opened again.
+    func setStyle(_ new: LiveMultiviewLayout.Style) {
+        guard let playback, canAct, stage != .fullScreen, style != new else { return }
+        memory.style = new
+        // A small one that's heard is the one the page goes by from here.
+        let heard = new == .even ? tiles.firstIndex { $0.id == heardID && $0.player != nil && !$0.isClosed } ?? 0 : 0
+        playback.arrange {
+            style = new
+            if heard > 0 { swap(heard) }
+        }
+        guard heard > 0 else { return }
+        playback.largeChanged()
         applySound()
     }
 
@@ -158,7 +187,6 @@ extension LiveMultiview {
             // It could be paused there, or be in the channel's past.
             player.take(.large(canPause: false))
             if !isStoppedFromOutside { player.joinLive() }
-            return playback.restThenArrange { [weak self] in self?.stage = new }
         }
         playback.arrange { stage = new }
     }

@@ -41,26 +41,28 @@ final class TVLiveMultiviewModel {
     @ObservationIgnored var cardFrames: [String: CGRect] = [:]
     /// Which of four a picture is, for as long as it's here (`slot(of:)`).
     @ObservationIgnored private var slots: [String: Int] = [:]
+    /// Whose hold menu is open.
+    @ObservationIgnored private var menuID: String?
     @ObservationIgnored private var resting: Task<Void, Never>?
     @ObservationIgnored private var dimming: Task<Void, Never>?
     @ObservationIgnored private var browsing: Task<Void, Never>?
     /// The row opened with nothing in it yet, so the remote goes to its first
     /// card once there is one.
     @ObservationIgnored private var isWaitingForCards = false
-    @ObservationIgnored private var say: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
+    @ObservationIgnored var say: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
 
     /// Cheap, as SwiftUI can make one it doesn't keep.
     init(playback: LiveBroadcastPlayback, multiview: LiveMultiview, channels: @escaping () -> LiveMultiviewChannels = { LiveMultiviewChannels() }) {
         self.playback = playback
         self.multiview = multiview
         makeChannels = channels
-        navigation = Navigation(stage: multiview.stage, count: multiview.tiles.count, chosen: .liveNow)
+        navigation = Navigation(stage: multiview.stage, count: multiview.tiles.count, chosen: .liveNow, style: multiview.style)
     }
 
     // MARK: Coming and going
 
     func appeared() {
-        if multiview.stage == .choosing { openRow() } else { claim(.place(0)) }
+        if multiview.stage == .choosing { openRow() } else { claim(.place(multiview.largePlace)) }
         wake()
     }
 
@@ -74,6 +76,7 @@ final class TVLiveMultiviewModel {
         let was = navigation.stage
         navigation.stage = stage
         _ = navigation.closeMenu()
+        _ = navigation.stayHere()
         switch stage {
         case .choosing:
             // In the order they're in now.
@@ -81,7 +84,7 @@ final class TVLiveMultiviewModel {
             openRow()
         case .watching:
             if was == .choosing { closeRow() }
-            claim(.place(0))
+            claim(.place(multiview.largePlace))
         case .fullScreen:
             if was == .choosing { closeRow() }
         }
@@ -115,7 +118,17 @@ final class TVLiveMultiviewModel {
         let here = Set(multiview.tiles.map(\.id))
         slots = slots.filter { here.contains($0.key) }
         arrivals = arrivals.filter { here.contains($0.key) }
+        keepMenuToItsChannel()
         settle()
+    }
+
+    /// The hold menu is over a place. Once another channel has that, what the
+    /// viewer chose in it would be done to the wrong one, so it closes.
+    private func keepMenuToItsChannel() {
+        let shown = multiview.shown
+        guard let menu = navigation.menu, !shown.indices.contains(menu) || shown[menu].id != menuID else { return }
+        _ = navigation.closeMenu()
+        claim(.place(shown.firstIndex { $0.id == menuID } ?? min(menu, max(0, shown.count - 1))))
     }
 
     /// Other cards, or other categories.
@@ -159,6 +172,9 @@ final class TVLiveMultiviewModel {
         browsing?.cancel()
         if navigation.putsChannelsAway(from: old, to: stop, voiceOver: voiceOver), !isLeaving { return putChannelsAway() }
         switch (old, stop) {
+        case (_, .style(let style)):
+            // VoiceOver only goes past them.
+            if voiceOver { navigation.style = multiview.style } else { multiview.setStyle(style) }
         case (.category(let kind), .card) where kind != channels.chosen:
             // Down before the cards had followed: they do now, and the remote
             // is on the first of them.
@@ -222,12 +238,36 @@ final class TVLiveMultiviewModel {
 
     func back() {
         guard !isLeaving else { return }
-        switch navigation.back(isAwake: isAwake && !voiceOver) {
+        switch navigation.back {
         case .closeMenu: closeMenu()
+        case .stayHere: stayHere()
         case .putChannelsAway: putChannelsAway()
-        case .rest: rest()
-        case .leave: playback.leaveMultiview()
+        case .askToLeave:
+            claim(navigation.askToLeave())
+            wake()
         }
+    }
+
+    func stayHere() {
+        guard let stop = navigation.stayHere() else { return }
+        claim(stop)
+        wake()
+    }
+
+    /// Either goes to the Live page.
+    func leave(_ way: Navigation.Leave) {
+        guard !isLeaving, navigation.isAskingToLeave else { return }
+        _ = navigation.stayHere()
+        switch way {
+        case .guide: playback.leaveMultiview()
+        case .close: playback.closeMultiview()
+        }
+    }
+
+    func press(_ style: Navigation.Style) {
+        multiview.setStyle(style)
+        navigation.style = multiview.style
+        wake()
     }
 
     /// There's nothing to pause here. It only starts them all again.
@@ -237,15 +277,17 @@ final class TVLiveMultiviewModel {
     }
 
     func press(_ place: Int) {
-        guard !isLeaving, navigation.menu == nil, multiview.tiles.indices.contains(place) else { return }
-        let tile = multiview.tiles[place]
-        switch navigation.press(place, isAwake: isAwake, isStopped: multiview.isStoppedFromOutside, isClosed: tile.isClosed) {
+        let shown = multiview.shown
+        guard !isLeaving, navigation.menu == nil, shown.indices.contains(place) else { return }
+        let tile = shown[place]
+        switch navigation.press(place, isLarge: tile === multiview.large, isAwake: isAwake, isStopped: multiview.isStoppedFromOutside, isClosed: tile.isClosed) {
         case .wake: break
         case .startAgain: multiview.startAgain()
         case .tryAgain: multiview.tryAgain(tile.id)
         case .makeLarge:
             multiview.makeLarge(tile.id)
-            say(LiveMultiviewText.isNowLarge(tile.name))
+            // One that has yet to be opened stays as it is.
+            if tile === multiview.large { say(multiview.isEven ? LiveMultiviewText.isNowHeard(tile.name) : LiveMultiviewText.isNowLarge(tile.name)) }
         case .fullScreen: openFullScreen(tile)
         case .putChannelsAway: putChannelsAway()
         }
@@ -257,6 +299,7 @@ final class TVLiveMultiviewModel {
         guard isAwake else { return wake() }
         let actions = actions(on: place)
         guard let first = actions.first else { return wake() }
+        menuID = multiview.shown[place].id
         navigation.openMenu(on: place)
         claim(.menu(first))
         wake()
@@ -269,14 +312,16 @@ final class TVLiveMultiviewModel {
     }
 
     func actions(on place: Int) -> [Navigation.Action] {
-        guard multiview.tiles.indices.contains(place) else { return [] }
-        let tile = multiview.tiles[place]
+        let shown = multiview.shown
+        guard shown.indices.contains(place) else { return [] }
+        let tile = shown[place]
         return Navigation.actions(isHeard: multiview.heardID == tile.id, isClosed: tile.isClosed, count: multiview.tiles.count)
     }
 
     func perform(_ action: Navigation.Action, on place: Int) {
-        guard !isLeaving, multiview.tiles.indices.contains(place) else { return }
-        let tile = multiview.tiles[place]
+        let shown = multiview.shown
+        guard !isLeaving, shown.indices.contains(place) else { return }
+        let tile = shown[place]
         closeMenu()
         switch action {
         case .hear: multiview.hear(tile.id)
@@ -374,12 +419,12 @@ final class TVLiveMultiviewModel {
     var namedPlace: Int {
         switch navigation.current {
         case .place(let place): min(place, max(0, multiview.tiles.count - 1))
-        default: navigation.menu ?? 0
+        default: navigation.menu ?? multiview.largePlace
         }
     }
 
     /// The speaker is with the ring, and stays for as long as what's heard
-    /// isn't the large one, as nothing else would say so.
+    /// isn't the one in the first place, as nothing else would say so.
     func showsSound(_ id: String, at place: Int) -> Bool {
         multiview.heardID == id && multiview.tiles.count > 1 && multiview.stage != .fullScreen && (multiview.stage == .choosing || isAwake || place > 0)
     }

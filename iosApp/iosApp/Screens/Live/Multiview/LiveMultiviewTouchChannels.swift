@@ -154,18 +154,8 @@ struct LiveMultiviewTouchCategories: View {
         }
         .frame(height: height)
         .clipShape(Capsule())
-        .background { ground }
+        .background { LiveMultiviewTouchBar() }
         .animation(reduceMotion ? nil : .snappy(duration: 0.26), value: chosen)
-    }
-
-    @ViewBuilder
-    private var ground: some View {
-        if #available(iOS 26, *) {
-            Color.clear.vividGlass(in: Capsule())
-        } else {
-            Capsule().fill(Color.white.opacity(0.09))
-                .overlay { Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1) }
-        }
     }
 
     private func item(_ category: LiveMultiviewChannels.Category) -> some View {
@@ -188,6 +178,63 @@ struct LiveMultiviewTouchCategories: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .id(category.kind)
+    }
+}
+
+/// The two layouts beside the categories, in the same bar: one large, or all
+/// the same size.
+struct LiveMultiviewTouchStyles: View {
+    let chosen: LiveMultiviewLayout.Style
+    let count: Int
+    let isUpright: Bool
+    let choose: (LiveMultiviewLayout.Style) -> Void
+    var height: CGFloat = 40
+    @Namespace private var space
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func tall(_ height: CGFloat) -> Self {
+        var bar = self
+        bar.height = height
+        return bar
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(LiveMultiviewLayout.Style.allCases, id: \.self) { style in
+                let isChosen = style == chosen
+                Button { choose(style) } label: {
+                    LiveMultiviewLayoutIcon(style: style, count: count, isUpright: isUpright, height: height < 40 ? 14 : 16)
+                        .foregroundStyle(isChosen ? Color.black : Color.white.opacity(0.62))
+                        .frame(width: height < 40 ? 38 : 42, height: height - 8)
+                        .background {
+                            if isChosen { Capsule().fill(Color.white.opacity(0.93)).matchedGeometryEffect(id: "chosen", in: space) }
+                        }
+                        // As tall as the bar, and a little over it.
+                        .frame(height: max(44, height))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: LiveMultiviewText.style(style)))
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 4)
+        .frame(height: height)
+        .background { LiveMultiviewTouchBar() }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.26), value: chosen)
+        .fixedSize()
+    }
+}
+
+/// What the categories and the layouts stand on.
+private struct LiveMultiviewTouchBar: View {
+    var body: some View {
+        if #available(iOS 26, *) {
+            Color.clear.vividGlass(in: Capsule())
+        } else {
+            Capsule().fill(Color.white.opacity(0.09))
+                .overlay { Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1) }
+        }
     }
 }
 
@@ -245,6 +292,7 @@ struct LiveMultiviewTouchTray: View {
     let channels: LiveMultiviewChannels
     let tray: LiveMultiviewTouchRules.Tray
     let line: String?
+    let styles: LiveMultiviewTouchStyles?
     /// At the end of the row, for the open iPhone Duo's camera.
     let cameraRoom: CGFloat
     let mark: (LiveMultiviewChannels.Card) -> LiveMultiviewTouchMark
@@ -282,6 +330,7 @@ struct LiveMultiviewTouchTray: View {
                     .frame(height: tray.barHeight)
                     .layoutPriority(1)
                 }
+                styles?.tall(tray.barHeight).transition(.opacity)
                 Button(action: hide) {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 15, weight: .semibold))
@@ -483,6 +532,7 @@ struct LiveMultiviewTouchList: View {
     let channels: LiveMultiviewChannels
     let width: CGFloat
     let line: String?
+    let styles: LiveMultiviewTouchStyles?
     let mark: (LiveMultiviewChannels.Card) -> LiveMultiviewTouchMark
     let hand: (LiveMultiviewChannels.Card, LiveMultiviewTouchMark) -> LiveMultiviewTouchHand
     let press: (LiveMultiviewChannels.Card) -> Void
@@ -493,9 +543,12 @@ struct LiveMultiviewTouchList: View {
         let metrics = LiveTouchPhoneMetrics(page: LivePhoneGuideMetrics(width: width, leading: 0, timeStart: 190, isShort: false,
                                                                         typeSize: typeSize, isRightToLeft: false))
         VStack(spacing: 0) {
-            LiveMultiviewTouchCategories(categories: channels.categories, chosen: channels.chosen, height: LiveTouchPhoneMetrics.barHeight,
-                                         type: 15, choose: desk.choose)
-                .padding(.horizontal, LiveTouchPhoneMetrics.barInset)
+            HStack(spacing: 8) {
+                LiveMultiviewTouchCategories(categories: channels.categories, chosen: channels.chosen, height: LiveTouchPhoneMetrics.barHeight,
+                                             type: 15, choose: desk.choose)
+                styles?.tall(LiveTouchPhoneMetrics.barHeight).transition(.opacity)
+            }
+            .padding(.horizontal, LiveTouchPhoneMetrics.barInset)
             if let line {
                 LiveMultiviewTouchLine(text: line, size: 13, isLit: desk.flash != nil)
                     .multilineTextAlignment(.center)

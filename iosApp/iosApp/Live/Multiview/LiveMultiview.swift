@@ -43,8 +43,15 @@ final class LiveMultiview {
     // The screens only read these.
 
     var stage = Stage.choosing
-    /// In the order of their places: the first is the large one.
+    /// The large one first, and then the small ones in the order of their
+    /// places. Where they're even the first is the one that's heard, which is
+    /// what the page goes by all the same, and `order` says where each is.
     var tiles: [LiveMultiviewTile] = []
+    /// One large, or all the same size.
+    var style: LiveMultiviewLayout.Style
+    /// The spot each channel keeps while they're even, whichever is heard: the
+    /// order they were added in.
+    var order: [String] = []
     /// The one that's heard. The large one, unless the viewer asked to hear a
     /// small one.
     var heardID: String?
@@ -76,10 +83,29 @@ final class LiveMultiview {
 
     init(playback: LiveBroadcastPlayback? = nil, memory: LiveMultiviewMemory? = nil) {
         self.playback = playback
-        self.memory = memory ?? LiveMultiviewMemory()
+        let memory = memory ?? LiveMultiviewMemory()
+        self.memory = memory
+        style = memory.style
     }
 
     func tile(_ channelID: String) -> LiveMultiviewTile? { tiles.first { $0.id == channelID } }
+    /// The pictures from the first place on the screen to the last.
+    var shown: [LiveMultiviewTile] {
+        guard isEven else { return tiles }
+        func spot(_ tile: LiveMultiviewTile) -> Int { order.firstIndex(of: tile.id) ?? order.count }
+        return tiles.enumerated().sorted { (spot($0.element), $0.offset) < (spot($1.element), $1.offset) }.map(\.element)
+    }
+
+    /// One by itself has the large one's place.
+    var isEven: Bool { style == .even && tiles.count > 1 }
+    /// Which of the places is the one's the page goes by.
+    var largePlace: Int { isEven ? shown.firstIndex { $0 === tiles[0] } ?? 0 : 0 }
+
+    /// A place for each of `shown`.
+    func places(in room: LiveMultiviewLayout.Room) -> [LiveMultiviewLayout.Place] {
+        LiveMultiviewLayout.places(tiles.count, stage, style, filling: largePlace, in: room)
+    }
+
     func tile(of player: LiveBroadcastPlayer) -> LiveMultiviewTile? { tiles.first { $0.player === player } }
 
     /// Two playlists can be one account. One that can't be told is its

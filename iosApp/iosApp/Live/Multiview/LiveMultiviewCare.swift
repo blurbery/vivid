@@ -45,6 +45,7 @@ extension LiveMultiview {
             added.append(channel.id)
             memory.ledger.opens(channel.id, on: tile.account, isNew: false, at: now)
         }
+        order = memory.order(of: tiles.map(\.id))
         describe()
     }
 
@@ -69,8 +70,9 @@ extension LiveMultiview {
         if !isStoppedFromOutside { startTheRest() }
     }
 
-    /// The small ones go, and the large one is a channel on its own again.
-    func end() {
+    /// The small ones go, and the large one is a channel on its own again,
+    /// unless it `stops` as well.
+    func end(stops: Bool = false) {
         care.looking?.cancel()
         care.opening?.cancel()
         care.observers.forEach(NotificationCenter.default.removeObserver)
@@ -80,7 +82,8 @@ extension LiveMultiview {
             if let player = tile.player { memory.see(off: player, on: tile.account) }
         }
         guard let large else { return }
-        memory.ledger.closed(large.id, wasHLS: false, at: now)
+        // One that plays on is no longer counted here, and hasn't gone.
+        if stops { letGo(of: large) } else { memory.ledger.closed(large.id, wasHLS: false, at: now) }
         memory.ledger.forgetSuspicions()
         guard let player = large.player else { return }
         player.beHeard(true)

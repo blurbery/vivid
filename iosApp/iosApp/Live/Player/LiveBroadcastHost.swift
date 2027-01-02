@@ -89,7 +89,9 @@ struct LiveBroadcastHost<Page: View>: View {
                 if lost { playback.stop() }
             }
             .onChange(of: playback.hasPicturesWithoutPlaylist) { _, lost in
-                if lost { playback.removePicturesWithoutPlaylist() }
+                // Not at once: this can come part-way through another change to
+                // the pictures, which would then take the wrong one.
+                if lost { Task { playback.removePicturesWithoutPlaylist() } }
             }
             .onDisappear {
                 let wasPlaying = playback.phase != .idle
@@ -194,6 +196,25 @@ private struct LiveBroadcastStage: View {
                     LiveMultiviewScreen(playback: playback, multiview: multiview, room: room, places: places, direction: direction)
                     #endif
                 }
+                if playback.showsGuide {
+                    Color.black
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        .zIndex(-1)
+                    #if os(tvOS)
+                    TVLivePlayerGuide(playback: playback, player: player)
+                        .environment(\.layoutDirection, direction)
+                        .frame(width: screen.width, height: screen.height)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.2))))
+                        .zIndex(3)
+                    #else
+                    LivePlayerGuide(playback: playback, player: player, layout: LivePlayerGuideLayout(room, isDuo: PhoneDuo.isDuo), direction: direction)
+                        .frame(width: screen.width, height: screen.height)
+                        .transition(.opacity.animation(.easeOut(duration: 0.2)))
+                        .zIndex(3)
+                    #endif
+                }
                 ForEach(pictures) { picture in
                     self.picture(picture, slot: place, places: places, in: room)
                         .frame(width: screen.width, height: screen.height)
@@ -233,6 +254,8 @@ private struct LiveBroadcastStage: View {
         let player: LiveBroadcastPlayer
         /// Its place in multiview, from the large one on.
         let seat: Int
+        /// Which of the places is its own.
+        var place = 0
         let channelID: String?
         var id: ObjectIdentifier { ObjectIdentifier(player) }
     }
@@ -243,8 +266,9 @@ private struct LiveBroadcastStage: View {
         guard let multiview = playback.multiview else {
             return playback.player.map { [Picture(player: $0, seat: 0, channelID: nil)] } ?? []
         }
+        let shown = multiview.shown
         return multiview.tiles.enumerated().compactMap { seat, tile in
-            tile.player.map { Picture(player: $0, seat: seat, channelID: tile.id) }
+            tile.player.map { Picture(player: $0, seat: seat, place: shown.firstIndex { $0 === tile } ?? seat, channelID: tile.id) }
         }.sorted { $0.player.number < $1.player.number }
     }
 
@@ -257,7 +281,8 @@ private struct LiveBroadcastStage: View {
         let multiview = playback.multiview
         // At full screen the large one is the ordinary player's picture.
         let isOrdinary = multiview == nil || (picture.seat == 0 && (multiview?.stage == .fullScreen || places.isEmpty))
-        let place = isOrdinary || !places.indices.contains(picture.seat) ? nil : places[picture.seat]
+        let place = multiview == nil && playback.showsGuide ? guidePlace(in: room)
+            : isOrdinary || !places.indices.contains(picture.place) ? nil : places[picture.place]
         let carried = multiview?.carried.flatMap { $0.id == picture.channelID ? $0.by : nil } ?? .zero
         #if os(iOS)
         let view = LiveBroadcastPicture(playback: playback, player: picture.player, isLarge: picture.seat == 0, place: place, room: room.size,
@@ -271,6 +296,15 @@ private struct LiveBroadcastStage: View {
         return view
             .offset(carried)
             .opacity((isOrdinary || place != nil) && multiview?.isFading != true ? 1 : 0)
+    }
+
+    /// Where the picture is over the guide.
+    private func guidePlace(in room: LiveMultiviewLayout.Room) -> LiveMultiviewLayout.Place {
+        #if os(tvOS)
+        TVLivePlayerGuide.place(in: screen)
+        #else
+        LivePlayerGuideLayout(room, isDuo: PhoneDuo.isDuo).place
+        #endif
     }
 
     private func presence(of player: LiveBroadcastPlayer) -> some View {
@@ -302,8 +336,7 @@ private struct LiveBroadcastStage: View {
     }
 
     private func places(in room: LiveMultiviewLayout.Room) -> [LiveMultiviewLayout.Place] {
-        guard let multiview = playback.multiview else { return [] }
-        return LiveMultiviewLayout.places(multiview.tiles.count, multiview.stage, in: room)
+        playback.multiview?.places(in: room) ?? []
     }
 
     /// On the closed iPhone Duo the preview runs under the strip with the clock,

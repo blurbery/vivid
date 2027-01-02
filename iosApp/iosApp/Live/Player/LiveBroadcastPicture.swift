@@ -135,7 +135,8 @@ struct LiveBroadcastPicture: View {
                                         isRightToLeft: direction == .rightToLeft, runsUnderStrip: PhoneDuo.isDuo)
         let safe = PhoneDuo.isDuo ? EdgeInsets(top: insets.top, leading: 0, bottom: insets.bottom, trailing: 0) : insets
         return LiveBroadcastTouchControls(playback: playback, player: player, brightness: brightness, tabletop: tabletop, camera: camera,
-                                   isTall: PhoneDuo.isDuo && screen.width < screen.height, onBack: { playback.leaveFullScreen() })
+                                   isTall: PhoneDuo.isDuo && screen.width < screen.height,
+                                   isNarrow: screen.width < min(screen.height, 600), onBack: { playback.leaveFullScreen() })
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .safeAreaPadding(safe)
             .environment(\.layoutDirection, direction)

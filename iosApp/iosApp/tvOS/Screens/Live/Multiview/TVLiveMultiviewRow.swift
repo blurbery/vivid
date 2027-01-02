@@ -11,6 +11,11 @@ struct TVLiveMultiviewRow: View {
     var body: some View {
         let channels = model.channels, limit = model.limit
         ZStack(alignment: .topLeading) {
+            if model.multiview.tiles.count > 1 {
+                styles
+                    .padding(.top, 628)
+                    .transition(.opacity)
+            }
             names(channels, isCut: limit != nil)
                 .padding(.top, 700)
             if let limit {
@@ -35,6 +40,33 @@ struct TVLiveMultiviewRow: View {
         .animation(.easeOut(duration: 0.2), value: limit)
         .onChange(of: channels.cards.map(\.id)) { model.cardsChanged() }
         .onChange(of: channels.categories.map(\.kind)) { model.cardsChanged() }
+    }
+
+    // MARK: Layouts
+
+    /// In the middle, between the pictures and the categories. They change as
+    /// the remote goes from one to the other.
+    private var styles: some View {
+        HStack(spacing: 14) {
+            ForEach(LiveMultiviewLayout.Style.allCases, id: \.self) { style in
+                let isLit = focus.wrappedValue == .style(style), isChosen = model.multiview.style == style
+                Button { model.press(style) } label: {
+                    LiveMultiviewLayoutIcon(style: style, count: model.multiview.tiles.count, height: 24)
+                        .foregroundStyle(isLit ? Color.black : isChosen ? Color.white : Color.vividTextPrimary.opacity(0.55))
+                        .frame(width: 64, height: 52)
+                        .background { Capsule().fill(Color.white.opacity(isLit ? 1 : isChosen ? 0.17 : 0)) }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(LiveMultiviewTVScreen.Bare())
+                .focused(focus, equals: .style(style))
+                .disabled(!canTake(.style(style)))
+                .accessibilityLabel(Text(verbatim: LiveMultiviewText.style(style)))
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
+                .animation(LiveMultiviewTVScreen.fade, value: isLit)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .focusSection()
     }
 
     // MARK: Categories

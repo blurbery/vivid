@@ -15,6 +15,7 @@ struct LiveMultiviewTVScreen: View {
     let room: LiveMultiviewLayout.Room
     let places: [LiveMultiviewLayout.Place]
 
+    typealias Navigation = TVLiveMultiviewNavigation
     typealias Stop = TVLiveMultiviewNavigation.Stop
 
     @State private var model: TVLiveMultiviewModel
@@ -44,12 +45,28 @@ struct LiveMultiviewTVScreen: View {
     static let fade = Animation.easeOut(duration: 0.18)
 
     private var isFullScreen: Bool { multiview.stage == .fullScreen }
+    private var showsCaption: Bool { multiview.stage == .watching && model.isAwake }
+    /// Three or four even ones reach down behind the name and the button.
+    private var isCaptionOverPictures: Bool { multiview.isEven && multiview.tiles.count > 2 }
+    private var captionTop: CGFloat { TVLiveMultiviewCaption.top(isOverPictures: isCaptionOverPictures) }
+
+    /// Under the rings and the speaker, which stay as bright as they are.
+    private var shade: some View {
+        LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .top, endPoint: .bottom)
+            .frame(height: 260)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .opacity(showsCaption && isCaptionOverPictures ? 1 : 0)
+            .animation(Self.fade, value: showsCaption)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             targets
+            shade
             looks
-            TVLiveMultiviewCaption(words: words, isShown: multiview.stage == .watching && model.isAwake, isLit: focus == .channels)
+            TVLiveMultiviewCaption(words: words, isShown: showsCaption, isLit: focus == .channels, top: captionTop)
             if multiview.stage == .choosing {
                 TVLiveMultiviewRow(model: model, focus: $focus, canTake: canTake)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.2))))
@@ -57,6 +74,7 @@ struct LiveMultiviewTVScreen: View {
             if let place = model.navigation.menu, places.indices.contains(place) {
                 menu(on: place)
             }
+            if model.navigation.isAskingToLeave { leaveMenu }
         }
         .frame(width: room.size.width, height: room.size.height, alignment: .topLeading)
         .background { TVLiveMultiviewArrows(isActive: !isFullScreen) { model.wake() } }
@@ -102,7 +120,7 @@ struct LiveMultiviewTVScreen: View {
     /// VoiceOver goes through everything by itself, and says of a button that's
     /// turned off that it can't be pressed.
     private func canTake(_ stop: Stop) -> Bool {
-        if voiceOver, model.navigation.menu == nil { return !isFullScreen }
+        if voiceOver, model.navigation.menu == nil, !model.navigation.isAskingToLeave { return !isFullScreen }
         return model.navigation.canTake(stop, firstCard: multiview.stage == .choosing ? model.channels.cards.first?.id : nil)
     }
 
@@ -126,10 +144,10 @@ struct LiveMultiviewTVScreen: View {
     private var targets: some View {
         ZStack(alignment: .topLeading) {
             if !places.isEmpty, !isFullScreen {
-                let area = places.map(\.frame).reduce(places[0].frame) { $0.union($1) }
+                let frames = places.map { target(in: $0.frame) }, area = frames.reduce(frames[0]) { $0.union($1) }
                 ZStack(alignment: .topLeading) {
-                    ForEach(Array(multiview.tiles.prefix(places.count).enumerated()), id: \.offset) { place, tile in
-                        let frame = places[place].frame
+                    ForEach(Array(multiview.shown.prefix(places.count).enumerated()), id: \.offset) { place, tile in
+                        let frame = frames[place]
                         target(place, tile)
                             .frame(width: frame.width, height: frame.height)
                             .padding(.leading, frame.minX - area.minX)
@@ -155,10 +173,19 @@ struct LiveMultiviewTVScreen: View {
                 .frame(width: room.size.width - 160)
                 .focusSection()
                 .padding(.leading, 80)
-                .padding(.top, TVLiveMultiviewCaption.top + 10)
+                .padding(.top, captionTop + 10)
             }
         }
         .transaction { $0.animation = nil }
+    }
+
+    /// Three or four even ones reach under the button for the channels, and
+    /// Down only finds what's below the one that has focus.
+    private func target(in frame: CGRect) -> CGRect {
+        guard multiview.stage == .watching else { return frame }
+        var frame = frame
+        frame.size.height = min(frame.height, captionTop - 1 - frame.minY)
+        return frame
     }
 
     /// Nothing that's fully clear can take focus.
@@ -186,35 +213,36 @@ struct LiveMultiviewTVScreen: View {
 
     private func label(of tile: LiveMultiviewTile, at place: Int) -> String {
         if case .closed(let reason) = tile.state { return LiveMultiviewText.closed(tile.name, reason) }
-        return tile.words.spoken + ". " + LiveMultiviewText.place(place, of: multiview.tiles.count, isHeard: multiview.heardID == tile.id)
+        return tile.words.spoken + ". " + LiveMultiviewText.place(place, of: multiview.tiles.count, isHeard: multiview.heardID == tile.id, isEven: multiview.isEven)
     }
 
     /// What a press does.
     private func hint(of tile: LiveMultiviewTile, at place: Int) -> String {
         if multiview.isStoppedFromOutside { return String(localized: "Play") }
         if case .closed(let reason) = tile.state { return LiveMultiviewText.words(reason).action }
-        if place > 0 { return LiveMultiviewText.makeLarge }
+        if tile !== multiview.large { return multiview.isEven ? LiveMultiviewText.hear : LiveMultiviewText.makeLarge }
         return multiview.stage == .watching ? String(localized: "Full Screen") : ""
     }
 
     // MARK: On the pictures
 
     private var looks: some View {
-        let frames = Dictionary(multiview.tiles.enumerated().map { ($1.id, frame(of: $1, at: $0)) }) { first, _ in first }
+        let shown = multiview.shown, isEven = multiview.isEven
+        let frames = Dictionary(shown.enumerated().map { ($1.id, frame(of: $1, at: $0)) }) { first, _ in first }
         return ZStack(alignment: .topLeading) {
             ForEach(multiview.tiles) { tile in
-                let place = multiview.tiles.firstIndex { $0.id == tile.id } ?? 0
+                let place = shown.firstIndex { $0.id == tile.id } ?? 0, isLarge = tile === multiview.large
                 let frame = frames[tile.id] ?? .zero, others = others(than: tile, at: frame, frames)
                 TVLiveMultiviewLook(
-                    tile: tile, isLarge: place == 0, size: frame.size, cornerRadius: cornerRadius(at: place),
+                    tile: tile, isLarge: isLarge && !isEven, size: frame.size, cornerRadius: cornerRadius(of: tile, at: place),
                     isLit: model.litPlace == place && !isFullScreen && hasLanded, showsSound: model.showsSound(tile.id, at: place) && hasLanded,
-                    showsPlay: place == 0 && multiview.isStoppedFromOutside, isHidden: isFullScreen, direction: direction,
+                    showsPlay: isLarge && multiview.isStoppedFromOutside, isHidden: isFullScreen, direction: direction,
                     onClosed: { model.closed(tile, $0) })
-                    .clipShape(TVLiveMultiviewCut(isInFront: place == 0, others: others))
+                    .clipShape(TVLiveMultiviewCut(isInFront: isLarge, others: others))
                     .position(x: frame.midX, y: frame.midY)
                     .animation(reduceMotion ? nil : Self.motion, value: frame)
                     .animation(reduceMotion ? nil : Self.motion, value: others)
-                    .zIndex(place == 0 ? 1 : 0)
+                    .zIndex(isLarge ? 1 : 0)
                     .onAppear {
                         guard model.arrivals[tile.id] != nil else { return }
                         // Drawn where its card is first, and then it's off.
@@ -230,13 +258,13 @@ struct LiveMultiviewTVScreen: View {
     }
 
     private func frame(of tile: LiveMultiviewTile, at place: Int) -> CGRect {
-        if place == 0, !hasOpened { return CGRect(origin: .zero, size: room.size) }
+        if tile === multiview.large, !hasOpened { return CGRect(origin: .zero, size: room.size) }
         if let card = model.arrivals[tile.id], !reduceMotion { return card }
         return places.indices.contains(place) ? places[place].frame : .zero
     }
 
-    private func cornerRadius(at place: Int) -> CGFloat {
-        if place == 0, !hasOpened { return 0 }
+    private func cornerRadius(of tile: LiveMultiviewTile, at place: Int) -> CGFloat {
+        if tile === multiview.large, !hasOpened { return 0 }
         return places.indices.contains(place) ? places[place].cornerRadius : 0
     }
 
@@ -251,7 +279,8 @@ struct LiveMultiviewTVScreen: View {
     }
 
     private var words: LiveMultiviewText.Words? {
-        multiview.tiles.indices.contains(model.namedPlace) ? multiview.tiles[model.namedPlace].words : nil
+        let shown = multiview.shown
+        return shown.indices.contains(model.namedPlace) ? shown[model.namedPlace].words : nil
     }
 
     // MARK: The hold menu
@@ -261,20 +290,36 @@ struct LiveMultiviewTVScreen: View {
         let corner = Self.menuCorner(beside: places[place].frame, height: height, in: room)
         return VStack(spacing: 0) {
             ForEach(actions) { action in
-                Button { model.perform(action, on: place) } label: {
-                    HStack {
-                        Text(verbatim: action.title)
-                        Spacer(minLength: 12)
-                        TVLivePlaylistMenu.Symbol(name: action.symbol)
-                    }
-                }
-                .buttonStyle(TVLivePlaylistMenu.RowStyle())
-                .focused($focus, equals: .menu(action))
+                row(action.title, action.symbol, .menu(action)) { model.perform(action, on: place) }
             }
         }
         .modifier(TVLivePlaylistMenu.Panel { model.closeMenu() })
         .padding(.leading, corner.x)
         .padding(.top, corner.y)
+    }
+
+    private func row(_ title: String, _ symbol: String, _ stop: Stop, press: @escaping () -> Void) -> some View {
+        Button(action: press) {
+            HStack {
+                Text(verbatim: title)
+                Spacer(minLength: 12)
+                TVLivePlaylistMenu.Symbol(name: symbol)
+            }
+        }
+        .buttonStyle(TVLivePlaylistMenu.RowStyle())
+        .focused($focus, equals: stop)
+    }
+
+    /// Back from the pictures, in the middle of the screen. Another Back takes
+    /// it away.
+    private var leaveMenu: some View {
+        VStack(spacing: 0) {
+            ForEach(Navigation.Leave.allCases) { way in
+                row(way.title, way.symbol, .leave(way)) { model.leave(way) }
+            }
+        }
+        .modifier(TVLivePlaylistMenu.Panel { model.stayHere() })
+        .frame(width: room.size.width, height: room.size.height)
     }
 
     /// Beside a small picture, on the large one's side of it, and in the far
@@ -284,7 +329,7 @@ struct LiveMultiviewTVScreen: View {
         let leading = room.isRightToLeft ? room.size.width - place.maxX : place.minX
         let isSmall = leading > room.size.width * 0.47
         let x = (isSmall ? leading : leading + place.width) - TVLivePlaylistMenu.width - 24
-        return CGPoint(x: x, y: isSmall ? min(place.minY, room.size.height - 40 - height) : place.maxY - height - 24)
+        return CGPoint(x: x, y: isSmall ? max(40, min(place.minY, room.size.height - 40 - height)) : place.maxY - height - 24)
     }
 }
 
@@ -304,6 +349,11 @@ extension TVLiveMultiviewNavigation.Action {
         case .remove: "minus.circle"
         }
     }
+}
+
+extension TVLiveMultiviewNavigation.Leave {
+    var title: String { self == .guide ? LiveMultiviewText.backToGuide : LiveMultiviewText.close }
+    var symbol: String { self == .guide ? "list.bullet" : "xmark" }
 }
 
 /// Hears an arrow go down, whether or not focus has anywhere to go, so the ring
