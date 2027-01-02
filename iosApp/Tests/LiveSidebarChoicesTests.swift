@@ -1150,4 +1150,15 @@ final class LiveSidebarChoicesTests: XCTestCase {
         XCTAssertEqual(store.groups(in: id).count, 3)
         XCTAssertFalse(store.hidesNewCategories(in: id))
     }
+
+    /// Vivid's own category has its name in the viewer's language, and the
+    /// choices made about it outlast a change of that.
+    func testChoicesAboutOtherOutlastItsName() {
+        func other(_ name: String) -> LivePlaylistGroup { LivePlaylistGroup(id: LivePlaylistGroup.otherID, name: name, count: 1) }
+        var choices = LiveSidebarChoices()
+        choices.set(category: other("Other").id, other("Other").lastingName, isHidden: true, at: 1)
+        choices.check([other("Sonstige")], at: 2)
+        XCTAssertTrue(choices.isHidden(category: LivePlaylistGroup.otherID))
+        XCTAssertEqual(LivePlaylistGroup(id: "3", name: "Sport", count: 1).lastingName, "Sport")
+    }
 }

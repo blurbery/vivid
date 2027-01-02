@@ -98,6 +98,9 @@ final class LivePlaylistGuideNavigationTests: XCTestCase {
         XCTAssertFalse(loop.takes(isPress: false, at: 10.9))
         XCTAssertFalse(loop.takes(isPress: true, at: 11))
         XCTAssertTrue(loop.takes(isPress: true, at: 11.4))
+        // A step along the row is a step.
+        XCTAssertFalse(loop.takes(isPress: false, at: 13))
+        XCTAssertFalse(loop.takes(isPress: true, at: 13.2))
     }
 
     /// The end leaves room for the words under it, and only where there's more

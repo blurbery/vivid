@@ -218,15 +218,21 @@ final class LiveTouchGuidePlace {
 
     /// A channel chosen in Search, which its section's guide opens at, whether
     /// that's on the page already or not.
-    private var wanted: (section: LiveSection, rows: CGFloat)?
+    private var wanted: (section: LiveSection, channelID: String)?
 
-    /// With the row before it over it, which says there's more.
-    func bring(_ row: Int, in section: LiveSection) { wanted = (section, CGFloat(max(0, row - 1))) }
+    /// By its ID, as the list can be read again before a guide gets to it.
+    func bring(_ channelID: String, in section: LiveSection) { wanted = (section, channelID) }
 
-    func takeWanted(in section: LiveSection) -> CGFloat? {
+    /// How far down a list the channel is brought to the top, with the row
+    /// before it over it, which says there's more.
+    static func rows(to channelID: String, in list: LivePlaylistGuideList) -> CGFloat? {
+        list.index(of: channelID).map { CGFloat(max(0, $0 - 1)) }
+    }
+
+    func takeWanted(in section: LiveSection) -> String? {
         guard let wanted, wanted.section == section else { return nil }
         self.wanted = nil
-        return wanted.rows
+        return wanted.channelID
     }
 
     /// Another section starts at its first row.

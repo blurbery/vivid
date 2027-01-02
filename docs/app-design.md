@@ -787,7 +787,7 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   Choosing one closes the sidebar and lists that section, starting at Now.
   A playlist's own name isn't a section: a tap on it closes or opens its list of categories, with a small arrow at the end of the row, and each device remembers which are closed (approved by blurbery, 2 January 2027).
   There's no list of every channel on a playlist, and none that joins two playlists, as that's what Favourites and groups are for.
-  Channels the playlist puts in no category are together in one called Other, at the end.
+  Channels the playlist puts in no category are together in one called Other, which is last in Playlist Order.
   A section with nothing in it says why in the guide's place.
 - **Sort and refresh:** Sort, at the top of the sidebar, lists a playlist's categories in Playlist Order or A to Z, and in Custom Order once the viewer has moved one.
   Choosing another sort never loses the viewer's own order.

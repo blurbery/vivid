@@ -97,6 +97,8 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
     private let place: LiveTouchGuidePlace
     /// A place kept from another layout, taken once this one has a size.
     private var keptRows: CGFloat?
+    /// The channel chosen in Search, until the guide is laid out.
+    private var wantedChannel: String?
     private var elements: [Int: LiveTouchGuideElement] = [:]
     private lazy var nowElement = LiveTouchGuideElement(accessibilityContainer: self)
     private let focusColumn = UIView()
@@ -170,12 +172,9 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
     }
 
     func show(_ next: LiveSection, arrival: LiveTouchArrival, from library: LiveNowLineMove.Place) {
-        let wanted = place.takeWanted(in: next)
-        defer {
-            if let wanted {
-                keptRows = wanted
-                setNeedsLayout()
-            }
+        if let wanted = place.takeWanted(in: next) {
+            wantedChannel = wanted
+            setNeedsLayout()
         }
         if next != section {
             // A guide that's new to the page opens where the last layout's
@@ -306,6 +305,10 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         canvas.center = CGPoint(x: bounds.midX, y: bounds.midY)
         // Set again, even to the same, it ends the give past either end.
         if scrollView.frame != bounds { scrollView.frame = bounds }
+        if let wanted = wantedChannel, bounds.height > 0 {
+            wantedChannel = nil
+            keptRows = LiveTouchGuidePlace.rows(to: wanted, in: feed.list) ?? keptRows
+        }
         let isPlaced = keptRows != nil && bounds.height > 0
         if let rows = keptRows, bounds.height > 0 {
             keptRows = nil

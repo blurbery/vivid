@@ -1234,7 +1234,7 @@ final class TVLivePlaylists {
             show(present, animated: false)
             focus = present
         }
-        let loops = direction == .down && loop.takes(isPress: repeats == 0 && !isSwipe, at: time)
+        let loops = loop.takes(isPress: direction == .down && repeats == 0 && !isSwipe, at: time)
             && Navigation.isAtEnd(focus, in: list, metrics: feed.canvas.guide, viewport: viewport)
         let step = Navigation.move(direction, from: focus, anchor: anchor, repeats: repeats, loops: loops, in: guide)
         anchor = step.anchor

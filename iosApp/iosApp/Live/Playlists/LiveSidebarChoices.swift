@@ -205,7 +205,7 @@ struct LiveSidebarChoices: Equatable, Sendable {
         for (id, name) in zip(old.ids, old.names) {
             if listed.contains(id) { last = id } else if let last { behind[last, default: []].append((id, name)) } else { first.append((id, name)) }
         }
-        let new = (first + groups.flatMap { [($0.id, Self.hash(of: $0.name))] + (behind[$0.id] ?? []) }).prefix(Self.orderLimit)
+        let new = (first + groups.flatMap { [($0.id, Self.hash(of: $0.lastingName))] + (behind[$0.id] ?? []) }).prefix(Self.orderLimit)
         order = .init(value: Order(ids: new.map(\.0), names: new.map(\.1)), at: time)
     }
 
@@ -255,7 +255,7 @@ struct LiveSidebarChoices: Equatable, Sendable {
     /// them away at any moment, which says nothing about them.
     mutating func check(_ groups: [LivePlaylistGroup], at time: Int64) {
         guard !groups.isEmpty else { return }
-        let names = Dictionary(groups.map { ($0.id, Self.hash(of: $0.name)) }) { first, _ in first }
+        let names = Dictionary(groups.map { ($0.id, Self.hash(of: $0.lastingName)) }) { first, _ in first }
         let byPin = pins.keys.filter(isShownByItsPin)
         let hadShown = hasPins || !byPin.isEmpty || categories.values.contains { $0.value?.isHidden == false }
         for id in byPin {

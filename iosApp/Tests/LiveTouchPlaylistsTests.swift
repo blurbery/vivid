@@ -427,6 +427,19 @@ final class LiveTouchPlaylistsTests: XCTestCase {
         XCTAssertNil(place.rows(in: .playlist(id: "p")))
     }
 
+    /// By its ID, so it's found where it is once the list has been read again.
+    func testAChannelChosenInSearchIsBroughtToTheTop() {
+        let place = LiveTouchGuidePlace(), channels = (1...30).map { LiveBroadcast(playlistID: "p", streamID: $0, name: "\($0)") }
+        place.bring(channels[20].id, in: .playlist(id: "p"))
+        XCTAssertNil(place.takeWanted(in: .favourites))
+        let wanted = place.takeWanted(in: .playlist(id: "p"))
+        XCTAssertEqual(wanted, channels[20].id)
+        XCTAssertNil(place.takeWanted(in: .playlist(id: "p")), "Once")
+        XCTAssertEqual(LiveTouchGuidePlace.rows(to: channels[20].id, in: LivePlaylistGuideList(broadcasts: channels)), 19, "With the one before over it")
+        XCTAssertEqual(LiveTouchGuidePlace.rows(to: channels[20].id, in: LivePlaylistGuideList(broadcasts: Array(channels.dropFirst(10)))), 9)
+        XCTAssertNil(LiveTouchGuidePlace.rows(to: "gone", in: LivePlaylistGuideList(broadcasts: channels)))
+    }
+
     private func phoneGuide(_ channels: @escaping () -> [LiveBroadcast], place: LiveTouchGuidePlace) async throws -> LiveTouchPhoneGuideView {
         var source = standIn()
         source.clock = { [now] in now }

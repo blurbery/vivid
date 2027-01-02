@@ -15,7 +15,8 @@ struct TVLiveLoop {
     private var last = -TimeInterval.infinity
 
     /// Whether this step of Down may go round: a press of its own, and not one
-    /// of a held button's or a swipe. Told of every one of them.
+    /// of a held button's or a swipe. Told of every step, any other way too, as
+    /// the box has to have stood still.
     mutating func takes(isPress: Bool, at time: TimeInterval) -> Bool {
         defer { last = time }
         return isPress && time - last >= Self.rest

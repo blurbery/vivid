@@ -32,6 +32,9 @@ struct LivePlaylistGroup: Codable, Identifiable, Hashable, Sendable {
     /// categories are listed, so without it nobody could get to them.
     static let otherID = "vivid.other"
     static var otherName: String { String(localized: "Other") }
+    /// What the viewer's choices know it by, which for that one isn't a name
+    /// that changes with the language.
+    var lastingName: String { id == Self.otherID ? id : name }
 }
 
 /// A real channel on a playlist, broadcasting whether anyone watches or not.

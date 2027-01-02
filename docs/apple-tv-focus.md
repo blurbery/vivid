@@ -558,7 +558,7 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
 - Select on Sort changes the order in place and keeps focus.
   Select on a section shows it and closes the panel.
   Select on a playlist's name closes or opens its categories and keeps both focus and the panel.
-  Opened while the current section is in a closed playlist, the sidebar starts on that playlist's name.
+  Opened while the current section is in a closed playlist, the sidebar starts on that playlist's name, or on the section's own row when it's pinned.
   Back closes the panel, and so does Right; both leave the guide as it was.
   Select on Add Playlist opens the form Settings > Live opens, as a full-screen cover over the page.
   A playlist added there is shown as if it had been chosen; closing the form without adding returns focus to Add Playlist.
@@ -569,7 +569,8 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
   After Move to Top, Pin Category or Unpin Category it stays on the category, which is scrolled to first, because a row a long way off doesn't exist until then.
   When another device takes away the row that has focus, the same rule finds the next one, and a menu whose row has gone closes.
   Sort and the refresh button keep focus through any of it.
-- If the category that's hidden is the one that's open, the store chooses the next one in its playlist and the guide under the panel changes to it at once, with its box still away.
+- If the category that's hidden is the one that's open, the store chooses the next one in its playlist with something to play, or the one before when there's none after it, then a pinned one, and the guide under the panel changes to it at once, with its box still away.
+  With nothing left to show, the guide says so in the playlist's place.
 - The open panel keeps 40 points from the screen's own edges.
   The grabber it grows out of belongs to the guide's rows and is placed with the page.
 - A playlist's or Favourites' guide is a composite focus target of its own, `TVLivePlaylistGuide`, over `LivePlaylistGuideCanvas`.
@@ -579,6 +580,7 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
   A section with nothing in it still answers Left and Up.
 - Down on the last channel of a guide longer than the screen goes to the first, in both guides, and only for a press of its own (`TVLiveLoop`).
   A held Down stops there, and so does a run of quick presses or a swipe, because the press counts only once the box has stood still for 0.3 seconds.
+  In My Channels the last row is Add Channel while there's room for more, so that's where it goes round from.
   There's no way round from the top, as Up from the first channel is the top menu's.
 - Select plays the channel in the preview and a second Select opens it full screen, through the live player (`LiveBroadcastPlayback`), or through the normal player for one of Vivid's own channels among the favourites.
   Holding Select for 0.45 seconds opens the menu: Add to Favourites or Remove from Favourites, Add to Group and Rename Channel, then Hide Channel in a category or Remove from Group in a group, and in Favourites Edit Order and Sort By, which steps in place with the menu open.

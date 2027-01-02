@@ -24,7 +24,7 @@ final class LiveOpening {
         // Where the guide's box goes as Live comes back, whatever it was on.
         store.wantedChannel = (section, channel.id)
         #else
-        if let row = store.places(in: section)?.place(of: channel.id) { LiveTouchGuidePlace.shared.bring(row, in: section) }
+        LiveTouchGuidePlace.shared.bring(channel.id, in: section)
         #endif
         self.channel = plays ? channel : nil
         count += 1

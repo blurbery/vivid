@@ -77,7 +77,8 @@ final class LiveSearchModel {
     /// heading, and a press on what has just started plays it.
     private func follow() {
         let now = store.now
-        guard let next = (finds.onNow + finds.upcoming).compactMap({ $0.changes(after: now) }).min() else { return }
+        // By the heading it's under, as it can have started while this looked.
+        guard let next = (finds.upcoming.map(\.start) + finds.onNow.compactMap(\.over)).min() else { return }
         following = Task { [weak self] in
             // A little after, and never over and over for one that's late.
             try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSince(now) + 0.5)))

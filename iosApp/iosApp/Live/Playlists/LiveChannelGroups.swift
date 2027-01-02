@@ -246,9 +246,10 @@ extension SyncedPlaylists {
                 groups[id] = nil
                 continue
             }
-            // A deleted one is when it went, and what was added to it since on a
-            // device that hadn't heard, in case a later change brings it back.
-            groups[id]?.channels = name.value == nil ? group.channels.filter { $0.value.value != nil && $0.value.at > name.at } : group.channels.filter { id, channel in
+            // A deleted one keeps what was in it for as long as it's remembered:
+            // a device that hadn't heard can bring it back with a later change,
+            // and what's in it then can't depend on which two met first.
+            groups[id]?.channels = group.channels.filter { id, channel in
                 let playlist = LiveBroadcast.parts(of: id).flatMap { playlists[$0.playlistID] }, removed = playlist?.removedAt ?? 0
                 if removed > 0, playlist?.isHere == false { return false }
                 return channel.at > max(reset, removed) && (channel.value != nil || channel.at > oldest)

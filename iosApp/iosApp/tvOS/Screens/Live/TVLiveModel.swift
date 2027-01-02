@@ -469,7 +469,7 @@ final class TVLiveModel {
             show(present, animated: false)
             focus = present
         }
-        let loops = direction == .down && loop.takes(isPress: !isHeld && !isSwipe, at: time)
+        let loops = loop.takes(isPress: direction == .down && !isHeld && !isSwipe, at: time)
             && Navigation.isAtEnd(focus, in: guide, metrics: canvas.metrics, viewport: viewport)
         let step = Navigation.move(direction, from: focus, anchor: anchor, loops: loops, in: guide)
         anchor = step.anchor

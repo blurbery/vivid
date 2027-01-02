@@ -702,7 +702,7 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
 - The sidebar lists Sort, My Channels (Vivid's own channels, as above), Favourites, the viewer's groups, any pinned categories, each playlist with its categories exactly as it names them and in its order, Add Playlist and Edit Sidebar.
   A press on a playlist's name closes or opens its categories, with an arrow at the end of the row, and the panel stays open (approved by blurbery, 2 January 2027).
   There's no list of every channel on a playlist.
-  Channels the playlist puts in no category are together in one called Other, at the end.
+  Channels the playlist puts in no category are together in one called Other, which is last in Playlist Order.
   A category's name starts where the symbols above it do, which leaves room for long ones.
   Sort changes the categories between Playlist Order and A to Z in place, and Custom Order once the viewer has moved one.
   At the other end of Sort's row a round refresh button reads every playlist and its guide again, the playlist that's showing first.

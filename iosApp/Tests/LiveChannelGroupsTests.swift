@@ -174,6 +174,14 @@ final class LiveChannelGroupsTests: XCTestCase {
             XCTAssertEqual(all.groups["g"].map { Set($0.channels.keys) }, ["a", "b"])
         }
         XCTAssertTrue(merged(deleted, added).orderedGroups.isEmpty)
+        // A channel taken out meanwhile stays out, before the deletion or after.
+        for at in [base + 15, base + 25] {
+            var taken = record("G", base)
+            taken.groups["g"]?.channels["a"] = .init(value: nil, at: at)
+            for all in [merged(merged(deleted, taken), renamed), merged(merged(taken, renamed), deleted), merged(merged(renamed, deleted), taken)] {
+                XCTAssertNil(all.groups["g"]?.channels["a"]?.value)
+            }
+        }
     }
 
     /// What was saved before there were groups, and what a version before them

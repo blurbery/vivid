@@ -46,7 +46,8 @@ final class LiveSearchTests: XCTestCase {
     }
 
     private func wait(_ what: String, line: UInt = #line, for condition: () -> Bool) async throws {
-        for _ in 0..<600 {
+        // A whole service's guide takes a slow machine a while.
+        for _ in 0..<4_000 {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -155,7 +156,7 @@ final class LiveSearchTests: XCTestCase {
     }
 
     func testOnlyANameWithATimeIsReadForAnEvent() {
-        for name in ["EPL 02: Albion 19:30 Wanderers 30/12", "Arena 1: A v B @ 7PM", "Arena 1: A v B @ 7 pm ET", "A (2026-12-31 19:00:00)"] {
+        for name in ["EPL 02: Albion 19:30 Wanderers 30/12", "Arena 1: A v B @ 7PM", "Arena 1: A v B @ 7 pm ET", "A (2026-12-31 19:00:00)", "LIVE EVENT 01: 8\u{00A0}pm Harbour Slam"] {
             XCTAssertTrue(LiveEventReader.saysATime(name), name)
         }
         for name in ["UK: Harbour One", "Channel 4 HD", "Arena 01: NO EVENT", "24/7 | Ferry", "Radio 101 - Harbour", ""] {
@@ -182,6 +183,17 @@ final class LiveSearchTests: XCTestCase {
         let finds = await store.find("evening")
         XCTAssertEqual(words(finds.onNow), ["Harbour One: Evening Extra"])
         XCTAssertEqual(finds.onNow.first?.start, now.addingTimeInterval(-20 * 60))
+    }
+
+    /// It runs on to what the added guide has next, as it does in Live.
+    func testAShortGapBetweenTwoGuidesIsStillOn() async throws {
+        whole.answer = guide([("one", -60, -2, "Evening Report"), ("one", 300, 360, "News")])
+        let store = makeStore(), id = try await add(store)
+        whole.answer = guide([("one", 2, 60, "Night Ferry")])
+        try await store.addExternalGuide("http://epg.example/guide", to: id)
+        let finds = await store.find("evening report")
+        XCTAssertEqual(words(finds.onNow), ["Harbour One: Evening Report"])
+        XCTAssertEqual(finds.onNow.first?.end, now.addingTimeInterval(2 * 60))
     }
 
     /// Left open, each goes to its own heading as time passes.

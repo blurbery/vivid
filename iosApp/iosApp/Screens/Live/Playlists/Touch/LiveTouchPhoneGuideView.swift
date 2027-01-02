@@ -321,8 +321,7 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         let isResized = previous?.metrics != next.metrics
         let isAnotherSection = previous?.section != next.section
         // A guide that's new to the page opens where the last layout's was.
-        let wanted = place.takeWanted(in: next.section)
-        let kept = wanted ?? (previous == nil ? place.rows(in: next.section) : nil)
+        let chosenChannel = place.takeWanted(in: next.section), lastRows = previous == nil ? place.rows(in: next.section) : nil
         if isAnotherSection, previous != nil { place.reset(to: next.section) }
         if isAnotherSection {
             // Vivid's own channels ask nothing of a playlist's guide, so the
@@ -340,6 +339,7 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         // Before the list is laid out: whether the time bar has its room
         // depends on the section having anything in it.
         if startsAgain { items = source.list(next.section) }
+        let wanted = chosenChannel.flatMap { LiveTouchGuidePlace.rows(to: $0, in: items) }, kept = wanted ?? lastRows
         if isResized || isAnotherSection { layoutList() }
         if isAnotherSection { list.contentOffset.y = restY }
         if startsAgain {
