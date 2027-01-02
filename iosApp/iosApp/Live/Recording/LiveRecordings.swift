@@ -135,6 +135,12 @@ final class LiveRecordings {
     }
 
     private func take(_ list: [LiveRecording], _ playlistID: String) {
+        let connection = connections[playlistID, default: 0]
+        let list = list.map { one in
+            var one = one
+            one.connection = connection
+            return one
+        }
         guard lists[playlistID] != list else { return }
         lists[playlistID] = list
         revision += 1
@@ -213,6 +219,7 @@ final class LiveRecordings {
         guard let link = store().recordingLink(of: playlistID) else { return .gone }
         if link.needsSignIn { return .wrongLogin }
         if link.access != .record { return .notAllowed }
+        guard recording.connection == connections[playlistID, default: 0] else { return .gone }
         return recordings(of: playlistID).contains { $0.isSame(as: recording) } ? nil : .gone
     }
 

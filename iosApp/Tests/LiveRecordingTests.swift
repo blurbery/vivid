@@ -489,11 +489,19 @@ final class LiveRecordingsTests: XCTestCase {
         }
         let now = try XCTUnwrap(recordings.recordings(of: channel.playlistID).first)
         XCTAssertEqual(now.state, .recorded, "and what it is now is shown")
+        // Nor is anything from before the playlist was connected again, however
+        // alike, as a question left on the screen can be.
+        recordings.forget(channel.playlistID)
+        await recordings.read(channel.playlistID)
+        let stale = await recordings.delete(now, in: channel.playlistID)
+        XCTAssertEqual(stale, .failed(.gone))
+        XCTAssertEqual(recorder.ids, [1])
+        let fresh = try XCTUnwrap(recordings.recordings(of: channel.playlistID).first)
         // Another server's of the same number isn't it.
-        let other = LiveRecording(id: now.id, channel: 2, start: now.start, end: now.end, programme: now.programme, state: now.state)
+        let other = LiveRecording(id: now.id, channel: 2, start: now.start, end: now.end, programme: now.programme, state: now.state, connection: fresh.connection)
         let wrong = await recordings.delete(other, in: channel.playlistID)
         XCTAssertEqual(wrong, .failed(.gone))
-        let done = await recordings.delete(now, in: channel.playlistID)
+        let done = await recordings.delete(fresh, in: channel.playlistID)
         XCTAssertEqual(done, .deleted("Night Ferry"))
         XCTAssertEqual(recorder.ids, [])
     }

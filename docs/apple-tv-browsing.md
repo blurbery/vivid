@@ -746,7 +746,7 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   An hour nothing is known about says No Guide and still plays, and one the service says it didn't keep is dim, says Unavailable and doesn't play.
   When the service can't be asked, Try Again stands over the hours that are known, and the words above say why.
   After two programmes in a row on a channel wouldn't play, a line says so beside the list's title.
-- With a playlist connected to its Dispatcharr server in Settings (approved by blurbery, 2 January 2027), a channel's menu has Record on Server, after Add to Multiview and the catch-up rows where there are any, and the menu of a later title starts with it, which Right reaches in the row.
+- With a playlist connected to its Dispatcharr server in Settings (approved by blurbery, 2 January 2027), a channel's menu has Record on Server, after Add to Multiview and the catch-up rows where there are any, and so does the menu of a later title, which Right reaches in the row.
   A user who may only watch has no such row.
   What's recording has Stop Recording there, and what's set to has Cancel Recording, for that programme alone.
   The box stays on the programme afterwards, with its mark: red beside the channel's name while it records, and quiet beside a later title's time.
