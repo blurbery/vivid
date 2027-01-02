@@ -492,10 +492,15 @@ private struct LiveRecordingPage: View {
         let link = store.recordingLink(of: playlistID)
         HomeSettingsContent(header: SettingsPageHeader(title: Text("live.settings.recording", comment: "Settings > Live > a playlist: recording on the viewer's own server, and its page's title"),
                                                         subtitle: Text(verbatim: ""), systemImage: LiveSettingsCopy.symbol)) {
-            if let link, !link.needsSignIn { connected(link) } else { form }
+            if let link, !link.needsSignIn { connected(link) } else {
+                form
+                if link != nil { disconnect }
+            }
         }
         .buttonStyle(SettingsPanelRowStyle())
         .onDisappear { model.leave() }
+        .onChange(of: store.playlist(playlistID)) { model.follow() }
+        .task { await model.look() }
         .liveSettingsOwner(of: playlistID) { dismiss() }
     }
 
@@ -509,6 +514,10 @@ private struct LiveRecordingPage: View {
             }
             .homeSettingsRow(divided: true)
         }
+        disconnect
+    }
+
+    private var disconnect: some View {
         HomeSettingsGroup(footer: LiveSettingsCopy.recordingStays) {
             Button(role: .destructive) { model.disconnect() } label: {
                 Text("Disconnect")
@@ -541,7 +550,7 @@ private struct LiveRecordingPage: View {
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .disabled(model.isConnecting)
-        HomeSettingsGroup(footer: model.failure ?? LiveSettingsCopy.recordingHelp(usesKey: model.usesKey)) {
+        HomeSettingsGroup(footer: model.failure ?? LiveSettingsCopy.recordingHelp(usesKey: model.usesKey, isPlain: model.isPlain)) {
             Button { model.connect() } label: {
                 (model.isConnecting ? Text("Connecting…") : Text("Connect"))
                     .font(.system(size: 17, weight: .semibold))

@@ -42,7 +42,12 @@ enum DispatcharrReply {
     /// Nil for a user who has none.
     static func key(_ data: Data) throws -> String? {
         guard let values = object(data), values.contains("key") else { throw LiveRecordingError.notDispatcharr }
-        return text(values, "key")
+        if (try? values.decodeNil(forKey: "key")) == true { return nil }
+        // Anything but a word isn't taken for none: asking for a new key takes
+        // away the one another app may be using.
+        guard let key = try? values.decode(String.self, forKey: "key") else { throw LiveRecordingError.notDispatcharr }
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     static func user(_ data: Data) throws -> DispatcharrUser {

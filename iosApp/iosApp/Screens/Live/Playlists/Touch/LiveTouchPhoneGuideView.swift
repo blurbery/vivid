@@ -1415,9 +1415,9 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
             }
         }
         // With a later time chosen, recording is about what's on then.
-        let held = chosen == nil ? nil : row.content.on
+        let held = programme(chosenOn: row), isGap = chosen != nil && held == nil
         return UIContextMenuConfiguration(identifier: NSNumber(value: row.index), previewProvider: nil) { [weak self, weak row] _ in
-            LiveTouchChannels.menu(for: item, in: section, held: held, onHidden: { self?.hidden(row) }) { self?.editOrderAfterMenu = true }
+            LiveTouchChannels.menu(for: item, in: section, held: held, isGap: isGap, onHidden: { self?.hidden(row) }) { self?.editOrderAfterMenu = true }
         }
     }
 
@@ -1483,6 +1483,10 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
         return UITargetedPreview(view: row, parameters: parameters)
     }
 
+    /// What's on a channel at the later time that's chosen, for a menu that's
+    /// about that. Nil at now.
+    private func programme(chosenOn row: LiveTouchPhoneRow) -> LiveProgramme? { chosen == nil ? nil : row.content.on }
+
     // MARK: VoiceOver
 
     func accessibilityActions(for row: LiveTouchPhoneRow) -> [UIAccessibilityCustomAction] {
@@ -1509,7 +1513,7 @@ final class LiveTouchPhoneGuideView: UIView, LiveTouchPastRows, UIScrollViewDele
             return (next.map { [$0] } ?? []) + LiveFavouriteMark.adding(to: actions, for: channel)
         }
         let place = row.index
-        return (next.map { [$0] } ?? []) + LiveTouchChannels.actions(for: row.item, in: input.section, onHidden: { [weak self] in
+        return (next.map { [$0] } ?? []) + LiveTouchChannels.actions(for: row.item, in: input.section, held: programme(chosenOn: row), isGap: chosen != nil && row.content.on == nil, onHidden: { [weak self] in
             guard let self else { return }
             // Not once the page comes round to it: VoiceOver goes on to the
             // channel that has taken its place.

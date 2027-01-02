@@ -17,6 +17,7 @@ struct LiveRecordingList: Equatable {
         /// The playlist's name, when more than one can record.
         var playlist: String?
         var place: LiveRecordingPlaces.Place?
+        var canChange = true
 
         var id: ID { ID(playlistID: playlistID, number: recording.id) }
 
@@ -28,9 +29,11 @@ struct LiveRecordingList: Equatable {
             }
         }
 
-        /// What can be done to it, over and above watching it.
-        var action: Action {
-            switch recording.state {
+        /// What can be done to it, over and above watching it. Nil for a user
+        /// who may only watch.
+        var action: Action? {
+            guard canChange else { return nil }
+            return switch recording.state {
             case .recording: .stop
             case .scheduled: .cancel
             default: .delete
@@ -76,17 +79,22 @@ struct LiveRecordingList: Equatable {
     }
 
     var sections: [Section]
+    /// Whether any of them can be added to.
+    var canRecord = true
     var rows: [Row] { sections.flatMap(\.rows) }
 
     @MainActor
     init(store: LivePlaylistStore = .shared, recordings: LiveRecordings = .shared) {
         let playlists = recordings.playlists
+        let places = LiveRecordingPlaces.all()
+        canRecord = playlists.contains { recordings.canRecord($0.id) }
         let all = playlists.flatMap { playlist in
-            recordings.recordings(of: playlist.id).map { recording in
+            let canChange = recordings.canRecord(playlist.id)
+            return recordings.recordings(of: playlist.id).map { recording in
                 let channel = store.broadcast("\(LiveBroadcast.prefix)\(playlist.id).\(recording.channel)")
                 return Row(recording: recording, playlistID: playlist.id, title: LiveRecordingText.title(recording, in: playlist.id, store), channel: channel,
                            channelName: channel.map { store.noteName(ofChannel: $0.id, or: $0.name) } ?? "", playlist: playlists.count > 1 ? playlist.name : nil,
-                           place: recording.state.canBeWatched ? LiveRecordingPlaces.place(of: recording, in: playlist.id) : nil)
+                           place: recording.state.canBeWatched ? LiveRecordingPlaces.place(of: recording, in: playlist.id, from: places) : nil, canChange: canChange)
             }
         }
         sections = Self.sections(all)
@@ -155,7 +163,8 @@ extension LiveRecordingList {
     @MainActor
     static func perform(_ row: Row, recordings: LiveRecordings = .shared) {
         Task {
-            let outcome = switch row.action {
+            let outcome: LiveRecordings.Outcome? = switch row.action {
+            case nil: nil
             case .stop: await recordings.stop(row.recording, in: row.playlistID)
             case .cancel, .delete: await recordings.delete(row.recording, in: row.playlistID)
             }

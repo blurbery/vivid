@@ -725,27 +725,31 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
     private func spokenValue(_ index: Int) -> String? {
         guard let row = canvas.data(at: index) else { return nil }
         let now = canvas.now, past = row.hasPast ? LiveTouchPastText.catchUp : nil
+        // The one the row is said to be showing, or the channel's own.
+        let shown = row.current(at: spokenMoment ?? now)
+        let mark = (shown.flatMap { row.recordings[$0.id] } ?? (row.isRecording && spokenMoment == nil ? .recording : nil))?.spoken
         if let event = row.event {
             // The event in its name, and when that is.
             let live = event.stage(at: now) == .live ? LiveEventText.live : nil
-            return [live, event.title, LiveEventText.line(event, at: now), past].compactMap { $0 }.formatted(.list(type: .and, width: .narrow))
+            return [live, event.title, LiveEventText.line(event, at: now), mark, past].compactMap { $0 }.formatted(.list(type: .and, width: .narrow))
         }
-        guard let programme = row.current(at: spokenMoment ?? now) else {
-            return [row.words, past].compactMap { $0 }.filter { !$0.isEmpty }.formatted(.list(type: .and, width: .narrow))
+        guard let programme = shown else {
+            return [row.words, mark, past].compactMap { $0 }.filter { !$0.isEmpty }.formatted(.list(type: .and, width: .narrow))
         }
         // One that isn't on yet says when it starts, and its day when
         // that's another.
         let when = programme.start > now
             ? [LiveGuideText.dayIfAnother(programme.start, than: now), LiveGuideText.time(programme.start)].compactMap { $0 }.joined(separator: " ")
             : LiveGuideText.left(minutes: LiveGuideText.minutesLeft(programme, at: now))
-        return [LiveGuideText.title(programme), when, past].compactMap { $0 }.formatted(.list(type: .and, width: .narrow))
+        return [LiveGuideText.title(programme), when, mark, past].compactMap { $0 }.formatted(.list(type: .and, width: .narrow))
     }
 
     private func spokenActions(_ item: LivePlaylistGuideItem, at index: Int) -> [UIAccessibilityCustomAction] {
         if isEditing {
             return LiveTouchChannels.moveActions(for: item.id) { [weak self] in self?.feed.reload(animated: true) }
         }
-        return LiveTouchChannels.actions(for: item, in: section, onHidden: { [weak self] in
+        let later = spokenMoment == nil ? nil : spokenProgramme(index)
+        return LiveTouchChannels.actions(for: item, in: section, held: later, isGap: spokenMoment != nil && later == nil, onHidden: { [weak self] in
             guard let self else { return }
             feed.reload(animated: false)
             // On to the channel that has taken its place.

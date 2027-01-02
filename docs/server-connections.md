@@ -1742,21 +1742,29 @@ Vivid knows the server by the message its Xtream account carries.
 
 - **Signing in.** It takes the username and password of Dispatcharr's own web page, or an API key.
   The playlist's XC Password can't record, so it isn't tried.
+  What's typed is only for the server the page was opened for: if another device signs the playlist in somewhere else meanwhile, it's cleared and nothing more is sent.
+  Over plain http nothing is encrypted on the way, and the page says so.
   The password is used once for a token that lasts half an hour, and neither is kept.
-  A key the user already has is used as it is, because making a new one would break whatever else uses it.
+  A key the user already has is used as it is, and one is only made when the server says there's none, because making a new one would break whatever else uses it.
 - **The key.** It goes only in the `X-API-Key` header, only to the playlist's own server, and never in an address, a log or an error.
-  A redirect is followed only to the same page on the same server.
+  A redirect is followed only to the same page on the same server, and the player follows none at all for a recording's file (`followsRedirects`).
   These requests keep no cookies and use none of the media server's sign-in.
   It reaches the viewer's other devices through private iCloud, as the playlist's password does, so Recording is connected once (approved by blurbery, 2 January 2027).
   Disconnecting on one device disconnects them all, and leaves the key on the server, where another app may use it.
 - **Who can record.** A user whose DVR Access is Manage, or an admin.
-  A user who may only view recordings can watch them, and the menus offer no recording.
+  A user who may only view recordings can watch them, and is offered nothing that changes one.
+  Opening Recording in Settings asks again what the user may do, for when an admin has changed it.
   Settings says so when the user is an admin, as that key could change the whole server.
 - **Which programme.** A recording is asked for with the programme's own times, and the server adds whatever it's set to add before and after.
   Each one is matched by its channel and its times, so cancelling one leaves every other alone.
+  One made without a programme can be over several, and stopping or cancelling it is for its whole time.
   The list is read again just before recording, so a programme that's set already, here or elsewhere, isn't recorded twice.
+  Two devices that ask at the same moment still can, as the server takes both.
+- **Cancelling and deleting.** The server does both with one request, which takes the file away.
+  So the list is read again first, and nothing is taken away if what was to be cancelled has begun, or if the number is for another recording by now.
+  Nothing that was asked of one connection is used after the playlist is connected to another.
   A channel with no guide asks for how long: 30 minutes, or 1, 2 or 3 hours.
-- **When the list is read.** As Live is on screen, at most every 50 seconds, and as Recordings opens.
+- **When the list is read.** As Live opens and once a minute while it's on screen, as Recordings opens, and as something is connected, recorded, stopped or deleted.
 - **Playing.** A finished recording plays in the main player, straight from the file, by the road a download takes (`RecordingPlayback`).
   The media server is never told about it, and it's in no Continue Watching, history or tracker.
   How far it was watched is kept on the device, for the last 200.
@@ -1781,7 +1789,7 @@ Logos load from whatever addresses the playlist gives.
 Neither the login nor an External EPG address goes in a log, an error, a diagnostics report or Now Playing.
 
 Removing a playlist removes its password, External EPG address, channel list, guides and favourites.
-It also forgets its recording key and places; the recordings stay on the server.
+It also forgets its recording key and how far its recordings were watched, as signing in to another account does; the recordings stay on the server.
 Deleting a saved profile does the same for all of its playlists, unless another saved profile still uses the same server and viewing profile.
 A Keychain item that can't be deleted is tried again later.
 Logos already in the artwork cache stay until that's cleared.

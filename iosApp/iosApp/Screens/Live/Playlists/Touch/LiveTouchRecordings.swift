@@ -88,7 +88,7 @@ private struct LiveTouchRecordingsList: View {
         VStack(spacing: 0) {
             header
             if isPopover { Divider() }
-            if list.sections.isEmpty { empty } else { rows(list) }
+            if list.sections.isEmpty { empty(canRecord: list.canRecord) } else { rows(list) }
         }
         .frame(width: isPopover ? 430 : nil, height: isPopover ? height : nil)
         .accessibilityAction(.escape) { model.close() }
@@ -128,7 +128,7 @@ private struct LiveTouchRecordingsList: View {
 
     private var problem: String? { recordings.playlists.lazy.compactMap { recordings.problems[$0.id] }.first.map(LiveRecordingText.failure) }
 
-    private var empty: some View {
+    private func empty(canRecord: Bool) -> some View {
         VStack(spacing: 6) {
             Image(systemName: LiveRecordingText.symbol)
                 .font(.system(size: 34, weight: .medium))
@@ -139,9 +139,11 @@ private struct LiveTouchRecordingsList: View {
                 .vividFont(size: 17, weight: .semibold)
                 .foregroundStyle(Color.vividTextPrimary)
             if recordings.reading.isEmpty {
-                Text(verbatim: LiveRecordingList.emptyHelp)
-                    .vividFont(size: 14)
-                    .foregroundStyle(Color.vividSecondaryText)
+                if canRecord {
+                    Text(verbatim: LiveRecordingList.emptyHelp)
+                        .vividFont(size: 14)
+                        .foregroundStyle(Color.vividSecondaryText)
+                }
             }
         }
         .multilineTextAlignment(.center)
@@ -214,15 +216,17 @@ private struct LiveTouchRecordingsList: View {
             Button { onPlay(row, true) } label: { Label(LiveRecordingText.fromStart, systemImage: "backward.end") }
             Divider()
         }
-        Button(role: row.action == .delete ? .destructive : nil) { act(row) } label: { Label(row.action.title, systemImage: row.action.symbol) }
+        if let action = row.action {
+            Button(role: action == .delete ? .destructive : nil) { act(row) } label: { Label(action.title, systemImage: action.symbol) }
+        }
     }
 
     private func press(_ row: LiveRecordingList.Row) {
         switch LiveRecordingList.press(row) {
         case .play: onPlay(row, false)
         case .channel(let channel):
-            if !isPopover { model.close() }
-            LiveBroadcastPlayback.shared.press(channel)
+            // It can fill the screen at once, which waits for a sheet to go.
+            if isPopover { LiveBroadcastPlayback.shared.press(channel) } else { model.close { LiveBroadcastPlayback.shared.press(channel) } }
         // Its menu is what there is to do with it.
         case .menu: break
         }

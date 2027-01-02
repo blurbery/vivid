@@ -359,7 +359,8 @@ extension PlayerViewModel {
             matchContentEnabled: prepared.nativeQualityOptions == nil ? true : VividDisplayContext.matchContentEnabled,
             preferredAudioLanguages: preferredAudio,
             preferredSubtitleLanguages: preferredSubtitles,
-            forwardBufferSegments: forwardBufferSegments
+            forwardBufferSegments: forwardBufferSegments,
+            followsRedirects: !streamRequest.staysOnServer
         )
     }
 

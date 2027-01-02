@@ -40,7 +40,8 @@ final class TVLiveRecordings {
     /// gives back to the first row it finds.
     @ObservationIgnored private var returnsTo: Row.ID?
 
-    static func rows(for row: Row) -> [[MenuRow]] { (row.recording.state.canBeWatched ? [[.fromStart]] : []) + [[.act(row.action)]] }
+    /// None for one that's still to come, for a user who may only watch.
+    static func rows(for row: Row) -> [[MenuRow]] { (row.recording.state.canBeWatched ? [[.fromStart]] : []) + (row.action.map { [[.act($0)]] } ?? []) }
 
     /// The box stays on what it was on, or goes to what took its place.
     func settled(in rows: [Row], from old: [Row]) -> Row.ID? {
@@ -104,7 +105,7 @@ struct TVLiveRecordingsView: View {
                     .frame(height: 58)
                     .padding(.leading, 30)
                     .accessibilityAddTraits(.isHeader)
-                if rows.isEmpty { empty } else { self.list(list) }
+                if rows.isEmpty { empty(canRecord: list.canRecord) } else { self.list(list) }
             }
             .frame(width: Self.canvas.width, height: Self.canvas.height, alignment: .topLeading)
             .background(Color.black)
@@ -117,9 +118,11 @@ struct TVLiveRecordingsView: View {
         .onChange(of: rows, initial: true) { old, new in
             let box = model.settled(in: new, from: old), isMoved = box != model.box
             model.box = box
-            if let row = model.menu?.row, !new.contains(row) { model.closeMenu() }
-            if isMoved || (old.isEmpty != new.isEmpty) { side.recordingsChanged() }
+            let isStale = model.menu.map { !new.contains($0.row) } ?? false
+            if isStale { model.closeMenu() }
+            if isMoved || isStale || (old.isEmpty != new.isEmpty) { side.recordingsChanged() }
         }
+        .onChange(of: recordings.isOffered) { _, isOffered in if !isOffered { side.recordingsGone() } }
         .onChange(of: model.asksAbout == nil) { _, isOver in if isOver { model.answered { side.recordingsChanged() } } }
         .tvSystemAlert(verbatim: model.asksAbout.map { LiveRecordingList.deleteQuestion($0.title) } ?? "",
                        isPresented: Binding(get: { model.asksAbout != nil }, set: { if !$0 { model.asksAbout = nil } }),
@@ -233,13 +236,15 @@ struct TVLiveRecordingsView: View {
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { tops[row.id] = $0 }
     }
 
-    private var empty: some View {
+    private func empty(canRecord: Bool) -> some View {
         VStack(spacing: 10) {
             Image(systemName: LiveRecordingText.symbol).font(.system(size: 60, weight: .medium)).foregroundStyle(Color.vividTextBody).padding(.bottom, 10)
             Text(verbatim: recordings.reading.isEmpty ? LiveRecordingList.emptyTitle : String(localized: "Loading…"))
                 .font(.system(size: 34, weight: .semibold)).foregroundStyle(Color.vividTextPrimary)
             if recordings.reading.isEmpty {
-                Text(verbatim: problem ?? LiveRecordingList.emptyHelp).font(.system(size: 26)).foregroundStyle(Color.vividTextBody)
+                if let help = problem ?? (canRecord ? LiveRecordingList.emptyHelp : nil) {
+                    Text(verbatim: help).font(.system(size: 26)).foregroundStyle(Color.vividTextBody)
+                }
             }
         }
         .multilineTextAlignment(.center)
@@ -310,6 +315,7 @@ struct TVLiveRecordingsView: View {
     }
 
     private func hold(_ row: LiveRecordingList.Row) {
+        guard !TVLiveRecordings.rows(for: row).isEmpty else { return }
         model.hold(row, top: tops[row.id] ?? Self.canvas.midY)
         side.recordingsChanged()
     }

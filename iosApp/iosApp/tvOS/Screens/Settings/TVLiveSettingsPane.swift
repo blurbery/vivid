@@ -618,10 +618,15 @@ private struct TVLiveRecordingPage: View {
     var body: some View {
         let link = store.recordingLink(of: playlistID)
         TVLiveSettingsFormPage(title: Text("live.settings.recording", comment: "Settings > Live > a playlist: recording on the viewer's own server, and its page's title")) {
-            if let link, !link.needsSignIn { connected(link) } else { form }
+            if let link, !link.needsSignIn { connected(link) } else {
+                form
+                if link != nil { disconnect }
+            }
         }
         .defaultFocus($secretFocused, true)
         .onDisappear { model.leave() }
+        .onChange(of: store.playlist(playlistID)) { model.follow() }
+        .task { await model.look() }
         .liveSettingsOwner(of: playlistID) { dismiss() }
     }
 
@@ -632,6 +637,11 @@ private struct TVLiveRecordingPage: View {
             TVSettingsInfoRow(title: "live.recording.can", value: link.access == .record ? LiveSettingsCopy.recordAndWatch : LiveSettingsCopy.watchOnly)
         }
         TVSettingsFooter(LiveSettingsCopy.recordingNotes(link))
+        disconnect
+    }
+
+    @ViewBuilder
+    private var disconnect: some View {
         TVSettingsGroup {
             Button { model.disconnect() } label: { TVSettingsRowLabel(title: "Disconnect") }
                 .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
@@ -669,9 +679,10 @@ private struct TVLiveRecordingPage: View {
                                        : Text("Use an API Key Instead", comment: "Settings > Live > a playlist > Recording"), detail: nil)
             }
             .buttonStyle(TVSettingsPaneRowStyle())
+            .tvSettingsEnabled(!model.isConnecting)
         }
         .padding(.top, 20)
-        TVSettingsFooter(model.failure ?? LiveSettingsCopy.recordingHelp(usesKey: model.usesKey))
+        TVSettingsFooter(model.failure ?? LiveSettingsCopy.recordingHelp(usesKey: model.usesKey, isPlain: model.isPlain))
     }
 }
 

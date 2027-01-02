@@ -629,8 +629,9 @@ final class LiveTouchPhoneRow: UIView {
                 parts.append(chosenText.map { LiveTouchText.at($0, title) } ?? title)
                 if programme.isTonightsFilm { parts.append(LivePhoneText.tonightsFilm) }
                 if let mark = recording.on { parts.append(mark.spoken) }
-            } else if !message.isEmpty {
-                parts.append(message)
+            } else {
+                if !message.isEmpty { parts.append(message) }
+                if let mark = recording.on { parts.append(mark.spoken) }
             }
             if let programme = content.next {
                 let title = guide?.spokenTitle(programme, in: item) ?? programme.title.title

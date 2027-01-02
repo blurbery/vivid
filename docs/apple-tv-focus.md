@@ -548,7 +548,7 @@ With no playlist none of this exists: there is no grabber, Left from a channel d
 - Left from a row's first stop (a channel and what's on, or Add Channel) opens the sidebar.
   Left from a later title still steps back along the row.
   `TVLiveModel` only reports the press; while the sidebar is open or another section shows, the page's own guide is stood down (`standDown`), which disables it and takes its box away, and it returns to the same stop when it stands up again.
-- The sidebar is a native focus zone of ordinary buttons, like the channel's menu: Sort, then My Channels, Favourites, Recordings when there is one, the viewer's groups, any pinned categories, each playlist and its categories, Add Playlist and Edit Sidebar.
+- The sidebar is a native focus zone of ordinary buttons, like the channel's menu: Sort, then My Channels, Favourites, Recordings while a playlist is connected for it, even with nothing in it, the viewer's groups, any pinned categories, each playlist and its categories, Add Playlist and Edit Sidebar.
   It opens on the current section, which is scrolled to the middle of a long list first.
   Its rows are made as it opens, so the row is offered focus again for a moment until it has it.
   The rows are revealed through a mask while the glass grows, because a fully clear view can't take focus.
@@ -668,7 +668,8 @@ Recordings (`TVLiveRecordingsView`) takes the guide's place from its row in the 
 - While the menu or the delete question is up, focus the system moves by itself doesn't move the box, and the row that was asked about has it back afterwards.
   When a row goes, the box is on one beside it.
 - With nothing to list, the words hold focus, so Left and Back still work.
-- Back leaves the list for the guide that was there, with its box where it was.
+- Back leaves the list for the guide that was there, with its box where it was and its clock running.
+  So does losing the last connection, when another device disconnects it.
   Coming back from the player, the row that was played has the box.
 - In the guide, Record on Server, Stop Recording and Cancel Recording close the menu with the box still on the programme that was held, where every other row of the menu returns it to the channel.
 

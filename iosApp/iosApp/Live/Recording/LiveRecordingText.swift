@@ -67,6 +67,7 @@ enum LiveRecordingText {
         case .notDispatcharr: String(localized: "That address didn’t answer as Dispatcharr. If there’s a sign-in page in front of it, use an address that goes straight to the server.", comment: "Live recording")
         case .tooOld(let version): String(localized: "Recording needs Dispatcharr 0.30 or later. This server has \(version).", comment: "Live recording: the placeholder is a version number")
         case .gone: String(localized: "That’s no longer on your server.", comment: "Live recording: the channel or the recording has gone")
+        case .begun: String(localized: "That recording has already started, so it wasn’t cancelled.", comment: "Live recording: it began or ended while the menu with Cancel Recording was open")
         case .over: String(localized: "That programme is over.", comment: "Live recording: it ended before it could be recorded")
         case .fault: String(localized: "Your server couldn’t do that. Try again in a minute.", comment: "Live recording")
         }
@@ -92,6 +93,10 @@ enum LiveRecordingOffer: Hashable, Sendable {
         let programme = held ?? store.guide.programme(channelID, at: now)
         // A server with no guide for a channel fills it with its name.
         let isKnown = programme.map { !$0.isFiller && $0.title.title != channel.name } ?? false
+        // Later, it's that time and never what's on now.
+        if let held, held.start > now, !isKnown, recordings.recording(of: channel, from: held.start, to: held.end) == nil {
+            return held.isFiller ? nil : .record(channel, held)
+        }
         if let programme, isKnown || held != nil {
             guard programme.end > now else { return nil }
             if let recording = recordings.recording(of: channel, from: programme.start, to: programme.end) {
@@ -118,7 +123,13 @@ enum LiveRecordingOffer: Hashable, Sendable {
         case .record(_, let programme): LiveRecordingText.subject(programme, now: now)
         case .recordFor, .length: nil
         case .stop(let channel, let recording), .cancel(let channel, let recording):
-            LiveRecordingText.subject(recording.programme?.title ?? channel.name, recording.shownStart, recording.shownEnd, now: now)
+            if let title = recording.programme?.title {
+                LiveRecordingText.subject(title, recording.shownStart, recording.shownEnd, now: now)
+            } else {
+                // By the clock, it can be over several programmes, and all of
+                // it goes.
+                (recording.start..<max(recording.start, recording.end)).formatted(.interval.hour().minute()) + " · " + channel.name
+            }
         }
     }
 

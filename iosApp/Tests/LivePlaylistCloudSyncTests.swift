@@ -1314,6 +1314,27 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         XCTAssertEqual(phone.store.recordingLogin(of: id)?.key, "tide-new")
     }
 
+    /// A record with no room for more still has the disconnection.
+    func testADisconnectionGoesUpInAFullRecord() throws {
+        func record(_ key: String?, hidden: Int) -> LivePlaylistsRecord {
+            let account = Synced.account(server: "http://1", username: "u")
+            var playlist = Synced.Playlist(login: .init(value: .init(server: "http://1", username: "u", password: "p"), at: 5)), choices = LiveSidebarChoices()
+            for stream in 0..<hidden { choices.hide(channel: stream, "Channel \(stream)", at: 5) }
+            playlist.sidebar = choices
+            playlist.recordings[account] = .init(value: .init(account: account, login: key.map { .init(server: "s", user: "u", access: .record, isAdmin: false, key: $0) }), at: 7)
+            var record = LivePlaylistsRecord()
+            record.set(Synced(playlists: ["a": playlist]), for: "x")
+            return record
+        }
+        let before = record("tide-key", hidden: 1), limit = 4_000
+        for before in [before, LivePlaylistsRecord()] {
+            let sent = try XCTUnwrap(try record(nil, hidden: 500).fitted(after: before, limit: limit))
+            XCTAssertFalse(String(decoding: sent.data, as: UTF8.self).contains("tide-key"))
+            XCTAssertEqual(sent.record.playlists("x")?.playlists["a"]?.recordings.count, 1)
+            XCTAssertNil(sent.record.playlists("x")?.playlists["a"]?.recordings.values.first?.value?.login)
+        }
+    }
+
     /// An entry of a later version's is never written over.
     func testALaterRecordingEntryIsLeftAsItIs() throws {
         let playlists = Synced(playlists: ["a": .init(login: .init(value: .init(server: "http://1", username: "u", password: "p"), at: 5))])

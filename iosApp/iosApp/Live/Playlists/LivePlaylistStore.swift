@@ -37,7 +37,8 @@ struct LivePlaylistEnvironment: Sendable {
         load: { UserDefaults.standard.data(forKey: key($0)) },
         save: { UserDefaults.standard.set($0, forKey: key($1)) },
         password: { try SharedKeychain(audience: .currentUser).getChecked(keychainAccount($0)) },
-        savePassword: { SharedKeychain(audience: .currentUser).set($0, for: keychainAccount($1)) },
+        // One that was to be deleted, and couldn't be, isn't any more.
+        savePassword: { PendingCredentialDeletions().save($0, for: keychainAccount($1)) },
         // One the Keychain won't delete is remembered and tried again.
         removePassword: { PendingCredentialDeletions().delete(keychainAccount($0)) },
         library: { LiveStore.shared.channels },
@@ -1173,9 +1174,21 @@ final class LivePlaylistStore {
         edit(playlistID, .recording) { $0.recording = nil }
     }
 
+    /// What the server lets this user do now, for all the person's devices.
+    func recordingAccessChanged(_ playlistID: String, to link: LiveRecordingLink) {
+        guard let now = entry(playlistID)?.recording, now.server == link.server, !now.isSame(as: link) else { return }
+        edit(playlistID, .recording) { $0.recording = link }
+    }
+
     func recordingNeedsSignIn(_ playlistID: String) {
         guard entry(playlistID)?.recording?.needsSignIn == false else { return }
         change(playlistID) { $0.recording?.needsSignIn = true }
+    }
+
+    /// The server took the key, whatever it said of it before.
+    func recordingAnswered(_ playlistID: String) {
+        guard entry(playlistID)?.recording?.needsSignIn == true else { return }
+        change(playlistID) { $0.recording?.needsSignIn = false }
     }
 
     /// Takes its password, saved list and favourites with it.
@@ -1193,9 +1206,9 @@ final class LivePlaylistStore {
         if scope == self.scope {
             shelves.removeValue(forKey: playlistID)?.cancel()
             pastTables.forget(playlistID)
-            LiveRecordingPlaces.forget(playlistID)
             if chosen.playlistID == playlistID { chosen = .library }
         }
+        LiveRecordingPlaces.forget(playlistID, scope)
         environment.removePassword(playlistID)
         environment.removePassword(LivePlaylistEnvironment.guideSecret(playlistID))
         environment.removePassword(LivePlaylistEnvironment.recordingSecret(playlistID))
@@ -1206,6 +1219,7 @@ final class LivePlaylistStore {
     /// and categories are its own, so nothing kept of the one before is used
     /// with it.
     private func forgetAccount(_ playlistID: String, _ scope: LiveScope) {
+        LiveRecordingPlaces.forget(playlistID, scope)
         if scope == self.scope {
             if let shelf = shelves[playlistID] {
                 shelf.cancel()
@@ -2637,6 +2651,7 @@ final class LivePlaylistStore {
             environment.removePassword(LivePlaylistEnvironment.guideSecret(entry.playlist.id))
             environment.removePassword(LivePlaylistEnvironment.recordingSecret(entry.playlist.id))
         }
+        LiveRecordingPlaces.removeAll(scope)
         environment.disk.removeAll(scope)
         environment.save(nil, scope)
         if isInUse, shared.scope == scope { shared.reload() }

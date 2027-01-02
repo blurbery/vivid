@@ -264,9 +264,15 @@ final class TVLivePlaylists {
             if LiveRecordings.shared.isOffered {
                 zone = .recordings
                 page.standDown()
+                // The guide under it goes on, for when it's back.
+                if section != .library, hasFeed, feed.section == section { resume() }
                 return claimFocus()
             }
             recordings = nil
+            if zone == .recordings {
+                zone = .own
+                if section == .library { page.standUp(landing: false) }
+            }
         }
         guard section != .library else { return }
         if zone == .own {
@@ -287,11 +293,16 @@ final class TVLivePlaylists {
                 hasLeftForTopBar = false
                 show(.channel(wanted, row: row), animated: false)
             }
-            feed.start(at: clockNow())
-            startClock()
-            if drawnSpoilers != TVLiveWords.spoilerSettings { redrawWords() }
-            watchSpoilers()
+            resume()
         }
+    }
+
+    /// The guide's clock and its titles go on from where the page left them.
+    private func resume() {
+        feed.start(at: clockNow())
+        startClock()
+        if drawnSpoilers != TVLiveWords.spoilerSettings { redrawWords() }
+        watchSpoilers()
     }
 
     /// The page has gone, or the last playlist has.
@@ -498,6 +509,11 @@ final class TVLivePlaylists {
         returnToGuide()
     }
 
+    /// The last playlist that had any isn't connected any more.
+    func recordingsGone() {
+        if zone == .recordings { closeRecordings() } else { recordings = nil }
+    }
+
     /// The row with the remote has gone, or its menu has opened or closed.
     func recordingsChanged() {
         if zone == .recordings { claimFocus() }
@@ -516,6 +532,9 @@ final class TVLivePlaylists {
     func added(_ playlist: LivePlaylist) {
         let wanted = LiveSection.playlist(id: playlist.id)
         if zone == .sidebar { return show(wanted) }
+        // Added from the sidebar over Recordings: the new one is what shows.
+        recordings = nil
+        if zone == .recordings { zone = section == .library ? .own : .guide }
         // The form's cover took the page away, and the open sidebar with it:
         // the new playlist is shown all the same.
         guard zone == .own || zone == .guide else { return }

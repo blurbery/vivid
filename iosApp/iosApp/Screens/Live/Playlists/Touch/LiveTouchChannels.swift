@@ -72,8 +72,9 @@ enum LiveTouchChannels {
     /// `onHidden` is told once a channel has gone from the list.
     /// `held` is the programme recording is about: a later title, or what's on
     /// at the time that's chosen. Nil for now. `isTitle` when the title itself
-    /// was held, which has no past to offer beside it.
-    static func menu(for item: LivePlaylistGuideItem, in section: LiveSection, held: LiveProgramme? = nil, isTitle: Bool = false, onHidden: @escaping () -> Void = {},
+    /// was held, which has no past to offer beside it. `isGap` at a later time
+    /// nothing is known about, which isn't what's on now.
+    static func menu(for item: LivePlaylistGuideItem, in section: LiveSection, held: LiveProgramme? = nil, isTitle: Bool = false, isGap: Bool = false, onHidden: @escaping () -> Void = {},
                      onEditOrder: @escaping () -> Void) -> UIMenu {
         let store = LivePlaylistStore.shared
         let isFavourite = store.isFavourite(item.id)
@@ -83,7 +84,7 @@ enum LiveTouchChannels {
         let rename = UIAction(title: LiveRename.channel, image: UIImage(systemName: LiveRename.symbol)) { _ in
             LiveRename.ask(store.renaming(channel: item.id))
         }
-        let recording = recording(item, held)
+        let recording = isGap ? [] : recording(item, held)
         let past = (isTitle && !recording.isEmpty ? [] : LiveTouchPastOffer.rows(for: item).map(action)) + recording
         let earlier = multiview(item) + (past.isEmpty ? [] : [UIMenu(options: .displayInline, children: past)])
         let group = LiveGroups.menu(for: item.id, name: item.name)
@@ -141,9 +142,9 @@ enum LiveTouchChannels {
 
     /// The same menu, item for item, as VoiceOver actions. Sort By's choices
     /// follow it by name.
-    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, held: LiveProgramme? = nil, onHidden: @escaping () -> Void = {},
+    static func actions(for item: LivePlaylistGuideItem, in section: LiveSection, held: LiveProgramme? = nil, isGap: Bool = false, onHidden: @escaping () -> Void = {},
                         onEditOrder: @escaping () -> Void) -> [UIAccessibilityCustomAction] {
-        actions(of: menu(for: item, in: section, held: held, onHidden: onHidden, onEditOrder: onEditOrder))
+        actions(of: menu(for: item, in: section, held: held, isGap: isGap, onHidden: onHidden, onEditOrder: onEditOrder))
     }
 
     /// Any menu's rows as VoiceOver actions, a submenu's with its name.
@@ -162,7 +163,8 @@ enum LiveTouchChannels {
             if let action = child as? UIAction {
                 // A group the channel is in already takes it out.
                 let title = title == LiveGroups.addTitle && action.state == .on ? LiveGroups.removeTitle : title
-                found.append((title.map { "\($0), \(action.title)" } ?? action.title, action))
+                let name = [title, action.title, action.subtitle].compactMap { $0 }.joined(separator: ", ")
+                found.append((name, action))
             } else if let submenu = child as? UIMenu {
                 found += flat(submenu, under: submenu.title.isEmpty ? title : submenu.title)
             }

@@ -137159,6 +137159,90 @@
           }
         }
       }
+    },
+    "That recording has already started, so it wasn’t cancelled." : {
+      "comment" : "Live recording: it began or ended while the menu with Cancel Recording was open",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Aufnahme hat bereits begonnen und wurde daher nicht abgebrochen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esa grabación ya ha empezado, así que no se ha cancelado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet enregistrement a déjà commencé, il n’a donc pas été annulé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "録画がすでに始まっているため、取り消されませんでした。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die opname is al begonnen en is dus niet geannuleerd."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该录制已经开始，因此没有取消。"
+          }
+        }
+      }
+    },
+    "This server’s address is http, so your sign-in isn’t encrypted on the way." : {
+      "comment" : "Settings > Live > a playlist > Recording: under the sign-in form, for an address without https",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Adresse dieses Servers ist http, daher wird deine Anmeldung unterwegs nicht verschlüsselt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La dirección de este servidor es http, así que tu inicio de sesión no viaja cifrado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’adresse de ce serveur est en http : votre connexion n’est donc pas chiffrée pendant le transport."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバのアドレスはhttpのため、サインイン情報は暗号化されずに送信されます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het adres van deze server is http, dus je inloggegevens worden onderweg niet versleuteld."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此服务器的地址为 http，因此你的登录信息在传输过程中不会加密。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

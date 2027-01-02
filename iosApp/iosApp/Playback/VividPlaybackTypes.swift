@@ -531,6 +531,9 @@ struct LoadOptions: Equatable, Sendable {
     /// goes straight to a replan. Only the reconnect is withheld there: a
     /// stored file on the direct path still gets the shorter timeout.
     var reconnectsDroppedConnections = true
+    /// Off where the headers hold a key for one server only, as they'd go
+    /// wherever it sends the player.
+    var followsRedirects = true
     /// The source is a file exactly as the server stores it, read over the
     /// network, so a stall can be called sooner (`VividMPVNetwork`).
     var readsStoredFile = false

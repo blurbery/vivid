@@ -756,6 +756,10 @@ final class LiveRecordingModel {
     @ObservationIgnored private let owner: LiveScope?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var run = 0
+    /// Whose details the page is for. Another device can sign the playlist in
+    /// to another server or as somebody else while it's open.
+    private struct Account: Equatable { let server: URL, username: String }
+    @ObservationIgnored private var opened: Account?
 
     init(playlistID: String, store: LivePlaylistStore = .shared, client: DispatcharrClient = .live, recordings: LiveRecordings = .shared,
          scope: @escaping @MainActor () -> LiveScope? = { LiveScope.current }) {
@@ -766,6 +770,19 @@ final class LiveRecordingModel {
         self.scope = scope
         owner = scope()
         username = store.playlist(playlistID)?.username ?? ""
+        opened = account
+    }
+
+    private var account: Account? { store.playlist(playlistID).map { Account(server: $0.server, username: $0.username) } }
+
+    /// The playlist changed. For another account nothing that was typed for
+    /// the last one is used or kept.
+    func follow() {
+        guard account != opened else { return }
+        opened = account
+        leave()
+        usesKey = false
+        username = opened?.username ?? ""
     }
 
     private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -776,7 +793,9 @@ final class LiveRecordingModel {
     }
 
     func connect() {
-        guard canConnect, scope() == owner, let playlist = store.playlist(playlistID), let server = DispatcharrClient.root(playlist.server) else { return }
+        follow()
+        guard canConnect, scope() == owner, let opened, let server = DispatcharrClient.root(opened.server) else { return }
+        let linked = store.recordingLink(of: playlistID)
         let username = Self.trimmed(username), password = password, typed = usesKey ? Self.trimmed(key) : nil
         failure = nil
         isConnecting = true
@@ -785,9 +804,14 @@ final class LiveRecordingModel {
         work = Task { [weak self, client, playlistID] in
             do {
                 _ = try await client.version(server)
+                try self?.check(run)
                 let key: String = if let typed { typed } else { try await client.key(server, username: username, password: password) }
+                try self?.check(run)
                 let user = try await client.user(LiveRecordingLogin(server: server, key: key))
-                guard let self, isCurrent(run), store.playlist(playlistID)?.server == playlist.server else { return }
+                guard let self else { return }
+                try check(run)
+                // Connected by another device meanwhile, which is what shows.
+                if let now = store.recordingLink(of: playlistID), !now.isSame(as: linked) { return finish() }
                 guard user.access != .none else { throw LiveRecordingError.notAllowed }
                 try store.connectRecording(LiveRecordingLink(server: server, user: user.name, access: user.access, isAdmin: user.isAdmin), key: key, to: playlistID)
                 recordings.forget(playlistID)
@@ -801,8 +825,21 @@ final class LiveRecordingModel {
         }
     }
 
+    /// The page is open on a connection: an admin may have changed what this
+    /// user can do since.
+    func look() async {
+        guard scope() == owner, let link = store.recordingLink(of: playlistID), let login = store.recordingLogin(of: playlistID),
+              let user = try? await client.user(login), scope() == owner, login == store.recordingLogin(of: playlistID), user.access != .none else { return }
+        store.recordingAccessChanged(playlistID, to: LiveRecordingLink(server: link.server, user: user.name, access: user.access, isAdmin: user.isAdmin))
+    }
+
+    /// The address is http, so what's typed can be read on the way.
+    var isPlain: Bool { store.playlist(playlistID)?.server.scheme?.lowercased() == "http" }
+
     func disconnect() {
         guard scope() == owner else { return }
+        // One that's still connecting would put it back.
+        leave()
         store.disconnectRecording(playlistID)
         recordings.forget(playlistID)
     }
@@ -820,6 +857,13 @@ final class LiveRecordingModel {
         isConnecting = false
         password = ""
         key = ""
+    }
+
+    /// Between two steps: nothing more is sent once the playlist is for
+    /// another account, or the page has gone.
+    private func check(_ run: Int) throws {
+        follow()
+        guard isCurrent(run) else { throw CancellationError() }
     }
 
     private func isCurrent(_ run: Int) -> Bool { run == self.run && !Task.isCancelled && scope() == owner }
@@ -844,11 +888,12 @@ extension LiveSettingsCopy {
     }
 
     /// Under Connect, before anything is typed.
-    static func recordingHelp(usesKey: Bool) -> String {
+    static func recordingHelp(usesKey: Bool, isPlain: Bool = false) -> String {
         let how = usesKey
             ? String(localized: "The key is in Dispatcharr, under API & XC on your user.", comment: "Settings > Live > a playlist > Recording: where to find an API key. API & XC is Dispatcharr's own name for a tab")
             : String(localized: "Use your password for Dispatcharr’s web page, not your XC Password. Vivid doesn’t keep it.", comment: "Settings > Live > a playlist > Recording: XC Password is Dispatcharr's own name for the other one")
-        return serverKeeps + " " + how
+        let plain = String(localized: "This server’s address is http, so your sign-in isn’t encrypted on the way.", comment: "Settings > Live > a playlist > Recording: under the sign-in form, for an address without https")
+        return ([serverKeeps, how] + (isPlain ? [plain] : [])).joined(separator: " ")
     }
 
     /// On the page once it's connected.

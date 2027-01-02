@@ -31,7 +31,22 @@ final class LiveRecordingTests: XCTestCase {
     }
 
     private func failure(_ work: () async throws -> Void) async -> LiveRecordingError? {
-        do { try await work(); return nil } catch { return error as? LiveRecordingError }
+        do { try await work() } catch {
+            if let error = error as? LiveRecordingError { return error }
+            XCTFail("Another error: \(error)")
+        }
+        return nil
+    }
+
+    /// Asking for a new key takes the old one away from whatever else uses it.
+    func testOnlyAUserWithNoneIsGivenAKey() async throws {
+        for (body, isNone) in [(#"{"key":null}"#, true), (#"{"key":""}"#, true), (#"{"key":{"id":1}}"#, false), (#"{"key":["a"]}"#, false), (#"{"key":false}"#, false), ("{}", false)] {
+            let server = Server(["POST /api/accounts/token/": (200, #"{"access":"t"}"#), "GET /api/accounts/api-keys/": (200, body),
+                                 "POST /api/accounts/api-keys/generate/": (201, #"{"key":"new"}"#)])
+            let key = try? await server.client.key(Self.server, username: "harbour", password: "tide")
+            XCTAssertEqual(key, isNone ? "new" : nil, body)
+            XCTAssertEqual(server.lines.contains("POST /api/accounts/api-keys/generate/"), isNone, body)
+        }
     }
 
     // MARK: What's sent
@@ -217,6 +232,11 @@ final class LiveRecordingsTests: XCTestCase {
         private var _slow = false
         var status: Int? { get { lock.withLock { _status } } set { lock.withLock { _status = newValue } } }
         var isSlow: Bool { get { lock.withLock { _slow } } set { lock.withLock { _slow = newValue } } }
+        private var _held = false, _waiting = 0
+        /// Answers are made and not given until it's let go.
+        var isHeld: Bool { get { lock.withLock { _held } } set { lock.withLock { _held = newValue } } }
+        var waiting: Int { lock.withLock { _waiting } }
+        func set(_ id: Int, _ status: String) { lock.withLock { for place in kept.indices where kept[place].id == id { kept[place].status = status } } }
         var lines: [String] { lock.withLock { asked } }
         var ids: [Int] { lock.withLock { kept.map(\.id) } }
         func clear() { lock.withLock { asked = [] } }
@@ -224,7 +244,12 @@ final class LiveRecordingsTests: XCTestCase {
         var client: DispatcharrClient {
             DispatcharrClient(send: { [self] request in
                 if isSlow { try await Task.sleep(for: .milliseconds(40)) }
-                return lock.withLock { answer(request) }
+                let reply = lock.withLock { answer(request) }
+                guard isHeld else { return reply }
+                lock.withLock { _waiting += 1 }
+                while isHeld { try await Task.sleep(for: .milliseconds(2)) }
+                lock.withLock { _waiting -= 1 }
+                return reply
             })
         }
 
@@ -255,7 +280,7 @@ final class LiveRecordingsTests: XCTestCase {
         private static func told(_ one: (id: Int, body: [String: Any], status: String?)) -> [String: Any] {
             var body = one.body, custom = body["custom_properties"] as? [String: Any] ?? [:]
             body["id"] = one.id
-            if let status = one.status { custom["status"] = status; custom["remux_success"] = true }
+            if let status = one.status { custom["status"] = status; custom["remux_success"] = status != "recording" }
             body["custom_properties"] = custom
             return body
         }
@@ -398,16 +423,192 @@ final class LiveRecordingsTests: XCTestCase {
     func testAnotherProfileSeesNoneOfThem() async throws {
         let channel = try await connected()
         _ = await recordings.record(programme("Night Ferry", 1, on: channel), on: channel)
-        recorder.isSlow = true
+        recorder.isHeld = true
         let late = Task { await recordings.read(channel.playlistID) }
-        try await Task.sleep(for: .milliseconds(10))
+        try await wait("the request") { recorder.waiting == 1 }
         scope = LiveScope(server: "server", profile: "two")
+        XCTAssertEqual(recordings.recordings(of: channel.playlistID), [], "looked at before the answer comes, so it isn't this that clears it")
+        recorder.isHeld = false
         await late.value
         XCTAssertEqual(recordings.recordings(of: channel.playlistID), [])
         XCTAssertFalse(recordings.isOffered)
     }
 
+    /// Connected to something else while the last one's answer was on its way:
+    /// nothing of it is taken, good or bad, and nothing more is asked.
+    func testALateAnswerIsNotTheNewConnections() async throws {
+        let channel = try await connected(), id = channel.playlistID
+        func reconnect() throws {
+            try store.connectRecording(.init(server: URL(string: "http://tv.example:9191")!, user: "other", access: .record), key: "other-key", to: id)
+            recordings.forget(id)
+        }
+        recorder.isHeld = true
+        let late = Task { await recordings.record(programme("Night Ferry", 1, on: channel), on: channel) }
+        try await wait("the list") { recorder.waiting == 1 }
+        try reconnect()
+        recorder.isHeld = false
+        let outcome = await late.value
+        XCTAssertNil(outcome)
+        XCTAssertEqual(recorder.ids, [], "the second step was never taken")
+        XCTAssertEqual(recordings.recordings(of: id), [])
+
+        recorder.status = 401
+        recorder.isHeld = true
+        let refused = Task { await recordings.read(id) }
+        try await wait("the refusal") { recorder.waiting == 1 }
+        store.disconnectRecording(id)
+        try reconnect()
+        try store.connectRecording(.init(server: URL(string: "http://tv.example:9191")!, user: "third", access: .record), key: "third-key", to: id)
+        recorder.status = nil
+        // The new one's own reading isn't held up by the old one's.
+        let fresh = Task { await recordings.read(id) }
+        try await wait("both") { recorder.waiting == 2 }
+        recorder.isHeld = false
+        await refused.value
+        await fresh.value
+        XCTAssertEqual(store.recordingLink(of: id)?.needsSignIn, false)
+        XCTAssertNil(recordings.problems[id])
+        // And one that was refused is well again once it answers.
+        store.recordingNeedsSignIn(id)
+        await recordings.read(id)
+        XCTAssertEqual(store.recordingLink(of: id)?.needsSignIn, false)
+    }
+
+    /// A menu can have been open since before it began, and a cancel takes the
+    /// file away.
+    func testWhatHasBegunIsntCancelled() async throws {
+        let channel = try await connected(), show = programme("Night Ferry", 1, on: channel)
+        _ = await recordings.record(show, on: channel)
+        let old = try XCTUnwrap(recordings.recordings(of: channel.playlistID).first)
+        XCTAssertEqual(old.state, .scheduled)
+        for status in ["recording", "completed"] {
+            recorder.set(1, status)
+            let outcome = await recordings.delete(old, in: channel.playlistID)
+            XCTAssertEqual(outcome, .failed(.begun), status)
+            XCTAssertEqual(recorder.ids, [1], status)
+        }
+        let now = try XCTUnwrap(recordings.recordings(of: channel.playlistID).first)
+        XCTAssertEqual(now.state, .recorded, "and what it is now is shown")
+        // Another server's of the same number isn't it.
+        let other = LiveRecording(id: now.id, channel: 2, start: now.start, end: now.end, programme: now.programme, state: now.state)
+        let wrong = await recordings.delete(other, in: channel.playlistID)
+        XCTAssertEqual(wrong, .failed(.gone))
+        let done = await recordings.delete(now, in: channel.playlistID)
+        XCTAssertEqual(done, .deleted("Night Ferry"))
+        XCTAssertEqual(recorder.ids, [])
+    }
+
+    func testTwoStoppedTogetherBothShowIt() async throws {
+        let channel = try await connected(), id = channel.playlistID, other = try XCTUnwrap(store.broadcast("broadcast.\(id).4"))
+        for channel in [channel, other] { _ = await recordings.record(programme("Low Tide", -0.5, on: channel), on: channel) }
+        recorder.set(1, "recording")
+        recorder.set(2, "recording")
+        await recordings.read(id)
+        XCTAssertEqual(recordings.recordings(of: id).map(\.state), [.recording, .recording])
+        recorder.isSlow = true
+        let recordings = recordings!
+        let stops = recordings.recordings(of: id).map { one in Task { await recordings.stop(one, in: id) } }
+        for stop in stops { _ = await stop.value }
+        XCTAssertFalse(recordings.recordings(of: id).contains { $0.state == .recording })
+        try await wait("the server's own word") { recordings.recordings(of: id).map(\.state) == [.stoppedEarly, .stoppedEarly] }
+    }
+
+    func testAViewerWhoOnlyWatchesChangesNothing() async throws {
+        let channel = try await connected(), id = channel.playlistID
+        _ = await recordings.record(programme("Night Ferry", 1, on: channel), on: channel)
+        recorder.set(1, "completed")
+        try store.connectRecording(.init(server: URL(string: "http://tv.example:9191")!, user: "harbour", access: .watch), key: "harbour-key", to: id)
+        await recordings.read(id)
+        let list = LiveRecordingList(store: store, recordings: recordings), row = try XCTUnwrap(list.rows.first)
+        XCTAssertNil(row.action)
+        XCTAssertFalse(list.canRecord)
+        XCTAssertEqual(LiveRecordingList.press(row), .play)
+        let outcome = await recordings.delete(row.recording, in: id)
+        XCTAssertEqual(outcome, .failed(.notAllowed))
+        XCTAssertEqual(recorder.ids, [1])
+    }
+
+    /// Some guides call every programme by the channel's name.
+    func testALaterProgrammeIsNeverTakenForWhatsOnNow() async throws {
+        let channel = try await connected()
+        _ = await recordings.record(programme("Low Tide", -0.5, on: channel), on: channel)
+        let later = programme(channel.name, 2, on: channel)
+        guard case .record(_, let programme)? = LiveRecordingOffer.offer(for: channel.id, later, store: store, recordings: recordings, now: now) else { return XCTFail("It's recorded for its own time") }
+        XCTAssertEqual(programme.start, later.start)
+    }
+
     // MARK: Connecting
+
+    private func model(_ id: String) -> LiveRecordingModel {
+        LiveRecordingModel(playlistID: id, store: store, client: recorder.client, recordings: recordings, scope: { [weak self] in self?.scope })
+    }
+
+    /// Another device can sign the playlist in to another server while the
+    /// page is open, or while it's connecting.
+    func testWhatWasTypedIsOnlyForTheServerItWasTypedFor() async throws {
+        let id = try await store.add(.init(address: "http://tv.example:9191", username: "harbour", password: "tide-4417")).id
+        let open = model(id), pending = model(id)
+        open.password = "web-page-password"
+        pending.password = "web-page-password"
+        recorder.isHeld = true
+        pending.connect()
+        try await wait("the request") { recorder.waiting == 1 }
+        try await store.signIn(id, .init(address: "http://other.example", username: "gull", password: "tide-4417"))
+        recorder.clear()
+        recorder.isHeld = false
+        open.connect()
+        try await wait("the pending one") { !pending.isConnecting }
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(recorder.lines.filter { $0.contains("token") }.count, 0, "no password went anywhere after it")
+        XCTAssertNil(store.recordingLink(of: id))
+        for model in [open, pending] {
+            XCTAssertEqual(model.password, "")
+            XCTAssertEqual(model.username, "gull")
+        }
+    }
+
+    /// An admin let the user record since it was connected.
+    func testOpeningThePageLearnsWhatTheUserMayDo() async throws {
+        let channel = try await connected(), id = channel.playlistID
+        try store.connectRecording(.init(server: URL(string: "http://tv.example:9191")!, user: "harbour", access: .watch), key: "harbour-key", to: id)
+        XCTAssertFalse(recordings.canRecord(id))
+        let model = model(id)
+        XCTAssertTrue(model.isPlain)
+        await model.look()
+        XCTAssertTrue(recordings.canRecord(id))
+        recorder.status = 401
+        await model.look()
+        XCTAssertTrue(recordings.canRecord(id), "only the list's own answer says the key is no good")
+    }
+
+    /// Two presses either side of a minute, where nothing says what's on.
+    func testRecordingByTheClockTwiceIsOne() async throws {
+        let channel = try await connected(), recordings = recordings!
+        recorder.isHeld = true
+        let first = Task { await recordings.record(minutes: 30, of: channel) }
+        try await wait("the list") { recorder.waiting == 1 }
+        now += 61
+        let second = await recordings.record(minutes: 30, of: channel)
+        XCTAssertNil(second)
+        recorder.isHeld = false
+        _ = await first.value
+        XCTAssertEqual(recorder.ids, [1])
+    }
+
+    func testDisconnectingStopsAConnectionUnderWay() async throws {
+        let channel = try await connected(), id = channel.playlistID, model = model(id)
+        store.recordingNeedsSignIn(id)
+        model.password = "web-page-password"
+        recorder.isHeld = true
+        model.connect()
+        try await wait("the request") { recorder.waiting == 1 }
+        model.disconnect()
+        recorder.isHeld = false
+        XCTAssertFalse(model.isConnecting)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertNil(store.recordingLink(of: id))
+        XCTAssertNil(keychain[LivePlaylistEnvironment.recordingSecret(id)])
+    }
 
     func testConnectingKeepsTheKeyAndNotThePassword() async throws {
         let playlist = try await store.add(.init(address: "http://tv.example:9191", username: "harbour", password: "tide-4417"))
@@ -589,5 +790,26 @@ final class LiveRecordingPlaybackTests: XCTestCase {
         // Finished, it begins again the next time.
         XCTAssertTrue(RecordingPlayback.save(token.text, position: 3590, duration: 3600, isFinished: true, recordings: recordings))
         XCTAssertEqual(try start(), 0)
+
+        // It goes with its playlist, whoever's turn it is, and with the account.
+        XCTAssertTrue(RecordingPlayback.save(token.text, position: 2460, duration: 3600, isFinished: false, recordings: recordings))
+        try await store.signIn(playlistID, .init(address: "http://other.example", username: "harbour", password: "tide-4417"))
+        XCTAssertEqual(LiveRecordingPlaces.all().count, 0)
+    }
+
+    func testPlacesGoWithTheirProfile() throws {
+        let (one, two) = (LiveScope(server: "server", profile: "one"), LiveScope(server: "server", profile: "two"))
+        let recording = LiveRecording(id: 1, channel: 1, start: now, end: now + 3600, programme: nil, state: .recorded)
+        for (scope, id) in [(one, "a"), (one, "b"), (two, "a")] {
+            LiveRecordingPlaces.scope = { scope }
+            LiveRecordingPlaces.set(.init(position: 60, duration: 3600), for: recording, in: id)
+        }
+        LiveRecordingPlaces.forget("a", one)
+        XCTAssertEqual(LiveRecordingPlaces.all().count, 1, "the other profile's stay")
+        LiveRecordingPlaces.scope = { one }
+        XCTAssertNil(LiveRecordingPlaces.place(of: recording, in: "a"))
+        XCTAssertNotNil(LiveRecordingPlaces.place(of: recording, in: "b"))
+        LiveRecordingPlaces.removeAll(one)
+        XCTAssertEqual(LiveRecordingPlaces.all().count, 0)
     }
 }

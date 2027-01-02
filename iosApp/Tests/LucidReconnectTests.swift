@@ -73,6 +73,29 @@ final class LucidReconnectTests: XCTestCase {
         XCTAssertNil(controller.engine.errorInfo)
     }
 
+    /// A recording's key goes in a header, and FFmpeg would take it along.
+    func testALoadThatStaysOnItsServerFollowsNoRedirect() async throws {
+        let media = try fixtureMedia()
+        let target = try DroppingMediaServer(media: media, cuts: [])
+        let destination = try await target.start()
+        defer { target.stop() }
+        let origin = try DroppingMediaServer(media: media, cuts: [], redirect: destination)
+        let url = try await origin.start()
+        defer { origin.stop() }
+        let spec = try VividLoadSpec(directURL: url, headers: ["X-API-Key": "harbour-key"], startPosition: 0, audioOnly: true, followsRedirects: false)
+        let controller = try VividPlaybackController()
+        let window = playbackWindow(for: controller.engine)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        controller.setMuted(true)
+        defer { controller.stop() }
+        let epoch = controller.beginLoad(spec, shouldPlayWhenReady: false)
+        do {
+            try await controller.finishLoad(epoch)
+            XCTFail("It opened")
+        } catch {}
+        XCTAssertEqual(target.ranges, [], "nothing was asked of the other address")
+    }
+
     // MARK: - Helpers
 
     private func fixtureMedia() throws -> Data {

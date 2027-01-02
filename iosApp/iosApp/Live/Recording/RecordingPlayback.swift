@@ -78,7 +78,7 @@ enum RecordingPlayback {
         guard let login = store.recordingLogin(of: token.playlistID), let url = DispatcharrClient.file(token.id, on: login.server), url.absoluteString == session.streamUrl else {
             return .some(nil)
         }
-        return .some(StreamRequest(url: url, headers: DispatcharrClient.header(login.key), serverUrl: login.server.absoluteString))
+        return .some(StreamRequest(url: url, headers: DispatcharrClient.header(login.key), serverUrl: login.server.absoluteString, staysOnServer: true))
     }
 
     /// Keeps how far it got, on this device. False for anything else.
@@ -110,31 +110,39 @@ enum LiveRecordingPlaces {
     static var defaults = UserDefaults.standard
     static var scope: @MainActor () -> LiveScope? = { LiveScope.current }
 
-    private static var key: String? { scope().map { "vivid.liveRecordingPlaces.v1.\($0.server).\($0.profile)" } }
-    private static var all: [String: Place] { key.flatMap { defaults.data(forKey: $0) }.flatMap { try? JSONDecoder().decode([String: Place].self, from: $0) } ?? [:] }
+    private static func key(_ scope: LiveScope) -> String { "vivid.liveRecordingPlaces.v1.\(scope.server).\(scope.profile)" }
+    private static func read(_ key: String) -> [String: Place] {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([String: Place].self, from: $0) } ?? [:]
+    }
+
+    /// Every one, for a list to look its rows up in.
+    static func all() -> [String: Place] { scope().map { read(key($0)) } ?? [:] }
 
     /// With when it began, as a server that's set up again counts from one.
     private static func name(_ recording: LiveRecording, _ playlistID: String) -> String {
         "\(playlistID)|\(recording.id)|\(Int(recording.start.timeIntervalSince1970))"
     }
 
-    static func place(of recording: LiveRecording, in playlistID: String) -> Place? { all[name(recording, playlistID)] }
+    static func place(of recording: LiveRecording, in playlistID: String, from all: [String: Place]? = nil) -> Place? { (all ?? self.all())[name(recording, playlistID)] }
 
     static func set(_ place: Place?, for recording: LiveRecording, in playlistID: String) {
-        guard let key else { return }
-        var all = all
+        guard let key = scope().map(key) else { return }
+        var all = read(key)
         all[name(recording, playlistID)] = place
         if all.count > most { for old in all.sorted(by: { $0.value.at < $1.value.at }).prefix(all.count - most) { all[old.key] = nil } }
         if all.isEmpty { defaults.removeObject(forKey: key) } else if let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: key) }
     }
 
-    /// A playlist has gone, and its recordings' places with it.
-    static func forget(_ playlistID: String) {
-        guard let key else { return }
-        let all = all, kept = all.filter { !$0.key.hasPrefix(playlistID + "|") }
+    /// A playlist has gone, or is for another account, and its recordings'
+    /// places with it, whoever's turn it is.
+    static func forget(_ playlistID: String, _ scope: LiveScope) {
+        let key = key(scope), all = read(key), kept = all.filter { !$0.key.hasPrefix(playlistID + "|") }
         guard kept.count != all.count else { return }
         if kept.isEmpty { defaults.removeObject(forKey: key) } else if let data = try? JSONEncoder().encode(kept) { defaults.set(data, forKey: key) }
     }
+
+    /// A saved profile has gone.
+    static func removeAll(_ scope: LiveScope) { defaults.removeObject(forKey: key(scope)) }
 }
 
 extension WatchDetail {

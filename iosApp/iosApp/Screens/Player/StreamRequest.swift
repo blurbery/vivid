@@ -9,6 +9,9 @@ struct StreamRequest {
     /// from `headers` because `url` is on a proxy origin. Subtitle files
     /// stay on the API origin, so they use these.
     var apiOriginHeaders: [String: String]? = nil
+    /// Its headers hold a key for this server alone, so the player follows no
+    /// redirect.
+    var staysOnServer = false
 
     /// Resolves a server's media URL without letting the account credential
     /// cross to another origin. Nil rejects the URL.

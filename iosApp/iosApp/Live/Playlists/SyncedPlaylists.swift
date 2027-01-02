@@ -547,8 +547,10 @@ struct LivePlaylistsRecord: Codable, Equatable, Sendable {
         /// What stays behind when there isn't room for everything.
         fileprivate var isChoices: Bool {
             switch self {
-            case .sidebars, .names, .groups, .recordings: true
-            case .playlists, .unknown: false
+            case .sidebars, .names, .groups: true
+            // As small as a login, and one that's been taken away has to get
+            // there.
+            case .playlists, .recordings, .unknown: false
             }
         }
     }

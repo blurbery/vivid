@@ -898,12 +898,16 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
 - **Recording:** a playlist from a Dispatcharr server can record there once it's connected in Settings (approved by blurbery, 2 January 2027).
   [Recording on a Dispatcharr server](server-connections.md#recording-on-a-dispatcharr-server) says what Vivid asks for.
   Nothing is recorded on the device, and the words always say it's on the viewer's server.
-  - **The menu:** pressing and holding a channel, or a later programme, starts with Record on Server, and says under it which programme and until when or from when.
+  - **The menu:** pressing and holding a channel, or a later programme, offers Record on Server, and says under it which programme and until when or from when.
+    On a channel it comes after Add to Multiview and the catch-up rows, where there are any.
     What's recording has Stop Recording in its place, and what's set to has Cancel Recording.
-    Each acts on that one programme only, so cancelling one of several leaves the others.
+    Each acts on that one recording only, so cancelling one of several leaves the others.
+    One made by the clock, from Dispatcharr's own page or for a length of time, can be over several programmes, and says its whole time.
+    One that began while its menu was open isn't cancelled, and the note says so.
+    A user who may only watch has none of these rows.
     A channel with no guide asks how long for next, from 30 minutes to 3 hours.
     A short note says what was done, or why it wasn't.
-  - **The mark** is `record.circle`: red at the end of the channel's name while it records, where the catch-up clock otherwise stands, and quiet beside a later programme's time once it's set.
+  - **The mark** is `record.circle`: red at the far end of the channel's name while it records, beside the catch-up clock on iPhone and in its place on iPad, the open Duo and Apple TV, and quiet beside a later programme's time once it's set.
     It's the only red in the guide beside LIVE.
   - **Recordings** is a row in the sidebar after Favourites, with the same lit look as any other section, and is there only while a playlist is connected.
     It lists Recording Now, Scheduled, soonest first, and Recorded, newest first, each with its channel's logo, title, time and channel, then until when, how long, or how much is left to watch.
@@ -1122,7 +1126,7 @@ General and Home keep the miniature above their controls, while Playback and Sub
 Live has a picture of its own: a small Live page listing the viewer's channels, and on a playlist's page the sidebar open over that playlist's guide.
 Settings > Live has the Live switch and, once it's on, a Playlists group: each playlist with how many channels it has, or Needs sign-in, and Add Playlist.
 A playlist's page starts with one group: its Name, which a press changes, when its account ends, Streams at Once and Sign In Again (approved by blurbery, 2 January 2027).
-Then come Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Hidden Channels, Reset Sidebar and Remove Playlist.
+Then come Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Recording for a playlist from a Dispatcharr server, Hidden Channels, Reset Sidebar and Remove Playlist.
 Hidden Channels shows how many there are, and its page lists each with its category; a press shows one again and leaves it listed with its eye open until the page is left, and Show All shows them all.
 With none hidden the page still opens, and says how to hide one and that hidden categories are in Edit Sidebar (approved by blurbery, 2 January 2027).
 Reset Sidebar is about that one playlist and asks first: it shows every category and channel again under its own name, unpins what is pinned and goes back to Playlist Order.

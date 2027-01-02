@@ -29,7 +29,7 @@ struct LiveRecording: Identifiable, Hashable, Sendable {
     /// What the guide said was on, without that. Nil when it was recorded by
     /// the clock.
     var programme: LiveRecordedProgramme?
-    let state: State
+    var state: State
 
     /// What's shown of it goes by its programme where it has one.
     var shownStart: Date { programme?.start ?? start }
@@ -50,6 +50,10 @@ struct LiveRecording: Identifiable, Hashable, Sendable {
         let shared = min(end, self.end).timeIntervalSince(max(start, self.start))
         return shared > end.timeIntervalSince(start) / 2
     }
+
+    /// Whether the server means the same one by it. A server that was set up
+    /// again, or another one, can use the number for something else.
+    func isSame(as other: Self) -> Bool { id == other.id && channel == other.channel && abs(start.timeIntervalSince(other.start)) <= 120 }
 
     /// Whether it's recording that channel at this moment.
     func isRecording(channel: Int) -> Bool { self.channel == channel && state == .recording }
@@ -106,6 +110,8 @@ enum LiveRecordingError: Error, Hashable, Sendable {
     case gone
     /// It was over before the server heard of it.
     case over
+    /// It was going to be cancelled, and is recording or done by now.
+    case begun
     /// The server had a fault, or said something nobody expects.
     case fault
 }
@@ -122,4 +128,10 @@ struct LiveRecordingLink: Codable, Hashable, Sendable {
     var isAdmin = false
     /// The server no longer takes the key.
     var needsSignIn = false
+
+    func isSame(as other: Self?) -> Bool {
+        guard var other else { return false }
+        other.needsSignIn = needsSignIn
+        return self == other
+    }
 }
