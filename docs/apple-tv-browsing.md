@@ -812,7 +812,7 @@ Up to four of the playlists' channels at once, one large and the others small be
 Apple TV 4K (1st generation) shows two, and it and the 2nd generation show a 4K channel only by itself; Apple TV HD has no button for it, and neither does My Channels.
 
 - The four-picture circle at full screen opens it with the channels up, or brings back the last set of pictures while the channel that's on is one of them.
-  Add to Multiview in a channel's menu opens on the pictures, with the playing channel large and the chosen one small.
+  Add to Multiview in a channel's menu opens on the pictures in the layout chosen last: with one large that's the playing channel, and where they're the same size the playing one keeps the sound.
 - **Choosing:** the pictures move up and the channels stand under them: the categories, with Live Now first (every event that's on, in any playlist), then Favourites, the viewer's groups, pinned categories and the rest in the sidebar's order, those of a closed playlist too, without hidden ones.
   Under those is a row of cards, each with the channel's logo on Live's grey tile, its short name with LIVE, a start time or Ended after it, and what's on.
   What's live comes first, then channels with programmes, events to come, and what's over or empty; the order is set as the row opens and doesn't move.
@@ -846,13 +846,14 @@ Apple TV 4K (1st generation) shows two, and it and the 2nd generation show a 4K 
   Back to Guide goes to the Live page, and the same channels come back when multiview is opened again.
   The picture that was large, or heard where they're the same size, plays on in the preview.
   Close Multiview stops every channel and goes there with nothing in the preview, and none of them come back.
-  Another Back, or Left, takes the menu away.
+  Another Back takes the menu away, and so does Left, or Right in right-to-left languages.
 
 With right-to-left languages the large picture is at the right and the rest is mirrored with it.
 Increase Contrast dims the channels that can't be added less.
 The remote's rules are in [Apple TV Focus](apple-tv-focus.md#multiview).
 It was checked in the tvOS 27.2 simulator on 1 January 2027, on a stand-in playlist with up to four channels on, and the swap was looked at frame by frame in a recording.
-The two layouts and both ways of leaving were checked there on 2 January 2027, and so was the change of layout frame by frame, but not yet on a physical Apple TV.
+The two layouts and both ways of leaving were checked there on 2 January 2027, and so was the change of layout frame by frame.
+blurbery used them that evening on a physical Apple TV 4K (3rd generation), and they worked well.
 It was also used on a physical Apple TV 4K (3rd generation) with HomePods on 1 January 2027, before the two layouts, with four channels on.
 How many pictures it drops there hasn't been measured.
 

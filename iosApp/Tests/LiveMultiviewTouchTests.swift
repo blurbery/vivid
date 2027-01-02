@@ -455,6 +455,8 @@ final class LiveMultiviewTouchTests: XCTestCase {
         heardTwo.isHeard = true
         XCTAssertEqual(even([heardOne, two], [heardTwo, one]), [LiveMultiviewText.isNowHeard("Hoops 06")])
         XCTAssertEqual(even([one, heardTwo], [heardTwo, one]), [], "The layout changed, and the sound didn't")
+        XCTAssertEqual(Rules.announcements(from: [heardOne, two], to: [heardTwo], most: 4, isEven: true, isStopped: true),
+                       [LiveMultiviewText.removed("Breakwater 03")], "Nothing is heard until they start again")
     }
 
     func testWhatACardSays() {

@@ -117,7 +117,7 @@ enum LiveMultiviewTouchRules {
 
     /// What's said of a change, in order. A channel that closes says why.
     @MainActor
-    static func announcements(from old: [Heard], to new: [Heard], most: Int, isEven: Bool = false) -> [String] {
+    static func announcements(from old: [Heard], to new: [Heard], most: Int, isEven: Bool = false, isStopped: Bool = false) -> [String] {
         let was = Dictionary(old.map { ($0.id, $0) }) { first, _ in first }, here = Set(new.map(\.id))
         var said = old.filter { !here.contains($0.id) }.map { LiveMultiviewText.removed($0.name) }
         for (place, tile) in new.enumerated() {
@@ -126,7 +126,8 @@ enum LiveMultiviewTouchRules {
                 continue
             }
             if isEven {
-                if tile.isHeard, !before.isHeard { said.append(LiveMultiviewText.isNowHeard(tile.name)) }
+                // Nothing is heard while something outside Vivid has stopped them.
+                if tile.isHeard, !before.isHeard, !isStopped { said.append(LiveMultiviewText.isNowHeard(tile.name)) }
             } else if place == 0, let first = old.first, first.id != tile.id {
                 said.append(LiveMultiviewText.isNowLarge(tile.name))
             }

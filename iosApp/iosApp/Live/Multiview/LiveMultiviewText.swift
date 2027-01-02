@@ -35,7 +35,7 @@ enum LiveMultiviewText {
         String(localized: "Back to Guide", comment: "Multiview: goes back to Live's page. Multiview comes back with the same channels when it's opened again")
     }
     static var close: String {
-        String(localized: "Close Multiview", comment: "Multiview: stops every channel and goes back to Live's page. Also the button that leaves multiview, with VoiceOver")
+        String(localized: "Close Multiview", comment: "Multiview: stops every channel and goes back to Live's page")
     }
 
     /// Beside the categories, when nothing more can be added.

@@ -132,7 +132,8 @@ struct LiveMultiviewTouchScreen: View {
             }
             .onChange(of: heard) { old, new in
                 guard !isFullScreen else { return }
-                let said = Rules.announcements(from: old, to: new, most: LiveMultiview.deviceLimit ?? LiveMultiview.most, isEven: multiview.isEven)
+                let said = Rules.announcements(from: old, to: new, most: LiveMultiview.deviceLimit ?? LiveMultiview.most,
+                                               isEven: multiview.isEven, isStopped: multiview.isStoppedFromOutside)
                 if !said.isEmpty { UIAccessibility.post(notification: .announcement, argument: said.joined(separator: ". ")) }
             }
             .onDisappear { multiview.carried = nil }

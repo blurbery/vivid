@@ -67,7 +67,8 @@ Where they're even, a press moves the sound and no picture.
 The two still trade places in `tiles`, so the page goes by the new one, but `order` stays as it was.
 One that fills the screen goes back to its own spot afterwards.
 
-A change of layout moves the pictures in the same way as a swap, and opens nothing again.
+A change of layout moves the pictures in the same way as a swap, and opens nothing that's playing again.
+Just after a call, one that becomes the large one before its turn to start joins live there and then.
 
 - `LiveBroadcastHost` draws every picture in a list that never changes order, each under its player's identity, so SwiftUI moves the view it has.
   The engine's surface never leaves its parent.

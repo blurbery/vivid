@@ -729,7 +729,7 @@ The focus engine makes every move.
 - Back goes one step: the hold menu, then the channels, then a menu in the middle of the screen with Back to Guide and Close Multiview (approved by blurbery, 2 January 2027).
   It never hides the ring first, and never leaves without asking.
   The menu has the remote to itself, opens on Back to Guide, and nothing goes by itself while it's up.
-  Another Back, or Left, closes it with the ring where it was.
+  Another Back closes it with the ring where it was, and so does Left, or Right in right-to-left languages.
   With nothing pressed for 15 seconds the channels go by themselves.
   Play/Pause does nothing but start every picture again after something outside Vivid, such as a call, stopped them.
 - Holding Select for 0.45 seconds on a picture opens its menu, which has the remote to itself.
@@ -746,7 +746,7 @@ Each picture says its channel, what's on, which picture it is and whether it's h
 
 The rules and the pictures' places have tests in `iosApp/Tests/TVLiveMultiviewTests.swift`.
 They were used in the tvOS 27.2 simulator on 1 January 2027 with real remote button presses, sent by a UI test to the app on a stand-in playlist, and by hand on a physical Apple TV.
-The two layouts and the menu for leaving were used the same way in that simulator on 2 January 2027, and not yet on a physical Apple TV or with VoiceOver.
+The two layouts and the menu for leaving were used the same way in that simulator on 2 January 2027, and by hand on a physical Apple TV that evening, but not with VoiceOver.
 Swipes weren't checked by themselves, and it hasn't been tried with VoiceOver.
 
 ## References

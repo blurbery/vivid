@@ -15994,7 +15994,7 @@
       }
     },
     "Close Multiview" : {
-      "comment" : "Multiview: stops every channel and goes back to Live's page. Also the button that leaves multiview, with VoiceOver",
+      "comment" : "Multiview: stops every channel and goes back to Live's page",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {

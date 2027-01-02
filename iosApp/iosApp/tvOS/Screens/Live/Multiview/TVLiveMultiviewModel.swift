@@ -41,6 +41,8 @@ final class TVLiveMultiviewModel {
     @ObservationIgnored var cardFrames: [String: CGRect] = [:]
     /// Which of four a picture is, for as long as it's here (`slot(of:)`).
     @ObservationIgnored private var slots: [String: Int] = [:]
+    /// Whose hold menu is open.
+    @ObservationIgnored private var menuID: String?
     @ObservationIgnored private var resting: Task<Void, Never>?
     @ObservationIgnored private var dimming: Task<Void, Never>?
     @ObservationIgnored private var browsing: Task<Void, Never>?
@@ -116,7 +118,17 @@ final class TVLiveMultiviewModel {
         let here = Set(multiview.tiles.map(\.id))
         slots = slots.filter { here.contains($0.key) }
         arrivals = arrivals.filter { here.contains($0.key) }
+        keepMenuToItsChannel()
         settle()
+    }
+
+    /// The hold menu is over a place. Once another channel has that, what the
+    /// viewer chose in it would be done to the wrong one, so it closes.
+    private func keepMenuToItsChannel() {
+        let shown = multiview.shown
+        guard let menu = navigation.menu, !shown.indices.contains(menu) || shown[menu].id != menuID else { return }
+        _ = navigation.closeMenu()
+        claim(.place(shown.firstIndex { $0.id == menuID } ?? min(menu, max(0, shown.count - 1))))
     }
 
     /// Other cards, or other categories.
@@ -287,6 +299,7 @@ final class TVLiveMultiviewModel {
         guard isAwake else { return wake() }
         let actions = actions(on: place)
         guard let first = actions.first else { return wake() }
+        menuID = multiview.shown[place].id
         navigation.openMenu(on: place)
         claim(.menu(first))
         wake()

@@ -986,7 +986,7 @@ My Channels have no multiview, and a device that shows fewer than four says so.
   - The one chosen last is kept until Vivid closes.
 - **The Duo's camera:** pictures run under the strip beside it, as the player does, but on the closed Duo the buttons and name of a picture in that corner keep 70 points clear of it, and the row of cards ends with 70 points of room on the open one.
 - **The large picture's controls:** Close and the channel's name at the top, Channels (while the row is away) and Full Screen at the bottom.
-  They're all on that picture, or on the one that's heard where they're the same size, and show for five seconds after a tap on it, a swap, a change of layout or removing a channel.
+  They're all on that picture, or on the one that's heard where they're the same size, and show for five seconds after a tap on it, a swap, a change of layout or removing a picture with its minus or hold menu.
   A picture under 260 points wide has no room for the name, so it has only the buttons.
   They stay while the large picture couldn't load, while something outside Vivid has stopped the pictures, and with VoiceOver or Switch Control.
   There's no Pause: every picture is at live.
@@ -999,7 +999,7 @@ My Channels have no multiview, and a device that shows fewer than four says so.
 - **Fingers on a picture:**
   - With one large, a tap on a small one swaps it with the large one.
   - Where they're the same size, a tap moves the sound to that picture and nothing changes place.
-    A tap on the one that's heard shows its controls.
+    A tap on the one that's heard shows or hides its controls.
   - With one large, a small one can be dragged onto the large one, which gets a white edge, and swaps from where it's let go.
     Let go anywhere else, it goes back to its place.
   - Holding any picture offers Hear This One, Full Screen and Remove.
@@ -1030,7 +1030,7 @@ My Channels have no multiview, and a device that shows fewer than four says so.
   With Reduce Motion everything changes place at once and the row fades in.
   Leaving for the Live page, the controls and the channels fade before the large picture shrinks into the preview.
 - **Full Screen** is the ordinary player.
-  Close and the multiview button there both go back to the pictures, each in its own place, and Close on those leaves multiview.
+  Close and the multiview button there both go back to the pictures, each in its own place, and Close on those leaves multiview, asking how with two or more on.
 - **Larger text:** the list's rows grow with it.
   The row of cards grows upwards into the room under the pictures, with two lines for the event, and the line that says why moves under the categories.
   Pictures never shrink for text, so the row stops growing where it would reach them, which on an iPhone on its side is straight away.

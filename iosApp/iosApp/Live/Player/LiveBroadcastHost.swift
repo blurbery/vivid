@@ -89,7 +89,9 @@ struct LiveBroadcastHost<Page: View>: View {
                 if lost { playback.stop() }
             }
             .onChange(of: playback.hasPicturesWithoutPlaylist) { _, lost in
-                if lost { playback.removePicturesWithoutPlaylist() }
+                // Not at once: this can come part-way through another change to
+                // the pictures, which would then take the wrong one.
+                if lost { Task { playback.removePicturesWithoutPlaylist() } }
             }
             .onDisappear {
                 let wasPlaying = playback.phase != .idle

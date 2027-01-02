@@ -220,9 +220,9 @@ struct LiveMultiviewTouchPicture: View {
             }
             .menuStyle(.button)
             .buttonStyle(MobilePlayerGlassButtonStyle())
-            .accessibilityLabel(Text(verbatim: LiveMultiviewText.close))
+            .accessibilityLabel("Close")
         } else {
-            button("xmark", 14, .semibold, LiveMultiviewText.close) { act(.backToGuide) }
+            button("xmark", 14, .semibold, LiveMultiviewText.backToGuide) { act(.backToGuide) }
         }
     }
 
