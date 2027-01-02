@@ -117569,44 +117569,44 @@
         }
       }
     },
-    "To hide a channel, press and hold it in Live, then choose Hide Channel." : {
-      "comment" : "Settings > Live > a playlist > Hidden Channels: said when none is hidden. Hide Channel is in the channel's menu",
+    "To hide a channel, press and hold it in its category in Live, then choose Hide Channel." : {
+      "comment" : "Settings > Live > a playlist > Hidden Channels: said when none is hidden. Hide Channel is in the channel's menu, but not in Favourites or a group",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um einen Kanal auszublenden, halte ihn in „Live“ gedrückt und wähle „Kanal ausblenden“."
+            "value" : "Um einen Kanal auszublenden, halte ihn in „Live“ in seiner Kategorie gedrückt und wähle „Kanal ausblenden“."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para ocultar un canal, mantenlo pulsado en En directo y elige Ocultar canal."
+            "value" : "Para ocultar un canal, mantenlo pulsado en su categoría de En directo y elige Ocultar canal."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour masquer une chaîne, maintenez-la dans En direct, puis choisissez Masquer la chaîne."
+            "value" : "Pour masquer une chaîne, maintenez-la dans sa catégorie dans En direct, puis choisissez Masquer la chaîne."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "チャンネルを非表示にするには、「ライブ」でチャンネルを長押しして「チャンネルを非表示」を選びます。"
+            "value" : "チャンネルを非表示にするには、「ライブ」のカテゴリ内でチャンネルを長押しして「チャンネルを非表示」を選びます。"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Om een kanaal te verbergen, houd je het in Live ingedrukt en kies je ‘Verberg kanaal’."
+            "value" : "Om een kanaal te verbergen, houd je het in Live in zijn categorie ingedrukt en kies je ‘Verberg kanaal’."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要隐藏频道，请在“直播”中按住该频道，然后选取“隐藏频道”。"
+            "value" : "要隐藏频道，请在“直播”的所属类别中按住该频道，然后选取“隐藏频道”。"
           }
         }
       }

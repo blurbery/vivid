@@ -67,8 +67,8 @@ enum LiveSettingsCopy {
 
     /// On Hidden Channels: how one gets there.
     static var howToHide: String {
-        String(localized: "To hide a channel, press and hold it in Live, then choose Hide Channel.",
-               comment: "Settings > Live > a playlist > Hidden Channels: said when none is hidden. Hide Channel is in the channel's menu")
+        String(localized: "To hide a channel, press and hold it in its category in Live, then choose Hide Channel.",
+               comment: "Settings > Live > a playlist > Hidden Channels: said when none is hidden. Hide Channel is in the channel's menu, but not in Favourites or a group")
     }
 
     /// A hidden category isn't among them, and comes back somewhere else.

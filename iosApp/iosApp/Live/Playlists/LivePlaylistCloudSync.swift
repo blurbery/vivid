@@ -113,7 +113,8 @@ final class LivePlaylistCloudSync {
     private var identities: Set<String> = []
     private var lastRead: ContinuousClock.Instant?
     private(set) var pending: Task<Void, Never>?
-    /// A change is waiting for more like it, and hasn't been sent.
+    /// A change is waiting for more like it, or for the saved profiles to sync
+    /// first, and hasn't been sent.
     private var isWaiting = false
     private(set) var running: Task<Void, Never>?
     private var runsAgain = false
@@ -245,9 +246,11 @@ final class LivePlaylistCloudSync {
     }
 
     private func sendWhatChanged() {
-        isWaiting = false
         // Live can be off again by now, with nothing here to send.
-        guard isUsed || owesRemovals else { return }
+        guard isUsed || owesRemovals else {
+            isWaiting = false
+            return
+        }
         synchronize()
     }
 
@@ -256,14 +259,22 @@ final class LivePlaylistCloudSync {
     /// device they turn to. `time` asks the system to let it finish.
     func finishBeforeLeaving(time: @MainActor (_ ended: @escaping @MainActor () -> Void) -> @MainActor () -> Void = LivePlaylistCloudSync.backgroundTime) {
         guard isWaiting || running != nil else { return }
-        if isWaiting {
+        if isWaiting, accountsAreCurrent {
             pending?.cancel()
             sendWhatChanged()
         }
-        guard let running else { return }
-        let end = time { running.cancel() }
-        Task {
-            await running.value
+        // Changed before the saved profiles have synced since launch, it goes
+        // up behind them, and that's waited for too.
+        guard isWaiting || running != nil else { return }
+        var work: Task<Void, Never>?
+        let end = time { [weak self] in
+            work?.cancel()
+            self?.running?.cancel()
+        }
+        work = Task {
+            let latest = ContinuousClock.now + .seconds(25)
+            while isWaiting, !Task.isCancelled, ContinuousClock.now < latest { try? await Task.sleep(for: .milliseconds(100)) }
+            await running?.value
             end()
         }
     }
@@ -287,6 +298,7 @@ final class LivePlaylistCloudSync {
 
     private func synchronize() {
         guard cloud != nil, accountsAreCurrent, FreshInstallLocalData.settingsAreReadable else { return }
+        isWaiting = false
         guard running == nil else { runsAgain = true; return }
         running = Task {
             repeat {
