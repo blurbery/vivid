@@ -69,8 +69,8 @@ private struct LivePlaylistsGroup: View {
 
 // MARK: - One playlist
 
-/// A playlist's own settings: refresh, its external guide, what's hidden from
-/// it, its name, signing in again and removing it.
+/// A playlist's own settings: its name and account, refresh, its external
+/// guide, what's hidden from it and removing it.
 struct LivePlaylistPage: View {
     let playlistID: String
     @State private var store = LivePlaylistStore.shared
@@ -92,7 +92,7 @@ struct LivePlaylistPage: View {
         let isBusy = refresh?.running != nil || guideAsked
         HomeSettingsContent(header: SettingsPageHeader(title: Text(verbatim: name), subtitle: Text(verbatim: ""),
                                                         systemImage: LiveSettingsCopy.symbol)) {
-            accountGroup
+            accountGroup(name: name)
             HomeSettingsGroup(footer: refreshFooter) {
                 // Each row says how its own refresh is going.
                 Button { Task { await store.refresh(playlistID) } } label: {
@@ -122,17 +122,6 @@ struct LivePlaylistPage: View {
                 }
             }
             sidebarGroup(name: name)
-            HomeSettingsGroup {
-                Button {
-                    nameDraft = name
-                    renaming = true
-                } label: {
-                    SettingsPanelRow(title: Text("Name"), value: Text(verbatim: name), separatorInset: nil) { EmptyView() }
-                }
-                Button { signsIn = true } label: {
-                    SettingsPanelRow(title: Text("Sign In Again"), separatorInset: 16) { EmptyView() }
-                }
-            }
             HomeSettingsGroup {
                 Button(role: .destructive) { asksToRemove = true } label: {
                     Text("Remove Playlist")
@@ -234,35 +223,42 @@ struct LivePlaylistPage: View {
                                        guide.map { LiveSettingsCopy.guideRefreshFailure($0, hasExternal: hasExternal) })
     }
 
-    /// When the account ends and how many streams it plays, as of the last
-    /// refresh. Before the list has been read there's only an account that
-    /// has ended to tell of. An end that isn't known has no row.
-    @ViewBuilder
-    private var accountGroup: some View {
+    /// What the playlist is called, when its account ends, how many streams it
+    /// plays and its login. The two in the middle are as of the last refresh.
+    /// Before the list has been read there's only an account that has ended to
+    /// tell of. An end that isn't known has no row.
+    private func accountGroup(name: String) -> some View {
         let summary = store.summary(of: playlistID), problem = store.problem(with: playlistID)
         let end = LiveAccountEnd(expires: summary?.expires, isUnknown: summary?.isEndUnknown ?? true, problem: problem)
         let streams = summary?.maxConnections.flatMap { $0 > 0 ? $0 : nil }
-        if end != nil || streams != nil {
-            HomeSettingsGroup {
-                if let end {
-                    LabeledContent("Account Ends") {
-                        HStack(spacing: 6) {
-                            // A problem, as Requests marks one.
-                            if end.isExpired {
-                                Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
-                            }
-                            Text(verbatim: LiveSettingsCopy.accountEnds(end))
+        return HomeSettingsGroup {
+            Button {
+                nameDraft = name
+                renaming = true
+            } label: {
+                SettingsPanelRow(title: Text("Name"), value: Text(verbatim: name), separatorInset: nil) { EmptyView() }
+            }
+            if let end {
+                LabeledContent("Account Ends") {
+                    HStack(spacing: 6) {
+                        // A problem, as Requests marks one.
+                        if end.isExpired {
+                            Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityHidden(true)
                         }
-                        .foregroundStyle(SettingsStagePalette.secondary)
+                        Text(verbatim: LiveSettingsCopy.accountEnds(end))
                     }
-                    .homeSettingsRow()
+                    .foregroundStyle(SettingsStagePalette.secondary)
                 }
-                if let streams {
-                    LabeledContent("Streams at Once") {
-                        Text(verbatim: streams.formatted()).foregroundStyle(SettingsStagePalette.secondary)
-                    }
-                    .homeSettingsRow(divided: end != nil)
+                .homeSettingsRow(divided: true)
+            }
+            if let streams {
+                LabeledContent("Streams at Once") {
+                    Text(verbatim: streams.formatted()).foregroundStyle(SettingsStagePalette.secondary)
                 }
+                .homeSettingsRow(divided: true)
+            }
+            Button { signsIn = true } label: {
+                SettingsPanelRow(title: Text("Sign In Again"), separatorInset: 16) { EmptyView() }
             }
         }
     }

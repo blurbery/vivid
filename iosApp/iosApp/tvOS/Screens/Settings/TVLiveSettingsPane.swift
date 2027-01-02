@@ -180,8 +180,8 @@ private struct TVLiveSettingsFormPage<Content: View>: View {
 
 // MARK: - One playlist
 
-/// A playlist's own settings: refresh, its external guide, what's hidden from
-/// it, its name, signing in again and removing it.
+/// A playlist's own settings: its name and account, refresh, its external
+/// guide, what's hidden from it and removing it.
 struct TVLivePlaylistPage: View {
     let playlistID: String
     @State private var store = LivePlaylistStore.shared
@@ -203,7 +203,7 @@ struct TVLivePlaylistPage: View {
         let refresh = store.refreshState(of: playlistID)
         let isBusy = refresh?.running != nil || guideAsked
         TVLiveSettingsPanePage(title: Text(verbatim: name), picture: .live(.playlist(id: playlistID))) {
-            accountGroup
+            accountGroup(name: name)
             TVSettingsGroup {
                 // Each row says how its own refresh is going.
                 Button { Task { await store.refresh(playlistID) } } label: {
@@ -236,19 +236,6 @@ struct TVLivePlaylistPage: View {
             }
             TVSettingsFooter(refreshFooter)
             sidebarGroup
-            TVSettingsGroup {
-                Button { renames = true } label: {
-                    TVSettingsValueLabel(title: Text("Name"), value: Text(verbatim: name), link: true)
-                        .tvSettingsControl("Name", detail: "What this playlist is called in Live.")
-                }
-                .buttonStyle(TVSettingsPaneRowStyle())
-                Button { signsIn = true } label: {
-                    TVSettingsValueLabel(title: Text("Sign In Again"), link: true)
-                        .tvSettingsControl("Sign In Again", detail: "Use another password or address for this playlist. Its favourites stay.")
-                }
-                .buttonStyle(TVSettingsPaneRowStyle())
-            }
-            .padding(.top, 20)
             TVSettingsGroup {
                 Button { asksToRemove = true } label: {
                     TVSettingsRowLabel(title: "Remove Playlist")
@@ -354,25 +341,34 @@ struct TVLivePlaylistPage: View {
                                       guide.map { LiveSettingsCopy.guideRefreshFailure($0, hasExternal: hasExternal) })
     }
 
-    /// When the account ends and how many streams it plays, as of the last
-    /// refresh. Before the list has been read there's only an account that
-    /// has ended to tell of, and an end that isn't known has no row. The rows only inform, so they never take focus.
-    @ViewBuilder
-    private var accountGroup: some View {
+    /// What the playlist is called, when its account ends, how many streams it
+    /// plays and its login. The two in the middle are as of the last refresh,
+    /// and only inform, so they never take focus. Before the list has been read
+    /// there's only an account that has ended to tell of, and an end that isn't
+    /// known has no row.
+    private func accountGroup(name: String) -> some View {
         let summary = store.summary(of: playlistID), problem = store.problem(with: playlistID)
         let end = LiveAccountEnd(expires: summary?.expires, isUnknown: summary?.isEndUnknown ?? true, problem: problem)
         let streams = summary?.maxConnections.flatMap { $0 > 0 ? $0 : nil }
-        if end != nil || streams != nil {
-            TVSettingsGroup {
-                if let end {
-                    TVSettingsInfoRow(title: "Account Ends", value: LiveSettingsCopy.accountEnds(end), dot: end.isExpired ? .red : nil)
-                }
-                if let streams {
-                    TVSettingsInfoRow(title: "Streams at Once", value: streams.formatted())
-                }
+        return TVSettingsGroup {
+            Button { renames = true } label: {
+                TVSettingsValueLabel(title: Text("Name"), value: Text(verbatim: name), link: true)
+                    .tvSettingsControl("Name", detail: "What this playlist is called in Live.")
             }
-            .padding(.bottom, 12)
+            .buttonStyle(TVSettingsPaneRowStyle())
+            if let end {
+                TVSettingsInfoRow(title: "Account Ends", value: LiveSettingsCopy.accountEnds(end), dot: end.isExpired ? .red : nil)
+            }
+            if let streams {
+                TVSettingsInfoRow(title: "Streams at Once", value: streams.formatted())
+            }
+            Button { signsIn = true } label: {
+                TVSettingsValueLabel(title: Text("Sign In Again"), link: true)
+                    .tvSettingsControl("Sign In Again", detail: "Use another password or address for this playlist. Its favourites stay.")
+            }
+            .buttonStyle(TVSettingsPaneRowStyle())
         }
+        .padding(.bottom, 12)
     }
 
     /// The guide's host and nothing more of its address.

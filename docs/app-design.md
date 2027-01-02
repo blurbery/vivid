@@ -1105,7 +1105,8 @@ The overview stops tracking the scroll distance once the miniature has faded out
 General and Home keep the miniature above their controls, while Playback and Subtitles use a film frame to preview changes.
 Live has a picture of its own: a small Live page listing the viewer's channels, and on a playlist's page the sidebar open over that playlist's guide.
 Settings > Live has the Live switch and, once it's on, a Playlists group: each playlist with how many channels it has, or Needs sign-in, and Add Playlist.
-A playlist's page shows when its account ends and Streams at Once, then Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Hidden Channels, Reset Sidebar, Name, Sign In Again and Remove Playlist.
+A playlist's page starts with one group: its Name, which a press changes, when its account ends, Streams at Once and Sign In Again (approved by blurbery, 2 January 2027).
+Then come Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Hidden Channels, Reset Sidebar and Remove Playlist.
 Hidden Channels shows how many there are, and its page lists each with its category; a press shows one again and leaves it listed with its eye open until the page is left, and Show All shows them all.
 Reset Sidebar is about that one playlist and asks first: it shows every category and channel again under its own name, unpins what is pinned and goes back to Playlist Order.
 Sort is one setting for every playlist, so the others go back to Playlist Order too, unless it's Custom Order and one of them has an order of its own.
