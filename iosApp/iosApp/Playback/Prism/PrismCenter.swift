@@ -110,8 +110,8 @@ final class PrismCenter {
     /// Tries left at finding the group's next title after the server failed.
     @ObservationIgnored private var titleRetriesLeft = PrismCenter.titleRetryLimit
     @ObservationIgnored private var startWatchdog: Task<Void, Never>?
-    /// The session is an invitation waiting for the library, not one the open
-    /// player is in.
+    /// The session is an invitation being looked up or waiting for the library,
+    /// not one the open player is in.
     @ObservationIgnored private var invitationWaits = false
     /// Changes whenever a session starts or ends, so work begun for one
     /// session (a title being worked out, say) can't touch the next.
@@ -188,6 +188,10 @@ final class PrismCenter {
             return
         }
         phase = .joining
+        // Not the open player's while its title is looked up either: coming
+        // back to Vivid can close that player before the answer.
+        invitationWaits = true
+        let viewer = LibraryOwner.now
         resolveTask?.cancel()
         resolveTask = Task { @MainActor [weak self] in
             let outcome = await PrismContentResolver(lookup: PrismServerLookup()).resolve(title)
@@ -202,6 +206,13 @@ final class PrismCenter {
                 self.waitForLibrary(then: incoming)
                 return
             }
+            // Or someone else has been chosen since, and what was found is in
+            // the library of whoever was watching before.
+            if LibraryOwner.now != viewer {
+                self.joinIncoming(incoming)
+                return
+            }
+            self.invitationWaits = false
             switch outcome {
             case .found(let resolution):
                 self.resolution = resolution
@@ -219,6 +230,17 @@ final class PrismCenter {
             case .unavailable:
                 self.waitForLibrary(then: incoming)
             }
+        }
+    }
+
+    /// Whose library a title is looked up in.
+    private struct LibraryOwner: Equatable {
+        let account: String?
+        let server: String?
+        let profile: String?
+
+        @MainActor static var now: Self {
+            .init(account: TVSavedAccountStore.shared.activeID, server: ServerRegistry.shared.activeServerId, profile: AuthService.shared.profileId)
         }
     }
 
@@ -264,14 +286,15 @@ final class PrismCenter {
     }
 
     /// Whether the library can be used now, from the app's current state. A
-    /// new join also waits while Who's watching is due after the open video.
+    /// new join also waits while Who's watching is due, after the open video or
+    /// on the way back to Vivid.
     /// A group already in that player can still move to its next title there.
     private func libraryReadiness(toJoin: Bool = false) -> PrismLibraryReadiness {
         let accounts = TVSavedAccountStore.shared
         return PrismLibraryReadiness.evaluate(
             authState: router?.authState,
             accountsBusy: TVSavedAccountStore.shared.busy,
-            showsSelector: toJoin ? accounts.selectionIsPending : accounts.showsSelector,
+            showsSelector: toJoin ? accounts.linksWait : accounts.showsSelector,
             requiresSelectionAfterBackground: ProfileLaunchPreferences.shared.requiresSelectionAfterBackground(),
             isLoggedIn: AuthService.shared.isLoggedIn,
             hasProfile: AuthService.shared.hasProfile
@@ -780,16 +803,10 @@ final class PrismCenter {
         return session != nil
     }
 
-    /// An invitation waiting for a profile to be chosen isn't the open
-    /// player's, so on iPhone and iPad it goes on waiting whatever that player
-    /// does.
-    private var sessionIsThePlayers: Bool {
-        #if os(iOS)
-        !invitationWaits
-        #else
-        true
-        #endif
-    }
+    /// An invitation still waiting to join isn't the open player's, so it goes
+    /// on waiting whatever that player does. Who's watching closes the player
+    /// on Apple TV.
+    private var sessionIsThePlayers: Bool { !invitationWaits }
 
     /// Closing the player leaves its session.
     func playerClosed(_ player: PlayerViewModel) {

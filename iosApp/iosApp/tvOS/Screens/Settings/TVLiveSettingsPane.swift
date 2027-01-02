@@ -626,6 +626,7 @@ private struct TVLiveRecordingPage: View {
         .defaultFocus($secretFocused, true)
         .onDisappear { model.leave() }
         .onChange(of: store.playlist(playlistID)) { model.follow() }
+        .modifier(SignInPageHold(isSigningIn: link.map(\.needsSignIn) ?? true))
         .task { await model.look() }
         .liveSettingsOwner(of: playlistID) { dismiss() }
     }
@@ -756,6 +757,7 @@ struct TVLiveAddPlaylistPage: View {
         .onChange(of: model.phase) { _, phase in
             if phase == .done, model.purpose != .add { onDone(nil) }
         }
+        .modifier(SignInPageHold())
         .onDisappear { model.formDisappeared() }
         .liveSettingsOwner {
             model.scopeChanged()

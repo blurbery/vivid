@@ -502,6 +502,119 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertFalse(try asksAfter(minutes: 16, [pinned], activeID: nil), "nobody is active to lock")
     }
 
+    func testAlwaysAskingAsksOnEveryReturnWithSeveralProfiles() throws {
+        let server = Self.siloServerID()
+        let plain = account("plain", serverID: server, userID: "1")
+        let another = account("another", serverID: server, userID: "2")
+        let pinned = account("pinned", serverID: server, userID: "3", pinEnabled: true)
+        func store(_ accounts: [TVSavedAccount]) throws -> TVSavedAccountStore {
+            let rig = try makeRig()
+            try seed(accounts, activeID: accounts.first?.id, in: rig)
+            XCTAssertFalse(makeStore(rig).alwaysAsks, "off until turned on")
+            makeStore(rig).alwaysAsks = true
+            return makeStore(rig)
+        }
+
+        let several = try store([plain, another])
+        XCTAssertTrue(several.alwaysAsks, "kept for the next launch")
+        several.enteredForeground()
+        XCTAssertFalse(several.showsSelector, "never left, as after Control Centre")
+        several.enteredBackground()
+        XCTAssertTrue(several.linksWait, "a link that arrives on the way back")
+        several.enteredForeground()
+        XCTAssertTrue(several.showsSelector)
+        XCTAssertTrue(several.showsAnimation)
+
+        // Leaving Who's watching itself, say for a password.
+        several.showsAnimation = false
+        several.enteredBackground()
+        several.enteredForeground()
+        XCTAssertTrue(several.showsSelector)
+        XCTAssertFalse(several.showsAnimation, "the page that's open stays as it is")
+
+        several.showsSelector = false
+        several.alwaysAsks = false
+        several.enteredBackground()
+        several.enteredForeground()
+        XCTAssertFalse(several.showsSelector, "as before once it's off")
+
+        for only in [plain, pinned] {
+            let alone = try store([only])
+            alone.enteredBackground()
+            alone.enteredForeground()
+            XCTAssertFalse(alone.showsSelector, "nobody else to choose, so the 15 minutes stand")
+        }
+    }
+
+    func testAlwaysAskingAsksAgainWhenVividWasLeftDuringASwitch() throws {
+        func away(_ store: TVSavedAccountStore) {
+            store.enteredBackground()
+            store.enteredForeground()
+        }
+        for fromSelector in [false, true] {
+            let store = try makeAlwaysAskingStore()
+            store.showsSelector = fromSelector
+            store.beginSwitch()
+            store.closeSelectorAfterSwitch()
+            XCTAssertFalse(store.showsSelector, "nobody left, so the choice stands")
+
+            let left = try makeAlwaysAskingStore()
+            left.showsSelector = fromSelector
+            left.beginSwitch()
+            away(left)
+            left.closeSelectorAfterSwitch()
+            XCTAssertTrue(left.showsSelector)
+            left.closeSelectorAfterSwitch()
+            XCTAssertFalse(left.showsSelector, "the next choice closes it")
+
+            // The one before is saved first, which can take a moment.
+            let early = try makeAlwaysAskingStore()
+            early.showsSelector = fromSelector
+            early.noteChoice()
+            away(early)
+            early.beginSwitch()
+            early.closeSelectorAfterSwitch()
+            XCTAssertTrue(early.showsSelector)
+            early.noteChoice()
+            early.beginSwitch()
+            early.closeSelectorAfterSwitch()
+            XCTAssertFalse(early.showsSelector, "and it's used once")
+        }
+    }
+
+    func testAlwaysAskingLeavesASignInPageOpen() throws {
+        let rig = try makeRig()
+        let store = try makeAlwaysAskingStore(rig)
+        let page = UUID(), another = UUID()
+        store.setSignInPage(page, isOpen: true)
+        store.setSignInPage(another, isOpen: true)
+        store.setSignInPage(another, isOpen: false)
+        store.enteredBackground()
+        XCTAssertFalse(store.linksWait)
+        store.enteredForeground()
+        XCTAssertFalse(store.showsSelector)
+
+        rig.defaults.set(String(Date().timeIntervalSince1970 - 16 * 60), forKey: Self.backgroundedAtKey)
+        store.enteredForeground()
+        XCTAssertTrue(store.showsSelector, "the 15 minutes still stand")
+
+        store.showsSelector = false
+        store.setSignInPage(page, isOpen: false)
+        store.enteredBackground()
+        store.enteredForeground()
+        XCTAssertTrue(store.showsSelector, "the page has gone")
+    }
+
+    private func makeAlwaysAskingStore(_ rig: Rig? = nil) throws -> TVSavedAccountStore {
+        let rig = try rig ?? makeRig()
+        let server = Self.siloServerID()
+        let first = account("first", serverID: server, userID: "1")
+        try seed([first, account("second", serverID: server, userID: "2")], activeID: first.id, in: rig)
+        let store = makeStore(rig)
+        store.alwaysAsks = true
+        return store
+    }
+
     func testLeavingNotesTheTimeForTheNextReturn() throws {
         let rig = try makeRig()
         let server = Self.siloServerID()

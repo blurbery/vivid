@@ -207,6 +207,10 @@ struct TVSavedAccountEditor: View {
             ?? (MediaServerProvider(rawValue: provider.lowercased()) ?? .silo)
     }
     private var isActive: Bool { accountID != nil && accountID == store.activeID && !store.showsSelector && AuthService.shared.isLoggedIn }
+    /// A profile's own page counts only once a new login is started there.
+    private var isSigningIn: Bool {
+        account.map { store.needsLogin($0) || (!username.isEmpty && username != $0.username) } ?? true || codeSignIn.isActive || !password.isEmpty
+    }
     private static var busyHint: String { String(localized: "Vivid is still working on this profile. You can go back once it’s finished.") }
 
     var body: some View {
@@ -457,6 +461,7 @@ struct TVSavedAccountEditor: View {
             pinIsSet = accountID.map { store.hasPIN($0) } ?? false
             store.error = nil
         }
+        .modifier(SignInPageHold(isSigningIn: isSigningIn))
         .onDisappear { password = ""; pin = ""; confirmation = ""; codeSignIn.cancel(); passwordSignInTask?.cancel(); codeCheckTask?.cancel(); store.cancelSignInCheck() }
         .task(id: scenePhase) {
             if addingServer, selectedServerProvider == .silo { await nearby.follow(scenePhase) }

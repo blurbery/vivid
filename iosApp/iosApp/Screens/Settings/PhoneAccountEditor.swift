@@ -46,6 +46,11 @@ extension PhoneSavedProfilesScreen {
             accountID != nil && store.activeID == accountID && !store.showsSelector && AuthService.shared.isLoggedIn
         }
 
+        /// A profile's own page counts only once a new login is started there.
+        private var isSigningIn: Bool {
+            account.map { store.needsLogin($0) || (!username.isEmpty && username != $0.username) } ?? true || codeSignIn.isActive || !password.isEmpty
+        }
+
         private var registeredAddress: String? {
             account.flatMap { ServerRegistry.shared.entry(with: $0.serverID)?.url }
         }
@@ -132,6 +137,7 @@ extension PhoneSavedProfilesScreen {
                 passwordSignIn = offer.passwordSignIn
                 checkedHost = host
             }
+            .modifier(SignInPageHold(isSigningIn: isSigningIn))
             .onDisappear {
                 codeSignIn.cancel()
                 approvalBrowser.close()
