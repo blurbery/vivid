@@ -68,6 +68,8 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         /// How long a change waits to be sent. Used from the next launch.
         var settle = Duration.seconds(600)
         var playing: String?
+        /// How often an open Live looks. Used from the next launch.
+        var looksEvery = Duration.seconds(60)
         /// Runs as the store looks up whose playlists it has.
         var asked: (() -> Void)?
         var library: [LiveChannel] = []
@@ -130,7 +132,7 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
                 removePassword: { [weak self] in self?.keychain[$0] = nil }, library: { [weak self] in self?.library ?? [] },
                 guides: guides.downloader, guidePatience: .milliseconds(10),
                 playing: { [weak self] in self?.playing }, edited: { [weak self] in self?.sync.playlistsChanged() },
-                watched: { [weak self] in self?.sync.look() }
+                watched: { [weak self] in self?.sync.look() }, watchedEvery: looksEvery
             )
         }
 
@@ -271,14 +273,26 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         await phone.synchronize()
         XCTAssertEqual(tv.store.hiddenChannelCount(in: there), 0)
 
-        // As it does once a minute.
-        tv.sync.look()
-        await tv.sync.running?.value
-        XCTAssertEqual(tv.store.hiddenChannels(in: there).map(\.name), ["Lantern"])
+        // As Live opens.
+        tv.store.pageDisappeared()
+        tv.store.pageAppeared()
+        try await until { tv.store.hiddenChannels(in: there).map(\.name) == ["Lantern"] }
         XCTAssertEqual(tv.store.broadcasts(in: .playlist(id: there)).count, 5)
 
-        // And as Live opens, but never before the saved profiles have synced.
+        // And once a minute while it stays open.
         tv.store.pageDisappeared()
+        tv.looksEvery = .milliseconds(30)
+        tv.relaunch()
+        await tv.synchronize()
+        tv.store.pageAppeared()
+        try await until { tv.sync.running == nil }
+        XCTAssertNotNil(phone.store.hideChannel("broadcast.\(id).1"))
+        await phone.synchronize()
+        try await until { tv.store.hiddenChannelCount(in: there) == 2 }
+
+        // But never before the saved profiles have synced.
+        tv.store.pageDisappeared()
+        tv.looksEvery = .seconds(60)
         tv.relaunch()
         let reads = cloud.reads
         tv.store.pageAppeared()
@@ -296,16 +310,29 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         await inStep(phone, tv)
         var asked = 0, ended = 0
         func leave() { phone.sync.finishBeforeLeaving { _ in asked += 1; return { ended += 1 } } }
-        // What was sent since is still waiting its turn.
         leave()
-        try await until { ended == asked }
-        leave()
-        XCTAssertEqual(asked, 1, "nothing to finish the second time")
+        XCTAssertEqual(asked, 0, "it has gone up already")
         XCTAssertNotNil(phone.store.hideChannel("broadcast.\(id).4"))
         leave()
-        try await until { ended == 2 }
+        XCTAssertEqual(asked, 1)
+        try await until { ended == 1 }
         await tv.synchronize()
         XCTAssertEqual(tv.store.hiddenChannelCount(in: try XCTUnwrap(tv.id())), 1)
+
+        // Just opened, with the saved profiles still to sync: it goes up behind
+        // them, in the same time.
+        phone.settle = .milliseconds(10)
+        phone.relaunch()
+        phone.store.rename(id, to: "Later")
+        try await Task.sleep(for: .milliseconds(60))
+        leave()
+        XCTAssertEqual(asked, 2)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(ended, 1, "not until it's there")
+        await phone.synchronize()
+        try await until { ended == 2 }
+        await tv.synchronize()
+        XCTAssertEqual(tv.names, ["Later"])
     }
 
     private static let guide = Data("""

@@ -29,6 +29,8 @@ struct LivePlaylistEnvironment: Sendable {
     var edited: @MainActor @Sendable () -> Void = {}
     /// Live is on screen, and may have changes from another device to take.
     var watched: @MainActor @Sendable () -> Void = {}
+    /// How often it's told so.
+    var watchedEvery = Duration.seconds(60)
 
     static let live = LivePlaylistEnvironment(
         scope: { LiveScope.current }, isOn: LiveEnvironment.live.isOn, client: .live, disk: .shared,
@@ -1665,9 +1667,9 @@ final class LivePlaylistStore {
         refreshDue()
         environment.watched()
         guard minder == nil else { return }
-        minder = Task { [weak self] in
+        minder = Task { [weak self, every = environment.watchedEvery] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
+                try? await Task.sleep(for: every)
                 guard !Task.isCancelled, let self else { return }
                 refreshDue()
                 environment.watched()
