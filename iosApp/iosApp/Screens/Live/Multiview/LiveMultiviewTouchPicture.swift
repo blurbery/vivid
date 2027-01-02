@@ -79,12 +79,16 @@ struct LiveMultiviewTouchPicture: View {
         var isLarge: Bool
         var isStopped: Bool
         var showsControls: Bool
+        /// The minus in its corner, which every picture has with the controls.
+        var showsRemove = false
         var showsSpeaker: Bool
         /// A small one is over it, and letting go changes their places.
         var isTarget: Bool
         var isCarried: Bool
         /// The button that brings the channels back.
         var offersChannels: Bool
+        /// It isn't the only one on, so it can go, and leaving says how.
+        var hasOthers = false
         /// The closed iPhone Duo's camera, at the screen's left and right.
         var cameraLeft: CGFloat = 0
         var cameraRight: CGFloat = 0
@@ -99,7 +103,7 @@ struct LiveMultiviewTouchPicture: View {
     let act: (Act) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    enum Act { case close, channels, fullScreen, startAgain }
+    enum Act { case backToGuide, close, channels, fullScreen, remove, startAgain }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 
@@ -122,6 +126,13 @@ struct LiveMultiviewTouchPicture: View {
                     .accessibilityHidden(!look.showsControls)
                     .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(reduceMotion ? 0 : 0.06)),
                                             removal: .opacity.animation(.easeOut(duration: 0.12))))
+            }
+            if look.hasOthers {
+                remove
+                    .animation(fade) { $0.opacity(look.showsRemove ? 1 : 0) }
+                    .allowsHitTesting(look.showsRemove)
+                    .accessibilityHidden(!look.showsRemove)
+                    .transition(.opacity)
             }
             if look.isLarge, look.isStopped { play.transition(.opacity) }
         }
@@ -169,13 +180,17 @@ struct LiveMultiviewTouchPicture: View {
 
     // MARK: The controls
 
+    /// Even ones on an iPhone have room for the buttons and no more.
+    private var isCompact: Bool { size.width < 260 }
+    private var inset: CGFloat { isCompact ? 6 : 12 }
+
     private var controls: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                button("xmark", 14, .semibold, LiveMultiviewTouchRules.close) { act(.close) }
+                close
                 LiveMultiviewTouchCaption(tile: tile)
-                    .opacity(isClosed ? 0 : 1)
-                Spacer(minLength: 0)
+                    .opacity(isClosed || isCompact ? 0 : 1)
+                Spacer(minLength: look.hasOthers ? 44 : 0)
             }
             .modifier(LiveMultiviewTouchCamera(left: look.cameraLeft, right: look.cameraRight))
             Spacer(minLength: 0)
@@ -190,7 +205,44 @@ struct LiveMultiviewTouchPicture: View {
                 }
             }
         }
-        .padding(12)
+        .padding(inset)
+    }
+
+    /// With others on it asks whether they come back, as Back does on Apple TV.
+    @ViewBuilder
+    private var close: some View {
+        if look.hasOthers {
+            Menu {
+                Button { act(.backToGuide) } label: { Label { Text(verbatim: LiveMultiviewText.backToGuide) } icon: { Image(systemName: "list.bullet") } }
+                Button { act(.close) } label: { Label { Text(verbatim: LiveMultiviewText.close) } icon: { Image(systemName: "xmark") } }
+            } label: {
+                symbol("xmark", 14, .semibold)
+            }
+            .menuStyle(.button)
+            .buttonStyle(MobilePlayerGlassButtonStyle())
+            .accessibilityLabel("Close")
+        } else {
+            button("xmark", 14, .semibold, LiveMultiviewText.backToGuide) { act(.backToGuide) }
+        }
+    }
+
+    /// In the far corner from Close, and level with it on the large one.
+    private var remove: some View {
+        let side: CGFloat = size.width < 240 ? 22 : 28, corner: CGFloat = look.isLarge ? inset : 0
+        return Button { act(.remove) } label: {
+            Image(systemName: "minus")
+                .font(.system(size: side * 0.46, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: side, height: side)
+                .background(.black.opacity(0.5), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(LivePhonePressStyle())
+        .accessibilityLabel(Text(verbatim: LiveMultiviewTouchRules.remove + ", " + LiveMultiviewText.Words(tile.channel, tile.programme).title))
+        .padding(corner)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .modifier(LiveMultiviewTouchCamera(left: look.cameraLeft, right: look.cameraRight))
     }
 
     /// Something outside Vivid stopped every picture. It starts them all.
@@ -207,14 +259,16 @@ struct LiveMultiviewTouchPicture: View {
     }
 
     private func button(_ symbol: String, _ size: CGFloat, _ weight: Font.Weight, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size, weight: weight))
-                .foregroundStyle(.white)
-                .frame(width: VividTheme.topBarIconHitSize, height: VividTheme.topBarIconHitSize)
-        }
-        .buttonStyle(MobilePlayerGlassButtonStyle())
-        .accessibilityLabel(Text(verbatim: label))
+        Button(action: action) { self.symbol(symbol, size, weight) }
+            .buttonStyle(MobilePlayerGlassButtonStyle())
+            .accessibilityLabel(Text(verbatim: label))
+    }
+
+    private func symbol(_ name: String, _ size: CGFloat, _ weight: Font.Weight) -> some View {
+        Image(systemName: name)
+            .font(.system(size: size, weight: weight))
+            .foregroundStyle(.white)
+            .frame(width: VividTheme.topBarIconHitSize, height: VividTheme.topBarIconHitSize)
     }
 }
 

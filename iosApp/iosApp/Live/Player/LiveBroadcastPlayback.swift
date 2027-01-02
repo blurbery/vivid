@@ -772,6 +772,19 @@ extension LiveBroadcastPlayback {
         returnToPreview()
     }
 
+    /// Back to the Live page with nothing on and nothing remembered
+    /// (blurbery's decision, 2 January 2027).
+    func closeMultiview() {
+        guard multiview != nil, phase == .fullScreen || phase == .expanding else { return }
+        #if os(iOS)
+        PlayerOrientationCoordinator.shared.deactivatePlayer()
+        #endif
+        withAnimation(.easeOut(duration: 0.25)) {
+            endMultiview(comesBack: false, stops: true)
+            stop()
+        }
+    }
+
     /// Back from the ordinary full screen, to the pictures it came from or the
     /// page.
     func leaveFullScreen() {
@@ -893,18 +906,21 @@ extension LiveBroadcastPlayback {
         display = LiveBroadcastDisplayPlan()
         #endif
         describe()
+        // After a call it may still have been waiting for its turn to start,
+        // which only the small ones have.
+        if multiview?.isStoppedFromOutside == false { new.joinLive() }
     }
 
     /// The large one is on its own again. `comesBack` unless the viewer took the
     /// others away.
-    func endMultiview(comesBack: Bool = true) {
+    func endMultiview(comesBack: Bool = true, stops: Bool = false) {
         guard let multiview else { return }
         if comesBack {
-            multiviewMemory?.remember(multiview.tiles, viewer: feed.viewer())
+            multiviewMemory?.remember(multiview.tiles, order: multiview.order, viewer: feed.viewer())
         } else {
             multiviewMemory?.forget()
         }
         self.multiview = nil
-        multiview.end()
+        multiview.end(stops: stops)
     }
 }
