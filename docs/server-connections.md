@@ -1712,7 +1712,7 @@ It keeps none of it itself, and for a channel without catch-up it asks for nothi
 - **Dispatcharr** runs on UTC and says so, so it needs nothing special.
   Since 0.33.0 it leaves past programmes out of its table unless it's asked for them.
   So where a table has programmes and none that's over, it's asked for once more with `prev_days`, for as many days as the channel keeps.
-  A service whose table has a past is never asked twice, and when the second request fails the first table is used.
+  A service whose table has a programme that ended five minutes ago or more is never asked twice, and when the second request fails the first table is used.
   Names go back only as far as Dispatcharr has kept its guide, with plain hours before that.
   A channel it has from an M3U source, or from a service with no archive, has no past.
 
