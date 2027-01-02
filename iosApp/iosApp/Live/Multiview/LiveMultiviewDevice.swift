@@ -11,10 +11,10 @@ enum LiveMultiviewDevice {
     /// Nil for none at all.
     static func limit(model: String, memory: UInt64) -> Int? {
         if model.hasPrefix("AppleTV") {
-            // HD and 4K (1st generation): none. The ones since, and any to
+            // HD: none. 4K (1st generation): two. The ones since, and any to
             // come: four.
             let number = model.dropFirst("AppleTV".count).split(separator: ",").first.flatMap { Int($0) } ?? 0
-            return number < 11 ? nil : LiveMultiview.most
+            return number < 6 ? nil : number == 6 ? 2 : LiveMultiview.most
         }
         // A 6 GB device says a little less than that of itself.
         return memory >= 5 * 1_073_741_824 ? LiveMultiview.most : 2
@@ -24,9 +24,9 @@ enum LiveMultiviewDevice {
     /// most, and none where two are the most or the device is tight.
     static func limitWithFourK(model: String, limit: Int) -> Int { limit > 2 && !isTight(model: model) ? 2 : 1 }
 
-    /// Apple TV 4K (2nd generation): four pictures take nearly all it decodes,
-    /// with less memory than the ones since.
-    static func isTight(model: String) -> Bool { model.hasPrefix("AppleTV11,") }
+    /// Apple TV 4K (1st and 2nd generation): their pictures take nearly all
+    /// they decode, with less memory than the ones since.
+    static func isTight(model: String) -> Bool { model.hasPrefix("AppleTV6,") || model.hasPrefix("AppleTV11,") }
 
     private static var model: String {
         if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] { return simulated }

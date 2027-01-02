@@ -123,7 +123,8 @@ No stream is ever opened to find out.
 
 | Device | Pictures |
 | --- | --- |
-| Apple TV HD, Apple TV 4K (1st generation) | No multiview, and no button |
+| Apple TV HD | No multiview, and no button |
+| Apple TV 4K (1st generation) | 2 |
 | Apple TV 4K (2nd generation) and later | 4 |
 | iPhone and iPad with 6 GB of memory or more | 4 |
 | iPhone and iPad with less | 2 |
@@ -131,6 +132,7 @@ No stream is ever opened to find out.
 `LiveMultiviewDevice` has them.
 A 4K channel can have one other beside it, whichever is large, and plays alone where two is the most and on Apple TV 4K (2nd generation).
 Four 1080p channels at 60 pictures a second are as much as Apple says that model decodes, and it hasn't been tried on one yet.
+Nor have two on the 1st generation.
 Until a channel has opened, Vivid goes by 4K or UHD in its name.
 
 `LiveMultiviewGuard` looks at the pictures every five seconds while multiview is open.
@@ -143,7 +145,7 @@ Its place stays and says why.
 - **Seriously hot**: nothing can be added, and after 30 seconds one goes, then another every 30.
   At critical heat every small one goes at once.
 - **A memory warning**: the small ones hold 16 MiB, and one goes at another warning within 30 seconds.
-  On Apple TV 4K (2nd generation) one goes at the first.
+  On Apple TV 4K (1st and 2nd generation) one goes at the first.
 
 Nothing of this is remembered: one that was closed can be tried again, and as many can be added as the table says.
 Drops aren't counted on a simulator, which decodes everything in software.
