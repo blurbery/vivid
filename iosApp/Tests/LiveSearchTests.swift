@@ -127,6 +127,20 @@ final class LiveSearchTests: XCTestCase {
         _ = id
     }
 
+    /// Live shows the event in a channel's name in place of its guide, so what
+    /// the guide says isn't found, whether the event itself is or not.
+    func testAGuideUnderAnEventIsntFound() async throws {
+        service.channels[0]["name"] = "Arena 01: Ironbark v Saltmarsh @ 31 Dec 07:00 PM ET"
+        whole.answer = guide([("one", -30, 30, "Night Ferry"), ("one", 60, 120, "Night Ferry"), ("lan", -30, 30, "Night Ferry")], names: [("lan", "Lantern")])
+        let store = makeStore()
+        _ = try await add(store)
+        var finds = await store.find("night ferry")
+        XCTAssertEqual(words(finds.onNow), ["Lantern: Night Ferry"])
+        XCTAssertEqual([finds.onNowCount, finds.upcomingCount], [1, 0])
+        finds = await store.find("ironbark")
+        XCTAssertEqual(finds.onNow.map(\.title), ["Ironbark v Saltmarsh"])
+    }
+
     /// Every match is looked at before a heading is cut short: hundreds of
     /// events can't hide a channel that isn't one.
     func testManyEventsLeaveTheChannelsTheirPlace() async throws {

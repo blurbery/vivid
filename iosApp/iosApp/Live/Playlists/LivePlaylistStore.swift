@@ -2240,13 +2240,15 @@ final class LivePlaylistStore {
     /// found is looked at before any heading is cut to its limit.
     private func sortedOut(_ text: String, _ found: Finds, _ limit: Int, now: Date) async -> Finds {
         var finds = found, events: [LiveShowing] = [], clock = ContinuousClock.now
+        // Reading a name is quick, and thousands still aren't read at once.
+        func hasTurn() async -> Bool {
+            guard ContinuousClock.now - clock > .milliseconds(6) else { return true }
+            await Task.yield()
+            clock = .now
+            return !Task.isCancelled
+        }
         for channel in found.channels {
-            // Reading a name is quick, and thousands still aren't read at once.
-            if ContinuousClock.now - clock > .milliseconds(6) {
-                await Task.yield()
-                guard !Task.isCancelled else { return Finds() }
-                clock = .now
-            }
+            guard await hasTurn() else { return Finds() }
             guard LiveEventReader.saysATime(channel.name), let event = guide.named(channel), let title = event.title, let start = event.start, [.live, .upcoming].contains(event.stage(at: now)),
                   LiveNameIndex([title]).ranks(of: text).contains(where: { !$0.isEmpty }) else { continue }
             events.append(LiveShowing(channel: channel, title: title, start: start, guessedEnd: event.ends, isEvent: true, channelName: event.channel))
@@ -2255,9 +2257,16 @@ final class LivePlaylistStore {
         finds.channels.removeAll { moved.contains($0.id) }
         finds.channelCount = finds.channels.count
         finds.channels = Array(finds.channels.prefix(limit))
+        // Live shows an event that has a time in place of its channel's guide,
+        // whatever was searched for, so nothing in that guide is found either.
+        var read = Set<String>(), covered = moved
+        for channel in (found.onNow + found.upcoming).lazy.map(\.channel) where read.insert(channel.id).inserted {
+            guard await hasTurn() else { return Finds() }
+            if LiveEventReader.saysATime(channel.name), guide.named(channel)?.start != nil { covered.insert(channel.id) }
+        }
         for (path, count, isOn) in [(\Finds.onNow, \Finds.onNowCount, true), (\Finds.upcoming, \Finds.upcomingCount, false)] {
             let mine = events.filter { $0.isOn(at: now) == isOn }, before = finds[keyPath: path]
-            let kept = before.filter { !moved.contains($0.channel.id) }
+            let kept = before.filter { !covered.contains($0.channel.id) }
             finds[keyPath: count] += mine.count - (before.count - kept.count)
             finds[keyPath: path] = Array((isOn ? mine + kept : (mine + kept).sorted { $0.start < $1.start }).prefix(limit))
         }
