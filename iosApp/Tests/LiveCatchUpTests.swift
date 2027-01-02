@@ -521,6 +521,9 @@ final class LiveCatchUpStoreTests: XCTestCase {
         try await wait("the list") { list.state == .listed }
         XCTAssertEqual(service.days, ["", "7"])
         XCTAssertFalse(list.days.isEmpty, "Plain hours, and no word of a failure")
+        let listings = try await service.client.table(.init(server: URL(string: "http://tv.example:8080")!, username: "harbour", password: "tide-4417"),
+                                                      streamID: 1, days: 7, now: now)
+        XCTAssertEqual(listings.map(\.title), ["Slow Boat to Nowhere"], "what the first one said is kept")
     }
 
     func testAServiceThatDoesntAnswer() async throws {
