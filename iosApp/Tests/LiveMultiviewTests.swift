@@ -722,6 +722,22 @@ final class LiveMultiviewTests: XCTestCase {
         XCTAssertEqual(model.navigation.current, .place(0), "the remote stays with its channel")
     }
 
+    /// A press can come before the page has heard that the pictures moved.
+    func testTheHoldMenuNeverActsOnAnotherChannel() async throws {
+        let room = try await Room(self)
+        try await show([channel(1, in: "other"), channel(2), channel(3)], in: room)
+        let multiview = try room.multiview
+        multiview.setStyle(.even)
+        multiview.makeLarge(channel(2).id)
+        let model = TVLiveMultiviewModel(playback: room.playback, multiview: multiview)
+        model.hold(1)
+        room.unlisted = ["other"]
+        room.playback.removePicturesWithoutPlaylist()
+        model.perform(.remove, on: 1)
+        XCTAssertNil(model.navigation.menu)
+        XCTAssertEqual(multiview.shown.map(\.id), [channel(2).id, channel(3).id], "3 has the place now, and the menu was for 2")
+    }
+
     /// One that hasn't got a player yet can't be heard, so nothing says it is.
     func testOnlyASoundThatMovedIsSpokenOf() async throws {
         let room = try await Room(self)

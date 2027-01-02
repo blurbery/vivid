@@ -322,7 +322,10 @@ final class TVLiveMultiviewModel {
         let shown = multiview.shown
         guard !isLeaving, shown.indices.contains(place) else { return }
         let tile = shown[place]
+        // Another channel can have just taken the place the menu was opened on.
+        let isAnothers = navigation.menu != nil && tile.id != menuID
         closeMenu()
+        guard !isAnothers else { return }
         switch action {
         case .hear: multiview.hear(tile.id)
         case .fullScreen: openFullScreen(tile)

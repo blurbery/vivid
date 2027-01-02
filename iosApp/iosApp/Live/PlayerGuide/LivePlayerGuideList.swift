@@ -35,7 +35,8 @@ final class LivePlayerGuideList {
     private(set) var times: [String: Times] = [:]
     /// Moves on with the minute, as what's drawn of the time does.
     private(set) var now: Date
-    let channels: LiveMultiviewChannels
+    /// Made as it's first read: SwiftUI can make one of these it doesn't keep.
+    @ObservationIgnored private(set) lazy var channels = LiveMultiviewChannels(store: store, at: clock())
     /// The row's. The channel that's on is always among them, and comes first
     /// where its category has more than the row takes.
     var cards: [LiveMultiviewChannels.Card] {
@@ -63,7 +64,6 @@ final class LivePlayerGuideList {
         self.store = store
         self.clock = clock
         now = clock()
-        channels = LiveMultiviewChannels(store: store, at: clock())
     }
 
     /// Goes to the category the channel that's on is in: where it was last
@@ -197,6 +197,8 @@ final class LivePlayerGuideList {
         let times = times[card.id]
         let words = card.title.map { LiveMultiviewText.Words(name: card.name, title: $0, isLive: card.isLive).spoken } ?? card.name
         let after = times.flatMap { times in times.next.map { "\(LiveGuideText.time(times.end)), \($0)" } }
-        return [words, card.note ?? times?.left(at: now), after].compactMap { $0 }.joined(separator: ". ")
+        // Why it isn't playing, and what a press does.
+        let failure = card.id == playback.channelID ? playback.player?.failure.map { [$0, String(localized: "Try Again")] } : nil
+        return ([words, card.note ?? times?.left(at: now), after].compactMap { $0 } + (failure ?? [])).joined(separator: ". ")
     }
 }
