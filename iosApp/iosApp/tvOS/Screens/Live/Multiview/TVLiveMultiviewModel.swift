@@ -47,7 +47,7 @@ final class TVLiveMultiviewModel {
     /// The row opened with nothing in it yet, so the remote goes to its first
     /// card once there is one.
     @ObservationIgnored private var isWaitingForCards = false
-    @ObservationIgnored private var say: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
+    @ObservationIgnored var say: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
 
     /// Cheap, as SwiftUI can make one it doesn't keep.
     init(playback: LiveBroadcastPlayback, multiview: LiveMultiview, channels: @escaping () -> LiveMultiviewChannels = { LiveMultiviewChannels() }) {
@@ -274,7 +274,8 @@ final class TVLiveMultiviewModel {
         case .tryAgain: multiview.tryAgain(tile.id)
         case .makeLarge:
             multiview.makeLarge(tile.id)
-            say(multiview.isEven ? LiveMultiviewText.isNowHeard(tile.name) : LiveMultiviewText.isNowLarge(tile.name))
+            // One that has yet to be opened stays as it is.
+            if tile === multiview.large { say(multiview.isEven ? LiveMultiviewText.isNowHeard(tile.name) : LiveMultiviewText.isNowLarge(tile.name)) }
         case .fullScreen: openFullScreen(tile)
         case .putChannelsAway: putChannelsAway()
         }

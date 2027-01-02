@@ -61,6 +61,8 @@ struct TVLiveMultiviewNavigation: Equatable {
     private(set) var menu: Int?
     /// Back has asked how to leave, and nothing else has the remote.
     private(set) var isAskingToLeave = false
+    /// Where the remote was as it asked.
+    private var askedFrom = Stop.place(0)
 
     init(stage: LiveMultiview.Stage, count: Int, chosen: Kind, style: Style = .large) {
         self.stage = stage
@@ -152,13 +154,17 @@ struct TVLiveMultiviewNavigation: Equatable {
 
     /// Where the remote goes: what Back did before there was anything to ask.
     mutating func askToLeave() -> Stop {
+        if !isAskingToLeave { askedFrom = current }
         isAskingToLeave = true
         return .leave(.guide)
     }
 
+    /// Where the remote goes as that closes: where it was, if that's still
+    /// there.
     mutating func stayHere() -> Stop? {
         defer { isAskingToLeave = false }
-        return isAskingToLeave ? .place(lastPlace) : nil
+        guard isAskingToLeave else { return nil }
+        return askedFrom == .channels && stage == .watching ? .channels : .place(min(lastPlace, max(0, count - 1)))
     }
 
     /// The pictures or the page changed. Where the remote belongs now, or nil

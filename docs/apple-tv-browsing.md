@@ -853,7 +853,7 @@ Increase Contrast dims the channels that can't be added less.
 The remote's rules are in [Apple TV Focus](apple-tv-focus.md#multiview).
 It was checked in the tvOS 27.2 simulator on 1 January 2027, on a stand-in playlist with up to four channels on, and the swap was looked at frame by frame in a recording.
 The two layouts and both ways of leaving were checked there on 2 January 2027, and so was the change of layout frame by frame, but not yet on a physical Apple TV.
-It was also used on a physical Apple TV 4K (3rd generation) with HomePods that day, with four channels on.
+It was also used on a physical Apple TV 4K (3rd generation) with HomePods on 1 January 2027, before the two layouts, with four channels on.
 How many pictures it drops there hasn't been measured.
 
 ## Startup and Settings

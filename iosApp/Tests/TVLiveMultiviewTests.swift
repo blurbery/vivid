@@ -251,6 +251,15 @@ final class TVLiveMultiviewTests: XCTestCase {
         XCTAssertEqual(leaving.back, .stayHere)
         XCTAssertEqual(leaving.stayHere(), .place(2), "And the ring is where it was")
         XCTAssertEqual(leaving.back, .askToLeave)
+
+        var button = navigation(.watching, at: .place(2))
+        button.moved(to: .channels)
+        button.moved(to: button.askToLeave())
+        XCTAssertEqual(button.stayHere(), .channels, "The button too")
+        button.moved(to: .place(3))
+        button.moved(to: button.askToLeave())
+        button.count = 3
+        XCTAssertEqual(button.stayHere(), .place(2), "One went meanwhile")
     }
 
     func testTheHoldMenu() {
