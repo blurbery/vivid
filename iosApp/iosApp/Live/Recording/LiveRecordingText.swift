@@ -77,10 +77,11 @@ enum LiveRecordingText {
 /// What a channel's hold menu offers about recording one programme. The same
 /// rows on every device.
 enum LiveRecordingOffer: Hashable, Sendable {
-    case record(LiveBroadcast, LiveProgramme)
+    /// On the connection there was as it was offered.
+    case record(LiveBroadcast, LiveProgramme, by: Int)
     /// Nothing says what's on, so a length is chosen next.
-    case recordFor(LiveBroadcast)
-    case length(LiveBroadcast, minutes: Int)
+    case recordFor(LiveBroadcast, by: Int)
+    case length(LiveBroadcast, minutes: Int, by: Int)
     case stop(LiveBroadcast, LiveRecording)
     case cancel(LiveBroadcast, LiveRecording)
 
@@ -95,23 +96,23 @@ enum LiveRecordingOffer: Hashable, Sendable {
         let isKnown = programme.map { !$0.isFiller && $0.title.title != channel.name } ?? false
         // Later, it's that time and never what's on now.
         if let held, held.start > now, !isKnown, recordings.recording(of: channel, from: held.start, to: held.end) == nil {
-            return held.isFiller ? nil : .record(channel, held)
+            return held.isFiller ? nil : .record(channel, held, by: recordings.connection(of: channel.playlistID))
         }
         if let programme, isKnown || held != nil {
             guard programme.end > now else { return nil }
             if let recording = recordings.recording(of: channel, from: programme.start, to: programme.end) {
                 return recording.state == .recording ? .stop(channel, recording) : .cancel(channel, recording)
             }
-            if isKnown { return .record(channel, programme) }
+            if isKnown { return .record(channel, programme, by: recordings.connection(of: channel.playlistID)) }
         }
         if let recording = recordings.recordingNow(on: channel) { return .stop(channel, recording) }
-        return .recordFor(channel)
+        return .recordFor(channel, by: recordings.connection(of: channel.playlistID))
     }
 
     var title: String {
         switch self {
         case .record, .recordFor: LiveRecordingText.record
-        case .length(_, let minutes): LiveRecordingText.length(minutes)
+        case .length(_, let minutes, _): LiveRecordingText.length(minutes)
         case .stop: LiveRecordingText.stop
         case .cancel: LiveRecordingText.cancel
         }
@@ -120,7 +121,7 @@ enum LiveRecordingOffer: Hashable, Sendable {
     /// Which programme it's about. The recording's own where there is one.
     func subject(now: Date = Date()) -> String? {
         switch self {
-        case .record(_, let programme): LiveRecordingText.subject(programme, now: now)
+        case .record(_, let programme, _): LiveRecordingText.subject(programme, now: now)
         case .recordFor, .length: nil
         case .stop(let channel, let recording), .cancel(let channel, let recording):
             if let title = recording.programme?.title {
@@ -144,8 +145,8 @@ enum LiveRecordingOffer: Hashable, Sendable {
 
     /// The lengths, where this is the row that leads to them.
     var lengths: [LiveRecordingOffer]? {
-        guard case .recordFor(let channel) = self else { return nil }
-        return LiveRecordingText.lengths.map { .length(channel, minutes: $0) }
+        guard case .recordFor(let channel, let connection) = self else { return nil }
+        return LiveRecordingText.lengths.map { .length(channel, minutes: $0, by: connection) }
     }
 
     /// Does it, and says how that went in the short note.
@@ -153,9 +154,9 @@ enum LiveRecordingOffer: Hashable, Sendable {
     func perform(_ recordings: LiveRecordings = .shared) {
         Task {
             let outcome: LiveRecordings.Outcome? = switch self {
-            case .record(let channel, let programme): await recordings.record(programme, on: channel)
+            case .record(let channel, let programme, let connection): await recordings.record(programme, on: channel, by: connection)
             case .recordFor: nil
-            case .length(let channel, let minutes): await recordings.record(minutes: minutes, of: channel)
+            case .length(let channel, let minutes, let connection): await recordings.record(minutes: minutes, of: channel, by: connection)
             case .stop(let channel, let recording): await recordings.stop(recording, in: channel.playlistID)
             case .cancel(let channel, let recording): await recordings.delete(recording, in: channel.playlistID)
             }

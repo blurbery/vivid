@@ -48,8 +48,8 @@ final class LiveRecordings {
     @ObservationIgnored private var owner: LiveScope?
     @ObservationIgnored private var readAt: [String: Date] = [:]
     @ObservationIgnored private var jobs: Set<Job> = []
-    /// Goes up as a playlist is connected to something else, so what was asked
-    /// of the one before says nothing about this one.
+    /// Goes up as a playlist's list is dropped, so a reading that's still under
+    /// way doesn't hold up the next.
     @ObservationIgnored private var connections: [String: Int] = [:]
     /// Goes up with each change, so a list asked for before it isn't taken
     /// after it.
@@ -140,7 +140,7 @@ final class LiveRecordings {
     }
 
     private func take(_ list: [LiveRecording], _ playlistID: String) {
-        let connection = connections[playlistID, default: 0]
+        let connection = connection(of: playlistID)
         let list = list.map { one in
             var one = one
             one.connection = connection
@@ -155,13 +155,17 @@ final class LiveRecordings {
 
     /// Records a programme, or from now for so many minutes where nothing says
     /// what's on.
-    func record(_ programme: LiveProgramme, on channel: LiveBroadcast) async -> Outcome? {
+    /// `connection` is the one its menu opened on: channels have other numbers
+    /// on another server.
+    func record(_ programme: LiveProgramme, on channel: LiveBroadcast, by connection: Int? = nil) async -> Outcome? {
+        guard connection == nil || connection == self.connection(of: channel.playlistID) else { return .failed(.gone) }
         let told = LiveRecordedProgramme(title: programme.title.title, subtitle: programme.episode?.title, overview: programme.title.overview,
                                          start: programme.start, end: programme.end)
         return await record(LiveRecordingOrder(channel: channel.streamID, start: programme.start, end: programme.end, programme: told), on: channel, as: told.title)
     }
 
-    func record(minutes: Int, of channel: LiveBroadcast) async -> Outcome? {
+    func record(minutes: Int, of channel: LiveBroadcast, by connection: Int? = nil) async -> Outcome? {
+        guard connection == nil || connection == self.connection(of: channel.playlistID) else { return .failed(.gone) }
         let start = now()
         return await record(LiveRecordingOrder(channel: channel.streamID, start: start, end: start.addingTimeInterval(TimeInterval(minutes) * 60)), on: channel,
                             as: channel.name)
@@ -224,7 +228,7 @@ final class LiveRecordings {
         guard let link = store().recordingLink(of: playlistID) else { return .gone }
         if link.needsSignIn { return .wrongLogin }
         if link.access != .record { return .notAllowed }
-        guard recording.connection == connections[playlistID, default: 0] else { return .gone }
+        guard recording.connection == connection(of: playlistID) else { return .gone }
         return recordings(of: playlistID).contains { $0.isSame(as: recording) } ? nil : .gone
     }
 
@@ -292,6 +296,10 @@ final class LiveRecordings {
     // MARK: Whose they are
 
     private func login(_ playlistID: String) -> LiveRecordingLogin? { store().recordingLogin(of: playlistID) }
+
+    /// The server and key a playlist has now, as a number that's good until
+    /// Vivid closes. What the user may do there isn't part of it.
+    func connection(of playlistID: String) -> Int { login(playlistID)?.hashValue ?? 0 }
 
     /// A playlist was disconnected, or connected as somebody else.
     func forget(_ playlistID: String) {

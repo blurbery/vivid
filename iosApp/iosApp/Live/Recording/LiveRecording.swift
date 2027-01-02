@@ -30,7 +30,7 @@ struct LiveRecording: Identifiable, Hashable, Sendable {
     /// the clock.
     var programme: LiveRecordedProgramme?
     var state: State
-    /// Which of the playlist's connections it came by. Anything kept from an
+    /// Which connection it came by (`LiveRecordings.connection`). Anything kept from an
     /// earlier one, as a question on the screen can be, is never acted on.
     var connection = 0
 

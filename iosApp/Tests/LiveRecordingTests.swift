@@ -493,6 +493,7 @@ final class LiveRecordingsTests: XCTestCase {
         XCTAssertEqual(now.state, .recorded, "and what it is now is shown")
         // Nor is anything from before the playlist was connected again, however
         // alike, as a question left on the screen can be.
+        try store.connectRecording(.init(server: URL(string: "http://tv.example:9191")!, user: "other", access: .record), key: "other-key", to: channel.playlistID)
         recordings.forget(channel.playlistID)
         await recordings.read(channel.playlistID)
         let stale = await recordings.delete(now, in: channel.playlistID)
@@ -543,8 +544,20 @@ final class LiveRecordingsTests: XCTestCase {
         let channel = try await connected()
         _ = await recordings.record(programme("Low Tide", -0.5, on: channel), on: channel)
         let later = programme(channel.name, 2, on: channel)
-        guard case .record(_, let programme)? = LiveRecordingOffer.offer(for: channel.id, later, store: store, recordings: recordings, now: now) else { return XCTFail("It's recorded for its own time") }
+        guard case .record(_, let programme, _)? = LiveRecordingOffer.offer(for: channel.id, later, store: store, recordings: recordings, now: now) else { return XCTFail("It's recorded for its own time") }
         XCTAssertEqual(programme.start, later.start)
+    }
+
+    /// Its menu was left open while the playlist was connected somewhere else,
+    /// where a channel's number is another channel's.
+    func testAMenuFromAnotherConnectionRecordsNothing() async throws {
+        let channel = try await connected(), id = channel.playlistID, old = recordings.connection(of: id)
+        try store.connectRecording(.init(server: URL(string: "http://other.example")!, user: "gull", access: .record), key: "other-key", to: id)
+        recordings.forget(id)
+        recorder.clear()
+        let show = await recordings.record(programme("Night Ferry", 1, on: channel), on: channel, by: old), time = await recordings.record(minutes: 30, of: channel, by: old)
+        XCTAssertEqual([show, time], [.failed(.gone), .failed(.gone)])
+        XCTAssertEqual(recorder.lines, [])
     }
 
     // MARK: Connecting
@@ -765,7 +778,7 @@ final class LiveRecordingPlaybackTests: XCTestCase {
 
     /// Its own server gets its key and nobody else gets either.
     func testEachServerGetsOnlyItsOwnSignIn() async throws {
-        let playlistID = try await connected(), token = RecordingPlayback.Token(playlistID: playlistID, id: 1)
+        let playlistID = try await connected(), token = RecordingPlayback.Token(playlistID: playlistID, id: 1, connection: recordings.connection(of: playlistID))
         XCTAssertEqual(RecordingPlayback.Token(token.text), token)
         let ready = try RecordingPlayback.prepare(token, startFromBeginning: false, override: nil, keepsOverride: false, store: store, recordings: recordings)
         let request = try XCTUnwrap(RecordingPlayback.request(for: ready.prepared.session, store: store) ?? nil)
@@ -797,7 +810,7 @@ final class LiveRecordingPlaybackTests: XCTestCase {
     }
 
     func testItCarriesOnWhereItWasLeft() async throws {
-        let playlistID = try await connected(), token = RecordingPlayback.Token(playlistID: playlistID, id: 1)
+        let playlistID = try await connected(), token = RecordingPlayback.Token(playlistID: playlistID, id: 1, connection: recordings.connection(of: playlistID))
         func start(_ fromStart: Bool = false) throws -> Double {
             try RecordingPlayback.prepare(token, startFromBeginning: fromStart, override: nil, keepsOverride: false, store: store, recordings: recordings).prepared.session.position
         }
@@ -813,6 +826,15 @@ final class LiveRecordingPlaybackTests: XCTestCase {
 
         // Still playing while the playlist is connected to another server, it
         // says nothing of what that one calls by its number.
+        let link = try XCTUnwrap(store.recordingLink(of: playlistID))
+        // Only watching from now on, it's the same connection, and still saved.
+        store.recordingAccessChanged(playlistID, to: .init(server: link.server, user: link.user, access: .watch))
+        recordings.forget(playlistID)
+        await recordings.read(playlistID)
+        XCTAssertTrue(RecordingPlayback.save(token.text, position: 2460, duration: 3600, isFinished: false, recordings: recordings))
+        XCTAssertEqual(try start(), 2460)
+        XCTAssertTrue(RecordingPlayback.save(token.text, position: 3590, duration: 3600, isFinished: true, recordings: recordings))
+        try store.connectRecording(link, key: "other-key", to: playlistID)
         recordings.forget(playlistID)
         await recordings.read(playlistID)
         XCTAssertTrue(RecordingPlayback.save(token.text, position: 900, duration: 3600, isFinished: false, recordings: recordings), "nor does a media server hear of it")
