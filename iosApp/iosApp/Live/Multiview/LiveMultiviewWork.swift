@@ -13,7 +13,7 @@ extension LiveMultiview {
         let device = Self.deviceLimit ?? 1
         if tiles.count >= Self.most { return .four }
         if tiles.count >= device { return .device(device) }
-        if tiles.contains(where: \.is4K), tiles.count >= LiveMultiviewGuard.mostWithFourK(deviceShows: device) { return .fourK }
+        if tiles.contains(where: \.is4K), tiles.count >= LiveMultiviewDevice.limitWithFourK { return .fourK }
         // Until it has cooled down.
         if care.isHot { return .device(tiles.count) }
         return nil
@@ -26,7 +26,7 @@ extension LiveMultiview {
         guard !isOn(channel.id) else { return nil }
         if let limit { return limit }
         if LiveMultiviewGuard.saysFourK(channel.name),
-           tiles.count >= LiveMultiviewGuard.mostWithFourK(deviceShows: Self.deviceLimit ?? 1) { return .fourK }
+           tiles.count >= LiveMultiviewDevice.limitWithFourK { return .fourK }
         guard let feed = playback?.feed else { return nil }
         let account = Self.account(of: channel, in: feed), said = feed.allowance(channel)
         if let allowed = memory.ledger.allowed(account, saying: said), !memory.ledger.hasRoom(for: channel.id, on: account, saying: said) {

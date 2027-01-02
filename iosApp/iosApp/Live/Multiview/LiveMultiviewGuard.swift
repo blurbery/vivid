@@ -42,8 +42,8 @@ struct LiveMultiviewGuard: Sendable {
     private var bad: [String: Int] = [:]
     private var hotSince: TimeInterval?
 
-    /// A picture that's 4K takes the room of more than one: one of them, and
-    /// one other at most, whichever is large.
+    /// A picture that's 4K takes the room of more than one, whichever is
+    /// large: see `LiveMultiviewDevice.limitWithFourK`.
     static func isFourK(width: Int, height: Int) -> Bool { width > 2_600 || height > 1_500 }
 
     /// Before it has opened there's only its name to go by.
@@ -51,9 +51,6 @@ struct LiveMultiviewGuard: Sendable {
         let words = name.uppercased().split { !$0.isLetter && !$0.isNumber }
         return words.contains { ["4K", "UHD", "2160P", "8K"].contains($0) }
     }
-
-    /// How many pictures may be on once one of them is 4K.
-    static func mostWithFourK(deviceShows most: Int) -> Int { most > 2 ? 2 : 1 }
 
     /// What was counted before a swap, a reload or a time away says nothing now.
     mutating func startAgain() {

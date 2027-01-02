@@ -797,7 +797,7 @@ The focus model is described in [Apple TV Focus](apple-tv-focus.md#lives-sidebar
 ### Multiview
 
 Up to four of the playlists' channels at once, one large and the others small beside it (design approved by blurbery, 1 January 2027).
-Apple TV 4K (2nd generation) shows two and later models four; Apple TV HD and Apple TV 4K (1st generation) have no button for it, and neither does My Channels.
+Apple TV 4K (2nd generation) shows a 4K channel only by itself; Apple TV HD and Apple TV 4K (1st generation) have no button for it, and neither does My Channels.
 
 - The four-picture circle at full screen opens it with the channels up, or brings back the last set of pictures while the channel that's on is one of them.
   Add to Multiview in a channel's menu opens on the pictures, with the playing channel large and the chosen one small.
