@@ -28467,6 +28467,48 @@
         }
       }
     },
+    "Always Ask Who’s Watching" : {
+      "comment" : "Settings switch: Who's watching shows every time Vivid is opened",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immer fragen, wer schaut"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preguntar siempre quién está viendo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toujours demander qui regarde"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "誰が観るかを毎回確認"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altijd vragen wie er kijkt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "始终询问谁在观看"
+          }
+        }
+      }
+    },
     "Always show subtitles when available." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -126032,6 +126074,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vivid"
+          }
+        }
+      }
+    },
+    "Vivid asks every time you open it. When this is off, it asks when Vivid starts and after 15 minutes away." : {
+      "comment" : "Settings footer under the Always Ask Who’s Watching switch",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid fragt jedes Mal, wenn du es öffnest. Wenn diese Option deaktiviert ist, fragt Vivid beim Start und nach 15 Minuten Abwesenheit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid pregunta cada vez que lo abres. Si esta opción está desactivada, pregunta al iniciarse y tras 15 minutos de ausencia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid le demande à chaque ouverture. Lorsque cette option est désactivée, Vivid le demande au démarrage et après 15 minutes d’absence."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vividを開くたびに確認します。オフの場合は、Vividの起動時と、15分以上離れたあとに確認します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid vraagt het elke keer dat je de app opent. Als dit uit staat, vraagt Vivid het bij het starten en na 15 minuten afwezigheid."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每次打开 Vivid 时都会询问。关闭此选项后，Vivid 会在启动时以及离开 15 分钟后询问。"
           }
         }
       }

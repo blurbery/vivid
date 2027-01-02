@@ -199,8 +199,9 @@ struct TVSettingsProfilesPage: View {
                     }
                     .padding(.top, TVSettingsLayout.scaled(18))
                     TVSettingsFooter("Press and hold a profile to arrange them.")
-                    // Only matters with another profile to search.
+                    // Both only matter with another profile saved.
                     if store.accounts.count > 1 {
+                        askGroup
                         searchGroup
                     }
                 }
@@ -240,6 +241,24 @@ struct TVSettingsProfilesPage: View {
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }
             }
         }
+    }
+
+    @ViewBuilder
+    private var askGroup: some View {
+        TVSettingsGroup {
+            TVSettingsToggleRow(
+                title: LocalizedStringResource("Always Ask Who’s Watching",
+                                               comment: "Settings switch: Who's watching shows every time Vivid is opened"),
+                isOn: store.alwaysAsks
+            ) {
+                store.alwaysAsks.toggle()
+            }
+            // Like Add Profile, out of reach while a profile is being moved.
+            .disabled(movingID != nil)
+        }
+        .padding(.top, TVSettingsLayout.scaled(18))
+        TVSettingsFooter(TVSettingsScope.footer(String(localized: "Vivid asks every time you open it. When this is off, it asks when Vivid starts and after 15 minutes away.",
+                                comment: "Settings footer under the Always Ask Who’s Watching switch"), TVSettingsScope.device))
     }
 
     @ViewBuilder

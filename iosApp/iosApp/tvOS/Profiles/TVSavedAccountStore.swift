@@ -54,6 +54,22 @@ final class TVSavedAccountStore {
         #endif
     }
     var showsAnimation = false
+    /// Always Ask Who's Watching in Settings > Profiles: every return to Vivid
+    /// asks, however short the time away, except to a page in `signInPages`.
+    /// Off until turned on, and kept on this device only, as iCloud leaves it
+    /// alone.
+    var alwaysAsks: Bool {
+        didSet {
+            guard alwaysAsks != oldValue else { return }
+            defaults.set(alwaysAsks ? "1" : "0", forKey: alwaysAsksKey)
+        }
+    }
+    /// The pages in Settings with a sign-in on them. Asking would close one
+    /// that was only left to approve its code or to copy a password.
+    @ObservationIgnored private var signInPages: Set<UUID> = []
+    /// Who's watching came due after the switch under way began, so the
+    /// switch leaves it showing.
+    @ObservationIgnored private var askedWhileSwitching = false
     private(set) var busy = false
     /// The server is being asked about a username and password, and nothing
     /// has changed yet. The page with the form stays up meanwhile, or a
@@ -111,6 +127,7 @@ final class TVSavedAccountStore {
     private let modificationDatesKey = "vivid.accountModificationDates.v1"
     private let backgroundedAtKey = "vivid.accounts.backgroundedAt"
     private let unchosenKey = SharedStorage.restoredUnchosenKey
+    private let alwaysAsksKey = "vivid.accounts.alwaysAsks.v1"
     /// When each saved profile last changed on this device, which decides
     /// whether an iCloud copy is newer.
     private var modificationDates: [String: Date] = [:]
@@ -201,6 +218,7 @@ final class TVSavedAccountStore {
         self.keychain = keychain
         pendingDeletions = PendingCredentialDeletions(defaults: defaults, keychain: keychain)
         self.collaborators = collaborators
+        alwaysAsks = defaults.string(forKey: alwaysAsksKey) == "1"
         // The App Group can load when the app's own settings don't. Launch
         // stops then, and nothing may be saved over them before it does.
         if settingsAreReadable { pendingDeletions.retry() }
@@ -560,7 +578,8 @@ final class TVSavedAccountStore {
     }
 
     /// After 15 minutes away, a device with several profiles, or a PIN on the
-    /// active one, asks who's watching again.
+    /// active one, asks who's watching again. With `alwaysAsks`, one with
+    /// several asks after any time away.
     func enteredForeground() {
         let asks = timeAwayAsksAgain
         defaults.removeObject(forKey: backgroundedAtKey)
@@ -571,7 +590,12 @@ final class TVSavedAccountStore {
     /// Whether the time away noted so far is long enough to ask again.
     var timeAwayAsksAgain: Bool {
         let since = Double(defaults.string(forKey: backgroundedAtKey) ?? "") ?? 0
-        return since > 0 && Date().timeIntervalSince1970 - since >= 15 * 60
+        guard since > 0 else { return false }
+        // Who's watching already showing has nothing more to ask, and asking
+        // again would play its animation over a page opened from it. Once a
+        // profile has been chosen there, it does.
+        if alwaysAsks, accounts.count > 1, signInPages.isEmpty, !showsSelector || replacesPages { return true }
+        return Date().timeIntervalSince1970 - since >= 15 * 60
             && (accounts.count > 1 || activeID.map { hasPIN($0) } == true)
     }
 
@@ -579,8 +603,14 @@ final class TVSavedAccountStore {
     /// the link arrived on the way back, before the time away was looked at.
     var linksWait: Bool { selectionIsPending || timeAwayAsksAgain }
 
+    /// A page in Settings with a sign-in on it came or went.
+    func setSignInPage(_ id: UUID, isOpen: Bool) {
+        if isOpen { signInPages.insert(id) } else { signInPages.remove(id) }
+    }
+
     private func askWhoIsWatching() {
         unlockedID = nil
+        askedWhileSwitching = busy
         showsSelector = true
         showsAnimation = true
     }
@@ -613,6 +643,7 @@ final class TVSavedAccountStore {
             selectorKeepsVideo = carriesOn
         } else if carriesOn, video.isOnScreen {
             unlockedID = nil
+            askedWhileSwitching = busy
             selectorWaitsForVideo = true
         } else {
             askWhoIsWatching()
@@ -924,11 +955,23 @@ final class TVSavedAccountStore {
         persist()
     }
 
+    func beginSwitch() {
+        busy = true; error = nil
+        askedWhileSwitching = false
+    }
+
+    /// The switch got there, so Who's watching has its answer, unless it came
+    /// due again meanwhile.
+    func closeSelectorAfterSwitch() {
+        showsSelector = askedWhileSwitching
+        askedWhileSwitching = false
+    }
+
     func select(_ account: TVSavedAccount, router: AppRouter) async {
         guard let (saved, endsWindow) = sessionForSwitch(to: account) else { return }
         await captureCurrent(refreshMetadata: false)
         guard !busy else { return }
-        busy = true; error = nil
+        beginSwitch()
         defer { busy = false; Task { await captureCurrent() } }
         // Before the restore, which cancels requests and then refuses any
         // from the sign-in it replaces, the window's last position included.
@@ -1181,7 +1224,8 @@ final class TVSavedAccountStore {
     }
 
     private func finishLogin(router: AppRouter, prepareHome: Bool = false) async {
-        showsSelector = false
+        // A sign-in has just had its password or code, which is answer enough.
+        if prepareHome { showsSelector = false } else { closeSelectorAfterSwitch() }
         // A household still has to choose who this is, and can cancel.
         if pendingProfileChoice == nil { restoredIsUnchosen = false }
         if !AuthService.shared.hasProfile {
@@ -1225,7 +1269,9 @@ final class TVSavedAccountStore {
         } else {
             router.resetToHome()
         }
-        // A link that waited behind the picker can open now Home is set up.
+        // A link that waited behind the picker can open now Home is set up,
+        // or goes on waiting if the picker is back.
+        guard !showsSelector else { return }
         NotificationCenter.default.post(name: .vividSavedProfileChosen, object: nil)
     }
 

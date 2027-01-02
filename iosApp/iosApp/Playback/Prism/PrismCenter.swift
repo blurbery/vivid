@@ -264,14 +264,15 @@ final class PrismCenter {
     }
 
     /// Whether the library can be used now, from the app's current state. A
-    /// new join also waits while Who's watching is due after the open video.
+    /// new join also waits while Who's watching is due, after the open video or
+    /// on the way back to Vivid.
     /// A group already in that player can still move to its next title there.
     private func libraryReadiness(toJoin: Bool = false) -> PrismLibraryReadiness {
         let accounts = TVSavedAccountStore.shared
         return PrismLibraryReadiness.evaluate(
             authState: router?.authState,
             accountsBusy: TVSavedAccountStore.shared.busy,
-            showsSelector: toJoin ? accounts.selectionIsPending : accounts.showsSelector,
+            showsSelector: toJoin ? accounts.linksWait : accounts.showsSelector,
             requiresSelectionAfterBackground: ProfileLaunchPreferences.shared.requiresSelectionAfterBackground(),
             isLoggedIn: AuthService.shared.isLoggedIn,
             hasProfile: AuthService.shared.hasProfile

@@ -238,7 +238,8 @@ The rows appear only when all of these hold; otherwise Top Shelf shows static Vi
 
 - The active saved profile is signed in and has no PIN.
 - Vivid remembers the viewing profile for this server and account, the profile launch behaviour doesn't ask on every launch, its time-away lock hasn't expired, and no profile choice is pending.
-  Settings no longer offers a launch behaviour, and every cold launch that reaches startup routing sets it back to automatic.
+  Settings no longer offers that launch behaviour, and every cold launch that reaches startup routing sets it back to automatic.
+  Always Ask Who's Watching is a separate switch and has no part in these checks, so Top Shelf, the widgets and Spotlight go on showing the last viewer's titles while it's on.
   The two launch checks only matter for a choice saved by an earlier version, which Top Shelf, the widgets and Spotlight still honour until Vivid is next opened.
 - On Silo, the viewing profile has no PIN.
   Vivid saves the account's profile list, and which profiles have a PIN, each time it reads it (on launch, sign-in, profile selection, server switches and Settings alike), and Top Shelf stays static until it has.
@@ -285,6 +286,7 @@ Vivid doesn't create Silo profiles; Add Profile adds a saved server account, or 
     <tr><td>Cold launch with one account</td><td>Resume Home after startup unless the account is signed out, protected by an optional Vivid PIN, or came from iCloud to a new Apple TV and hasn't been chosen yet.</td></tr>
     <tr><td>Cold launch with multiple accounts</td><td>Show the saved-account selector. Selecting a signed-in card reuses its stored session.</td></tr>
     <tr><td>Return after fifteen minutes in the background</td><td>Show the selector through the Vivid animation when multiple accounts exist, or require entry for a PIN-protected account. Shorter returns keep the current account. On iPhone and iPad an open video can <a href="#returning-to-an-open-video">carry on first</a>.</td></tr>
+    <tr><td>Any return with Always Ask Who's Watching on</td><td>The same selector, however short the time away, when multiple accounts exist. A single account goes by the row above. The switch is in Settings > Profiles on iPhone, iPad and Apple TV, shown once more than one profile is saved. It's off until turned on, stays on that device and covers every server's profiles. A short return to a page in Settings with a sign-in on it doesn't ask, so a code can be approved or a password copied in another app. Leaving while a profile is still opening asks again once it has.</td></tr>
     <tr><td>Manual Sign Out</td><td>Keep the card, clear its saved session, and return through the animation to selection. That signed-out state syncs through iCloud, so the account requires credentials on its next sign-in on other devices too.</td></tr>
     <tr><td>Delete Profile</td><td>Open the card's account settings, choose Delete Profile, then confirm. Remove that Vivid account connection across iCloud devices, signing out locally if it is active. Vivid clears that profile's Studios &amp; Networks index, saved results and artwork links. Remove its saved server only when no other saved account uses it. The actual server, server user and media library are not deleted.</td></tr>
     <tr><td>Remove Server</td><td>Remove the saved server and every linked profile from Vivid across iCloud devices, including their saved Home metadata and associated artwork. Offline devices apply the deletion on their next successful sync. Accounts and media on the actual server are unchanged.</td></tr>
@@ -337,7 +339,7 @@ A Silo server reached through its Tailscale address, with Silo's Tailscale plugi
 
 ### Returning to an open video
 
-On iPhone and iPad, including iPhone Duo, a return after fifteen minutes that would show Who's watching looks at the open video first:
+On iPhone and iPad, including iPhone Duo, a return that would show Who's watching, after fifteen minutes or at once with Always Ask Who's Watching on, looks at the open video first:
 
 | Open video | Active profile without a Vivid PIN | Active profile with a Vivid PIN |
 | --- | --- | --- |
@@ -367,6 +369,8 @@ When a sync ends the session in use, because its profile was deleted or signed o
 Opening another saved profile with its PIN also closes the window, and the switch waits up to two seconds for its last position to be sent.
 A switch Vivid can already tell will fail, because the profile's session or server is missing, leaves the window playing.
 
+A playlist's channel in Live doesn't count as an open video: it stops when Who's watching shows.
+
 On Apple TV, Who's watching closes a video left open, with its progress saved, and it doesn't open again once a profile is chosen.
 
 Vivid links, Siri, widgets, Spotlight and notifications opened meanwhile wait, and open only if the same profile is chosen.
@@ -378,7 +382,7 @@ An unreadable PIN counts as a PIN.
 ### Widgets, Siri and Spotlight on iPhone and iPad
 
 The Continue Watching and Upcoming widgets, the Resume Watching and Play a Title App Shortcuts and Spotlight follow Top Shelf's rules above: they show the last active viewer's rows only when that viewer passes every rule Top Shelf checks.
-So a profile with a PIN, a signed-out profile, a launch that asks who's watching every time, an expired time-away lock or a pending profile choice keeps them on their placeholder.
+So a profile with a PIN, a signed-out profile, an earlier version's choice to ask at every launch, an expired time-away lock or a pending profile choice keeps them on their placeholder.
 Vivid saves each Silo account's viewing profiles, and which have a PIN, on iPhone and iPad too, so a Silo viewer appears only once that list is saved.
 
 The widgets never contact the server and have no credentials.
@@ -386,7 +390,7 @@ Vivid saves what they show in the App Group container (`Library/Application Supp
 The extension writes one file there itself, `selection.json`: for each Home Screen widget, the item ID of the card it was paged to and of the card that led its list at the time, saved only while a snapshot exists and deleted with it.
 The snapshot names the server, saved profile, profile and sign-in it belongs to only as SHA-256 hashes, because an Emby or Jellyfin server ID carries the server's address, and holds no token, server address, image link or user name.
 Vivid checks the rules in full, including the PINs kept in the Keychain, before it saves the snapshot.
-It deletes the snapshot as soon as they stop holding or the viewer changes: on sign-out, a profile or server switch, a PIN, a launch setting that asks every time, or a server's removal.
+It deletes the snapshot as soon as they stop holding or the viewer changes: on sign-out, a profile or server switch, a PIN, an earlier version's choice to ask at every launch, or a server's removal.
 Rows Home fetched for one profile never reach the snapshot after a switch to another.
 A Keychain that can't answer yet, as before the first unlock after a restart, leaves the snapshot as it is until it can.
 The widget extension checks again everything the App Group defaults say each time WidgetKit asks it for a timeline.
