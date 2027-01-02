@@ -168,6 +168,7 @@ Its place stays and says why.
 - **Seriously hot**: nothing can be added, and after 30 seconds one goes, then another every 30.
   At critical heat every small one goes at once.
 - **A memory warning**: the small ones hold 16 MiB, and one goes at another warning within 30 seconds.
+  Any that are still waiting for their turn to open stay closed then, until the viewer asks for them.
   On Apple TV 4K (1st and 2nd generation) one goes at the first.
 
 Nothing of this is remembered: one that was closed can be tried again, and as many can be added as the table says.

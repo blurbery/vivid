@@ -336,11 +336,17 @@ extension LiveMultiview {
     }
 
     /// The first is answered by the players, which cut what they hold. One goes
-    /// at another soon after, or at once on a device that's tight.
+    /// at another soon after, or at once on a device that's tight. So do any
+    /// still waiting for their turn to open, which would take its room again.
     func memoryIsShort() {
         let isAnother = care.warnedAt.map { now - $0 < 30 } ?? false
         care.warnedAt = now
-        guard isAnother || care.closesAtFirstWarning, let last = newest.first else { return }
+        guard !care.isAway, isAnother || care.closesAtFirstWarning else { return }
+        for tile in tiles where tile !== large && tile.player == nil && tile.closed == nil {
+            letGo(of: tile)
+            tile.closed = .eased
+        }
+        guard let last = newest.first else { return }
         follow(.init(close: last, why: .memory))
     }
 

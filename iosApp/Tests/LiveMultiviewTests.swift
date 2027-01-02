@@ -495,6 +495,25 @@ final class LiveMultiviewTests: XCTestCase {
         XCTAssertEqual(room.state(channel(1)), .playing, "never the large one")
     }
 
+    /// They open one at a time, as when Vivid is back from the background.
+    func testAMemoryWarningStopsTheOnesStillWaitingToOpen() async throws {
+        let room = try await Room(self)
+        try await show([channel(1), channel(2), channel(3)], in: room)
+        let multiview = try room.multiview
+        multiview.care.closesAtFirstWarning = true
+        multiview.leftApp()
+        multiview.memoryIsShort()
+        multiview.cameBack()
+        multiview.memoryIsShort()
+        XCTAssertEqual(room.state(channel(2)), .closed(.eased))
+        XCTAssertEqual(room.state(channel(3)), .closed(.eased))
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(room.state(channel(2)), .closed(.eased), "its turn never comes")
+        XCTAssertEqual(room.state(channel(1)), .playing)
+        multiview.tryAgain(channel(2).id)
+        XCTAssertNotEqual(room.state(channel(2)), .closed(.eased), "until the viewer asks")
+    }
+
     // MARK: Leaving and coming back
 
     func testLeavingTheAppClosesTheSmallOnesAndTheyComeBack() async throws {
