@@ -81,6 +81,7 @@ Progress goes to `LiveRecordingPlaces` on the device, and `isPlayingRecording` k
 A playlist's real channels don't use the player above.
 They have their own in `iosApp/iosApp/Live/Player/`, on the same engine, so work on live TV can't reach films, episodes or Vivid's own channels.
 `LiveBroadcastPlayer` owns a `VividPlaybackController` and never a `PlayerViewModel`, `LiveBroadcastPlayback` decides what plays and where, and `LiveBroadcastHost` goes round the Live page to show it.
+`LiveBroadcastPlayback.showsGuide` puts the same picture in a smaller place at full screen, with the guide under it on [Apple TV](../apple-tv-browsing.md#live) and [iPhone and iPad](../app-design.md#the-guide-in-the-player-on-iphone-ipad-and-iphone-duo), and a channel chosen there goes to the same player.
 Several channels at once, one large and up to three small or all the same size, are in [Multiview](../live-multiview.md); each has a `LiveBroadcastPlayer` of its own, and the rules below hold for every one of them unless that guide says otherwise.
 The host is always there, because Vivid's own channels play inside it and playlists come and go with sync while they do.
 Without a playlist it draws nothing and changes nothing on the page.

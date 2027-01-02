@@ -763,6 +763,18 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   The caption says how far behind live the viewer is, or when a past programme was on, and a Past Programmes circle opens the same list in the player's own panel, with the same still bars on the programme that's playing.
   A channel with no past has none of these, and once it's paused or behind it gains Back to Live and a caption such as "6m held", or "12m held, then live" when no more of it can be kept.
   A past programme that won't play offers Retry and Back to Live.
+- At full screen Down opens the guide under the picture, pressed or with a clear swipe, and the controls have Guide over a small arrow at the bottom to say so (approved by blurbery, 2 January 2027).
+  The picture moves up to 1040 by 585 points, with the categories and a row of channels under it, which are the ones and the order [Multiview](#multiview) has.
+  It opens on the channel that's on, in the category it was chosen from in this guide, then the one the Live page is on if the channel is in it, then its own.
+  One with more than the 1,000 channels a row takes comes after any that has room, and if there's no other, the channel stands first.
+  Each card has the logo over a line for how far what's on has got, the channel's name with how long is left, what's on, and when the next title starts and what it is.
+  An event has LIVE, its start time or Ended instead, as nothing says when one ends.
+  Going along the cards plays nothing: a press plays a channel in the picture, with the guide still open, and another fills the screen with it.
+  One that's opening has its logo and the loading dots in the picture's place, and one that won't play says why, with Try Again for another press.
+  Back, Up from the categories or 15 seconds alone closes it.
+  The TV's own mode is matched to the channel once the picture fills the screen again, so going through several never turns it black.
+  It isn't there at a full screen that goes back to multiview's pictures, where another channel would close them, and Down opens the playback options there.
+  My Channels has none, as its titles play in the film player.
 - On an Apple TV that has multiview, holding Select on a playlist's channel offers Add to Multiview over everything else, while another playlist's channel is playing that it can go beside.
   It isn't there when both are on one account that allows a single stream.
 - Holding Select on a category in the sidebar offers Pin Category, Move to Top, Rename Category, Hide Category and Edit Sidebar, in the channel menu's dark panel beside the glass.

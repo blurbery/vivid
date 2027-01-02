@@ -28,6 +28,8 @@ targets:
       # remote moves through them.
       - path: Tests/LiveMultiviewChannelsTests.swift
       - path: Tests/TVLiveMultiviewTests.swift
+      # The guide in the live player.
+      - path: Tests/TVLivePlayerGuideTests.swift
       # A phone starting a title on this Apple TV through Silo.
       - path: Tests/PlayOnReceiverTests.swift
       # Live's player: what it plays, and that it leaves no trace.

@@ -929,8 +929,9 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   The time on the clock stands over the finger, and dragging back past the start goes into the programme before, which is named under it when the guide knows it.
   Letting go within 10 seconds of now is live.
   The skip on is dim at live, skips pressed close together add up, and no picture is shown while dragging, as each would be another stream.
-  Where Back to Live leaves no room for the pills in one line, as on an upright iPhone, they step aside.
-  With the [multiview](#multiview-on-iphone-ipad-and-iphone-duo) button and Past Programmes both there, it has a line over the buttons on an upright iPhone, with the pills at its other end.
+  On an upright iPhone and the closed Duo the format pills are in a line of their own under the channel's name, because the buttons leave too little room beside them (approved by blurbery, 2 January 2027).
+  Everywhere else they're at the bottom, opposite the buttons, and step aside where Back to Live leaves no room for them in one line.
+  With the [multiview](#multiview-on-iphone-ipad-and-iphone-duo) button and Past Programmes both there, Back to Live has a line of its own over the buttons on an upright iPhone.
   Right to left, the line fills from the right.
 - **Catch-up in VoiceOver:** a channel's row ends with "Catch-up", and the menu's rows are actions.
   The day names in the list are headings, and each programme reads its time and title, then its length.
@@ -957,13 +958,40 @@ They haven't been checked on a physical iPhone or iPad, with VoiceOver in use, o
 Catch-up and Back to Live have automated tests for their rules and haven't been looked at on a device, or with VoiceOver, right to left or larger text.
 Hiding, moving and Edit Sidebar were checked in the simulator on iPhone, iPad and iPhone Duo, folded and unfolded while editing, with a stand-in playlist; they haven't been used on a physical device or with VoiceOver yet.
 
+### The guide in the player on iPhone, iPad and iPhone Duo
+
+At a playlist channel's full screen a round button with a list, before multiview's, opens the guide under the picture (approved by blurbery, 2 January 2027).
+It's a button because a swipe up from the bottom goes Home, and a swipe elsewhere would be hard to find.
+Apple TV opens [the same guide](apple-tv-browsing.md#live) with Down.
+
+- **On its side,** and on the open Duo: the picture moves up, with the categories and a row of cards along the bottom.
+  Each card has the logo over a line for how far what's on has got, the channel's name with how long is left, what's on, and when the next title starts and what it is.
+- **Upright,** on the closed Duo and in a narrow iPad window: the picture is as wide as the screen, with the categories and a list of channels that say the same.
+  Half folded, the picture is over the crease and the list under it.
+- The screen turns with the device while the guide is open, and it changes from one to the other.
+  A rotation lock that was on is back as it closes.
+- It opens on the category the channel was chosen from in the guide, then the one the Live page is on if the channel is in it, then its own, with the channel in sight.
+  One with more than the 1,000 channels a row takes comes after any that has room, and if there's no other, the channel stands first.
+- The categories are multiview's, in the same bar, and so is the order of the channels.
+  An event has LIVE, its start time or Ended in place of how long is left.
+- A tap on a channel plays it in the picture with the guide still open.
+  A tap on that channel again, on the picture or on the down arrow beside the categories, or Escape on a keyboard, fills the screen.
+  The arrow is multiview's, in every layout (blurbery, 2 January 2027).
+- A channel that's opening has its logo and the loading dots in the picture's place.
+  One that won't play says why there, and a tap on it tries again.
+- A full screen that goes back to multiview's pictures has no such button, as another channel would close them.
+  My Channels has none, as its titles play in the film player.
+
+It was used on a physical iPhone Duo on 2 January 2027, and in the simulator on iPhone, iPad and the Duo, closed, open and half folded.
+It hasn't been tried with VoiceOver, larger text or right to left.
+
 ### Multiview on iPhone, iPad and iPhone Duo
 
 Up to four of a playlist's channels play at once: one large and up to three small (approved by blurbery, 1 January 2027), or all the same size (approved by blurbery, 2 January 2027).
 This section covers the screens on touch.
 My Channels have no multiview, and a device that shows fewer than four says so.
 
-- **The way in:** a round button with four small pictures is the first of the controls at the bottom of a playlist channel's full screen, before Past Programmes, Audio, Subtitles and More.
+- **The way in:** a round button with four small pictures is among the controls at the bottom of a playlist channel's full screen, after [the guide's](#the-guide-in-the-player-on-iphone-ipad-and-iphone-duo) and before Past Programmes, Audio, Subtitles and More.
   Pressing and holding another channel of a playlist offers Add to Multiview first, over a divider, while a playlist's channel plays and there's room beside it on that channel's account.
   It isn't offered for the channel that's playing, or for a second channel on an account that allows one stream.
 - **The size Vivid has picks the layout,** so turning an iPhone, folding the Duo, Split View and resizing all keep every picture on and only change their places.

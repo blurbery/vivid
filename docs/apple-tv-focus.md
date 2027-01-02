@@ -686,7 +686,7 @@ It hasn't been tried on a physical Apple TV or with VoiceOver.
   The controls are gone while its pictures are on screen, and a full screen reached from them opens on that circle, where Back returns to the pictures.
 - The controls open on the circle whose panel was opened last, never on the timeline.
   Down from any circle goes to the timeline, and Up returns to the control Down left from, through the circles' own default focus.
-  Nothing is below the timeline, so Down does nothing there.
+  Under those, or under the circles on a channel with no past, is Guide, a button in a focus section as wide as the screen, and the guide opens as focus reaches it.
 - On the timeline Left skips back 10 seconds and Right goes on 30.
   The player adds quick presses up and goes half a second after the last.
   Select pauses and plays, or sends a skip that's still waiting at once.
@@ -695,6 +695,24 @@ It hasn't been tried on a physical Apple TV or with VoiceOver.
   Each stays until focus has moved to the options circle.
 - In the Past Programmes panel every row is a button, and the row that says what it's waiting for, or Try Again, keeps its place until the list has focus.
 - Back closes the panel, then the bar, then full screen, as it does without any of this.
+- With nothing showing, a press of Down opens the guide, and so does a swipe of at least 300 points down that goes twice as far down as sideways (`TVLivePlayerGuideSwipe`).
+  At a full screen that goes back to multiview's pictures there's no guide, and a press of Down opens the options.
+
+#### The guide in the live player
+
+`TVLivePlayerGuide` is a native focus graph: an invisible button over the picture, the categories and the cards, each row in a focus section as wide as the screen.
+The focus engine makes every move, and `TVLivePlayerGuideModel.canTake` disables the stops it shouldn't find, as multiview's rules do.
+What it lists is `LivePlayerGuideList`'s on every device, which reads multiview's list of channels (`LiveMultiviewChannels`) and uses none of its focus rules or screens.
+
+- It opens on the card of the channel that's on.
+  Up from any card lands on the category that's shown, and Down returns to the card that was left, or the first of another category's.
+- The cards follow the ring along the categories once it has rested for 0.2 seconds; Down or Select before that takes the remote to the new category's first card.
+- Up from any category reaches the picture, which closes the guide, as Back does.
+- With VoiceOver every stop can take focus, nothing goes by itself, and the picture and Guide need a press.
+
+The rules have tests in `iosApp/Tests/TVLivePlayerGuideTests.swift`.
+It was used in the tvOS 27.2 simulator on 2 January 2027 with real remote button presses, sent by a UI test to the app on a stand-in playlist.
+The swipe, VoiceOver and a physical Apple TV haven't been tried.
 
 #### Multiview
 

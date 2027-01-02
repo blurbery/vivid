@@ -196,6 +196,25 @@ private struct LiveBroadcastStage: View {
                     LiveMultiviewScreen(playback: playback, multiview: multiview, room: room, places: places, direction: direction)
                     #endif
                 }
+                if playback.showsGuide {
+                    Color.black
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        .zIndex(-1)
+                    #if os(tvOS)
+                    TVLivePlayerGuide(playback: playback, player: player)
+                        .environment(\.layoutDirection, direction)
+                        .frame(width: screen.width, height: screen.height)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.2))))
+                        .zIndex(3)
+                    #else
+                    LivePlayerGuide(playback: playback, player: player, layout: LivePlayerGuideLayout(room, isDuo: PhoneDuo.isDuo), direction: direction)
+                        .frame(width: screen.width, height: screen.height)
+                        .transition(.opacity.animation(.easeOut(duration: 0.2)))
+                        .zIndex(3)
+                    #endif
+                }
                 ForEach(pictures) { picture in
                     self.picture(picture, slot: place, places: places, in: room)
                         .frame(width: screen.width, height: screen.height)
@@ -262,7 +281,8 @@ private struct LiveBroadcastStage: View {
         let multiview = playback.multiview
         // At full screen the large one is the ordinary player's picture.
         let isOrdinary = multiview == nil || (picture.seat == 0 && (multiview?.stage == .fullScreen || places.isEmpty))
-        let place = isOrdinary || !places.indices.contains(picture.place) ? nil : places[picture.place]
+        let place = multiview == nil && playback.showsGuide ? guidePlace(in: room)
+            : isOrdinary || !places.indices.contains(picture.place) ? nil : places[picture.place]
         let carried = multiview?.carried.flatMap { $0.id == picture.channelID ? $0.by : nil } ?? .zero
         #if os(iOS)
         let view = LiveBroadcastPicture(playback: playback, player: picture.player, isLarge: picture.seat == 0, place: place, room: room.size,
@@ -276,6 +296,15 @@ private struct LiveBroadcastStage: View {
         return view
             .offset(carried)
             .opacity((isOrdinary || place != nil) && multiview?.isFading != true ? 1 : 0)
+    }
+
+    /// Where the picture is over the guide.
+    private func guidePlace(in room: LiveMultiviewLayout.Room) -> LiveMultiviewLayout.Place {
+        #if os(tvOS)
+        TVLivePlayerGuide.place(in: screen)
+        #else
+        LivePlayerGuideLayout(room, isDuo: PhoneDuo.isDuo).place
+        #endif
     }
 
     private func presence(of player: LiveBroadcastPlayer) -> some View {

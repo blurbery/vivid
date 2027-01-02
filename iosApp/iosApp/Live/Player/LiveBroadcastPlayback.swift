@@ -70,6 +70,15 @@ final class LiveBroadcastPlayback {
     /// Where the picture is, or is on its way to. Changes with the animation
     /// that moves it.
     private(set) var fillsScreen = false
+    /// The guide is open at full screen: the picture is smaller, with the
+    /// channels under it. Changes with the animation that moves it.
+    private(set) var showsGuide = false
+    /// From when it's asked to open or close until the picture stands still.
+    @ObservationIgnored private var isGuideMoving = false
+    #if os(iOS)
+    /// The rotation lock from before it opened, and the screen that was on.
+    @ObservationIgnored private var lockUnderGuide: (lock: UIInterfaceOrientationMask, screen: CGSize)?
+    #endif
     #if os(iOS)
     /// The side of an iPhone the picture turns to on its own way to full
     /// screen, while the screen and the page stay upright.
@@ -362,6 +371,7 @@ final class LiveBroadcastPlayback {
         turnsTo = nil
         windowReturnsToFullScreen = false
         #endif
+        forgetGuide()
         endMultiview()
         multiviewMemory?.closeLeavers()
         guard let player else { return }
@@ -512,7 +522,9 @@ final class LiveBroadcastPlayback {
     /// picture has stopped growing. The viewer's Match Content settings are
     /// the TV's own to apply.
     private func matchDisplay() {
-        guard let player, player.hasPicture, multiview == nil || multiview?.stage == .fullScreen else { return }
+        // Under the guide the viewer may go through several channels, and a TV
+        // that changes its mode goes black. Nor while the picture is moving.
+        guard let player, player.hasPicture, !showsGuide, !isGuideMoving, multiview == nil || multiview?.stage == .fullScreen else { return }
         let reading = player.reading
         let time = ProcessInfo.processInfo.systemUptime
         guard let mode = display.consider(reading, at: time, isOpen: phase == .fullScreen) else { return }
@@ -551,7 +563,10 @@ final class LiveBroadcastPlayback {
             let isSeen = true
             #endif
             guard let self, self.moves == move, self.phase == .returning else { return }
-            self.move(toFillScreen: false, animated: isSeen, along: { self.endMultiview() }) { [weak self] in
+            self.move(toFillScreen: false, animated: isSeen, along: {
+                self.forgetGuide()
+                self.endMultiview()
+            }) { [weak self] in
                 self?.phase = .preview
                 #if os(iOS)
                 self?.turnsTo = nil
@@ -745,6 +760,57 @@ final class LiveBroadcastPlayback {
     }
 }
 
+// MARK: - The guide in the player
+
+extension LiveBroadcastPlayback {
+    /// Whether full screen has the guide. Not beside multiview, where choosing
+    /// another channel would close the viewer's pictures: that has channels of
+    /// its own.
+    var offersGuide: Bool { multiview == nil && player != nil }
+
+    /// The picture moves up, and the channels come in under it.
+    func openGuide() {
+        guard offersGuide, !showsGuide, phase == .fullScreen, player?.failure == nil else { return }
+        #if os(iOS)
+        // It has a layout for each way up, as multiview does. The viewer's own
+        // lock is back as it closes.
+        let orientation = PlayerOrientationCoordinator.shared
+        lockUnderGuide = orientation.currentLock.map { ($0, screen) }
+        orientation.followDevice()
+        #endif
+        isGuideMoving = true
+        restThenArrange { [weak self] in
+            guard let self, self.offersGuide, self.phase == .fullScreen else { return }
+            self.showsGuide = true
+        }
+    }
+
+    /// The picture fills the screen again.
+    func closeGuide() {
+        // On the way back to the page it goes with the picture, and a move of
+        // its own would overtake that one.
+        guard showsGuide, phase == .fullScreen else { return }
+        isGuideMoving = true
+        #if os(iOS)
+        // A lock belongs to the screen it was set on, which a fold changes.
+        if let (lock, before) = lockUnderGuide, screen == before || screen == CGSize(width: before.height, height: before.width) {
+            PlayerOrientationCoordinator.shared.restoreLock(lock)
+        }
+        lockUnderGuide = nil
+        #endif
+        arrange { showsGuide = false }
+    }
+
+    /// The picture has gone, or is on its way back to the page.
+    private func forgetGuide() {
+        showsGuide = false
+        isGuideMoving = false
+        #if os(iOS)
+        lockUnderGuide = nil
+        #endif
+    }
+}
+
 // MARK: - Multiview
 
 extension LiveBroadcastPlayback {
@@ -860,6 +926,7 @@ extension LiveBroadcastPlayback {
     }
 
     private func haveArrived() {
+        isGuideMoving = false
         if phase == .expanding { phase = .fullScreen }
         multiview?.settle()
         #if os(tvOS)
