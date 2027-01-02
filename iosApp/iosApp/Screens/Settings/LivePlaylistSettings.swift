@@ -829,7 +829,7 @@ final class LiveRecordingModel {
     /// user can do since.
     func look() async {
         guard scope() == owner, let link = store.recordingLink(of: playlistID), let login = store.recordingLogin(of: playlistID),
-              let user = try? await client.user(login), scope() == owner, login == store.recordingLogin(of: playlistID), user.access != .none else { return }
+              let user = try? await client.user(login), scope() == owner, login == store.recordingLogin(of: playlistID) else { return }
         store.recordingAccessChanged(playlistID, to: LiveRecordingLink(server: link.server, user: user.name, access: user.access, isAdmin: user.isAdmin))
     }
 
@@ -877,7 +877,11 @@ extension LiveSettingsCopy {
     static func recordingValue(_ link: LiveRecordingLink?) -> String {
         guard let link else { return String(localized: "Off") }
         if link.needsSignIn { return String(localized: "Needs sign-in") }
-        return link.access == .record ? String(localized: "On") : watchOnly
+        return switch link.access {
+        case .record: String(localized: "On")
+        case .watch: watchOnly
+        case .none: String(localized: "Off")
+        }
     }
 
     static var watchOnly: String { String(localized: "Watch Only", comment: "Settings > Live > a playlist > Recording: this user can watch recordings and not make them") }
@@ -896,10 +900,17 @@ extension LiveSettingsCopy {
         return ([serverKeeps, how] + (isPlain ? [plain] : [])).joined(separator: " ")
     }
 
+    /// An admin took it away since, or never gave it.
+    static var noAccess: String {
+        String(localized: "This user can’t use recordings. An admin can change DVR Access to Manage.", comment: "Settings > Live > a playlist > Recording: DVR Access and Manage are Dispatcharr's own words")
+    }
+
     /// On the page once it's connected.
     static func recordingNotes(_ link: LiveRecordingLink) -> String {
         var notes = [serverKeeps]
-        if link.access == .record {
+        if link.access == .none {
+            notes.append(noAccess)
+        } else if link.access == .record {
             notes.append(String(localized: "A recording uses one of your provider’s streams while it runs.", comment: "Settings > Live > a playlist > Recording"))
         } else {
             notes.append(String(localized: "An admin can change DVR Access to Manage to let this user record.", comment: "Settings > Live > a playlist > Recording: DVR Access and Manage are Dispatcharr's own words"))
@@ -920,7 +931,7 @@ extension LiveSettingsCopy {
         case .wrongLogin:
             return String(localized: "The username or password isn’t right. Use the ones for Dispatcharr’s web page.", comment: "Settings > Live > a playlist > Recording")
         case .notAllowed:
-            return String(localized: "This user can’t use recordings. An admin can change DVR Access to Manage.", comment: "Settings > Live > a playlist > Recording: DVR Access and Manage are Dispatcharr's own words")
+            return noAccess
         case let problem?: return LiveRecordingText.failure(problem)
         case nil: return LiveRecordingText.failure(.unreachable)
         }

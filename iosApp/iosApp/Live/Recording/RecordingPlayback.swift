@@ -11,16 +11,20 @@ enum RecordingPlayback {
         nonisolated static let prefix = "vivid-recording:"
         var playlistID: String
         var id: Int
+        /// The connection it came by (`LiveRecording.connection`). It can play
+        /// on, in Picture in Picture, after the playlist is connected to a
+        /// server that calls something else by its number.
+        var connection = 0
 
-        var text: String { "\(Self.prefix)\(id):\(playlistID)" }
+        var text: String { "\(Self.prefix)\(id):\(connection):\(playlistID)" }
 
-        init(playlistID: String, id: Int) { (self.playlistID, self.id) = (playlistID, id) }
+        init(playlistID: String, id: Int, connection: Int = 0) { (self.playlistID, self.id, self.connection) = (playlistID, id, connection) }
 
         nonisolated init?(_ text: String?) {
             guard let text, text.hasPrefix(Self.prefix) else { return nil }
-            let parts = text.dropFirst(Self.prefix.count).split(separator: ":", maxSplits: 1)
-            guard parts.count == 2, let id = Int(parts[0]) else { return nil }
-            (playlistID, self.id) = (String(parts[1]), id)
+            let parts = text.dropFirst(Self.prefix.count).split(separator: ":", maxSplits: 2)
+            guard parts.count == 3, let id = Int(parts[0]), let connection = Int(parts[1]) else { return nil }
+            (playlistID, self.id, self.connection) = (String(parts[2]), id, connection)
         }
     }
 
@@ -41,7 +45,7 @@ enum RecordingPlayback {
     /// `fromStart`.
     static func play(_ recording: LiveRecording, in playlistID: String, fromStart: Bool, router: AppRouter) {
         guard recording.state.canBeWatched else { return }
-        let token = Token(playlistID: playlistID, id: recording.id)
+        let token = Token(playlistID: playlistID, id: recording.id, connection: recording.connection)
         // A channel that's on would go on under it.
         LiveBroadcastPlayback.shared.stop()
         LivePlayback.shared.stop()
@@ -51,7 +55,7 @@ enum RecordingPlayback {
     /// What the player needs to start, with nothing asked of anybody.
     static func prepare(_ token: Token, startFromBeginning: Bool, override: Double?, keepsOverride: Bool, store: LivePlaylistStore = .shared,
                         recordings: LiveRecordings = .shared) throws -> OfflinePreparedPlayback {
-        guard let recording = recordings.recordings(of: token.playlistID).first(where: { $0.id == token.id }), recording.state.canBeWatched else { throw Failure.gone }
+        guard let recording = recordings.recording(token), recording.state.canBeWatched else { throw Failure.gone }
         guard let login = store.recordingLogin(of: token.playlistID), let url = DispatcharrClient.file(recording.id, on: login.server) else { throw Failure.disconnected }
         let place = LiveRecordingPlaces.place(of: recording, in: token.playlistID)
         let position = OfflinePlaybackBuilder.startPosition(
@@ -84,7 +88,7 @@ enum RecordingPlayback {
     /// Keeps how far it got, on this device. False for anything else.
     static func save(_ mediaItemID: String, position: Double, duration: Double, isFinished: Bool, recordings: LiveRecordings = .shared) -> Bool {
         guard let token = Token(mediaItemID) else { return false }
-        if let recording = recordings.recordings(of: token.playlistID).first(where: { $0.id == token.id }) {
+        if let recording = recordings.recording(token) {
             LiveRecordingPlaces.set(isFinished ? nil : .init(position: position, duration: duration), for: recording, in: token.playlistID)
         }
         return true

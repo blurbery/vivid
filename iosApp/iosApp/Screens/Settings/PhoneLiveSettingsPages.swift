@@ -509,10 +509,12 @@ private struct LiveRecordingPage: View {
         HomeSettingsGroup(footer: LiveSettingsCopy.recordingNotes(link)) {
             LabeledContent { Text(verbatim: link.user) } label: { Text("Connected As", comment: "Settings > Live > a playlist > Recording: the user on the server") }
                 .homeSettingsRow()
-            LabeledContent { Text(verbatim: link.access == .record ? LiveSettingsCopy.recordAndWatch : LiveSettingsCopy.watchOnly) } label: {
-                Text("live.recording.can", comment: "Settings > Live > a playlist > Recording: what this user can do, before Record and Watch or Watch Only")
+            if link.access != .none {
+                LabeledContent { Text(verbatim: link.access == .record ? LiveSettingsCopy.recordAndWatch : LiveSettingsCopy.watchOnly) } label: {
+                    Text("live.recording.can", comment: "Settings > Live > a playlist > Recording: what this user can do, before Record and Watch or Watch Only")
+                }
+                .homeSettingsRow(divided: true)
             }
-            .homeSettingsRow(divided: true)
         }
         disconnect
     }

@@ -236,6 +236,8 @@ final class LiveRecordingsTests: XCTestCase {
         /// Answers are made and not given until it's let go.
         var isHeld: Bool { get { lock.withLock { _held } } set { lock.withLock { _held = newValue } } }
         var waiting: Int { lock.withLock { _waiting } }
+        private var _access = "manage"
+        var access: String { get { lock.withLock { _access } } set { lock.withLock { _access = newValue } } }
         func set(_ id: Int, _ status: String) { lock.withLock { for place in kept.indices where kept[place].id == id { kept[place].status = status } } }
         var lines: [String] { lock.withLock { asked } }
         var ids: [Int] { lock.withLock { kept.map(\.id) } }
@@ -262,7 +264,7 @@ final class LiveRecordingsTests: XCTestCase {
             case ("GET", "/api/core/version/"): return (Data(#"{"version":"0.35.1"}"#.utf8), 200)
             case ("POST", "/api/accounts/token/"): return (Data(#"{"access":"t"}"#.utf8), 200)
             case ("GET", "/api/accounts/api-keys/"): return (Data(#"{"key":"harbour-key"}"#.utf8), 200)
-            case ("GET", "/api/accounts/users/me/"): return (Data(#"{"username":"harbour","user_level":1,"custom_properties":{"dvr_access":"manage"}}"#.utf8), 200)
+            case ("GET", "/api/accounts/users/me/"): return (Data(#"{"username":"harbour","user_level":1,"custom_properties":{"dvr_access":"\#(_access)"}}"#.utf8), 200)
             case ("GET", "/api/channels/recordings/"): return (try! JSONSerialization.data(withJSONObject: kept.map(Self.told)), 200)
             case ("POST", "/api/channels/recordings/"):
                 let body = try! JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as! [String: Any]
@@ -584,6 +586,16 @@ final class LiveRecordingsTests: XCTestCase {
         XCTAssertTrue(model.isPlain)
         await model.look()
         XCTAssertTrue(recordings.canRecord(id))
+        // Or took it all away, until it's given back.
+        recorder.access = "none"
+        await model.look()
+        XCTAssertEqual(store.recordingLink(of: id)?.access, LiveRecordingAccess.none)
+        XCTAssertFalse(recordings.canRecord(id))
+        XCTAssertFalse(recordings.isOffered)
+        XCTAssertTrue(LiveSettingsCopy.recordingNotes(try XCTUnwrap(store.recordingLink(of: id))).contains(LiveSettingsCopy.noAccess))
+        recorder.access = "manage"
+        await model.look()
+        XCTAssertTrue(recordings.canRecord(id))
         recorder.status = 401
         await model.look()
         XCTAssertTrue(recordings.canRecord(id), "only the list's own answer says the key is no good")
@@ -799,8 +811,17 @@ final class LiveRecordingPlaybackTests: XCTestCase {
         XCTAssertTrue(RecordingPlayback.save(token.text, position: 3590, duration: 3600, isFinished: true, recordings: recordings))
         XCTAssertEqual(try start(), 0)
 
+        // Still playing while the playlist is connected to another server, it
+        // says nothing of what that one calls by its number.
+        recordings.forget(playlistID)
+        await recordings.read(playlistID)
+        XCTAssertTrue(RecordingPlayback.save(token.text, position: 900, duration: 3600, isFinished: false, recordings: recordings), "nor does a media server hear of it")
+        XCTAssertEqual(LiveRecordingPlaces.all().count, 0)
+        XCTAssertThrowsError(try start())
+        let now = RecordingPlayback.Token(playlistID: playlistID, id: 1, connection: try XCTUnwrap(recordings.recordings(of: playlistID).first?.connection))
+
         // It goes with its playlist, whoever's turn it is, and with the account.
-        XCTAssertTrue(RecordingPlayback.save(token.text, position: 2460, duration: 3600, isFinished: false, recordings: recordings))
+        XCTAssertTrue(RecordingPlayback.save(now.text, position: 2460, duration: 3600, isFinished: false, recordings: recordings))
         try await store.signIn(playlistID, .init(address: "http://other.example", username: "harbour", password: "tide-4417"))
         XCTAssertEqual(LiveRecordingPlaces.all().count, 0)
     }

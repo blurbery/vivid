@@ -634,7 +634,9 @@ private struct TVLiveRecordingPage: View {
     private func connected(_ link: LiveRecordingLink) -> some View {
         TVSettingsGroup {
             TVSettingsInfoRow(title: "Connected As", value: link.user)
-            TVSettingsInfoRow(title: "live.recording.can", value: link.access == .record ? LiveSettingsCopy.recordAndWatch : LiveSettingsCopy.watchOnly)
+            if link.access != .none {
+                TVSettingsInfoRow(title: "live.recording.can", value: link.access == .record ? LiveSettingsCopy.recordAndWatch : LiveSettingsCopy.watchOnly)
+            }
         }
         TVSettingsFooter(LiveSettingsCopy.recordingNotes(link))
         disconnect

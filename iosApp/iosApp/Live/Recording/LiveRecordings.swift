@@ -87,6 +87,11 @@ final class LiveRecordings {
         return lists[playlistID] ?? []
     }
 
+    /// The one that's playing, as long as it's still this connection's.
+    func recording(_ token: RecordingPlayback.Token) -> LiveRecording? {
+        recordings(of: token.playlistID).first { $0.id == token.id && $0.connection == token.connection }
+    }
+
     /// The recording of a programme that's under way or still to come. Each
     /// one is its own: of three set on a channel, this is the one for these
     /// times.
