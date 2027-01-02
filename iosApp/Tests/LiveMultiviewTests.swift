@@ -407,6 +407,7 @@ final class LiveMultiviewTests: XCTestCase {
         let room = try await Room(self)
         try await show([channel(1), channel(2), channel(3)], in: room)
         let multiview = try room.multiview
+        multiview.care.closesAtFirstWarning = false
         // The newest is the large one now, so the one before it goes.
         multiview.makeLarge(channel(3).id)
         try await stand(still: room)
