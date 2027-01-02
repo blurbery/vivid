@@ -27,6 +27,13 @@ struct TVSeerrSettingsPane: View {
         )
     }
 
+    /// The address or username isn't the saved one.
+    private var hasUnsavedLogin: Bool {
+        guard let configuration = store.configuration else { return !(url + username).isEmpty }
+        return configuration.url != (try? TVSeerrClient.validatedURL(url).absoluteString)
+            || configuration.username != username.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var passwordDetail: LocalizedStringResource {
         if store.isConfigured { return "Leave blank to keep the saved password." }
         return "Saved securely in this Apple TV’s Keychain."
@@ -88,6 +95,7 @@ struct TVSeerrSettingsPane: View {
                 .disabled(busy)
             }
         }
+        .modifier(SignInPageHold(isSigningIn: !password.isEmpty || hasUnsavedLogin))
         .onAppear {
             if let config = store.configuration { url = config.url; username = config.username }
         }

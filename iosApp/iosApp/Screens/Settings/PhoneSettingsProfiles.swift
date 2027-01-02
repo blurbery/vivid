@@ -280,8 +280,21 @@ struct PhoneSettingsProfilesPage: View {
                 }
             }
             .settingsFormRows()
-            // Only matters with another profile to search.
+            // Both only matter with another profile saved.
             if store.accounts.count > 1 {
+                Section {
+                    Toggle(isOn: $store.alwaysAsks) {
+                        Text("Always Ask Who’s Watching",
+                             comment: "Settings switch: Who's watching shows every time Vivid is opened")
+                    }
+                } footer: {
+                    Text(HomeSettingsCopy.footer(
+                        String(localized: "Vivid asks every time you open it. When this is off, it asks when Vivid starts and after 15 minutes away.",
+                               comment: "Settings footer under the Always Ask Who’s Watching switch"),
+                        HomeSettingsCopy.everyone
+                    ))
+                }
+                .settingsFormRows()
                 Section {
                     Toggle(isOn: $otherProfileSearch.isEnabled) {
                         Text("Search All Profiles",

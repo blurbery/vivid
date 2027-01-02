@@ -56,6 +56,7 @@ struct TVLoginView: View {
         }
         .ignoresSafeArea()
         .onAppear { focusedTarget = .username }
+        .modifier(SignInPageHold())
         .onDisappear {
             codeSignIn.cancel()
             form.leaveNetworkSignIn()

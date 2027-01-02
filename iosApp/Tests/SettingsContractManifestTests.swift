@@ -58,10 +58,10 @@ final class SettingsContractManifestTests: XCTestCase {
 
     func testTheManifestListsEveryInventoryBehaviourOnce() {
         let ids = FrozenSettings.all.map(\.id)
-        XCTAssertEqual(ids.count, 143)
+        XCTAssertEqual(ids.count, 144)
         XCTAssertEqual(Set(ids).count, ids.count, "An inventory ID is listed twice")
         let groups = Dictionary(grouping: ids) { String($0.prefix { $0.isLetter }) }.mapValues(\.count)
-        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 11, "H": 10, "N": 6, "D": 7, "P": 25,
+        XCTAssertEqual(groups, ["O": 2, "A": 14, "R": 9, "G": 11, "H": 10, "N": 6, "D": 7, "P": 25,
                                 "S": 19, "V": 17, "I": 11, "M": 1, "X": 6, "B": 6])
         for setting in FrozenSettings.all where setting.home != .retired {
             XCTAssertEqual(setting.touch.isEmpty, setting.platforms == .appleTV, "\(setting.id): touch homes don't match its platforms")
@@ -729,6 +729,9 @@ enum FrozenSettings {
         .init("A13", "Delete Profile", .both, scope: "A", default: "no deletion",
               keys: [],
               touch: [#"PhoneAccountEditor.swift::"Delete Profile?""#], appleTV: [#"TVSavedAccountViews.swift::"Delete Profile?""#], home: .settings),
+        .init("A14", "Always Ask Who's Watching", .both, scope: "D", default: "off",
+              keys: [("vivid.accounts.alwaysAsks.v1", "tvOS/Profiles/TVSavedAccountStore.swift")],
+              touch: ["isOn: $store.alwaysAsks"], appleTV: ["store.alwaysAsks.toggle()"], home: .settings),
         .init("R1", "Server name for this profile", .both, scope: "A", default: "server's own name",
               keys: [("serverName", "tvOS/Profiles/TVSavedAccountModels.swift")],
               touch: [#".alert("Rename Server""#], appleTV: [#"TVSettingsRoot.swift::TVSettingsInlineField(title: "Name""#], home: .settings),

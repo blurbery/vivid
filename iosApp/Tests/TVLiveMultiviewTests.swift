@@ -12,26 +12,38 @@ final class TVLiveMultiviewTests: XCTestCase {
     private static let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
     private static let sport = Navigation.Kind.section(.group(playlistID: "p", groupID: "1"))
 
-    private func places(_ count: Int, _ stage: LiveMultiview.Stage, isRightToLeft: Bool = false) -> [LiveMultiviewLayout.Place] {
-        LiveMultiviewLayout.places(count, stage, in: .init(size: Self.screen.size, isRightToLeft: isRightToLeft))
+    private func places(_ count: Int, _ stage: LiveMultiview.Stage, _ style: LiveMultiviewLayout.Style = .large, isRightToLeft: Bool = false) -> [LiveMultiviewLayout.Place] {
+        LiveMultiviewLayout.places(count, stage, style, in: .init(size: Self.screen.size, isRightToLeft: isRightToLeft))
     }
 
     // MARK: Places
 
     func testEveryPictureIsWideOnTheScreenAndOverNoOther() {
         for stage in [LiveMultiview.Stage.choosing, .watching] {
-            for count in 1...LiveMultiview.most {
-                for mirrored in [false, true] {
-                    let places = places(count, stage, isRightToLeft: mirrored), what = "\(count) \(stage) \(mirrored)"
-                    XCTAssertEqual(places.count, count, what)
-                    for (index, place) in places.enumerated() {
-                        XCTAssertEqual(place.frame.width * 9, place.frame.height * 16, what)
-                        XCTAssertTrue(Self.screen.contains(place.frame), what)
-                        for other in places.dropFirst(index + 1) { XCTAssertFalse(place.frame.insetBy(dx: -8.9, dy: -8.9).intersects(other.frame.insetBy(dx: -8.9, dy: -8.9)), what) }
+            for style in LiveMultiviewLayout.Style.allCases {
+                for count in 1...LiveMultiview.most {
+                    for mirrored in [false, true] {
+                        let places = places(count, stage, style, isRightToLeft: mirrored), what = "\(count) \(stage) \(style) \(mirrored)"
+                        XCTAssertEqual(places.count, count, what)
+                        for (index, place) in places.enumerated() {
+                            XCTAssertEqual(place.frame.width * 9, place.frame.height * 16, what)
+                            XCTAssertTrue(Self.screen.contains(place.frame), what)
+                            for other in places.dropFirst(index + 1) { XCTAssertFalse(place.frame.insetBy(dx: -8.9, dy: -8.9).intersects(other.frame.insetBy(dx: -8.9, dy: -8.9)), what) }
+                        }
                     }
                 }
             }
         }
+    }
+
+    func testEvenOnesAreTheSameSize() {
+        for stage in [LiveMultiview.Stage.choosing, .watching] {
+            for count in 2...4 { XCTAssertEqual(Set(places(count, stage, .even).map { "\($0.frame.size) \($0.cornerRadius)" }).count, 1) }
+            XCTAssertEqual(places(1, stage, .even), places(1, stage), "One by itself is as it always is")
+        }
+        let full = LiveMultiviewLayout.places(4, .fullScreen, .even, filling: 2, in: .init(size: Self.screen.size))
+        XCTAssertEqual(full[2], .init(frame: Self.screen, cornerRadius: 0))
+        XCTAssertEqual(full[0], places(4, .watching, .even)[0])
     }
 
     func testTheSmallOnesAreAsTallAsTheLargeOneTogether() throws {
@@ -48,6 +60,9 @@ final class TVLiveMultiviewTests: XCTestCase {
 
     func testTheChannelsHaveTheirRoom() {
         for count in 1...4 { XCTAssertTrue(places(count, .choosing).allSatisfy { $0.frame.maxY <= 700 - 9 }) }
+        for count in 2...4 {
+            for style in LiveMultiviewLayout.Style.allCases { XCTAssertTrue(places(count, .choosing, style).allSatisfy { $0.frame.maxY <= 628 - 9 }, "And the layouts") }
+        }
         for count in 2...4 { XCTAssertTrue(places(count, .watching).allSatisfy { $0.frame.maxY <= 961 - 9 }, "And the name under the pictures") }
     }
 
@@ -71,15 +86,15 @@ final class TVLiveMultiviewTests: XCTestCase {
 
     // MARK: Moving
 
-    private func navigation(_ stage: LiveMultiview.Stage, _ count: Int = 4, at stop: Stop = .place(0)) -> Navigation {
-        var navigation = Navigation(stage: stage, count: count, chosen: Self.sport)
+    private func navigation(_ stage: LiveMultiview.Stage, _ count: Int = 4, _ style: Navigation.Style = .large, at stop: Stop = .place(0)) -> Navigation {
+        var navigation = Navigation(stage: stage, count: count, chosen: Self.sport, style: style)
         navigation.moved(to: stop)
         return navigation
     }
 
     /// Every stop there is, and which of them can take focus.
     private func open(_ navigation: Navigation) -> Set<Stop> {
-        let stops: [Stop] = (0..<navigation.count).map(Stop.place) + [.channels, .category(.liveNow), .category(Self.sport), .card("a"), .card("b"), .menu(.hear), .menu(.remove)]
+        let stops: [Stop] = (0..<navigation.count).map(Stop.place) + [.channels, .style(.large), .style(.even), .leave(.guide), .leave(.close), .category(.liveNow), .category(Self.sport), .card("a"), .card("b"), .menu(.hear), .menu(.remove)]
         return Set(stops.filter { navigation.canTake($0, firstCard: "a") })
     }
 
@@ -102,8 +117,33 @@ final class TVLiveMultiviewTests: XCTestCase {
         XCTAssertEqual(open(navigation), [.channels, .place(2)])
     }
 
+    func testTheLayoutsAreBetweenThePicturesAndTheCategories() {
+        var navigation = navigation(.choosing, at: .category(Self.sport))
+        XCTAssertEqual(open(navigation), [.category(.liveNow), .category(Self.sport), .style(.large), .card("a")], "Up finds the one that's chosen")
+        navigation.moved(to: .style(.large))
+        XCTAssertEqual(open(navigation), [.style(.large), .style(.even), .place(0), .category(Self.sport)])
+        navigation.moved(to: .style(.even))
+        XCTAssertEqual(navigation.style, .even)
+        navigation.moved(to: .category(Self.sport))
+        XCTAssertTrue(navigation.canTake(.style(.even)))
+        XCTAssertFalse(navigation.canTake(.style(.large)))
+        navigation.moved(to: .style(.even))
+        navigation.count = 1
+        XCTAssertEqual(navigation.settle(cards: ["a"]), .category(Self.sport), "One has nothing to lay out")
+    }
+
+    func testEvenOnesAreAGrid() {
+        var navigation = navigation(.watching, 4, .even)
+        let all: Set<Stop> = [.place(0), .place(1), .place(2), .place(3)]
+        XCTAssertEqual(open(navigation), all, "The button is under the lowest")
+        navigation.moved(to: .place(3))
+        XCTAssertEqual(open(navigation), all.union([.channels]))
+        XCTAssertEqual(open(self.navigation(.watching, 2, .even)), [.place(0), .place(1), .channels])
+        XCTAssertEqual(open(self.navigation(.choosing, 3, .even, at: .place(2))), [.place(0), .place(1), .place(2), .style(.even)])
+    }
+
     func testTheCategoriesAreBetweenTheLargePictureAndTheCardThatWasLeft() {
-        var navigation = navigation(.choosing, at: .card("b"))
+        var navigation = navigation(.choosing, 1, at: .card("b"))
         XCTAssertEqual(open(navigation), [.card("a"), .card("b"), .category(Self.sport)], "Up finds the one that's shown")
         navigation.moved(to: .category(Self.sport))
         XCTAssertEqual(open(navigation), [.category(.liveNow), .category(Self.sport), .place(0), .card("b")])
@@ -117,6 +157,8 @@ final class TVLiveMultiviewTests: XCTestCase {
         let choosing = navigation(.choosing, at: .category(Self.sport))
         XCTAssertTrue(choosing.putsChannelsAway(from: .category(Self.sport), to: .place(0), voiceOver: false))
         XCTAssertFalse(choosing.putsChannelsAway(from: .category(Self.sport), to: .place(0), voiceOver: true), "VoiceOver only goes past them")
+        XCTAssertTrue(choosing.putsChannelsAway(from: .style(.even), to: .place(0), voiceOver: false))
+        XCTAssertFalse(choosing.putsChannelsAway(from: .category(Self.sport), to: .style(.large), voiceOver: false))
         XCTAssertFalse(choosing.putsChannelsAway(from: .category(Self.sport), to: .card("a"), voiceOver: false))
         XCTAssertFalse(choosing.putsChannelsAway(from: .card("a"), to: .category(Self.sport), voiceOver: false))
         XCTAssertFalse(navigation(.watching).putsChannelsAway(from: .channels, to: .place(0), voiceOver: false))
@@ -127,7 +169,7 @@ final class TVLiveMultiviewTests: XCTestCase {
         navigation.openMenu(on: 2)
         navigation.moved(to: .menu(.hear))
         XCTAssertEqual(open(navigation), [.menu(.hear), .menu(.remove)])
-        XCTAssertEqual(navigation.back(isAwake: true), .closeMenu)
+        XCTAssertEqual(navigation.back, .closeMenu)
         XCTAssertEqual(navigation.closeMenu(), .place(2), "And the ring is where it was")
     }
 
@@ -186,17 +228,38 @@ final class TVLiveMultiviewTests: XCTestCase {
         XCTAssertEqual(watching.press(0, isAwake: true, isStopped: false, isClosed: false), .fullScreen)
         XCTAssertEqual(choosing.press(0, isAwake: true, isStopped: false, isClosed: false), .putChannelsAway)
         XCTAssertEqual(choosing.press(1, isAwake: true, isStopped: false, isClosed: false), .makeLarge)
+        let even = navigation(.watching, 4, .even)
+        XCTAssertEqual(even.press(2, isLarge: true, isAwake: true, isStopped: false, isClosed: false), .fullScreen, "The one that's heard")
+        XCTAssertEqual(even.press(0, isLarge: false, isAwake: true, isStopped: false, isClosed: false), .makeLarge)
         XCTAssertEqual(watching.press(1, isAwake: true, isStopped: false, isClosed: true), .tryAgain)
         XCTAssertEqual(watching.press(0, isAwake: true, isStopped: false, isClosed: true), .tryAgain)
         for place in 0..<4 { XCTAssertEqual(watching.press(place, isAwake: false, isStopped: true, isClosed: false), .startAgain) }
     }
 
     func testBackGoesOneStepAtATime() {
-        XCTAssertEqual(navigation(.choosing).back(isAwake: true), .putChannelsAway)
-        XCTAssertEqual(navigation(.choosing, at: .card("a")).back(isAwake: true), .putChannelsAway)
-        XCTAssertEqual(navigation(.watching).back(isAwake: true), .rest)
-        XCTAssertEqual(navigation(.watching, at: .channels).back(isAwake: true), .rest)
-        XCTAssertEqual(navigation(.watching).back(isAwake: false), .leave)
+        XCTAssertEqual(navigation(.choosing).back, .putChannelsAway)
+        XCTAssertEqual(navigation(.choosing, at: .card("a")).back, .putChannelsAway)
+        XCTAssertEqual(navigation(.watching, at: .channels).back, .askToLeave)
+        var leaving = navigation(.watching, at: .place(2))
+        XCTAssertEqual(leaving.back, .askToLeave)
+        let stop = leaving.askToLeave()
+        XCTAssertEqual(stop, .leave(.guide), "Select goes where Back always did")
+        leaving.moved(to: stop)
+        XCTAssertEqual(open(leaving), [.leave(.guide), .leave(.close)])
+        XCTAssertNil(leaving.settle(cards: []))
+        XCTAssertNil(leaving.patience(voiceOver: false))
+        XCTAssertEqual(leaving.back, .stayHere)
+        XCTAssertEqual(leaving.stayHere(), .place(2), "And the ring is where it was")
+        XCTAssertEqual(leaving.back, .askToLeave)
+
+        var button = navigation(.watching, at: .place(2))
+        button.moved(to: .channels)
+        button.moved(to: button.askToLeave())
+        XCTAssertEqual(button.stayHere(), .channels, "The button too")
+        button.moved(to: .place(3))
+        button.moved(to: button.askToLeave())
+        button.count = 3
+        XCTAssertEqual(button.stayHere(), .place(2), "One went meanwhile")
     }
 
     func testTheHoldMenu() {

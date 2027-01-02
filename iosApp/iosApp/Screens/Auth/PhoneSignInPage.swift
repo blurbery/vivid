@@ -43,6 +43,7 @@ struct LoginView: View {
         }
         .modifier(SignInBackButton(isHidden: adding == nil))
         .onAppear { form.hasLeftPage = false }
+        .modifier(SignInPageHold())
         .onDisappear {
             codeSignIn.cancel()
             form.leaveNetworkSignIn()

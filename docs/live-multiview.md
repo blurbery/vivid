@@ -8,7 +8,7 @@
 
 ---
 
-Multiview shows one large channel and up to three small ones.
+Multiview shows up to four channels at once: one large with up to three small ones beside it, or all of them the same size.
 It's for the channels of the viewer's playlists.
 My Channels has none, because its titles play in the film player, which plays one thing at a time.
 
@@ -25,13 +25,14 @@ The screens are in `iosApp/iosApp/Screens/Live/Multiview/` for iPhone and iPad a
 
 | Part | What it does |
 | --- | --- |
-| `LiveMultiview` | The pictures in the order of their places, the first being the large one, and which one is heard |
-| `LiveMultiviewWork.swift` | What the screens may ask: add, remove, make large, hear, try again, full screen |
+| `LiveMultiview` | The pictures, the first being the large one, which one is heard, the layout and the spot each keeps in it |
+| `LiveMultiviewWork.swift` | What the screens may ask: add, remove, make large, hear, change the layout, try again, full screen |
 | `LiveMultiviewCare.swift` | Opening the streams, the sound, leaving the app, calls and what to close |
 | `LiveStreamLedger` | The streams open on each account, and how many it allows. Plain values |
 | `LiveMultiviewGuard` | When a device has too much on. Plain values |
-| `LiveMultiviewMemory` | The last set, and what was learned about accounts and the device. Gone when Vivid closes |
-| `LiveMultiviewLayout` | A place for each picture on each shape of screen. Plain values |
+| `LiveMultiviewMemory` | The last set and its spots, the layout chosen last, and what was learned about accounts and the device. Gone when Vivid closes |
+| `LiveMultiviewLayout` | A place for each picture in each layout, on each shape of screen. Plain values |
+| `LiveMultiviewLayoutIcon` | The drawing of the screen on each layout's button |
 | `LiveMultiviewScreen` | The buttons, names and channels over the pictures |
 
 Each picture is a `LiveBroadcastPlayer` of its own, with its own engine, and keeps every rule in [Live TV's own player](cores/vivid.md#live-tvs-own-player) for opening, reconnecting and giving up.
@@ -40,11 +41,34 @@ Its `role` is `alone`, `large` or `beside`.
 `LiveBroadcastPlayback.player` is always the large one.
 The page, Picture in Picture, Now Playing, the sleep timer and leaving the app read that and nothing else, so they work as they do for a single channel.
 
+## Two layouts
+
+`LiveMultiviewLayout.Style` is `large`, with one large picture and the others small beside it, or `even`, with all of them the same size (approved by blurbery, 2 January 2027).
+A picture on its own has the same place in both.
+
+Where they're even, the one that's heard has the large one's part.
+It's always `tiles[0]`, so what this guide says of the large one goes for it, and what it says of the small ones goes for the rest, whatever their size.
+
+- `order` has the spot each channel keeps, which is the order they were added in.
+  `shown` is the pictures from the first spot to the last, and `places(in:)` has a place for each of those.
+- With one large, `shown` is `tiles`.
+- `setStyle` changes the layout.
+  A small one that was being heard becomes `tiles[0]` as they go even, so the sound doesn't change.
+- The layout chosen last is in `LiveMultiviewMemory.style`, for the next time multiview opens.
+  It lasts until Vivid closes and is never saved.
+
 ## Changing places
 
-Pressing a small picture makes it the large one.
+With one large, pressing a small picture makes it the large one.
 The two players trade places in `tiles`, and nothing else happens to either: no load, no request and no new view.
 A test holds that line.
+
+Where they're even, a press moves the sound and no picture.
+The two still trade places in `tiles`, so the page goes by the new one, but `order` stays as it was.
+One that fills the screen goes back to its own spot afterwards.
+
+A change of layout moves the pictures in the same way as a swap, and opens nothing that's playing again.
+Just after a call, one that becomes the large one before its turn to start joins live there and then.
 
 - `LiveBroadcastHost` draws every picture in a list that never changes order, each under its player's identity, so SwiftUI moves the view it has.
   The engine's surface never leaves its parent.
@@ -93,8 +117,8 @@ It's off for every film, episode and single channel, and `LiveBroadcastPlayerTes
 - **Speakers.** Every output that opens asks the session for its own number of channels.
   The heard one asks again after any other opens.
 - **The TV's mode.** Match Content is never asked while several pictures show.
-  At 50 or 60 Hz the TV stays as it is.
-  At 24, 25 or 30 it goes back to 60 first.
+  The TV stays in the mode it's in, so opening them from a channel it's already matched to never blacks the screen out (blurbery, 2 January 2027).
+  Where that's 24, 25 or 30 Hz, a faster channel beside it is less smooth until one fills the screen.
   The large one at full screen is matched as any channel is.
 - **The health record** counts one player, however many are open.
 
@@ -124,15 +148,14 @@ No stream is ever opened to find out.
 | Device | Pictures |
 | --- | --- |
 | Apple TV HD | No multiview, and no button |
-| Apple TV 4K (1st generation) | 2 |
-| Apple TV 4K (2nd generation) and later | 4 |
+| Apple TV 4K, every generation | 4 |
 | iPhone and iPad with 6 GB of memory or more | 4 |
 | iPhone and iPad with less | 2 |
 
 `LiveMultiviewDevice` has them.
-A 4K channel can have one other beside it, whichever is large, and plays alone where two is the most and on Apple TV 4K (2nd generation).
-Four 1080p channels at 60 pictures a second are as much as Apple says that model decodes, and it hasn't been tried on one yet.
-Nor have two on the 1st generation.
+A 4K channel can have one other beside it, whichever is large, and plays alone where two is the most and on Apple TV 4K (1st and 2nd generation).
+Apple lists one 4K stream at 60 pictures a second for those two, and four 1080p channels at 60 have as many pixels a second, so they may be at their limit.
+Four haven't been tried on either yet.
 Until a channel has opened, Vivid goes by 4K or UHD in its name.
 
 `LiveMultiviewGuard` looks at the pictures every five seconds while multiview is open.
@@ -145,6 +168,7 @@ Its place stays and says why.
 - **Seriously hot**: nothing can be added, and after 30 seconds one goes, then another every 30.
   At critical heat every small one goes at once.
 - **A memory warning**: the small ones hold 16 MiB, and one goes at another warning within 30 seconds.
+  Any that are still waiting for their turn to open stay closed then, until the viewer asks for them.
   On Apple TV 4K (1st and 2nd generation) one goes at the first.
 
 Nothing of this is remembered: one that was closed can be tried again, and as many can be added as the table says.
@@ -166,10 +190,15 @@ The others play on behind it, unseen and unheard, so Back has nothing to wait fo
 ## Leaving and coming back
 
 - **Back to the Live page:** the large one shrinks into the preview and the others close.
-  Opening full screen again brings the same channels back to the same places, and choosing another of them makes that one large.
+  Back on Apple TV, and Close on iPhone and iPad with two or more on, ask how to leave first (approved by blurbery, 2 January 2027).
+  Back to Guide is `leaveMultiview()`, which remembers the set.
+  Close Multiview is `closeMultiview()`, which stops every stream, leaves the preview empty and forgets the set.
+  A keyboard's Escape and VoiceOver's escape on iPhone and iPad remember it without asking.
+- **Coming back:** opening full screen again brings a remembered set back to the same places, and choosing another of its channels makes that one large, or the one that's heard where they're even.
   One that has been paused or gone back on is opened by itself, where it was.
   A channel that wasn't among them, another profile or closing Vivid forgets them.
   So does taking the others away.
+  The layout is kept all the same.
 - **Leaving the app:** the small ones close, and the large one goes by Background Playback as any channel does.
   Where nothing plays on, as on Apple TV, its stream closes too, and it joins live again on the way back.
   Vivid asks the system for the time to finish closing them, as one left half open goes on counting at the service.

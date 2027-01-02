@@ -106,6 +106,27 @@ final class LiveMultiviewTouchTests: XCTestCase {
         }
     }
 
+    func testEvenOnesAreTheSameSizeAndKeepWithinTheOthersRoom() {
+        for (name, room, isDuo) in design.map({ ($0.name, $0.room, $0.isDuo) }) + others {
+            let even = Layout(room, isDuo: isDuo, style: .even), large = Layout(room, isDuo: isDuo)
+            for stage in [LiveMultiview.Stage.choosing, .watching] {
+                XCTAssertEqual(even.places(1, stage), large.places(1, stage), name)
+                for count in 2...4 {
+                    let places = even.places(count, stage), what = "\(name), \(count), \(stage)"
+                    XCTAssertEqual(places.count, count, what)
+                    for (index, place) in places.enumerated() {
+                        XCTAssertEqual(place.frame.width, places[0].frame.width, accuracy: 0.01, what)
+                        XCTAssertEqual(place.frame.width / place.frame.height, Layout.ratio, accuracy: 0.01, what)
+                        XCTAssertEqual(place.cornerRadius, places[0].cornerRadius, what)
+                        XCTAssertTrue(CGRect(origin: .zero, size: room.size).insetBy(dx: -0.01, dy: -0.01).contains(place.frame), what)
+                        for other in places.dropFirst(index + 1) { XCTAssertFalse(place.frame.insetBy(dx: 0.01, dy: 0.01).intersects(other.frame), what) }
+                        if let crease = room.crease { XCTAssertLessThanOrEqual(place.frame.maxY, crease.minY, what) }
+                    }
+                }
+            }
+        }
+    }
+
     /// Off the Duo nothing runs under what the system keeps. On it pictures
     /// run under the strip, as the player's do.
     func testPicturesKeepClearOfTheSystemsEdges() {
@@ -427,6 +448,15 @@ final class LiveMultiviewTouchTests: XCTestCase {
         XCTAssertEqual(said([one, two], [one, tile("Hoops 06", .closed(.eased))]), [LiveMultiviewText.closed("Hoops 06", .eased)])
         XCTAssertEqual(said([one, tile("Hoops 06", .opening)], [one, two]), [], "Nothing for one that opens")
         XCTAssertEqual(said([], [one, two]), [], "Nothing as it all opens")
+
+        func even(_ old: [Rules.Heard], _ new: [Rules.Heard]) -> [String] { Rules.announcements(from: old, to: new, most: 4, isEven: true) }
+        var heardOne = one, heardTwo = two
+        heardOne.isHeard = true
+        heardTwo.isHeard = true
+        XCTAssertEqual(even([heardOne, two], [heardTwo, one]), [LiveMultiviewText.isNowHeard("Hoops 06")])
+        XCTAssertEqual(even([one, heardTwo], [heardTwo, one]), [], "The layout changed, and the sound didn't")
+        XCTAssertEqual(Rules.announcements(from: [heardOne, two], to: [heardTwo], most: 4, isEven: true, isStopped: true),
+                       [LiveMultiviewText.removed("Breakwater 03")], "Nothing is heard until they start again")
     }
 
     func testWhatACardSays() {
@@ -438,6 +468,18 @@ final class LiveMultiviewTouchTests: XCTestCase {
         XCTAssertEqual(LiveMultiviewTouchVoice.label(card), "Pitwall 01, The Headland 200, 8:30 pm")
         XCTAssertEqual(LiveMultiviewTouchVoice.value(.init(isOn: true, isOnly: false, limit: nil)), LiveMultiviewText.onScreen)
         XCTAssertEqual(LiveMultiviewTouchVoice.value(.init(isOn: false, isOnly: false, limit: .four)), LiveMultiviewText.line(.four))
+    }
+
+    /// The large one has Full Screen in the corner under its minus. Even ones
+    /// on a small iPhone on its side are hardly taller than the two.
+    func testAMinusIsNeverOverFullScreen() {
+        for (height, width) in [(89.5, 159.0), (110, 196), (146, 260), (281, 500), (702, 1_248)] {
+            let size = CGSize(width: width, height: height), inset: CGFloat = width < 260 ? 6 : 12
+            let reach = LiveMultiviewTouchPicture.removeReach(in: size, isLarge: true)
+            XCTAssertLessThanOrEqual(inset + reach, size.height - inset - 44, "\(width)")
+            XCTAssertGreaterThanOrEqual(reach, 33, "\(width)")
+            XCTAssertEqual(LiveMultiviewTouchPicture.removeReach(in: size, isLarge: false), 44)
+        }
     }
 }
 #endif

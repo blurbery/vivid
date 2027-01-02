@@ -88,6 +88,32 @@ final class LiveBroadcastFormatTests: XCTestCase {
         }
     }
 
+    /// The guide and multiview go from channel to channel without the TV
+    /// resting between them.
+    func testAChannelThatCantBeMatchedLeavesTheModeOfTheOneBefore() {
+        for (before, leaves) in [(25, true), (23.976, true), (50, false), (59.94, false)] as [(Double, Bool)] {
+            var old = LiveBroadcastDisplayPlan()
+            XCTAssertEqual(asks(&old, for: 10) { _ in self.reading(before, before) }.count, 1)
+            var plan = LiveBroadcastDisplayPlan(after: old)
+            let asked = asks(&plan, for: 600) { _ in self.reading(15, 15) }
+            XCTAssertEqual(asked.map(\.mode), leaves ? [.init(rate: 60, range: .sdr)] : [], "\(before)")
+            if leaves { XCTAssertEqual(asked.first?.at, LiveBroadcastDisplayPlan.givesUp) }
+            var known = LiveBroadcastDisplayPlan(after: old)
+            XCTAssertEqual(asks(&known, for: 600) { self.reading(50, $0 < 3 ? nil : 50) }.map(\.mode), [.init(rate: 50, range: .sdr)], "matched as soon as it's known")
+            var through = LiveBroadcastDisplayPlan(after: LiveBroadcastDisplayPlan(after: old))
+            XCTAssertEqual(asks(&through, for: 60) { _ in self.reading(nil, nil) }.count, leaves ? 1 : 0, "through one that was never matched")
+            old.rested()
+            var rested = LiveBroadcastDisplayPlan(after: old)
+            XCTAssertTrue(asks(&rested, for: 60) { _ in self.reading(15, 15) }.isEmpty, "the page had it back at 60")
+        }
+        var late = LiveBroadcastDisplayPlan()
+        _ = asks(&late, for: 10) { _ in self.reading(25, 25) }
+        late = LiveBroadcastDisplayPlan(after: late)
+        let asked = asks(&late, for: 60) { self.reading(50, $0 < 20 ? nil : 50) }
+        XCTAssertEqual(asked.map(\.mode.rate), [60, 50], "one that's known late is matched then")
+        XCTAssertEqual(asked.last?.at, 20 + LiveBroadcastDisplayPlan.settles)
+    }
+
     func testARateThatWontSettleLeavesTheTVAlone() {
         var plan = LiveBroadcastDisplayPlan()
         XCTAssertTrue(asks(&plan, for: 600) { self.reading(25, $0.truncatingRemainder(dividingBy: 1) == 0 ? 25 : 50) }.isEmpty)

@@ -6,8 +6,8 @@ import CoreGraphics
 /// under it, with the channels below. The size Vivid has decides, so a fold,
 /// Split View and a resized window all follow one rule.
 extension LiveMultiviewLayout {
-    static func touchPlaces(_ count: Int, _ stage: LiveMultiview.Stage, in room: Room) -> [Place] {
-        Touch(room, isDuo: PhoneDuo.isDuo).places(count, stage)
+    static func touchPlaces(_ count: Int, _ stage: LiveMultiview.Stage, _ style: Style, filling: Int, in room: Room) -> [Place] {
+        Touch(room, isDuo: PhoneDuo.isDuo, style: style).places(count, stage, filling: filling)
     }
 
     struct Touch: Equatable, Sendable {
@@ -30,10 +30,12 @@ extension LiveMultiviewLayout {
         /// On the iPhone Duo pictures run under the strip beside its camera,
         /// as the player's do. Nothing that has to be read or pressed may.
         let isDuo: Bool
+        let style: Style
 
-        init(_ room: Room, isDuo: Bool) {
+        init(_ room: Room, isDuo: Bool, style: Style = .large) {
             self.room = room
             self.isDuo = isDuo
+            self.style = style
             shape = if room.crease != nil { .halfFolded }
                 else if room.size.width >= Self.wide || room.size.width > room.size.height { .side }
                 else { .upright }
@@ -42,21 +44,36 @@ extension LiveMultiviewLayout {
         /// The channels are a list, which nothing puts away.
         var hasList: Bool { shape != .side }
 
-        func places(_ count: Int, _ stage: LiveMultiview.Stage) -> [Place] {
+        func places(_ count: Int, _ stage: LiveMultiview.Stage, filling: Int = 0) -> [Place] {
             guard count > 0, room.size.width > 0, room.size.height > 0 else { return [] }
             var places = pictures(count, isChoosing: stage == .choosing)
-            if stage == .fullScreen {
+            if stage == .fullScreen, places.indices.contains(filling) {
                 // The iPhone Duo's player keeps to the half over the crease.
                 let height = room.crease.map { max(1, $0.minY) } ?? room.size.height
-                places[0] = Place(frame: CGRect(x: 0, y: 0, width: room.size.width, height: height), cornerRadius: 0)
+                places[filling] = Place(frame: CGRect(x: 0, y: 0, width: room.size.width, height: height), cornerRadius: 0)
             }
             return places
         }
 
         private func pictures(_ count: Int, isChoosing: Bool) -> [Place] {
-            let frames = shape == .upright ? uprightFrames(count) : sideFrames(count, isChoosing: isChoosing)
+            let isEven = style == .even && count > 1
+            let frames = shape == .upright ? (isEven ? evenUprightFrames(count) : uprightFrames(count)) : sideFrames(count, isChoosing: isChoosing, isEven: isEven)
             return frames.enumerated().map { place, frame in
-                Place(frame: mirrored(frame), cornerRadius: shape == .upright ? 0 : place == 0 ? 14 : 10)
+                Place(frame: mirrored(frame), cornerRadius: shape == .upright ? 0 : place == 0 && !isEven ? 14 : 10)
+            }
+        }
+
+        /// As large as `size` takes them, in the middle of it across and from
+        /// its top. Two are side by side, or one over the other in `isStacked`,
+        /// and three are two over one.
+        private func evenFrames(_ count: Int, in size: CGSize, gap: CGFloat, isStacked: Bool) -> [CGRect] {
+            let across: CGFloat = isStacked && count == 2 ? 1 : 2, rows = (CGFloat(count) / across).rounded(.up)
+            let width = max(1, min((size.width - gap * (across - 1)) / across, (size.height - gap * (rows - 1)) / rows * Self.ratio))
+            let height = width / Self.ratio
+            return (0..<count).map { place in
+                let row = (CGFloat(place) / across).rounded(.down), inRow = min(across, CGFloat(count) - row * across)
+                let left = (size.width - inRow * width - (inRow - 1) * gap) / 2
+                return CGRect(x: left + (CGFloat(place) - row * across) * (width + gap), y: row * (height + gap), width: width, height: height)
             }
         }
 
@@ -92,6 +109,12 @@ extension LiveMultiviewLayout {
             }
         }
 
+        /// With the same share of the window as the others have.
+        private func evenUprightFrames(_ count: Int) -> [CGRect] {
+            let top = max(0, room.top), most = max(1, (room.size.height - top) * 0.64)
+            return evenFrames(count, in: CGSize(width: room.size.width, height: most), gap: Self.uprightGap, isStacked: true).map { $0.offsetBy(dx: 0, dy: top) }
+        }
+
         // MARK: At the side
 
         /// An iPhone on its side, or a window as low as one.
@@ -109,7 +132,7 @@ extension LiveMultiviewLayout {
             return room.isRightToLeft ? (room.right, room.left) : (room.left, room.right)
         }
 
-        private func sideFrames(_ count: Int, isChoosing: Bool) -> [CGRect] {
+        private func sideFrames(_ count: Int, isChoosing: Bool, isEven: Bool) -> [CGRect] {
             let size = room.size, sides = sides, folds = shape == .halfFolded
             let left = max(margin, sides.large), width = max(1, size.width - left - max(margin, sides.small))
             let top: CGFloat, bottom: CGFloat, middle: CGFloat
@@ -130,6 +153,12 @@ extension LiveMultiviewLayout {
                 middle = size.height / 2
             }
             let gap = gap, small = CGFloat(count - 1)
+            if isEven {
+                let frames = evenFrames(count, in: CGSize(width: width, height: bottom - top), gap: gap, isStacked: false)
+                let height = frames.map(\.maxY).max() ?? 0
+                let y = folds ? middle - height / 2 : min(max(top, middle - height / 2), max(top, bottom - height))
+                return frames.map { $0.offsetBy(dx: left, dy: y) }
+            }
             // One or two small ones are each half as tall as the large one, and
             // three are a third, less the gaps between them.
             let shares: CGFloat = count < 2 ? 0 : count < 4 ? 2 : 3
