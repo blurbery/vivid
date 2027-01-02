@@ -308,6 +308,7 @@ struct MDBListSettingsView: View {
             }
         }
         .task { await store.refreshServer() }
+        .modifier(SignInPageHold(isSigningIn: !store.isConnected || !key.isEmpty))
         #else
         HomeSettingsContent(header: SettingsPageHeader(title: "MDBList", subtitle: "Connect your MDBList account.", systemImage: "puzzlepiece.extension")) {
             let footer = onServer ? PluginServerCopy.footer : HomeSettingsCopy.footer(privacy, HomeSettingsCopy.synced)
@@ -350,6 +351,7 @@ struct MDBListSettingsView: View {
         }
         .buttonStyle(SettingsActionRowStyle())
         .task { await store.refreshServer() }
+        .modifier(SignInPageHold(isSigningIn: !store.isConnected || !key.isEmpty))
         #endif
     }
 

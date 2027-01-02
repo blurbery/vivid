@@ -88,6 +88,7 @@ struct TVSeerrSettingsPane: View {
                 .disabled(busy)
             }
         }
+        .modifier(SignInPageHold(isSigningIn: !password.isEmpty || !store.isConfigured && !(url + username).isEmpty))
         .onAppear {
             if let config = store.configuration { url = config.url; username = config.username }
         }

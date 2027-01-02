@@ -64,7 +64,7 @@ final class TVSavedAccountStore {
             defaults.set(alwaysAsks ? "1" : "0", forKey: alwaysAsksKey)
         }
     }
-    /// The pages in Settings with a sign-in on them. Asking would close one
+    /// The pages with a sign-in on them. Asking would close one
     /// that was only left to approve its code or to copy a password.
     @ObservationIgnored private var signInPages: Set<UUID> = []
     /// Who's watching came due after the switch under way began, so the
@@ -603,7 +603,7 @@ final class TVSavedAccountStore {
     /// the link arrived on the way back, before the time away was looked at.
     var linksWait: Bool { selectionIsPending || timeAwayAsksAgain }
 
-    /// A page in Settings with a sign-in on it came or went.
+    /// A page with a sign-in on it came or went.
     func setSignInPage(_ id: UUID, isOpen: Bool) {
         if isOpen { signInPages.insert(id) } else { signInPages.remove(id) }
     }

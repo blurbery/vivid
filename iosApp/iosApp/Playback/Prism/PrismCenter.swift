@@ -110,8 +110,8 @@ final class PrismCenter {
     /// Tries left at finding the group's next title after the server failed.
     @ObservationIgnored private var titleRetriesLeft = PrismCenter.titleRetryLimit
     @ObservationIgnored private var startWatchdog: Task<Void, Never>?
-    /// The session is an invitation waiting for the library, not one the open
-    /// player is in.
+    /// The session is an invitation being looked up or waiting for the library,
+    /// not one the open player is in.
     @ObservationIgnored private var invitationWaits = false
     /// Changes whenever a session starts or ends, so work begun for one
     /// session (a title being worked out, say) can't touch the next.
@@ -188,6 +188,9 @@ final class PrismCenter {
             return
         }
         phase = .joining
+        // Not the open player's while its title is looked up either: coming
+        // back to Vivid can close that player before the answer.
+        invitationWaits = true
         resolveTask?.cancel()
         resolveTask = Task { @MainActor [weak self] in
             let outcome = await PrismContentResolver(lookup: PrismServerLookup()).resolve(title)
@@ -202,6 +205,7 @@ final class PrismCenter {
                 self.waitForLibrary(then: incoming)
                 return
             }
+            self.invitationWaits = false
             switch outcome {
             case .found(let resolution):
                 self.resolution = resolution
@@ -781,7 +785,7 @@ final class PrismCenter {
         return session != nil
     }
 
-    /// An invitation waiting for a profile to be chosen isn't the open
+    /// An invitation still waiting to join isn't the open
     /// player's, so on iPhone and iPad it goes on waiting whatever that player
     /// does.
     private var sessionIsThePlayers: Bool {

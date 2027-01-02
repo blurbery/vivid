@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Tells the saved profiles that a page in Settings has a sign-in on it, so
+/// Tells the saved profiles that a page has a sign-in or a key to fill in, so
 /// Always Ask Who's Watching doesn't close it after a short time away.
 struct SignInPageHold: ViewModifier {
-    let isSigningIn: Bool
+    var isSigningIn = true
     @State private var id = UUID()
     @State private var isShown = false
 
