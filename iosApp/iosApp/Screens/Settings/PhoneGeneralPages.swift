@@ -444,7 +444,7 @@ extension SettingsView {
                     }
                 }
             }
-            .modifier(SignInPageHold(isSigningIn: !password.isEmpty || !connected && !(url + username).isEmpty))
+            .modifier(SignInPageHold(isSigningIn: !password.isEmpty || (connected ? !keepsPassword : !(url + username).isEmpty)))
             .onAppear {
                 if let configuration = store.configuration {
                     url = configuration.url
