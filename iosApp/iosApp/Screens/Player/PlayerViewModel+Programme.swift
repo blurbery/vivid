@@ -14,6 +14,10 @@ extension PlayerViewModel {
     /// (`hasWatchedHalfAtFullScreen`).
     var leavesNoTrace: Bool { programme != nil }
 
+    /// A recording from the viewer's own live TV server. The media server and
+    /// a Prism group have never heard of it, and aren't told.
+    var isPlayingRecording: Bool { RecordingPlayback.Token(lastLoadRequest?.offlineDownloadId) != nil }
+
     /// Whether at least half of this title has played at full screen. With
     /// that, reaching its normal completion point marks it watched as any
     /// other. Counted in the seconds of the title that played, so neither a

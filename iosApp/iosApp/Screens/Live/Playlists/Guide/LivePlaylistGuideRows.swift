@@ -200,9 +200,15 @@ struct LivePlaylistGuideRow: Equatable, Sendable {
     /// Its service keeps what it has broadcast, which a mark at the end of its
     /// name's line says.
     var hasPast = false
+    /// The viewer's server is recording this channel now.
+    var isRecording = false
+    /// Its programmes that are recording or set to, by `LiveProgramme.id`.
+    var recordings: [String: LiveRecordingMark] = [:]
 
     init(state: State = .reading, programmes: [LiveProgramme] = [], revision: Int = 0, isContinuous: Bool = false, event: LiveEvent? = nil,
-         hasPast: Bool = false) {
+         hasPast: Bool = false, isRecording: Bool = false, recordings: [String: LiveRecordingMark] = [:]) {
+        self.isRecording = isRecording
+        self.recordings = recordings
         self.event = event
         self.hasPast = hasPast
         self.state = state

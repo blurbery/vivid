@@ -138,6 +138,15 @@ final class LiveTouchPhoneRow: UIView {
     private(set) var event: Event?
     /// Its service keeps what it has broadcast.
     private(set) var hasPast = false
+    /// What's recording or set to, of what's on and of what's next.
+    private(set) var recording = Recording()
+    private let recordingMark = UIImageView()
+    private var recordingType: CGFloat = 0
+
+    struct Recording: Equatable {
+        var on: LiveRecordingMark?
+        var next: LiveRecordingMark?
+    }
 
     /// What a row says of the event in its channel's name.
     struct Event: Equatable {
@@ -270,6 +279,7 @@ final class LiveTouchPhoneRow: UIView {
         chosenText = nil
         event = nil
         hasPast = false
+        recording = Recording()
         isTuned = false
         backing.alpha = 0
         tile.backgroundColor = LiveTouchPhoneMetrics.tileTone
@@ -295,18 +305,19 @@ final class LiveTouchPhoneRow: UIView {
     ///   - event: the event its name carries, which the row then says at
     ///     every time, as it has no other.
     ///   - hasPast: its past can be played, which is so at every time too.
-    func show(_ content: LiveTouchNowNext, message: String, isWaiting: Bool, chosen: String?, event: Event? = nil, hasPast: Bool = false, animated: Bool) {
+    func show(_ content: LiveTouchNowNext, message: String, isWaiting: Bool, chosen: String?, event: Event? = nil, hasPast: Bool = false, recording: Recording = Recording(), animated: Bool) {
         chosenText = chosen
         // The whole programme, as a guide that's corrected keeps a title's
         // place and time and changes its words.
         let isSame = content.on == self.content.on && content.next == self.content.next
-            && message == self.message && isWaiting == self.isWaiting && event == self.event && hasPast == self.hasPast
+            && message == self.message && isWaiting == self.isWaiting && event == self.event && hasPast == self.hasPast && recording == self.recording
         self.content = content
         guard !isSame else { return }
         self.message = message
         self.isWaiting = isWaiting
         self.event = event
         self.hasPast = hasPast
+        self.recording = recording
         if animated, window != nil, !UIAccessibility.isReduceMotionEnabled {
             UIView.transition(with: text, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState]) {
                 self.showWords()
@@ -415,8 +426,9 @@ final class LiveTouchPhoneRow: UIView {
         }
         past.tintColor = name.textColor
         let pastWidth = past.isHidden ? 0 : ceil(past.image?.size.width ?? 0), pastStart = metrics.pastMarkEnd - start - pastWidth
+        let recordingWidth = layoutRecording(endsAt: past.isHidden ? metrics.pastMarkEnd - start : pastStart - 6, top: top, height: nameHeight, room: room)
         // A long name is cut before it, and every other runs on as it always has.
-        let nameRoom = past.isHidden ? room : min(room, pastStart - 8)
+        let nameRoom = (past.isHidden ? recordingWidth == 0 ? room : min(room, metrics.pastMarkEnd - start - 8) : min(room, pastStart - 8)) - recordingWidth
         let nameWidth = min(ceil(name.intrinsicContentSize.width), max(0, nameRoom - barsRoom - liveRoom))
         name.frame = inText(x: 0, y: top, width: nameWidth, height: nameHeight, room: room)
         live.frame = inText(x: nameWidth + 6, y: top, width: liveWidth, height: nameHeight, room: room)
@@ -428,6 +440,26 @@ final class LiveTouchPhoneRow: UIView {
             top += titleHeight + gap
         }
         if hasNext { setFrame(later, CGRect(x: 0, y: top, width: room, height: nextHeight)) }
+    }
+
+    /// The mark of what's on, before the one for its past. Gives back the room
+    /// it takes.
+    private func layoutRecording(endsAt end: CGFloat, top: CGFloat, height: CGFloat, room: CGFloat) -> CGFloat {
+        let mark = isBare ? nil : recording.on
+        recordingMark.isHidden = mark == nil
+        guard let mark else { return 0 }
+        if recordingMark.superview == nil {
+            recordingMark.contentMode = .center
+            text.addSubview(recordingMark)
+        }
+        if recordingType != fonts.name.pointSize {
+            recordingType = fonts.name.pointSize
+            recordingMark.image = LiveRecordingMark.image(recordingType * 0.94)
+        }
+        recordingMark.tintColor = mark.colour(beside: name.textColor)
+        let width = ceil(recordingMark.image?.size.width ?? 0)
+        recordingMark.frame = inText(x: end - width, y: top, width: width, height: height, room: room)
+        return width + 6
     }
 
     private func inText(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, room: CGFloat) -> CGRect {
@@ -449,6 +481,10 @@ final class LiveTouchPhoneRow: UIView {
         }
         let time = guide?.timeText(programme.start) ?? LivePhoneText.time(programme.start)
         let words = NSMutableAttributedString(string: time, attributes: [.font: fonts.nextTime, .foregroundColor: LiveTouchPhoneMetrics.nextTimeTone])
+        if let mark = recording.next {
+            words.append(NSAttributedString(string: "  ", attributes: [.font: fonts.nextTime]))
+            words.append(mark.inline(font: fonts.nextTime, tone: LiveTouchPhoneMetrics.nextTimeTone))
+        }
         if programme.isTonightsFilm {
             words.append(NSAttributedString(string: "  \(LivePhoneText.tonightsFilm)", attributes: [.font: fonts.next, .foregroundColor: LiveTouchPhoneMetrics.titleTone]))
         }
@@ -584,7 +620,7 @@ final class LiveTouchPhoneRow: UIView {
             guard !isBare else { return nil }
             if let event {
                 // The channel, its event and when that is.
-                return [event.isLive ? LiveEventText.live : nil, event.title, event.line, hasPast ? LiveTouchPastText.catchUp : nil]
+                return [event.isLive ? LiveEventText.live : nil, event.title, event.line, recording.on?.spoken, hasPast ? LiveTouchPastText.catchUp : nil]
                     .compactMap { $0 }.joined(separator: ", ")
             }
             var parts: [String] = []
@@ -592,12 +628,15 @@ final class LiveTouchPhoneRow: UIView {
                 let title = guide?.spokenTitle(programme, in: item) ?? programme.title.title
                 parts.append(chosenText.map { LiveTouchText.at($0, title) } ?? title)
                 if programme.isTonightsFilm { parts.append(LivePhoneText.tonightsFilm) }
-            } else if !message.isEmpty {
-                parts.append(message)
+                if let mark = recording.on { parts.append(mark.spoken) }
+            } else {
+                if !message.isEmpty { parts.append(message) }
+                if let mark = recording.on { parts.append(mark.spoken) }
             }
             if let programme = content.next {
                 let title = guide?.spokenTitle(programme, in: item) ?? programme.title.title
                 parts.append(LiveTouchText.next(LivePhoneText.time(programme.start), title))
+                if let mark = recording.next { parts.append(mark.spoken) }
             }
             if hasPast { parts.append(LiveTouchPastText.catchUp) }
             return parts.isEmpty ? nil : parts.joined(separator: ", ")

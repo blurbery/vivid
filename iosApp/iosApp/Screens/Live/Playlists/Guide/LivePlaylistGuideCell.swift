@@ -44,6 +44,11 @@ final class LivePlaylistGuideCell: UIView {
     private(set) var pastMark: UIImageView?
     private var hasPast = false
     private var pastMarkSize: CGFloat = 0
+    /// Before that one, while the channel is being recorded. Made the first
+    /// time one is.
+    private(set) var recordingMark: UIImageView?
+    private var isRecording = false
+    private var recordingMarkSize: CGFloat = 0
 
     private(set) var isTuned = false
     private(set) var isLit = false
@@ -91,6 +96,7 @@ final class LivePlaylistGuideCell: UIView {
         event = nil
         isLive = false
         hasPast = false
+        isRecording = false
         if nameLabel.text != item.name { nameLabel.text = item.name }
         titleLabel.isHidden = isHeading
         let size = metrics.guide.rowHeight
@@ -244,6 +250,27 @@ final class LivePlaylistGuideCell: UIView {
         layoutWords(metrics)
     }
 
+    /// Whether the viewer's server is recording the channel.
+    func showRecording(_ next: Bool, metrics: LivePlaylistGuideMetrics) {
+        let size = metrics.guide.nameSize
+        guard next != isRecording || (next && recordingMarkSize != size) else { return }
+        isRecording = next
+        if next {
+            let mark = recordingMark ?? UIImageView()
+            if recordingMark == nil {
+                recordingMark = mark
+                mark.contentMode = .center
+                mark.tintColor = LiveRecordingMark.recording.colour(beside: .white)
+                addSubview(mark)
+            }
+            if recordingMarkSize != size {
+                recordingMarkSize = size
+                mark.image = LiveRecordingMark.image(size * Self.pastShare)
+            }
+        }
+        layoutWords(metrics)
+    }
+
     /// A clock running back, wherever a channel's past is offered.
     nonisolated static let pastSymbol = "clock.arrow.circlepath"
     /// Its size for the name's: 20 beside Apple TV's 23.
@@ -259,7 +286,8 @@ final class LivePlaylistGuideCell: UIView {
         let liveWidth = isLive ? liveLabel?.naturalWidth ?? 0 : 0, liveRoom = liveWidth > 0 ? liveWidth + glyphGap : 0
         // And the one for its past at the far end, which all of them clear.
         let pastSize = hasPast && !hasGrip ? pastMark?.image?.size ?? .zero : .zero, pastRoom = pastSize.width > 0 ? pastSize.width + glyphGap : 0
-        let nameRoom = (isTuned ? room - glyphSide - glyphGap : room) - liveRoom - pastRoom
+        let recordingSize = isRecording && !hasGrip ? recordingMark?.image?.size ?? .zero : .zero, recordingRoom = recordingSize.width > 0 ? recordingSize.width + glyphGap : 0
+        let nameRoom = (isTuned ? room - glyphSide - glyphGap : room) - liveRoom - pastRoom - recordingRoom
         let nameWidth = min(nameLabel.naturalWidth, max(0, nameRoom))
         // A heading stands alone on the middle of its row.
         let nameTop = isHeading ? metrics.channelBox.midY - guide.smallLine / 2 : metrics.titleTop - guide.smallLine
@@ -270,6 +298,11 @@ final class LivePlaylistGuideCell: UIView {
         if pastRoom > 0 {
             pastMark?.bounds = CGRect(origin: .zero, size: pastSize)
             pastMark?.center = CGPoint(x: metrics.wordsX + room - pastSize.width / 2, y: nameTop + guide.smallLine / 2)
+        }
+        recordingMark?.isHidden = recordingRoom == 0
+        if recordingRoom > 0 {
+            recordingMark?.bounds = CGRect(origin: .zero, size: recordingSize)
+            recordingMark?.center = CGPoint(x: metrics.wordsX + room - pastRoom - recordingSize.width / 2, y: nameTop + guide.smallLine / 2)
         }
         playGlyph.bounds = CGRect(x: 0, y: 0, width: glyphSide, height: glyphSide)
         playGlyph.center = CGPoint(x: metrics.wordsX + nameWidth + liveRoom + glyphGap + glyphSide / 2, y: nameTop + guide.smallLine / 2)

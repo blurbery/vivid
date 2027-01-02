@@ -106,7 +106,7 @@ struct MobilePlayerMorePopover: View {
                        identifier: "player.more.prismVersion") { page = .prismVersion }
         }
         handoffRow
-        if prism.isActive || !viewModel.leavesNoTrace { prismRow }
+        if prism.isActive || !viewModel.leavesNoTrace && !viewModel.isPlayingRecording { prismRow }
         settingRow("Stats", value: nil, identifier: "player.more.stats") { page = .stats }
     }
 

@@ -171,6 +171,8 @@ extension PlayerViewModel {
             nowPlaying.setArtworkURL(url)
             return
         }
+        // The media server knows nothing of a recording.
+        guard RecordingPlayback.Token(contentId) == nil else { return }
         Task { [weak self] in
             let detail: ItemDetail
             do {

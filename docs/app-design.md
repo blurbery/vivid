@@ -782,7 +782,7 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   A tap beside the panel, a drag back, Escape on a keyboard or VoiceOver's scrub closes it.
   With Reduce Motion the panel fades in at its full size.
   The sidebar isn't there while a picture fills the screen.
-- **Sections:** the sidebar lists My Channels, Favourites, the viewer's groups, any pinned categories, each playlist and its categories, then Add Playlist and Edit Sidebar in a dimmer type at its end.
+- **Sections:** the sidebar lists My Channels, Favourites, Recordings while a playlist is connected for it, the viewer's groups, any pinned categories, each playlist and its categories, then Add Playlist and Edit Sidebar in a dimmer type at its end.
   A category's name starts where the symbols above it do, as playlists give them long names (approved by blurbery, 1 January 2027).
   Choosing one closes the sidebar and lists that section, starting at Now.
   A playlist's own name isn't a section: a tap on it closes or opens its list of categories, with a small arrow at the end of the row, and each device remembers which are closed (approved by blurbery, 2 January 2027).
@@ -895,6 +895,26 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
     When the service can't be asked it says Couldn't Load with Try Again, over whatever the guide on the device knows.
     Once two different programmes in a row haven't played, a line over the list says so, and the mark stays.
     It closes by itself when its playlist goes, the profile changes or a picture fills the screen.
+- **Recording:** a playlist from a Dispatcharr server can record there once it's connected in Settings (approved by blurbery, 2 January 2027).
+  [Recording on a Dispatcharr server](server-connections.md#recording-on-a-dispatcharr-server) says what Vivid asks for.
+  Nothing is recorded on the device, and the words always say it's on the viewer's server.
+  - **The menu:** pressing and holding a channel, or a later programme, offers Record on Server, and says under it which programme and until when or from when.
+    On a channel it comes after Add to Multiview and the catch-up rows, where there are any.
+    What's recording has Stop Recording in its place, and what's set to has Cancel Recording.
+    Each acts on that one recording only, so cancelling one of several leaves the others.
+    One made by the clock, from Dispatcharr's own page or for a length of time, can be over several programmes, and says its whole time.
+    One that began while its menu was open isn't cancelled, and the note says so.
+    A user who may only watch has none of these rows.
+    A channel with no guide asks how long for next, from 30 minutes to 3 hours.
+    A short note says what was done, or why it wasn't.
+  - **The mark** is `record.circle`: red at the far end of the channel's name while it records, beside the catch-up clock on iPhone and in its place on iPad, the open Duo and Apple TV, and quiet beside a later programme's time once it's set.
+    It's the only red in the guide beside LIVE.
+  - **Recordings** is a row in the sidebar after Favourites, with the same lit look as any other section, and is there only while a playlist is connected.
+    It lists Recording Now, Scheduled, soonest first, and Recorded, newest first, each with its channel's logo, title, time and channel, then until when, how long, or how much is left to watch.
+    On iPhone and the closed Duo it's a sheet, and on iPad and the open Duo a popover from the sidebar's edge.
+    A press on a finished one plays it in the main player from where it was left, and its menu has Play from Start and Delete Recording.
+    Deleting asks first, as it goes for everyone who uses the server; stopping and cancelling don't.
+  - **Settings > Live > a playlist > Recording** takes a username and password, or an API key, then says who it's connected as, what they can do, and Disconnect.
 - **Behind live:** pausing a playlist's channel holds it, and Play carries on from there, whether or not it has catch-up.
   From two seconds behind, Back to Live stands in words where the pills do on the preview, and beside the round buttons at full screen.
   Full screen says how far behind beside the channel's name, such as "6m behind live", or when a programme that's over was on, such as "Yesterday, 7:30 pm".
@@ -1105,8 +1125,10 @@ The overview stops tracking the scroll distance once the miniature has faded out
 General and Home keep the miniature above their controls, while Playback and Subtitles use a film frame to preview changes.
 Live has a picture of its own: a small Live page listing the viewer's channels, and on a playlist's page the sidebar open over that playlist's guide.
 Settings > Live has the Live switch and, once it's on, a Playlists group: each playlist with how many channels it has, or Needs sign-in, and Add Playlist.
-A playlist's page shows when its account ends and Streams at Once, then Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Hidden Channels, Reset Sidebar, Name, Sign In Again and Remove Playlist.
+A playlist's page starts with one group: its Name, which a press changes, when its account ends, Streams at Once and Sign In Again (approved by blurbery, 2 January 2027).
+Then come Refresh Playlist, Refresh EPG, Auto Refresh (Every 6 Hours, Every 12 Hours or Every 24 Hours), External EPG, Recording for a playlist from a Dispatcharr server, Hidden Channels, Reset Sidebar and Remove Playlist.
 Hidden Channels shows how many there are, and its page lists each with its category; a press shows one again and leaves it listed with its eye open until the page is left, and Show All shows them all.
+With none hidden the page still opens, and says how to hide one and that hidden categories are in Edit Sidebar (approved by blurbery, 2 January 2027).
 Reset Sidebar is about that one playlist and asks first: it shows every category and channel again under its own name, unpins what is pinned and goes back to Playlist Order.
 Sort is one setting for every playlist, so the others go back to Playlist Order too, unless it's Custom Order and one of them has an order of its own.
 An order of its own is kept either way, for when Custom Order is chosen again.
@@ -1295,6 +1317,7 @@ About sits directly below Diagnostics in the main Settings selection on mobile a
 Open Source Licences is a list: "Source for this build" with that commit's source link, "Overview and provenance", then each library with its version and licence, and a Licence texts section with each shared licence text once.
 Each row opens its own page with the entry's notice and its full licence text; on Apple TV the text is split into blocks the remote scrolls through. iPhone and iPad also link to the same texts at vividapp.co/licences.
 TMDb attribution appears in Acknowledgements and on the TMDb plugin page, without a duplicate About-page block.
+Dispatcharr has a card in Acknowledgements too (asked for by blurbery, 2 January 2027), with its logo and a line in English that Vivid isn't an official Dispatcharr app.
 Below its introduction, Acknowledgements also says in English that Vivid is independent and isn't made, endorsed or supported by Silo, Emby or Jellyfin, whose names and logos belong to their owners.
 In builds with Vivid's Trakt registration, Acknowledgements ends with a Trakt card: its thanks line is translated, and Trakt's notice, "Vivid uses Trakt but is not endorsed or certified by Trakt", stays in English, as Trakt's [API Use Policy](https://developer.trakt.tv/docs/api-use-policy) requires it in the app.
 Mobile Contact prepares a message for Mail; Apple TV offers an email QR code.

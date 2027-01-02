@@ -42,6 +42,10 @@ final class TVLivePlaylists {
         case past
         /// A row of its VoiceOver list.
         case pastRow(TVLivePastList.Row.ID)
+        /// A recording, its own menu, and the list while it's empty.
+        case recording(LiveRecordingList.Row.ID)
+        case recordingAction(TVLiveRecordings.MenuRow)
+        case recordingsEmpty
         /// A row of the VoiceOver list, by channel.
         case list(String)
         /// VoiceOver's way into the sidebar.
@@ -58,6 +62,8 @@ final class TVLivePlaylists {
         case menu
         /// One channel's Past Programmes, where that guide was.
         case past
+        /// The viewer's recordings, over whichever guide there was.
+        case recordings
     }
 
     /// What the words above a playlist's guide are about.
@@ -117,6 +123,11 @@ final class TVLivePlaylists {
     private(set) var menu: Menu?
     /// Past Programmes, while it's open.
     private(set) var past: TVLivePastList?
+    /// The list of recordings, which stays open under the sidebar as a section
+    /// does, and lit in it.
+    private(set) var recordings: TVLiveRecordings?
+    /// The sidebar's row that's lit.
+    var currentRow: LiveSidebarModel.Row.ID { recordings == nil ? sidebar.currentRow : .recordings }
     private(set) var isEditingOrder = false
     /// The box is on a channel, where Left opens the sidebar.
     private(set) var isOnFirstStop = false
@@ -247,6 +258,23 @@ final class TVLivePlaylists {
         if page.zone == .guide { store.openOnPlaylist() }
         let wanted = store.wantedChannel.flatMap { $0.section == section ? $0.channelID : nil }
         store.wantedChannel = nil
+        // Back from a recording in the player: its list is as it was, unless
+        // the last of them has gone.
+        // A channel chosen in Search is what's wanted now.
+        if recordings != nil {
+            if wanted == nil, LiveRecordings.shared.isOffered {
+                zone = .recordings
+                page.standDown()
+                // The guide under it goes on, for when it's back.
+                if section != .library, hasFeed, feed.section == section { resume() }
+                return claimFocus()
+            }
+            recordings = nil
+            if zone == .recordings {
+                zone = .own
+                if section == .library { page.standUp(landing: false) }
+            }
+        }
         guard section != .library else { return }
         if zone == .own {
             zone = .guide
@@ -266,11 +294,16 @@ final class TVLivePlaylists {
                 hasLeftForTopBar = false
                 show(.channel(wanted, row: row), animated: false)
             }
-            feed.start(at: clockNow())
-            startClock()
-            if drawnSpoilers != TVLiveWords.spoilerSettings { redrawWords() }
-            watchSpoilers()
+            resume()
         }
+    }
+
+    /// The guide's clock and its titles go on from where the page left them.
+    private func resume() {
+        feed.start(at: clockNow())
+        startClock()
+        if drawnSpoilers != TVLiveWords.spoilerSettings { redrawWords() }
+        watchSpoilers()
     }
 
     /// The page has gone, or the last playlist has.
@@ -308,7 +341,7 @@ final class TVLivePlaylists {
     /// The store chose another section itself: a playlist was removed, or a
     /// category has gone from it.
     func sectionChanged() {
-        guard zone != .own, zone != .sidebar else { return }
+        guard zone != .own, zone != .sidebar, zone != .recordings else { return }
         // A first press of Back was for the guide that was here.
         page.dropFirstBack()
         menu = nil
@@ -357,6 +390,10 @@ final class TVLivePlaylists {
             return .row(sidebarRow)
         case .menu: return menu?.actions.first?.first.map(Target.menu) ?? .guide
         case .past: return voiceOver ? past.map { .pastRow($0.boxID) } : .past
+        case .recordings:
+            guard let recordings else { return nil }
+            if let menu = recordings.menu { return TVLiveRecordings.rows(for: menu.row).first?.first.map(Target.recordingAction) }
+            return recordings.box.map(Target.recording) ?? .recordingsEmpty
         case .guide:
             guard voiceOver else { return .guide }
             if let focus { return .list(focus.channelID) }
@@ -369,11 +406,11 @@ final class TVLivePlaylists {
 
     /// Left from the guide's first column.
     func openSidebar() {
-        guard zone == .own || zone == .guide, !isEditingOrder, page.zone == .guide else { return }
+        guard zone == .own || zone == .guide || zone == .recordings, !isEditingOrder, page.zone == .guide else { return }
         unmounting?.cancel()
         endSidebarLayers()
         sidebar.opened()
-        sidebarRow = sidebar.currentRow
+        sidebarRow = currentRow
         pendingRow = sidebarRow
         if zone == .guide { feed.canvas.setFocus(nil) }
         zone = .sidebar
@@ -387,6 +424,15 @@ final class TVLivePlaylists {
     func closeSidebar() {
         guard zone == .sidebar, sidebarMenu == nil, editing == nil else { return }
         shutSidebar()
+        if recordings != nil {
+            zone = .recordings
+            return claimFocus()
+        }
+        returnToGuide()
+    }
+
+    /// The guide has the remote again, whichever it is.
+    private func returnToGuide() {
         // The store may have chosen another section while the panel was
         // open, which `sectionChanged` leaves for here: a category that has
         // gone from its playlist, or a playlist that was removed. The guide
@@ -413,6 +459,7 @@ final class TVLivePlaylists {
     /// panel closes, with the guide changing under it as it goes.
     func choose(_ row: LiveSidebarModel.Row) {
         guard zone == .sidebar, sidebarMenu == nil else { return }
+        if row.id == .recordings { return openRecordings() }
         guard let wanted = row.section else {
             onAddPlaylist()
             return
@@ -425,6 +472,7 @@ final class TVLivePlaylists {
     /// Shows a section and closes the panel.
     private func show(_ wanted: LiveSection) {
         let was = section
+        recordings = nil
         // Said again, it's still what the viewer chose, for the next time the
         // page opens.
         sidebar.choose(wanted)
@@ -443,6 +491,35 @@ final class TVLivePlaylists {
         }
     }
 
+    // MARK: Recordings
+
+    /// Chosen in the sidebar: the list goes over whichever guide there is.
+    private func openRecordings() {
+        shutSidebar()
+        if recordings == nil { recordings = TVLiveRecordings() }
+        zone = .recordings
+        claimFocus()
+        let all = LiveRecordings.shared
+        for playlist in all.playlists { Task { await all.read(playlist.id) } }
+    }
+
+    /// Back: the guide as it was.
+    func closeRecordings() {
+        guard zone == .recordings else { return }
+        recordings = nil
+        returnToGuide()
+    }
+
+    /// The last playlist that had any isn't connected any more.
+    func recordingsGone() {
+        if zone == .recordings { closeRecordings() } else { recordings = nil }
+    }
+
+    /// The row with the remote has gone, or its menu has opened or closed.
+    func recordingsChanged() {
+        if zone == .recordings { claimFocus() }
+    }
+
     /// The sidebar's quick refresh is under way.
     var isRefreshing: Bool { quickRefresh.isWorking }
 
@@ -456,6 +533,9 @@ final class TVLivePlaylists {
     func added(_ playlist: LivePlaylist) {
         let wanted = LiveSection.playlist(id: playlist.id)
         if zone == .sidebar { return show(wanted) }
+        // Added from the sidebar over Recordings: the new one is what shows.
+        recordings = nil
+        if zone == .recordings { zone = section == .library ? .own : .guide }
         // The form's cover took the page away, and the open sidebar with it:
         // the new playlist is shown all the same.
         guard zone == .own || zone == .guide else { return }
@@ -507,6 +587,8 @@ final class TVLivePlaylists {
             listed(id)
         case .pastRow(let id):
             past?.listed(id)
+        case .recording(let id):
+            recordings?.listed(id)
         default:
             break
         }
@@ -541,6 +623,9 @@ final class TVLivePlaylists {
         case (.guide, .guide?), (.guide, .list?), (.guide, .sidebarButton?): true
         case (.menu, .menu?): true
         case (.past, .past?), (.past, .pastRow?): true
+        case (.recordings, .recordingAction?): recordings?.menu != nil
+        case (.recordings, .recording(let id)?): recordings?.menu == nil && recordings?.box == id
+        case (.recordings, .recordingsEmpty?): recordings?.box == nil
         default: false
         }
     }
@@ -1132,6 +1217,7 @@ final class TVLivePlaylists {
             return claimFocus()
         case .sortBy: store.setFavouriteSort(store.favouriteSort.next)
         case .editOrder: break
+        case .recording(let offer): offer.perform()
         }
         guard section.isPicked else { return }
         feed.reload(animated: false)
@@ -1142,7 +1228,11 @@ final class TVLivePlaylists {
     /// The same rows for VoiceOver, which has no second step: the groups are
     /// in Add to Group's place.
     func spokenActions(for item: Item) -> [TVLivePlaylistMenu.Action] {
-        actions(for: item).joined().flatMap { $0 == .addToGroup ? Array(TVLiveGroupMenu.actions(for: item.id, in: store).joined()) : [$0] }
+        actions(for: item).joined().flatMap { action in
+            if action == .addToGroup { return Array(TVLiveGroupMenu.actions(for: item.id, in: store).joined()) }
+            if case .recording(let offer) = action, let lengths = offer.lengths { return lengths.map { .recording($0) } }
+            return [action]
+        }
     }
 
     /// Add to Group's rows for a channel, as the groups are now.
@@ -1296,7 +1386,7 @@ final class TVLivePlaylists {
     }
 
     func playPause() {
-        guard zone == .guide || zone == .past, !isEditingOrder else { return }
+        guard zone == .guide || zone == .past || zone == .recordings, !isEditingOrder else { return }
         if togglePause() { return }
         if own.programme != nil { own.togglePause() }
     }
@@ -1334,14 +1424,16 @@ final class TVLivePlaylists {
     func hold() {
         guard zone == .guide, hasFeed, !isEditingOrder, let focus, let item = list.item(at: focus.row), item.kind != .heading else { return }
         let top = feed.canvas.rowFrame(focus.row).minY + TVLiveModel.canvasFrame.minY
-        menu = Menu(item: item, rowTop: top, actions: actions(for: item))
+        let held = feed.navigation.later(focus).map { $0.titles[$0.index] }
+        menu = Menu(item: item, rowTop: top, actions: actions(for: item, held: held))
         zone = .menu
         claimFocus()
     }
 
-    func closeMenu() {
+    /// `staysPut` keeps it on the programme that was held.
+    func closeMenu(staysPut: Bool = false) {
         guard zone == .menu else { return }
-        let wanted = menu?.item.id
+        let wanted = staysPut ? nil : menu?.item.id
         menu = nil
         zone = .guide
         if isEditingOrder {
@@ -1412,6 +1504,17 @@ final class TVLivePlaylists {
             group(action, item)
             if section.isPicked { feed.reload(animated: true) }
             closeMenu()
+        case .recording(let offer):
+            if let lengths = offer.lengths, let menu {
+                // How long for comes next, in the same place.
+                self.menu = Menu(item: menu.item, rowTop: menu.rowTop, actions: [lengths.map { .recording($0) }])
+                claimFocus()
+            } else {
+                // On the programme still, where its mark comes and goes, and
+                // the next one to record is a press away.
+                closeMenu(staysPut: true)
+                offer.perform()
+            }
         case .newGroup:
             closeMenu()
             LiveGroups.askForNew(with: item.id, name: item.name, store: store, ended: { [weak self] in
@@ -1453,8 +1556,8 @@ final class TVLivePlaylists {
     }
 
     /// What a channel's menu offers now.
-    func actions(for item: Item) -> [[TVLivePlaylistMenu.Action]] {
-        TVLivePlaylistMenu.actions(for: item, in: section, store: store, playback: broadcasts)
+    func actions(for item: Item, held: LiveProgramme? = nil) -> [[TVLivePlaylistMenu.Action]] {
+        TVLivePlaylistMenu.actions(for: item, in: section, held: held, store: store, playback: broadcasts)
     }
 
     /// Beside the channel that's playing, which is the large one.

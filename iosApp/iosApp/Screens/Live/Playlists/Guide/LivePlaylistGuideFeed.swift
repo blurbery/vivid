@@ -206,9 +206,13 @@ final class LivePlaylistGuideFeed {
         case .broadcast:
             let programmes = store.guide.programmes(item.id, from: now, to: end)
             let event = store.guide.event(item.id)
+            // Nothing is looked up for the many who have no such server.
+            let records = LiveRecordings.shared.isOffered && store === LivePlaylistStore.shared
+            let marks = records ? Dictionary(programmes.compactMap { programme in LiveRecordingMark.of(programme).map { (programme.id, $0) } }) { first, _ in first } : [:]
             return LivePlaylistGuideRow(state: event == nil && store.guide.knowledge(item.id) == .unread ? .reading : .listed, programmes: programmes,
-                                        revision: store.guide.revision(item.id), event: event,
-                                        hasPast: store.broadcast(item.id).map { store.reach(of: $0) != nil } ?? false)
+                                        revision: revision(item.id), event: event,
+                                        hasPast: store.broadcast(item.id).map { store.reach(of: $0) != nil } ?? false,
+                                        isRecording: records && LiveRecordingMark.now(on: item.id) != nil, recordings: marks)
         }
     }
 
@@ -275,8 +279,9 @@ final class LivePlaylistGuideFeed {
 
     private static let armedKept = 1_000
 
+    /// A playlist channel's titles and the marks on them change apart.
     private func revision(_ id: String) -> Int {
-        id.hasPrefix(LiveBroadcast.prefix) ? store.guide.revision(id) : library.revision(id)
+        id.hasPrefix(LiveBroadcast.prefix) ? store.guide.revision(id) &+ LiveRecordings.shared.revision &* 1_000_003 : library.revision(id)
     }
 
     /// One watch on a row's guide. It goes off once.
@@ -284,7 +289,7 @@ final class LivePlaylistGuideFeed {
         armed[id] = revision
         withObservationTracking {
             if id.hasPrefix(LiveBroadcast.prefix) {
-                _ = (store.guide.revision(id), store.guide.knowledge(id))
+                _ = (self.revision(id), store.guide.knowledge(id))
             } else {
                 // What's playing has times of its own once it has drifted.
                 _ = (library.revision(id), library.status(id), playback.airing)

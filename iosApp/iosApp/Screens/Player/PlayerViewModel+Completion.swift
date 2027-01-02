@@ -79,7 +79,7 @@ extension PlayerViewModel {
     func recordCurrentPlaybackMutation(markedCompleted: Bool, pendingSender: Bool = false) {
         // A place left paused isn't sent again, but the pages still reload:
         // it was saved here, and another device may have moved it since.
-        guard progressIsEligible || pendingSender || isLeftPaused(at: currentTime) else { return }
+        guard !isPlayingRecording, progressIsEligible || pendingSender || isLeftPaused(at: currentTime) else { return }
         let currentContentId = currentWatchDetail?.contentId ?? lastLoadRequest?.contentId
         if let currentContentId, !currentContentId.isEmpty {
             contentIdsNeedingDetailRefresh.insert(currentContentId)

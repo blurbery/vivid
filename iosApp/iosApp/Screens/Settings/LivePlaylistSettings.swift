@@ -65,6 +65,18 @@ enum LiveSettingsCopy {
                comment: "Settings > Live: under the hidden channels. The placeholder is the playlist's name")
     }
 
+    /// On Hidden Channels: how one gets there.
+    static var howToHide: String {
+        String(localized: "To hide a channel, press and hold it in its category in Live, then choose Hide Channel.",
+               comment: "Settings > Live > a playlist > Hidden Channels: said when none is hidden. Hide Channel is in the channel's menu, but not in Favourites or a group")
+    }
+
+    /// A hidden category isn't among them, and comes back somewhere else.
+    static var hiddenCategories: String {
+        String(localized: "Hidden categories aren’t listed here. Show them again with Edit Sidebar, at the end of Live’s sidebar.",
+               comment: "Settings > Live > a playlist > Hidden Channels: where hidden categories are shown again. Edit Sidebar is a row in Live's sidebar")
+    }
+
     /// Why no hidden channel is listed, when there are some. Nil once the
     /// playlist has been read.
     @MainActor
@@ -715,6 +727,215 @@ enum LiveExternalGuideHosts {
     }
 
     static func forget(_ playlistID: String) { known[playlistID] = nil }
+}
+
+// MARK: - Recording
+
+/// Connects a playlist to the server it comes from, to record there.
+///
+/// The password is for the server's own web page. It's used once, to ask for
+/// the key that user has, and is gone with the page whether or not that works.
+@MainActor
+@Observable
+final class LiveRecordingModel {
+    let playlistID: String
+    var username: String
+    var password = ""
+    var key = ""
+    /// A key is typed in place of a username and password.
+    var usesKey = false {
+        didSet { failure = nil }
+    }
+    private(set) var isConnecting = false
+    private(set) var failure: String?
+
+    @ObservationIgnored private let store: LivePlaylistStore
+    @ObservationIgnored private let client: DispatcharrClient
+    @ObservationIgnored private let recordings: LiveRecordings
+    @ObservationIgnored private let scope: @MainActor () -> LiveScope?
+    @ObservationIgnored private let owner: LiveScope?
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var run = 0
+    /// Whose details the page is for. Another device can sign the playlist in
+    /// to another server or as somebody else while it's open.
+    private struct Account: Equatable { let server: URL, username: String }
+    @ObservationIgnored private var opened: Account?
+
+    init(playlistID: String, store: LivePlaylistStore = .shared, client: DispatcharrClient = .live, recordings: LiveRecordings = .shared,
+         scope: @escaping @MainActor () -> LiveScope? = { LiveScope.current }) {
+        self.playlistID = playlistID
+        self.store = store
+        self.client = client
+        self.recordings = recordings
+        self.scope = scope
+        owner = scope()
+        username = store.playlist(playlistID)?.username ?? ""
+        opened = account
+    }
+
+    private var account: Account? { store.playlist(playlistID).map { Account(server: $0.server, username: $0.username) } }
+
+    /// The playlist changed. For another account nothing that was typed for
+    /// the last one is used or kept.
+    func follow() {
+        guard account != opened else { return }
+        opened = account
+        leave()
+        usesKey = false
+        username = opened?.username ?? ""
+    }
+
+    private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var canConnect: Bool {
+        guard !isConnecting else { return false }
+        return usesKey ? !Self.trimmed(key).isEmpty : !Self.trimmed(username).isEmpty && !password.isEmpty
+    }
+
+    func connect() {
+        follow()
+        guard canConnect, scope() == owner, let opened, let server = DispatcharrClient.root(opened.server) else { return }
+        let linked = store.recordingLink(of: playlistID)
+        let username = Self.trimmed(username), password = password, typed = usesKey ? Self.trimmed(key) : nil
+        failure = nil
+        isConnecting = true
+        run += 1
+        let run = run
+        work = Task { [weak self, client, playlistID] in
+            do {
+                _ = try await client.version(server)
+                try self?.check(run)
+                let key: String = if let typed { typed } else { try await client.key(server, username: username, password: password) }
+                try self?.check(run)
+                let user = try await client.user(LiveRecordingLogin(server: server, key: key))
+                guard let self else { return }
+                try check(run)
+                // Connected by another device meanwhile, which is what shows.
+                if let now = store.recordingLink(of: playlistID), !now.isSame(as: linked) { return finish() }
+                guard user.access != .none else { throw LiveRecordingError.notAllowed }
+                try store.connectRecording(LiveRecordingLink(server: server, user: user.name, access: user.access, isAdmin: user.isAdmin), key: key, to: playlistID)
+                recordings.forget(playlistID)
+                finish()
+                Task { [recordings] in await recordings.read(playlistID) }
+            } catch {
+                guard let self, isCurrent(run) else { return }
+                isConnecting = false
+                failure = LiveSettingsCopy.recordingFailure(error, usesKey: typed != nil)
+            }
+        }
+    }
+
+    /// The page is open on a connection: an admin may have changed what this
+    /// user can do since.
+    func look() async {
+        guard scope() == owner, let link = store.recordingLink(of: playlistID), let login = store.recordingLogin(of: playlistID),
+              let user = try? await client.user(login), scope() == owner, login == store.recordingLogin(of: playlistID) else { return }
+        store.recordingAccessChanged(playlistID, to: LiveRecordingLink(server: link.server, user: user.name, access: user.access, isAdmin: user.isAdmin))
+    }
+
+    /// The address is http, so what's typed can be read on the way.
+    var isPlain: Bool { store.playlist(playlistID)?.server.scheme?.lowercased() == "http" }
+
+    func disconnect() {
+        guard scope() == owner else { return }
+        // One that's still connecting would put it back.
+        leave()
+        store.disconnectRecording(playlistID)
+        recordings.forget(playlistID)
+    }
+
+    /// The page went, and nothing typed on it is kept.
+    func leave() {
+        run += 1
+        work?.cancel()
+        finish()
+        failure = nil
+    }
+
+    private func finish() {
+        work = nil
+        isConnecting = false
+        password = ""
+        key = ""
+    }
+
+    /// Between two steps: nothing more is sent once the playlist is for
+    /// another account, or the page has gone.
+    private func check(_ run: Int) throws {
+        follow()
+        guard isCurrent(run) else { throw CancellationError() }
+    }
+
+    private func isCurrent(_ run: Int) -> Bool { run == self.run && !Task.isCancelled && scope() == owner }
+}
+
+extension LiveSettingsCopy {
+    static var recordingRow: String {
+        String(localized: "Record programmes on your own Dispatcharr server, and watch them in Live.", comment: "Settings > Live > a playlist: what Recording is for")
+    }
+
+    static func recordingValue(_ link: LiveRecordingLink?) -> String {
+        guard let link else { return String(localized: "Off") }
+        if link.needsSignIn { return String(localized: "Needs sign-in") }
+        return switch link.access {
+        case .record: String(localized: "On")
+        case .watch: watchOnly
+        case .none: String(localized: "Off")
+        }
+    }
+
+    static var watchOnly: String { String(localized: "Watch Only", comment: "Settings > Live > a playlist > Recording: this user can watch recordings and not make them") }
+    static var recordAndWatch: String { String(localized: "Record and Watch", comment: "Settings > Live > a playlist > Recording: what this user can do") }
+
+    private static var serverKeeps: String {
+        String(localized: "Your server makes and keeps the recordings, and nothing is recorded on this device.", comment: "Settings > Live > a playlist > Recording")
+    }
+
+    /// Under Connect, before anything is typed.
+    static func recordingHelp(usesKey: Bool, isPlain: Bool = false) -> String {
+        let how = usesKey
+            ? String(localized: "The key is in Dispatcharr, under API & XC on your user.", comment: "Settings > Live > a playlist > Recording: where to find an API key. API & XC is Dispatcharr's own name for a tab")
+            : String(localized: "Use your password for Dispatcharr’s web page, not your XC Password. Vivid doesn’t keep it.", comment: "Settings > Live > a playlist > Recording: XC Password is Dispatcharr's own name for the other one")
+        let plain = String(localized: "This server’s address is http, so your sign-in isn’t encrypted on the way.", comment: "Settings > Live > a playlist > Recording: under the sign-in form, for an address without https")
+        return ([serverKeeps, how] + (isPlain ? [plain] : [])).joined(separator: " ")
+    }
+
+    /// An admin took it away since, or never gave it.
+    static var noAccess: String {
+        String(localized: "This user can’t use recordings. An admin can change DVR Access to Manage.", comment: "Settings > Live > a playlist > Recording: DVR Access and Manage are Dispatcharr's own words")
+    }
+
+    /// On the page once it's connected.
+    static func recordingNotes(_ link: LiveRecordingLink) -> String {
+        var notes = [serverKeeps]
+        if link.access == .none {
+            notes.append(noAccess)
+        } else if link.access == .record {
+            notes.append(String(localized: "A recording uses one of your provider’s streams while it runs.", comment: "Settings > Live > a playlist > Recording"))
+        } else {
+            notes.append(String(localized: "An admin can change DVR Access to Manage to let this user record.", comment: "Settings > Live > a playlist > Recording: DVR Access and Manage are Dispatcharr's own words"))
+        }
+        if link.isAdmin {
+            notes.append(String(localized: "This is an admin. A standard user with DVR Access set to Manage is safer.", comment: "Settings > Live > a playlist > Recording: an admin's key can change the whole server"))
+        }
+        return notes.joined(separator: " ")
+    }
+
+    static var recordingStays: String { String(localized: "Recordings stay on your server.", comment: "Settings > Live > a playlist > Recording: under Disconnect") }
+
+    static func recordingFailure(_ error: Error, usesKey: Bool) -> String {
+        if error is LivePlaylistStore.NotSaved { return String(localized: "Couldn’t save the key on this device. Try again.", comment: "Settings > Live > a playlist > Recording: the Keychain refused it") }
+        switch error as? LiveRecordingError {
+        case .wrongLogin where usesKey:
+            return String(localized: "That key isn’t right. Check it and try again.", comment: "Settings > Live > a playlist > Recording")
+        case .wrongLogin:
+            return String(localized: "The username or password isn’t right. Use the ones for Dispatcharr’s web page.", comment: "Settings > Live > a playlist > Recording")
+        case .notAllowed:
+            return noAccess
+        case let problem?: return LiveRecordingText.failure(problem)
+        case nil: return LiveRecordingText.failure(.unreachable)
+        }
+    }
 }
 
 // MARK: - Whose playlists

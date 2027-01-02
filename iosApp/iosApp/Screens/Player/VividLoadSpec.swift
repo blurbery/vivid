@@ -410,7 +410,9 @@ struct VividLoadSpec {
         preferredAudioLanguages: [String] = [],
         preferredSubtitleLanguages: [String] = [],
         forwardBufferSegments: Int? = nil,
-        panelIsInHDRMode: Bool? = nil
+        panelIsInHDRMode: Bool? = nil,
+        /// Off for headers that are one server's own (`StreamRequest.staysOnServer`).
+        followsRedirects: Bool = true
     ) throws {
         guard ["http", "https", "file"].contains(directURL.scheme?.lowercased() ?? "") else {
             throw ValidationError.invalidStreamURL(directURL.absoluteString)
@@ -446,6 +448,7 @@ struct VividLoadSpec {
         // (`VividManagedStreamSource.isEligible`).
         options.managedHTTPReader = options.readsStoredFile && !isGrowingStream && directURL.scheme?.lowercased() == "https"
         options.isEmbyOrJellyfinFile = options.managedHTTPReader
+        options.followsRedirects = followsRedirects
     }
 
     /// A real channel from a playlist: an endless stream with no saved place.

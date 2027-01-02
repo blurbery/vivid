@@ -14,6 +14,8 @@ extension LiveMultiview {
         var looking: Task<Void, Never>?
         /// The last memory warning.
         var warnedAt: TimeInterval?
+        /// The first warning closes one already: there may not be another.
+        var closesAtFirstWarning = LiveMultiviewDevice.isTight
         /// Opens the small ones again, one after another.
         var opening: Task<Void, Never>?
         var observers: [NSObjectProtocol] = []
@@ -242,7 +244,7 @@ extension LiveMultiview {
     }
 
     func read(_ tile: LiveMultiviewTile) {
-        let most = LiveMultiviewGuard.mostWithFourK(deviceShows: Self.deviceLimit ?? 1)
+        let most = LiveMultiviewDevice.limitWithFourK
         // Once the 4K one has gone there's room for the rest.
         for id in newest where open.count > most && tiles.contains(where: \.is4K) { self.tile(id).map { close($0, because: .eased) } }
     }
@@ -313,7 +315,7 @@ extension LiveMultiview {
         let others = open.filter { $0 !== tile }, device = Self.deviceLimit ?? 1
         guard !care.isHot, others.count < device else { return false }
         let isFourK = LiveMultiviewGuard.saysFourK(tile.channel.name) || others.contains(where: \.is4K)
-        return !isFourK || others.count < LiveMultiviewGuard.mostWithFourK(deviceShows: device)
+        return !isFourK || others.count < LiveMultiviewDevice.limitWithFourK
     }
 
     private func look() {
@@ -331,11 +333,11 @@ extension LiveMultiview {
     }
 
     /// The first is answered by the players, which cut what they hold. One goes
-    /// at another soon after.
+    /// at another soon after, or at once on a device that's tight.
     func memoryIsShort() {
         let isAnother = care.warnedAt.map { now - $0 < 30 } ?? false
         care.warnedAt = now
-        guard isAnother, let last = newest.first else { return }
+        guard isAnother || care.closesAtFirstWarning, let last = newest.first else { return }
         follow(.init(close: last, why: .memory))
     }
 

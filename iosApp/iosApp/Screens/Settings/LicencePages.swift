@@ -366,6 +366,11 @@ struct ServiceAcknowledgementsView: View {
             Credit(id: "DiceBear", image: "face.smiling", isSymbol: true,
                    thanks: String(localized: "Thank you for Silo’s preset profile pictures. Fun Emoji is a remix of Davis Uche’s Fun Emoji Set, used under CC BY 4.0."),
                    website: "dicebear.com"),
+            // Its developers' one wish is that nobody takes an app for theirs.
+            Credit(id: "Dispatcharr", image: "AcknowledgementDispatcharr", isSymbol: false,
+                   thanks: String(localized: "Thank you for the API that lets people record live TV on their own server.", comment: "Settings > About > Acknowledgements, on Dispatcharr's card")
+                       + " Vivid isn't an official Dispatcharr app and isn't made or endorsed by the project.",
+                   website: "dispatcharr.tv"),
         ]
         // Trakt's API Use Policy requires this notice in the app's About or
         // Settings page; like TMDB's it stays in English. Only builds with
