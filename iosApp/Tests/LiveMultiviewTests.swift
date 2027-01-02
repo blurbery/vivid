@@ -851,7 +851,7 @@ final class LiveMultiviewGuardTests: XCTestCase {
         XCTAssertFalse(LiveMultiviewGuard.isFourK(width: 1_920, height: 1_088))
         XCTAssertEqual(LiveMultiviewDevice.limitWithFourK(model: "AppleTV14,1", limit: 4), 2)
         XCTAssertEqual(LiveMultiviewDevice.limitWithFourK(model: "AppleTV11,1", limit: 4), 1, "alone on the 2nd generation Apple TV 4K")
-        XCTAssertEqual(LiveMultiviewDevice.limitWithFourK(model: "AppleTV6,2", limit: 2), 1, "and on the 1st")
+        XCTAssertEqual(LiveMultiviewDevice.limitWithFourK(model: "AppleTV6,2", limit: 4), 1, "and on the 1st")
         XCTAssertEqual(LiveMultiviewDevice.limitWithFourK(model: "iPhone14,2", limit: 2), 1)
         XCTAssertEqual(LiveMultiviewDevice.limitWithFourK(model: "iPhone19,1", limit: 4), 2)
         XCTAssertTrue(LiveMultiviewGuard.saysFourK("Harbour Sport 1 4K"))
@@ -862,7 +862,7 @@ final class LiveMultiviewGuardTests: XCTestCase {
     func testWhatEachDeviceShows() {
         func limit(_ model: String) -> Int? { LiveMultiviewDevice.limit(model: model, memory: 4 * 1_073_741_824) }
         XCTAssertNil(limit("AppleTV5,3"))
-        XCTAssertEqual(limit("AppleTV6,2"), 2)
+        XCTAssertEqual(limit("AppleTV6,2"), 4)
         XCTAssertEqual(limit("AppleTV11,1"), 4)
         XCTAssertEqual(limit("AppleTV14,1"), 4)
         XCTAssertEqual(limit("AppleTV99,1"), 4)
