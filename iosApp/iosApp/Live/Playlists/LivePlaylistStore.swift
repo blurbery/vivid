@@ -1113,6 +1113,10 @@ final class LivePlaylistStore {
         shelf(playlistID)?.cancel()
         if isAnother, let scope {
             forgetAccount(playlistID, scope)
+            // Said for this account too, so a device that was away can't bring
+            // back what it had here before.
+            document.edited(playlistID, .recording, now: environment.now())
+            saveEdit()
             // The server it recorded on may be another one.
             environment.removePassword(LivePlaylistEnvironment.recordingSecret(playlistID))
             LiveRecordings.shared.forget(playlistID)

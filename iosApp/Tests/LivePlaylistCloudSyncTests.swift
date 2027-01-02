@@ -1296,6 +1296,21 @@ final class LivePlaylistCloudSyncTests: XCTestCase {
         }
         XCTAssertFalse(String(decoding: try XCTUnwrap(cloud.payload), as: UTF8.self).contains("tide-key"))
 
+        // Back again, with a device that was away since it was connected there.
+        let away = tv
+        phone.now += 600
+        try await phone.store.signIn(id, .init(address: "http://tv.example", username: "harbour", password: "tide-4417"))
+        try connect(phone, id)
+        await inStep(phone, away)
+        XCTAssertNotNil(away.store.recordingLogin(of: there))
+        for host in ["other.example", "tv.example"] {
+            phone.now += 600
+            try await phone.store.signIn(id, .init(address: "http://" + host, username: "harbour", password: "tide-4417"))
+            await phone.synchronize()
+        }
+        await inStep(away, phone)
+        for (device, id) in [(phone, id), (away, there)] { XCTAssertNil(device.store.recordingLink(of: id), device.name) }
+
         // Moved and connected at once, the other device gets both together.
         phone.now += 600
         try await phone.store.signIn(id, .init(address: "http://tv.example", username: "harbour", password: "tide-4417"))

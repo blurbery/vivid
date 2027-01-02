@@ -475,7 +475,7 @@ For context only (Vivid-owned, not rewritten), the adapter's options hook then s
 | `vid` | `no` for audio-only loads |
 | `http-header-fields` | set with `mpv_set_option` and `MPV_FORMAT_NODE` as a string array |
 | `network-timeout` | `30` for a stored file read over the network (`LoadOptions.readsStoredFile`), otherwise not set (mpv's default of 60) |
-| `stream-lavf-o` | `reconnect=1,reconnect_delay_max=7`, the values mpv's file reader sets itself, so that server HLS gets them too; not set on Silo's direct path (`LoadOptions.reconnectsDroppedConnections` false) |
+| `stream-lavf-o` | `reconnect=1,reconnect_delay_max=7`, the values mpv's file reader sets itself, so that server HLS gets them too; not set on Silo's direct path (`LoadOptions.reconnectsDroppedConnections` false); `max_redirects=0` is added, by itself on that path, where the headers are for one server only (`LoadOptions.followsRedirects` false) |
 | `vividstream` protocol | registered with `mpv_stream_cb_add_ro` when the managed reader applies |
 
 The first group is applied as a fixed, ordered list, but its order must not matter, because these options are independent.

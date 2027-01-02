@@ -161,7 +161,10 @@ final class VividScrubPreviewProvider {
         self.engine = engine
         self.makeStore = makeStore
         self.makeReader = makeReader ?? { spec in
-            engine.makeFrameExtractor(url: spec.sourceURL, httpHeaders: spec.options.httpHeaders)
+            // It's AVFoundation's own reader, which can't be told to follow no
+            // redirect, so a key that's for one server isn't given to it.
+            guard spec.options.followsRedirects else { return nil }
+            return engine.makeFrameExtractor(url: spec.sourceURL, httpHeaders: spec.options.httpHeaders)
         }
         isStillSwitchOn = stillSwitch ?? { KeyframeStillService.isSwitchedOn() }
         makeStillEnvironment = stills

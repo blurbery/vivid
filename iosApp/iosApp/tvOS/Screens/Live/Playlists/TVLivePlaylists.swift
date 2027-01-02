@@ -260,8 +260,9 @@ final class TVLivePlaylists {
         store.wantedChannel = nil
         // Back from a recording in the player: its list is as it was, unless
         // the last of them has gone.
+        // A channel chosen in Search is what's wanted now.
         if recordings != nil {
-            if LiveRecordings.shared.isOffered {
+            if wanted == nil, LiveRecordings.shared.isOffered {
                 zone = .recordings
                 page.standDown()
                 // The guide under it goes on, for when it's back.

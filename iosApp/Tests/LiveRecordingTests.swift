@@ -491,6 +491,23 @@ final class LiveRecordingsTests: XCTestCase {
         }
         let now = try XCTUnwrap(recordings.recordings(of: channel.playlistID).first)
         XCTAssertEqual(now.state, .recorded, "and what it is now is shown")
+        // One that begins while the list is being looked at, before the server
+        // has said so.
+        let soon = programme("Mudlarks", 0.01, on: channel)
+        _ = await recordings.record(soon, on: channel)
+        let waiting = try XCTUnwrap(recordings.recordings(of: channel.playlistID).first { $0.id == 2 })
+        recorder.isHeld = true
+        let cancel = Task { await recordings.delete(waiting, in: channel.playlistID) }
+        try await wait("the list") { recorder.waiting == 1 }
+        self.now += 60
+        recorder.isHeld = false
+        let late = await cancel.value
+        XCTAssertEqual(late, .failed(.begun))
+        XCTAssertEqual(recorder.ids, [1, 2])
+        try await wait("the list to be read again") { recordings.reading.isEmpty }
+        recorder.set(2, "completed")
+        await recordings.read(channel.playlistID)
+        _ = await recordings.delete(try XCTUnwrap(recordings.recordings(of: channel.playlistID).first { $0.id == 2 }), in: channel.playlistID)
         // Nor is anything from before the playlist was connected again, however
         // alike, as a question left on the screen can be.
         try store.connectRecording(.init(server: URL(string: "http://tv.example:9191")!, user: "other", access: .record), key: "other-key", to: channel.playlistID)
@@ -799,14 +816,16 @@ final class LiveRecordingPlaybackTests: XCTestCase {
     }
 
     func testOneThatIsntFinishedOrHasGoneDoesntPlay() async throws {
-        let playlistID = try await connected()
-        for id in [2, 5, 6, 99] {
-            XCTAssertThrowsError(try RecordingPlayback.prepare(.init(playlistID: playlistID, id: id), startFromBeginning: false, override: nil, keepsOverride: false,
-                                                               store: store, recordings: recordings), "\(id)")
+        let playlistID = try await connected(), connection = recordings.connection(of: playlistID)
+        func prepare(_ id: Int, _ connection: Int) throws -> OfflinePreparedPlayback {
+            try RecordingPlayback.prepare(.init(playlistID: playlistID, id: id, connection: connection), startFromBeginning: false, override: nil, keepsOverride: false,
+                                          store: store, recordings: recordings)
         }
+        XCTAssertNoThrow(try prepare(1, connection))
+        for id in [2, 5, 6, 99] { XCTAssertThrowsError(try prepare(id, connection), "\(id)") }
+        XCTAssertThrowsError(try prepare(1, connection &+ 1), "another connection's")
         store.disconnectRecording(playlistID)
-        XCTAssertThrowsError(try RecordingPlayback.prepare(.init(playlistID: playlistID, id: 1), startFromBeginning: false, override: nil, keepsOverride: false,
-                                                           store: store, recordings: recordings))
+        XCTAssertThrowsError(try prepare(1, connection))
     }
 
     func testItCarriesOnWhereItWasLeft() async throws {
@@ -841,6 +860,13 @@ final class LiveRecordingPlaybackTests: XCTestCase {
         XCTAssertEqual(LiveRecordingPlaces.all().count, 0)
         XCTAssertThrowsError(try start())
         let now = RecordingPlayback.Token(playlistID: playlistID, id: 1, connection: try XCTUnwrap(recordings.recordings(of: playlistID).first?.connection))
+
+        // Nor does one whose playlist isn't connected any more.
+        store.disconnectRecording(playlistID)
+        XCTAssertTrue(RecordingPlayback.save(RecordingPlayback.Token(playlistID: playlistID, id: 1, connection: try XCTUnwrap(recordings.recordings(of: playlistID).first?.connection)).text,
+                                             position: 900, duration: 3600, isFinished: false, recordings: recordings))
+        XCTAssertEqual(LiveRecordingPlaces.all().count, 0)
+        try store.connectRecording(link, key: "other-key", to: playlistID)
 
         // It goes with its playlist, whoever's turn it is, and with the account.
         XCTAssertTrue(RecordingPlayback.save(now.text, position: 2460, duration: 3600, isFinished: false, recordings: recordings))

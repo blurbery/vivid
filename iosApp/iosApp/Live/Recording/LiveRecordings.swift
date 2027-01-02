@@ -43,7 +43,7 @@ final class LiveRecordings {
 
     @ObservationIgnored private let store: @MainActor () -> LivePlaylistStore
     @ObservationIgnored private let client: DispatcharrClient
-    @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored private let now: @MainActor @Sendable () -> Date
     @ObservationIgnored private let scope: @MainActor () -> LiveScope?
     @ObservationIgnored private var owner: LiveScope?
     @ObservationIgnored private var readAt: [String: Date] = [:]
@@ -59,7 +59,7 @@ final class LiveRecordings {
     static let spacing: TimeInterval = 50
 
     init(client: DispatcharrClient = .live, store: @escaping @MainActor () -> LivePlaylistStore = { .shared },
-         scope: @escaping @MainActor () -> LiveScope? = { LiveScope.current }, now: @escaping @MainActor () -> Date = { Date() }) {
+         scope: @escaping @MainActor () -> LiveScope? = { LiveScope.current }, now: @escaping @MainActor @Sendable () -> Date = { Date() }) {
         self.client = client
         self.store = store
         self.scope = scope
@@ -89,7 +89,9 @@ final class LiveRecordings {
 
     /// The one that's playing, as long as it's still this connection's.
     func recording(_ token: RecordingPlayback.Token) -> LiveRecording? {
-        recordings(of: token.playlistID).first { $0.id == token.id && $0.connection == token.connection }
+        // It plays on after its playlist is removed or disconnected.
+        guard store().recordingLink(of: token.playlistID) != nil else { return nil }
+        return recordings(of: token.playlistID).first { $0.id == token.id && $0.connection == token.connection }
     }
 
     /// The recording of a programme that's under way or still to come. Each
@@ -207,7 +209,7 @@ final class LiveRecordings {
     func delete(_ recording: LiveRecording, in playlistID: String) async -> Outcome? {
         if let problem = problem(with: recording, in: playlistID) { return .failed(problem) }
         let title = LiveRecordingText.title(recording, in: playlistID, store()), isScheduled = recording.state == .scheduled
-        let done = isScheduled ? Outcome.cancelled(title) : .deleted(title)
+        let done = isScheduled ? Outcome.cancelled(title) : .deleted(title), clock = self.now
         return await work(.change(playlist: playlistID, id: recording.id), playlistID) { client, login, now, isStill in
             // The server takes the file away with either, so what was only
             // going to be cancelled is looked at first: a menu can have been
@@ -216,6 +218,8 @@ final class LiveRecordings {
             guard let found = list.first(where: { $0.id == recording.id }) else { return Answer(list: list, outcome: done) }
             guard found.isSame(as: recording) else { return Answer(list: list, outcome: .failed(.gone)) }
             guard (found.state == .scheduled) == isScheduled, found.state != .recording else { return Answer(list: list, outcome: .failed(.begun)) }
+            // By the time that answer came.
+            if isScheduled, await clock() >= found.start { return Answer(outcome: .failed(.begun)) }
             try await isStill()
             try await client.delete(recording.id, login)
             return Answer(list: list, outcome: done, gone: recording.id)
