@@ -617,7 +617,7 @@ The simulator suites link the pinned package's simulator slices, so they exercis
 ### App CI
 
 The [player regression workflow](../../.github/workflows/player-regression.yml) starts on every pull request, on pushes to `main` that change anything under `iosApp/` (the apps, their extensions, resources, entitlements and tests, the project specs and `Package.resolved`) or `scripts/xcode/`, the test and check scripts it runs from `scripts/tests/` and `scripts/ci/`, or the workflow, and on manual runs.
-On a pull request its `changes` job skips the build and test jobs unless one of those paths changed or it can't compare the pull request with its base commit, and `Player regression result` always runs and fails when any job failed or was cancelled.
+On a pull request its `changes` job skips the build and test jobs unless one of those paths changed or it can't compare the pull request with its base commit, and `Player regression result` always runs and passes only when every job the run needed succeeded.
 On a `ci/round/` branch the Apple tests are left to the combined PR, and that check reports as `Waiting for combined PR` instead ([PR rounds](../release/versioning.md#pr-rounds)).
 The build and test jobs use `macos-15` with Xcode 26.3.
 
@@ -648,7 +648,8 @@ The [player code checks workflow](../../.github/workflows/player-code-checks.yml
 The [Lucid Engine build workflow](../../.github/workflows/lucid-engine.yml) runs on pushes to `main`, `experiment/lucid-engine-build` and `experiment/lucid-engine-*` that change `engine/` or the workflow, and on every pull request.
 A `changes` job on `ubuntu-latest` skips the macOS jobs unless `engine/` or the workflow changed, or it can't compare the pull request with its base commit.
 Those jobs run on `macos-26` with Xcode 26.6: `build` (one per slice), `libdovi-test`, `libass-test`, `silodirect` and `package`, which waits for the other four.
-`Lucid Engine result` always runs and fails when any job failed or was cancelled.
+It also skips them on a pull request when a push already passed with the same engine ([Reusing a build](lucid-engine-build.md#reusing-a-build)).
+`Lucid Engine result` always runs and passes only when every job the run needed succeeded.
 The commands are [`engine/lucid.py`](../../engine/lucid.py)'s; the results are those of run 52511707670 at `0820d24f`, the run release `0.5.3` was published from ([build guide](lucid-engine-build.md#results)).
 
 <table width="100%">
@@ -798,7 +799,7 @@ In the app, Settings → About → Open Source Licences starts with "Source for 
 
 - **Read the rules first.**
   Keep to the clean-room reading rules (bridge 2, engine 1.4).
-- **Engine patches** are built and checked by the build workflow on any pull request that changes `engine/` or the workflow, and on pushes to `main` and `experiment/lucid-engine-*` branches that do.
+- **Engine patches** are built and checked by the build workflow on any pull request that changes `engine/` or the workflow, unless a push already passed with the same engine, and on pushes to `main` and `experiment/lucid-engine-*` branches that do.
   Write each patch against the pristine source plus the series before it, add its SHA-256 and file name to the series after the last patch that touches the same files, which need not be the end of the series (engine 8.2: mpv `0017` sits after `0016` and before `0020`), use the header form of the existing patches (author `blurbery` with the account's noreply address, a plain description and a licence paragraph), and keep to the number ranges: audio output mpv `0010` to `0019`, video output `0020` to `0039`, decoder work mpv `0040` to `0049` and FFmpeg `0010` to `0029`, later audio fixes mpv from `0050`, libass upstream changes `0001` to `0009` and Vivid's own from `0010`.
 - **The frozen interface** (engine 2, bridge 6.19 and 7) changes only with both specifications updated together and the adapter matched; a changed log line, option or property is a regression even if playback looks the same.
 - **Documents** change in the same change: the build guide's patch table and "Still to do", the [Lucid Engine guide](player-engine.md), `THIRD_PARTY_NOTICES.md` and the in-app licences when what the app links changes, and this guide.

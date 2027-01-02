@@ -21,12 +21,15 @@ on:
       - 'scripts/tests/jellyfin-replacement-tests.py'
       - 'scripts/tests/topshelf-native-tests.py'
       - 'scripts/tests/mpv-track-tests.py'
+      - 'scripts/tests/swift_module_cache.py'
       - 'scripts/ci/check-introdb-client.sh'
       - 'scripts/ci/check-mdblist-sync.sh'
       - 'scripts/ci/check-simkl-sync.sh'
       - 'scripts/ci/check-trakt-sync.sh'
       - 'scripts/ci/check-engine-package-pin.py'
       - 'scripts/ci/check-no-previous-player-code.py'
+      - 'scripts/ci/check-player-result.py'
+      - 'scripts/ci/check-silo-direct.sh'
       - 'scripts/ci/check-swift6-warnings.py'
       - '.github/workflows/player-regression.yml'
   workflow_dispatch:
@@ -35,10 +38,6 @@ on:
         description: Optional unchanged upstream commit for a comparative full-suite run
         type: string
         required: false
-      record_preview:
-        description: Also record a synthetic playback clip after a manually requested build
-        type: boolean
-        default: false
       ios_only:
         description: Skip the Apple TV simulator suite for an iOS-only change (device builds still follow device_builds)
         type: boolean
@@ -131,11 +130,13 @@ jobs:
               iosApp/*|scripts/xcode/*|scripts/tests/playback-auth-refresh-tests.py|\
               scripts/tests/native-profile-restoration-tests.py|\
               scripts/tests/jellyfin-replacement-tests.py|scripts/tests/topshelf-native-tests.py|\
-              scripts/tests/mpv-track-tests.py|scripts/ci/check-introdb-client.sh|\
+              scripts/tests/mpv-track-tests.py|scripts/tests/swift_module_cache.py|\
+              scripts/ci/check-introdb-client.sh|\
               scripts/ci/check-mdblist-sync.sh|scripts/ci/check-simkl-sync.sh|\
               scripts/ci/check-trakt-sync.sh|\
               scripts/ci/check-engine-package-pin.py|\
               scripts/ci/check-no-previous-player-code.py|\
+              scripts/ci/check-player-result.py|scripts/ci/check-silo-direct.sh|\
               scripts/ci/check-swift6-warnings.py|.github/workflows/player-regression.yml)
                 echo "App change: $file"
                 app=true
@@ -438,7 +439,6 @@ jobs:
           fi
           scripts/ci/check-silo-direct.sh --app "$app"
       - name: Boot iOS simulator
-        id: boot
         if: matrix.action == 'test'
         timeout-minutes: 10
         # -b boots the device unless something already has.
@@ -452,49 +452,34 @@ jobs:
         timeout-minutes: 30
         run: |
           set -o pipefail
+          # Otherwise xcodebuild collects a dump of the whole simulator, which
+          # takes longer to gather and upload than the results, even after a pass.
+          diagnostics=()
+          if [[ "$(xcodebuild -help 2>&1)" == *-collect-test-diagnostics* ]]; then
+            diagnostics=(-collect-test-diagnostics never)
+          fi
           xcodebuild test-without-building -project iosApp/Vivid.xcodeproj -scheme Vivid \
             -destination "$VIVID_TEST_DESTINATION" -derivedDataPath /tmp/vivid-derived \
             -only-testing:VividTests \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 60 \
-            -resultBundlePath /tmp/player-validation.xcresult \
+            "${diagnostics[@]}" -resultBundlePath /tmp/player-validation.xcresult \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee /tmp/player-validation.log
-      - name: Record synthetic preview expansion and successor playback
-        if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref && steps.build.outcome == 'success' && steps.boot.outcome != 'failure' && !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.record_preview)
-        timeout-minutes: 10
-        shell: bash
+      - name: Check that the whole suite ran
+        if: ${{ matrix.action == 'test' && !inputs.baseline_ref }}
         run: |
-          set -euo pipefail
-          # Reuse the compiled test bundle. This records only the bounded
-          # synthetic-video test, not a second build or the full test suite.
-          # XCTest can shut down the simulator after the full suite. Boot the
-          # exact recording destination before starting the recorder.
-          simulator_id="$VIVID_SIMULATOR_ID"
-          simulator_state=$(xcrun simctl list devices available --json | jq -r \
-            --arg id "$simulator_id" '.devices[][] | select(.udid == $id) | .state')
-          if [ "$simulator_state" != Booted ]; then
-            xcrun simctl boot "$simulator_id"
-          fi
-          xcrun simctl bootstatus "$simulator_id" -b
-          xcrun simctl io "$simulator_id" recordVideo /tmp/preview-transition.mp4 &
-          recorder_pid=$!
-          trap 'kill -INT "$recorder_pid" 2>/dev/null || true; wait "$recorder_pid" || true' EXIT
-          xcodebuild test-without-building -project iosApp/Vivid.xcodeproj -scheme Vivid \
-            -destination "platform=iOS Simulator,id=$simulator_id" \
-            -derivedDataPath /tmp/vivid-derived \
-            -parallel-testing-enabled NO \
-            -destination-timeout 60 \
-            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 60 \
-            -only-testing:VividTests/PlayerSurfaceLayoutTests/testPlayingPreviewExpandsWithoutReplacingItemOrLosingItsLayer \
-            -resultBundlePath /tmp/preview-recording.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
-          kill -INT "$recorder_pid"
-          wait "$recorder_pid"
-          trap - EXIT
-          test -s /tmp/preview-transition.mp4
+          xcrun xcresulttool get test-results summary --path /tmp/player-validation.xcresult --compact > /tmp/suite.json
+          python3 scripts/ci/check-player-result.py suite /tmp/suite.json iosApp/project-ios.yml VividTests
       # Last, so a new warning doesn't hide the test results.
       - name: Check that the app has no warnings Swift 6 would refuse
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.baseline_ref }}
         run: python3 scripts/ci/check-swift6-warnings.py /tmp/player-build.log
+      # What the simulator dump held that is worth keeping.
+      - name: Collect crash reports
+        if: failure()
+        run: |
+          mkdir -p /tmp/crash-reports
+          find "$HOME/Library/Logs/DiagnosticReports" -type f -name 'Vivid*' -exec cp {} /tmp/crash-reports/ \; || true
       - name: Upload validation evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -504,8 +489,7 @@ jobs:
             /tmp/player-build.log
             /tmp/player-validation.log
             /tmp/player-validation.xcresult
-            /tmp/preview-transition.mp4
-            /tmp/preview-recording.xcresult
+            /tmp/crash-reports
           retention-days: 7
 
   device-builds:
@@ -698,20 +682,37 @@ jobs:
       - name: Run tvOS suite
         # As for the iOS suite: room for a slow simulator launch, with each
         # test still limited to 60 seconds.
-        timeout-minutes: 20
+        timeout-minutes: 25
         run: |
           set -o pipefail
+          # Otherwise xcodebuild collects a dump of the whole simulator, which
+          # takes longer to gather and upload than the results, even after a pass.
+          diagnostics=()
+          if [[ "$(xcodebuild -help 2>&1)" == *-collect-test-diagnostics* ]]; then
+            diagnostics=(-collect-test-diagnostics never)
+          fi
           xcodebuild test-without-building -project iosApp/Vivid.xcodeproj -scheme VividTV \
             -destination "$VIVID_TEST_DESTINATION" -derivedDataPath /tmp/vivid-derived \
             -only-testing:VividTVTests \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 60 \
-            -resultBundlePath /tmp/player-validation.xcresult \
+            "${diagnostics[@]}" -resultBundlePath /tmp/player-validation.xcresult \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee /tmp/player-validation.log
+      - name: Check that the whole suite ran
+        if: ${{ !inputs.baseline_ref }}
+        run: |
+          xcrun xcresulttool get test-results summary --path /tmp/player-validation.xcresult --compact > /tmp/suite.json
+          python3 scripts/ci/check-player-result.py suite /tmp/suite.json iosApp/project-tv-tests.yml VividTVTests
       # Last, so a new warning doesn't hide the test results.
       - name: Check that the app has no warnings Swift 6 would refuse
         if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.baseline_ref }}
         run: python3 scripts/ci/check-swift6-warnings.py /tmp/player-build.log
+      # What the simulator dump held that is worth keeping.
+      - name: Collect crash reports
+        if: failure()
+        run: |
+          mkdir -p /tmp/crash-reports
+          find "$HOME/Library/Logs/DiagnosticReports" -type f -name 'Vivid*' -exec cp {} /tmp/crash-reports/ \; || true
       - name: Upload validation evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -721,23 +722,30 @@ jobs:
             /tmp/player-build.log
             /tmp/player-validation.log
             /tmp/player-validation.xcresult
+            /tmp/crash-reports
           retention-days: 7
 
   # A skipped required check counts as passing. Give a member a different
-  # check name so it cannot supply the required result without testing.
+  # check name so it cannot supply the required result without testing. Runs
+  # that aren't a pull request's own get another name too, so one started on
+  # its branch can't pass for it.
   result:
-    name: ${{ needs.changes.outputs.round == 'true' && 'Waiting for combined PR' || 'Player regression result' }}
+    name: ${{ needs.changes.outputs.round == 'true' && 'Waiting for combined PR' || github.event_name == 'pull_request' && 'Player regression result' || inputs.baseline_ref && 'Comparison run result' || 'Player run result' }}
     if: always()
     needs: [changes, validate, device-builds, tvos-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Fail when any job failed or was cancelled
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Works out for itself which jobs this run needed, so a job skipped by a
+      # mistake above fails here instead of counting as passed.
+      - name: Check that every job this run needed succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          if jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' <<< "$NEEDS" > /dev/null; then
-            echo "::error::A player regression job failed or was cancelled. See the jobs above."
-            exit 1
-          fi
+          EVENT: ${{ github.event_name }}
+          IOS_ONLY: ${{ inputs.ios_only }}
+          OPTIMISED: ${{ inputs.optimised }}
+          DEVICE_BUILDS: ${{ inputs.device_builds }}
+        run: python3 scripts/ci/check-player-result.py gate

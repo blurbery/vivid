@@ -285,7 +285,7 @@ It covers how blurbery, and agents acting for blurbery, work in this repository.
   CI builds the app with Xcode 26.3 and XcodeGen 2.43.0; recent signed releases use Xcode 27.3.
 - **Lucid Engine:** iOS and tvOS use the same pinned package, but their package graphs stay in separate specs.
   Keep the package pin and the third-party notices together.
-  The engine workflow builds and checks every pull request that changes `engine/` or the workflow, or that can't be compared with its base commit; a package release and the app's pin change are separate steps.
+  The engine workflow builds and checks every pull request that changes `engine/` or the workflow, or that can't be compared with its base commit, unless a push already passed with the same engine; a package release and the app's pin change are separate steps.
   Building the app needs no Go: only the Silo direct engine in `engine/silodirect` uses it, and the pipeline fetches its own pinned toolchain.
 - **Commits and disclosure:** use `blurbery` and its GitHub noreply address, and follow the wording rules for the owner's own pull requests in [AGENTS.md](AGENTS.md#ai-assisted-contributions).
 - **History:** editing a file doesn't remove something disclosed in Git history; history changes need separate approval from blurbery.

@@ -775,7 +775,7 @@ The [third-party notices](../../THIRD_PARTY_NOTICES.md) list every library, its 
 
 The [Lucid Engine build guide](lucid-engine-build.md) describes the pipeline, which checks every build against the recorded [build facts](lucid-engine-build-facts.md) and [library build facts](lucid-engine-libs-build-facts.md).
 Vivid's own engine patches follow the [patch specification](../playback/lucid-engine-patch-spec.md).
-The [Lucid Engine build workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline and its host tests when `engine/` or the workflow changes, on pushes to `main` and the engine's `experiment/lucid-engine-*` branches and on pull requests; it starts on every pull request, and also builds one that can't be compared with its base commit.
+The [Lucid Engine build workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline and its host tests when `engine/` or the workflow changes, on pushes to `main` and the engine's `experiment/lucid-engine-*` branches and on pull requests; it starts on every pull request, also builds one that can't be compared with its base commit, and [reuses a push's build](lucid-engine-build.md#reusing-a-build) of the same engine.
 It publishes nothing: a package release is prepared by hand from one green run with [`engine/publish_package.py`](../../engine/publish_package.py) (see [Publishing the package](lucid-engine-build.md#publishing-the-package)), and the app then moves its pin in both platform specs and `Package.resolved`.
 The [Lucid Engine architecture](lucid-engine-architecture.md) guide shows how the bridge and the engine fit together.
 
