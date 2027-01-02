@@ -224,7 +224,9 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertTrue(side.isAtEnd)
         side.move(Direction.down, at: 106.5)
         XCTAssertEqual(name(side.focus, in: side), "Channel 30", "Too soon after")
-        side.move(Direction.down, at: 107)
+        side.move(Direction.down, isSwipe: true, at: 106.9)
+        XCTAssertEqual(name(side.focus, in: side), "Channel 30", "A swipe stops there, however long after")
+        side.move(Direction.down, at: 107.5)
         XCTAssertEqual(name(side.focus, in: side), "Channel 1")
         XCTAssertFalse(side.isAtEnd)
         XCTAssertEqual(side.feed.canvas.offset, .zero)
@@ -353,6 +355,42 @@ final class TVLivePlaylistsTests: XCTestCase {
         XCTAssertEqual(after.section, whole)
         XCTAssertEqual(after.zone, .guide)
         XCTAssertEqual(after.focus?.channelID, left.channelID)
+    }
+
+    /// One chosen in Search has the box, and not the channel it was left on,
+    /// whether the page was kept meanwhile or is a new one.
+    func testAChannelChosenInSearchHasTheBox() async throws {
+        service.channels = (1...30).map { ["stream_id": $0, "name": "Channel \($0)", "category_id": $0 > 25 ? "3" : "2"] }
+        try await addPlaylist(inOneCategory: false)
+        let first = page(), side = side(on: first)
+        try choose(whole, in: side)
+        side.move(Direction.down)
+        func open(_ stream: Int) throws {
+            side.leftForTopBar()
+            let channel = try XCTUnwrap(playlists.broadcast("broadcast.\(playlist.id).\(stream)"))
+            LiveOpening.shared.open(channel, plays: false, router: AppRouter(), store: playlists)
+        }
+        // Kept, and in the same category.
+        try open(20)
+        side.disappeared()
+        side.appeared()
+        side.guideFocusChanged(true)
+        XCTAssertEqual(name(side.focus, in: side), "Channel 20")
+        XCTAssertNil(LiveOpening.shared.channel, "It's only shown")
+        XCTAssertNil(playlists.wantedChannel, "Once")
+        // Kept, and in another.
+        try open(28)
+        side.disappeared()
+        side.appeared()
+        side.guideFocusChanged(true)
+        XCTAssertEqual(name(side.focus, in: side), "Channel 28")
+        // A new page.
+        try open(9)
+        side.disappeared()
+        first.disappeared()
+        let after = self.side(on: page())
+        after.guideFocusChanged(true)
+        XCTAssertEqual(name(after.focus, in: after), "Channel 9")
     }
 
     func testFavouritesIsntStillChosenAfterTheLastPlaylistGoes() async throws {

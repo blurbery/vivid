@@ -68,9 +68,9 @@ struct LiveGuideMap: Sendable {
 /// Which of its channels a playlist's is isn't in it, but worked out for a
 /// list (`map(_:)`), so a new list gets the guide that's here at once.
 final class LiveGuideFile: @unchecked Sendable {
-    /// How far ahead titles can be read in place: as far as the guide goes,
-    /// and a day more, as that's how old a guide can be.
-    static let hoursInPlace = LiveStore.hoursAsked + 25
+    /// How far ahead titles can be read in place: everything that's kept, as
+    /// Search looks through all of it.
+    static let hoursInPlace = LiveGuideReader.hoursAhead
 
     fileprivate enum Slot {
         /// In the guide with nothing on, and in it but not read.
@@ -283,6 +283,7 @@ final class LiveGuideFile: @unchecked Sendable {
     func titles() -> Titles {
         var names: [String] = [], places: [Int] = [], place = 0
         while place + 2 <= layout.titleBytes {
+            if places.count % 1024 == 0, Task.isCancelled { break }
             let size = Int(base.loadUnaligned(fromByteOffset: layout.titles + place, as: UInt16.self))
             guard place + 2 + size <= layout.titleBytes else { break }
             names.append(title(place))
@@ -317,16 +318,29 @@ final class LiveGuideFile: @unchecked Sendable {
 
     func title(of found: Found) -> String { title(found.title) }
 
-    /// Whether a channel has anything between two moments.
-    func hasAnything(_ slot: Int, from start: Int, to end: Int) -> Bool {
-        guard let channel = channel(slot) else { return false }
+    /// When something's on, by itself.
+    struct Time: LiveTimed {
+        let start: Int
+        var end: Int
+    }
+
+    /// When a channel has anything on between two moments, without the titles.
+    func times(_ slot: Int, from start: Int, to end: Int) -> [Time] {
+        guard let channel = channel(slot) else { return [] }
         let first = layout.brief + channel.firstBrief * 12
         var low = 0, high = channel.briefCount
         while low < high {
             let middle = (low + high) / 2
             if short(first + middle * 12 + 4) > start { high = middle } else { low = middle + 1 }
         }
-        return low < channel.briefCount && short(first + low * 12) < end
+        var times: [Time] = []
+        while low < channel.briefCount {
+            let time = Time(start: short(first + low * 12), end: short(first + low * 12 + 4))
+            guard time.start < end else { break }
+            times.append(time)
+            low += 1
+        }
+        return times
     }
 
     // MARK: Writing

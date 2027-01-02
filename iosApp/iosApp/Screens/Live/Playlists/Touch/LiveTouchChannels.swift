@@ -145,6 +145,8 @@ enum LiveTouchChannels {
         var found: [(String, UIAction)] = []
         for child in menu.children {
             if let action = child as? UIAction {
+                // A group the channel is in already takes it out.
+                let title = title == LiveGroups.addTitle && action.state == .on ? LiveGroups.removeTitle : title
                 found.append((title.map { "\($0), \(action.title)" } ?? action.title, action))
             } else if let submenu = child as? UIMenu {
                 found += flat(submenu, under: submenu.title.isEmpty ? title : submenu.title)

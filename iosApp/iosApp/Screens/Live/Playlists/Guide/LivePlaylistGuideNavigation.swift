@@ -188,7 +188,8 @@ enum LivePlaylistGuideNavigation {
         // No further than the last row's own bottom margin.
         let furthest = max(0, metrics.contentSize(rows: guide.list.count).height - viewport.height)
         target.y = min(max(0, target.y), furthest)
-        if furthest > 0, landing(from: row, by: 1, in: guide.list) == nil { target.y = furthest + TVLiveLoop.room }
+        // Headings can follow the last channel, which stays in sight over them.
+        if furthest > 0, landing(from: row, by: 1, in: guide.list) == nil { target.y = min(furthest + TVLiveLoop.room, top) }
         return target
     }
 }

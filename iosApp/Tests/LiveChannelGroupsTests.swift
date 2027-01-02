@@ -100,13 +100,80 @@ final class LiveChannelGroupsTests: XCTestCase {
     func testThereIsALimit() async throws {
         let store = makeStore(), id = try await add(store), one = "broadcast.\(id).1"
         for place in 0..<LiveChannelGroup.limit { XCTAssertEqual(store.addGroup(named: "Group \(place)", with: one), .done) }
-        XCTAssertEqual(store.addGroup(named: "One more", with: one), .tooMany)
+        XCTAssertEqual(store.addGroup(named: "One more", with: one), .tooManyGroups, "And not that there are too many channels")
         XCTAssertEqual(store.channelGroups.count, LiveChannelGroup.limit)
         var document = try JSONDecoder().decode(LivePlaylistDocument.self, from: try XCTUnwrap(saved.data))
-        document.channelGroups[0].channels = (0..<LiveChannelGroup.channelLimit).map { .init(id: "broadcast.\(id).\(1_000 + $0)") }
+        // A thousand between them: one in each, and the rest in the first.
+        document.channelGroups[0].channels = (0...(LiveChannelGroup.channelLimit - LiveChannelGroup.limit)).map { .init(id: "broadcast.\(id).\(1_000 + $0)") }
+        XCTAssertEqual(document.channelGroups.reduce(0) { $0 + $1.channels.count }, LiveChannelGroup.channelLimit)
         saved.data = try JSONEncoder().encode(document)
-        XCTAssertEqual(makeStore().setInGroup(document.channelGroups[1].id, "broadcast.\(id).1", false), .done, "There's always a way to make room")
-        XCTAssertEqual(makeStore().setInGroup(document.channelGroups[1].id, one, true), .tooMany)
+        let full = makeStore(), first = document.channelGroups[0].id, second = document.channelGroups[1].id
+        XCTAssertEqual(full.setInGroup(first, one, true), .tooMany)
+        XCTAssertEqual(full.setInGroup(second, one, false), .done, "There's always a way to make room")
+        XCTAssertEqual(full.setInGroup(first, one, true), .done)
+        XCTAssertEqual(full.setInGroup(second, one, true), .tooMany)
+    }
+
+    #if os(iOS)
+    /// VoiceOver hears what choosing a group does, as it can't see the tick.
+    func testWhatVoiceOverSaysOfAGroup() {
+        let menu = UIMenu(title: LiveGroups.addTitle, children: [UIMenu(options: .displayInline, children: [
+            UIAction(title: "Footy", state: .on) { _ in }, UIAction(title: "Kids") { _ in }
+        ])])
+        XCTAssertEqual(LiveTouchChannels.actions(of: menu).map(\.name), ["\(LiveGroups.removeTitle), Footy", "\(LiveGroups.addTitle), Kids"])
+    }
+    #endif
+
+    /// Taken away on another device while its menu was open.
+    func testAChannelOfVividsOwnHasToBeHere() async throws {
+        let store = makeStore(), id = try await add(store)
+        store.addGroup(named: "Mixed", with: "broadcast.\(id).1")
+        XCTAssertEqual(store.addGroup(named: "Gone", with: "gone"), .nothing)
+        XCTAssertEqual(store.setInGroup(store.channelGroups[0].id, "gone", true), .nothing)
+        XCTAssertEqual(store.channelGroups.map(\.name), ["Mixed"])
+    }
+
+    /// Two devices can make more between them than one may. Each keeps the
+    /// same ones, and the newest wait in the record.
+    func testWhatsOverTheLimitsWaits() {
+        typealias Synced = SyncedPlaylists
+        var synced = Synced()
+        for place in 0...LiveChannelGroup.limit {
+            synced.groups["g\(place)"] = .init(name: .init(value: "G", at: 5_000 - Int64(place)), channels: ["own\(place)": .init(value: .init(name: nil, addedAt: 10), at: 10)], madeAt: Int64(place))
+        }
+        XCTAssertEqual(Set(synced.groups.keys).subtracting(synced.groupsWithinLimits.groups), ["g\(LiveChannelGroup.limit)"], "The one made last")
+        XCTAssertTrue(synced.groupsWithinLimits.waiting.isEmpty)
+        synced.groups = ["a": .init(name: .init(value: "A", at: 1), channels: Dictionary(uniqueKeysWithValues: (0...LiveChannelGroup.channelLimit).map {
+            ("own\($0)", .init(value: .init(name: nil, addedAt: Int64($0)), at: Int64($0)))
+        }), madeAt: 1)]
+        XCTAssertEqual(synced.groupsWithinLimits.waiting, [.init(group: "a", channel: "own\(LiveChannelGroup.channelLimit)")])
+    }
+
+    /// Renaming a group and taking out its first channel leaves it where it was.
+    func testAGroupsPlaceGoesByWhenItWasMade() {
+        var synced = SyncedPlaylists()
+        synced.groups["b"] = .init(name: .init(value: "B", at: 2), channels: ["x": .init(value: .init(name: nil, addedAt: 2), at: 2)], madeAt: 2)
+        synced.groups["a"] = .init(name: .init(value: "A again", at: 9), channels: ["y": .init(value: .init(name: nil, addedAt: 8), at: 8)], madeAt: 1)
+        XCTAssertEqual(synced.orderedGroups.map(\.id), ["a", "b"])
+        XCTAssertEqual(SyncedPlaylists.merged(.init(madeAt: 4), .init(madeAt: 3)).madeAt, 3)
+    }
+
+    /// Deleted on one device, added to on a second and renamed last on a third:
+    /// it's the same whichever two meet first.
+    func testAGroupThatComesBackHasWhatWasAddedToIt() {
+        func record(_ name: String?, _ at: Int64, _ channels: [String: Int64] = [:]) -> SyncedPlaylists {
+            var record = SyncedPlaylists()
+            record.groups["g"] = .init(name: .init(value: name, at: at), channels: channels.mapValues { .init(value: .init(name: nil, addedAt: $0), at: $0) }, madeAt: 1)
+            return record
+        }
+        let now = Date(timeIntervalSince1970: 1_800_000_000), base = Int64(1_799_999_000_000)
+        let deleted = record(nil, base + 20), added = record("G", base, ["a": base + 1, "b": base + 25]), renamed = record("Back", base + 30, ["a": base + 1])
+        func merged(_ one: SyncedPlaylists, _ other: SyncedPlaylists) -> SyncedPlaylists { SyncedPlaylists.merged(one, other, now: now) }
+        for all in [merged(merged(deleted, added), renamed), merged(merged(added, renamed), deleted), merged(merged(renamed, deleted), added)] {
+            XCTAssertEqual(all.groups["g"]?.name?.value, "Back")
+            XCTAssertEqual(all.groups["g"].map { Set($0.channels.keys) }, ["a", "b"])
+        }
+        XCTAssertTrue(merged(deleted, added).orderedGroups.isEmpty)
     }
 
     /// What was saved before there were groups, and what a version before them

@@ -11,6 +11,9 @@ final class LiveOpening {
     static let shared = LiveOpening()
 
     private(set) var channel: LiveBroadcast?
+    /// Goes up with each, which has a guide that's already on the section look
+    /// for where to go.
+    private(set) var count = 0
 
     func open(_ channel: LiveBroadcast, plays: Bool = true, router: AppRouter, store: LivePlaylistStore = .shared) {
         guard let groupID = channel.groupID else { return }
@@ -18,12 +21,13 @@ final class LiveOpening {
         store.choose(section)
         guard store.section == section else { return }
         #if os(tvOS)
-        // Where the guide's box goes as Live comes back.
-        store.leftOn = (section, channel.id)
+        // Where the guide's box goes as Live comes back, whatever it was on.
+        store.wantedChannel = (section, channel.id)
         #else
         if let row = store.places(in: section)?.place(of: channel.id) { LiveTouchGuidePlace.shared.bring(row, in: section) }
         #endif
         self.channel = plays ? channel : nil
+        count += 1
         router.switchTab(to: .live)
     }
 

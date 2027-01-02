@@ -345,6 +345,9 @@ final class LivePlaylistStore {
     /// The channel Apple TV's box was on as the viewer left Live, for when
     /// they're back. Only while the app is open, like the section.
     @ObservationIgnored var leftOn: (section: LiveSection, channelID: String)?
+    /// The one chosen in Search, which comes before that and before the one
+    /// that's playing. Taken once.
+    @ObservationIgnored var wantedChannel: (section: LiveSection, channelID: String)?
     private var everything = LiveRefreshEverything.idle
     @ObservationIgnored private let environment: LivePlaylistEnvironment
     @ObservationIgnored private var scope: LiveScope?
@@ -1846,16 +1849,20 @@ final class LivePlaylistStore {
         followScope()
         let name = LiveSidebarChoices.Name.tidied(typed)
         guard !name.isEmpty else { return .nothing }
-        guard document.channelGroups.count < LiveChannelGroup.limit, hasRoomInGroups else { return .tooMany }
+        guard document.channelGroups.count < LiveChannelGroup.limit else { return .tooManyGroups }
+        guard hasRoomInGroups else { return .tooMany }
         let broadcast = broadcast(id)
-        // One of a playlist's has to be in it.
-        guard broadcast != nil || !id.hasPrefix(LiveBroadcast.prefix) else { return .nothing }
+        guard broadcast != nil || isOwn(id) else { return .nothing }
         let groupID = UUID().uuidString.lowercased()
         document.addGroup(groupID, name: name, now: environment.now())
         document.add(id, broadcast, toGroup: groupID, now: environment.now())
         saveEdit()
         return .done
     }
+
+    /// One of Vivid's own that's still here. Another device can have taken it
+    /// away while its menu was open.
+    private func isOwn(_ id: String) -> Bool { environment.library().contains { $0.id == id } }
 
     private var hasRoomInGroups: Bool { document.channelGroups.reduce(0) { $0 + $1.channels.count } < LiveChannelGroup.channelLimit }
 
@@ -1868,7 +1875,7 @@ final class LivePlaylistStore {
         if isIn {
             guard hasRoomInGroups else { return .tooMany }
             let broadcast = broadcast(id)
-            guard broadcast != nil || !id.hasPrefix(LiveBroadcast.prefix) else { return .nothing }
+            guard broadcast != nil || isOwn(id) else { return .nothing }
             document.add(id, broadcast, toGroup: groupID, now: environment.now())
         } else {
             document.remove(id, fromGroup: groupID, now: environment.now())
@@ -2215,43 +2222,46 @@ final class LivePlaylistStore {
             guard hasGuide, text.trimmingCharacters(in: .whitespacesAndNewlines).count > 1 else { continue }
             lists[lists.count - 1].own = await libraryStore?.searchable(playlist.id, .own)
             lists[lists.count - 1].external = await libraryStore?.searchable(playlist.id, .external)
+            guard !Task.isCancelled else { return Finds() }
         }
-        let now = environment.now()
-        var finds = await Self.find(text, lists, limit, now: now)
-        guard hasGuide, !Task.isCancelled else { return finds }
-        await sortOutEvents(text, &finds, limit, now: now)
-        return finds
+        let now = environment.now(), found = await Self.find(text, lists, hasGuide ? .max : limit, now: now)
+        guard hasGuide, !Task.isCancelled else { return found }
+        return await sortedOut(text, found, limit, now: now)
     }
+
+    /// By the clock that searches go by.
+    var now: Date { environment.now() }
 
     /// Search has closed.
     func searchEnded() { libraryStore?.forgetTitles() }
 
     /// A channel found by the event in its name goes with what's on or to
-    /// come. Its guide, if it has one, says nothing better.
-    private func sortOutEvents(_ text: String, _ finds: inout Finds, _ limit: Int, now: Date) async {
-        var events: [LiveShowing] = [], clock = ContinuousClock.now
-        for channel in finds.channels {
-            // Reading a name is quick, and a few hundred still aren't read at
-            // once.
+    /// come. Its guide, if it has one, says nothing better. Every one that was
+    /// found is looked at before any heading is cut to its limit.
+    private func sortedOut(_ text: String, _ found: Finds, _ limit: Int, now: Date) async -> Finds {
+        var finds = found, events: [LiveShowing] = [], clock = ContinuousClock.now
+        for channel in found.channels {
+            // Reading a name is quick, and thousands still aren't read at once.
             if ContinuousClock.now - clock > .milliseconds(6) {
                 await Task.yield()
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return Finds() }
                 clock = .now
             }
-            guard let event = guide.named(channel), let title = event.title, let start = event.start, [.live, .upcoming].contains(event.stage(at: now)),
+            guard LiveEventReader.saysATime(channel.name), let event = guide.named(channel), let title = event.title, let start = event.start, [.live, .upcoming].contains(event.stage(at: now)),
                   LiveNameIndex([title]).ranks(of: text).contains(where: { !$0.isEmpty }) else { continue }
-            events.append(LiveShowing(channel: channel, title: title, start: start, isEvent: true, channelName: event.channel))
+            events.append(LiveShowing(channel: channel, title: title, start: start, guessedEnd: event.ends, isEvent: true, channelName: event.channel))
         }
-        guard !events.isEmpty else { return }
         let moved = Set(events.map(\.channel.id))
         finds.channels.removeAll { moved.contains($0.id) }
-        finds.channelCount -= moved.count
+        finds.channelCount = finds.channels.count
+        finds.channels = Array(finds.channels.prefix(limit))
         for (path, count, isOn) in [(\Finds.onNow, \Finds.onNowCount, true), (\Finds.upcoming, \Finds.upcomingCount, false)] {
             let mine = events.filter { $0.isOn(at: now) == isOn }, before = finds[keyPath: path]
             let kept = before.filter { !moved.contains($0.channel.id) }
             finds[keyPath: count] += mine.count - (before.count - kept.count)
             finds[keyPath: path] = Array((isOn ? mine + kept : (mine + kept).sorted { $0.start < $1.start }).prefix(limit))
         }
+        return finds
     }
 
     private nonisolated static func names(_ contents: LivePlaylistContents) async -> LiveNameIndex { contents.makeNames() }
@@ -2274,17 +2284,23 @@ final class LivePlaylistStore {
         guard !Task.isCancelled else { return Finds() }
         let all = ranked.joined()
         var finds = Finds(channels: Array(all.prefix(limit)), channelCount: all.count)
-        addShowings(text, lists, limit, now: now, to: &finds)
+        addShowings(text, lists, now: now, to: &finds)
         return Task.isCancelled ? Finds() : finds
     }
 
     /// A programme in one of the guides, before its words are made.
     private struct Listed {
         let list: Int, row: Int, isExternal: Bool
+        /// When Live shows it, which can be a part of what an added guide says.
+        let time: Range<Int>
         let found: LiveGuideFile.Found
     }
 
-    private nonisolated static func addShowings(_ text: String, _ lists: [Searched], _ limit: Int, now: Date, to finds: inout Finds) {
+    /// More than a heading shows, as an event can take a channel's programmes
+    /// off it (`sortedOut`).
+    private nonisolated static let mostShowings = 2_000
+
+    private nonisolated static func addShowings(_ text: String, _ lists: [Searched], now: Date, to finds: inout Finds) {
         let moment = Int(now.timeIntervalSince1970)
         var onNow: [Listed] = [], upcoming: [Listed] = []
         for (place, list) in lists.enumerated() {
@@ -2294,12 +2310,17 @@ final class LivePlaylistStore {
                     if row % 2048 == 0, Task.isCancelled { return }
                     guard let slot = guide.map.slots[channel.streamID], list.shown.map({ $0.place(ofRow: row) != nil }) ?? true, !channel.isHeading else { continue }
                     guide.file.found(slot, marks, from: moment) { found in
+                        var time = found.start..<max(found.start, found.end)
                         // The playlist's own guide comes first where it says
-                        // anything, as it does in Live.
-                        if isExternal, let own = list.own, let slot = own.map.slots[channel.streamID],
-                           own.file.hasAnything(slot, from: found.start, to: found.end) { return }
-                        let listed = Listed(list: place, row: row, isExternal: isExternal, found: found)
-                        if found.start <= moment { onNow.append(listed) } else { upcoming.append(listed) }
+                        // anything, by the rule Live fills its gaps with.
+                        if isExternal, let own = list.own, let slot = own.map.slots[channel.streamID] {
+                            let taken = own.file.times(slot, from: found.start, to: found.end)
+                            guard let room = LivePlaylistTimeline.room(for: LiveGuideFile.Time(start: found.start, end: found.end), among: taken),
+                                  room.upperBound > moment else { return }
+                            time = room
+                        }
+                        let listed = Listed(list: place, row: row, isExternal: isExternal, time: time, found: found)
+                        if time.lowerBound <= moment { onNow.append(listed) } else { upcoming.append(listed) }
                     }
                 }
             }
@@ -2308,12 +2329,14 @@ final class LivePlaylistStore {
             let list = lists[listed.list]
             guard let guide = listed.isExternal ? list.external : list.own else { return nil }
             return LiveShowing(channel: list.contents.channels[listed.row], title: guide.file.title(of: listed.found),
-                               start: Date(timeIntervalSince1970: TimeInterval(listed.found.start)), end: Date(timeIntervalSince1970: TimeInterval(listed.found.end)))
+                               start: Date(timeIntervalSince1970: TimeInterval(listed.time.lowerBound)),
+                               end: Date(timeIntervalSince1970: TimeInterval(listed.time.upperBound)))
         }
         finds.onNowCount = onNow.count
         finds.upcomingCount = upcoming.count
-        finds.onNow = onNow.sorted { ($0.found.rank, $0.list, $0.row) < ($1.found.rank, $1.list, $1.row) }.prefix(limit).compactMap(made)
-        finds.upcoming = upcoming.sorted { ($0.found.start, $0.found.rank, $0.list, $0.row) < ($1.found.start, $1.found.rank, $1.list, $1.row) }.prefix(limit).compactMap(made)
+        finds.onNow = onNow.sorted { ($0.found.rank, $0.list, $0.row) < ($1.found.rank, $1.list, $1.row) }.prefix(mostShowings).compactMap(made)
+        finds.upcoming = upcoming.sorted { ($0.time.lowerBound, $0.found.rank, $0.list, $0.row) < ($1.time.lowerBound, $1.found.rank, $1.list, $1.row) }
+            .prefix(mostShowings).compactMap(made)
     }
 
     /// The category a channel is in, by the name it goes by.

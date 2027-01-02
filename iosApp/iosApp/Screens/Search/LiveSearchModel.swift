@@ -17,6 +17,7 @@ final class LiveSearchModel {
     @ObservationIgnored private let store: LivePlaylistStore
     @ObservationIgnored private let pause: Duration
     @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var shown: Set<String> = []
 
     init(store: LivePlaylistStore = .shared, pause: Duration = .milliseconds(150)) {
@@ -42,13 +43,19 @@ final class LiveSearchModel {
     /// read included, and with what's hidden.
     var version: [Int] { store.playlists.map { store.listVersion(of: $0.id) } + [store.guide.edition] }
 
+    /// A playlist has nothing to look through, as it couldn't be read.
+    var hasFailed: Bool { store.playlists.contains { if case .failed = store.status(of: $0.id) { store.summary(of: $0.id) == nil } else { false } } }
+
     /// A list is still on its way, so there may be more to find.
     var isReading: Bool { store.playlists.contains { store.status(of: $0.id) == .loading } }
 
     /// Looks again. What's there stays until the new ones are, so nothing
     /// blinks between two letters.
-    func search(_ query: String) {
+    func search(_ query: String) { search(query, after: pause) }
+
+    private func search(_ query: String, after pause: Duration) {
         running?.cancel()
+        following?.cancel()
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             finds = .init()
@@ -56,12 +63,26 @@ final class LiveSearchModel {
             found = ""
             return
         }
-        running = Task { [weak self, pause] in
+        running = Task { [weak self] in
             try? await Task.sleep(for: pause)
             guard !Task.isCancelled, let finds = await self?.store.find(text), !Task.isCancelled, let self else { return }
             if found != text { open = [] }
             self.finds = finds
             found = text
+            follow()
+        }
+    }
+
+    /// Looks again as the next thing starts or ends, so each is under the right
+    /// heading, and a press on what has just started plays it.
+    private func follow() {
+        let now = store.now
+        guard let next = (finds.onNow + finds.upcoming).compactMap({ $0.changes(after: now) }).min() else { return }
+        following = Task { [weak self] in
+            // A little after, and never over and over for one that's late.
+            try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSince(now) + 0.5)))
+            guard !Task.isCancelled, let self else { return }
+            search(found, after: .zero)
         }
     }
 
@@ -75,6 +96,7 @@ final class LiveSearchModel {
     /// comes back.
     func disappeared() {
         running?.cancel()
+        following?.cancel()
         shown = []
         store.guide.stop()
         store.searchEnded()

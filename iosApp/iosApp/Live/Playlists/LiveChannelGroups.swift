@@ -14,8 +14,8 @@ struct LiveChannelGroup: Identifiable, Hashable, Sendable {
 /// How a new group is asked for and made.
 enum LiveGroupResult: Equatable, Sendable {
     case done
-    /// As many as Vivid keeps.
-    case tooMany
+    /// As many channels in groups as Vivid keeps, or as many groups.
+    case tooMany, tooManyGroups
     /// What it was for has gone, or there's nothing in the name.
     case nothing
 }
@@ -28,6 +28,9 @@ extension LivePlaylistDocument {
         let id: String
         var name: String
         var channels: [Favourite] = []
+        /// When it was made, which its place goes by until the viewer moves
+        /// one.
+        var madeAt: Int64?
         var nameEditedAt: Int64?
         /// Channels taken out, by shared ID, and when.
         var removed: [String: Int64]?
@@ -42,7 +45,8 @@ extension LivePlaylistDocument {
     // MARK: Changes made here
 
     mutating func addGroup(_ id: String, name: String, now: Date) {
-        channelGroups.append(Group(id: id, name: name, nameEditedAt: stamp(after: nil, now: now)))
+        let at = stamp(after: nil, now: now)
+        channelGroups.append(Group(id: id, name: name, madeAt: at, nameEditedAt: at))
         if shared?.groupOrderEditedAt != nil { groupOrderEdited(now: now) }
     }
 
@@ -90,7 +94,7 @@ extension LivePlaylistDocument {
         var synced: [String: SyncedPlaylists.Group] = [:]
         for place in channelGroups.indices {
             let group = channelGroups[place], theirs = record?.groups[group.id]
-            var mine = SyncedPlaylists.Group(name: .init(value: group.name, at: group.nameEditedAt ?? SyncedPlaylists.undated))
+            var mine = SyncedPlaylists.Group(name: .init(value: group.name, at: group.nameEditedAt ?? SyncedPlaylists.undated), madeAt: group.madeAt)
             for (id, at) in group.removed ?? [:] { mine.channels[id] = .init(value: nil, at: at) }
             for channel in group.channels {
                 guard let id = sharedFavourite(channel.id) else { continue }
@@ -116,13 +120,17 @@ extension LivePlaylistDocument {
     /// yet is still the others'.
     mutating func takeGroups(_ synced: SyncedPlaylists, _ local: [String: String]) {
         let before = Dictionary(channelGroups.map { ($0.id, $0) }) { first, _ in first }
-        channelGroups = synced.orderedGroups.map { id, name, group in
+        // Two devices can have made more between them than one may. The newest
+        // wait in the record, which keeps them all, until there's room.
+        let kept = synced.groupsWithinLimits
+        channelGroups = synced.orderedGroups.filter { kept.groups.contains($0.id) }.map { id, name, group in
             let here = before[id], known = Dictionary((here?.channels ?? []).map { ($0.id, $0) }) { first, _ in first }
-            let listed = group.channels.compactMap { id, entry in entry.value.map { (id: id, channel: $0, at: entry.at) } }
+            let listed = group.channels.compactMap { channel, entry in entry.value.map { (id: channel, channel: $0, at: entry.at) } }
+                .filter { !kept.waiting.contains(.init(group: id, channel: $0.id)) }
                 .sorted { ($0.channel.addedAt ?? 0, $0.id) < ($1.channel.addedAt ?? 0, $1.id) }
             let removed = group.channels.filter { $0.value.value == nil }.mapValues(\.at)
             return Group(id: id, name: name.value ?? "", channels: listed.compactMap { taken($0.id, $0.channel, at: $0.at, known, local) },
-                         nameEditedAt: name.at, removed: removed.isEmpty ? nil : removed)
+                         madeAt: group.madeAt, nameEditedAt: name.at, removed: removed.isEmpty ? nil : removed)
         }
     }
 
@@ -153,29 +161,51 @@ extension LivePlaylistDocument {
 
 extension SyncedPlaylists {
     struct Group: Codable, Equatable, Sendable {
-        /// Without a value it was deleted, and has no channels.
+        /// Without a value it was deleted, and lists no channels.
         var name: Dated<String>?
         /// By channel ID, with the playlist's shared ID in it, as favourites.
         var channels: [String: Dated<Favourite>] = [:]
+        /// When it was made, whatever has changed in it since.
+        var madeAt: Int64?
 
-        private enum CodingKeys: String, CodingKey { case name = "n", channels = "c" }
+        private enum CodingKeys: String, CodingKey { case name = "n", channels = "c", madeAt = "m" }
 
-        init(name: Dated<String>? = nil, channels: [String: Dated<Favourite>] = [:]) {
+        init(name: Dated<String>? = nil, channels: [String: Dated<Favourite>] = [:], madeAt: Int64? = nil) {
             self.name = name
             self.channels = channels
+            self.madeAt = madeAt
         }
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             name = try values.decodeIfPresent(Dated<String>.self, forKey: .name)
             channels = try values.decodeIfPresent([String: Dated<Favourite>].self, forKey: .channels) ?? [:]
+            madeAt = try values.decodeIfPresent(Int64.self, forKey: .madeAt)
         }
 
         func encode(to encoder: Encoder) throws {
             var values = encoder.container(keyedBy: CodingKeys.self)
             try values.encodeIfPresent(name, forKey: .name)
             if !channels.isEmpty { try values.encode(channels, forKey: .channels) }
+            try values.encodeIfPresent(madeAt, forKey: .madeAt)
         }
+    }
+
+    /// A channel's place in a group.
+    struct Membership: Hashable {
+        let group: String, channel: String
+    }
+
+    /// The groups and channels a device keeps, the ones made and added first,
+    /// so every device keeps the same.
+    var groupsWithinLimits: (groups: Set<String>, waiting: Set<Membership>) {
+        let here = groups.filter { $0.value.name?.value != nil }.sorted { ($0.value.made, $0.key) < ($1.value.made, $1.key) }.prefix(LiveChannelGroup.limit)
+        let channels = here.flatMap { id, group in
+            group.channels.compactMap { channel, entry in entry.value.map { (at: $0.addedAt ?? 0, place: Membership(group: id, channel: channel)) } }
+        }
+        guard channels.count > LiveChannelGroup.channelLimit else { return (Set(here.map(\.key)), []) }
+        let waiting = channels.sorted { ($0.at, $0.place.group, $0.place.channel) < ($1.at, $1.place.group, $1.place.channel) }.dropFirst(LiveChannelGroup.channelLimit)
+        return (Set(here.map(\.key)), Set(waiting.map(\.place)))
     }
 
     /// The groups there are, in the viewer's order. One made elsewhere while
@@ -189,7 +219,8 @@ extension SyncedPlaylists {
     }
 
     static func merged(_ lhs: Group, _ rhs: Group) -> Group {
-        Group(name: later(lhs.name, rhs.name), channels: lhs.channels.merging(rhs.channels) { later($0, $1) ?? $0 })
+        Group(name: later(lhs.name, rhs.name), channels: lhs.channels.merging(rhs.channels) { later($0, $1) ?? $0 },
+              madeAt: [lhs.madeAt, rhs.madeAt].compactMap { $0 }.min())
     }
 
     /// Their channels go by the playlists they're in now.
@@ -215,8 +246,9 @@ extension SyncedPlaylists {
                 groups[id] = nil
                 continue
             }
-            // A deleted one is only when it went.
-            groups[id]?.channels = name.value == nil ? [:] : group.channels.filter { id, channel in
+            // A deleted one is when it went, and what was added to it since on a
+            // device that hadn't heard, in case a later change brings it back.
+            groups[id]?.channels = name.value == nil ? group.channels.filter { $0.value.value != nil && $0.value.at > name.at } : group.channels.filter { id, channel in
                 let playlist = LiveBroadcast.parts(of: id).flatMap { playlists[$0.playlistID] }, removed = playlist?.removedAt ?? 0
                 if removed > 0, playlist?.isHere == false { return false }
                 return channel.at > max(reset, removed) && (channel.value != nil || channel.at > oldest)
@@ -227,8 +259,8 @@ extension SyncedPlaylists {
 }
 
 private extension SyncedPlaylists.Group {
-    /// About when it was made: nothing in it is older.
-    var made: Int64 { min(name?.at ?? .max, channels.values.lazy.compactMap { $0.value?.addedAt }.min() ?? .max) }
+    /// When it was made, or about when: nothing in it is older.
+    var made: Int64 { madeAt ?? min(name?.at ?? .max, channels.values.lazy.compactMap { $0.value?.addedAt }.min() ?? .max) }
 }
 
 /// The viewer's groups on a server and profile, in another entry of their own,

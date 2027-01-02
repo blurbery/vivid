@@ -88,7 +88,7 @@ final class LiveTouchLoop: UIView {
     /// The finger has let go. True when the guide goes round to its top.
     func dragEnds(velocity: CGPoint) -> Bool {
         defer { isArmed = false }
-        return isArmed && progress >= 1 && velocity.y < Self.thrown
+        return isArmed && progress >= 1 && abs(velocity.y) < Self.thrown
     }
 
     /// The guide is at its top, or has changed.

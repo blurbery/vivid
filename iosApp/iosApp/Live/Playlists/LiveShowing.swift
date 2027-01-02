@@ -8,6 +8,8 @@ struct LiveShowing: Identifiable, Hashable, Sendable {
     let start: Date
     /// Nil for an event, whose name never says.
     var end: Date?
+    /// When an event is taken to be over, which is a guess and never shown.
+    var guessedEnd: Date?
     /// It's in the channel's name and not its guide.
     var isEvent = false
     /// The channel without the event in its name.
@@ -16,6 +18,9 @@ struct LiveShowing: Identifiable, Hashable, Sendable {
     var id: String { "\(channel.id)@\(Int(start.timeIntervalSince1970))" }
 
     func isOn(at now: Date) -> Bool { start <= now }
+
+    /// When it's under the wrong heading next: as it starts, or as it's over.
+    func changes(after now: Date) -> Date? { start > now ? start : end ?? guessedEnd }
 
     /// The best few. Many playlists have a channel several times over, in one
     /// quality after another, so each thing is here once before any is again.

@@ -23,11 +23,17 @@ enum LiveGroups {
                comment: "Live: a short note when a channel can't be put in a group, or a group made, because the viewer has as many as Vivid keeps")
     }
 
+    private static var tooManyGroups: String {
+        String(localized: "No room for another group. Delete one first.",
+               comment: "Live: a short note when a group can't be made, because the viewer has as many groups as Vivid keeps")
+    }
+
     /// Puts a channel of either kind in a group or takes it out, and says so in
     /// the short note Favourites has. A test's own store is changed without it.
     static func set(_ id: String, name: String, in group: LiveChannelGroup, _ isIn: Bool, store: LivePlaylistStore = .shared) {
         let name = store.noteName(ofChannel: id, or: name), result = store.setInGroup(group.id, id, isIn)
-        guard store === LivePlaylistStore.shared else { return }
+        // Renamed on another device since the menu opened, it's said as it is.
+        guard store === LivePlaylistStore.shared, let group = store.channelGroup(group.id) else { return }
         switch result {
         case .done:
             LiveToast.show(isIn
@@ -35,7 +41,7 @@ enum LiveGroups {
                          comment: "Live: a short note after a channel is put in one of the viewer's groups. The channel's name, then the group's")
                 : String(localized: "\(name) removed from \(group.name)",
                          comment: "Live: a short note after a channel is taken out of one of the viewer's groups. The channel's name, then the group's"))
-        case .tooMany: LiveToast.show(tooMany, low: true)
+        case .tooMany, .tooManyGroups: LiveToast.show(tooMany, low: true)
         case .nothing: break
         }
     }
@@ -58,6 +64,7 @@ enum LiveGroups {
                                               comment: "Live: a short note after a channel is put in one of the viewer's groups. The channel's name, then the group's"))
                     }
                 case .tooMany: LiveToast.show(tooMany, low: true)
+                case .tooManyGroups: LiveToast.show(tooManyGroups, low: true)
                 case .nothing: break
                 }
             }

@@ -92,12 +92,12 @@ final class LivePlaylistGuideNavigationTests: XCTestCase {
     /// Held, swiped or pressed fast, Down stops at the end.
     func testOnlyAPressAfterARestGoesRound() {
         var loop = TVLiveLoop()
-        XCTAssertTrue(loop.takes(isHeld: false, at: 10))
-        XCTAssertFalse(loop.takes(isHeld: false, at: 10.1))
-        XCTAssertFalse(loop.takes(isHeld: false, at: 10.35), "The rest is since the last one")
-        XCTAssertFalse(loop.takes(isHeld: true, at: 10.9))
-        XCTAssertFalse(loop.takes(isHeld: false, at: 11))
-        XCTAssertTrue(loop.takes(isHeld: false, at: 11.4))
+        XCTAssertTrue(loop.takes(isPress: true, at: 10))
+        XCTAssertFalse(loop.takes(isPress: true, at: 10.1))
+        XCTAssertFalse(loop.takes(isPress: true, at: 10.35), "The rest is since the last one")
+        XCTAssertFalse(loop.takes(isPress: false, at: 10.9))
+        XCTAssertFalse(loop.takes(isPress: true, at: 11))
+        XCTAssertTrue(loop.takes(isPress: true, at: 11.4))
     }
 
     /// The end leaves room for the words under it, and only where there's more
@@ -114,6 +114,16 @@ final class LivePlaylistGuideNavigationTests: XCTestCase {
         XCTAssertTrue(Navigation.isAtEnd(.channel("n39", row: 39), in: list.list, metrics: metrics, viewport: size))
         XCTAssertFalse(Navigation.isAtEnd(.channel("n38", row: 38), in: list.list, metrics: metrics, viewport: size))
         XCTAssertFalse(Navigation.isAtEnd(.channel("n2", row: 2), in: short.list, metrics: metrics, viewport: size))
+    }
+
+    /// Headings after the last channel don't push it off the screen.
+    func testTheLastChannelStaysInSightOverHeadings() {
+        let metrics = LiveGuideMetrics.television, size = CGSize(width: 1860, height: 582)
+        let guide = guide((0..<20).map { LivePlaylistGuideItem(id: "n\($0)", name: "\($0)") }
+            + (0..<12).map { LivePlaylistGuideItem(id: "h\($0)", name: "\($0)", kind: .heading) })
+        let y = Navigation.offset(for: .channel("n19", row: 19), from: .zero, in: guide, metrics: metrics, viewport: size).y
+        XCTAssertEqual(y, 19 * metrics.rowHeight)
+        XCTAssertTrue(Navigation.isAtEnd(.channel("n19", row: 19), in: guide.list, metrics: metrics, viewport: size))
     }
 
     // MARK: Between rows

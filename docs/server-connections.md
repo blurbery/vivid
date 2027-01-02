@@ -1090,7 +1090,7 @@ On iPhone and iPad they sit at the top of the page, where the tabs appear once s
 On iPhone, iPad and the iPhone Duo they wrap onto as many centred lines as they need, and a search too long for one line keeps its start and end with the middle shortened.
 On Apple TV a row too wide for the screen scrolls sideways.
 Choosing a search fills the field and runs it again with the current tab selected.
-A search is kept when it's submitted from the keyboard, or when a title, a person, a request, or a title or heading in another profile's row is opened from its results, so the half-typed text in between is never kept.
+A search is kept when it's submitted from the keyboard, or when a title, a person, a request, a live channel or programme, or a title or heading in another profile's row is opened from its results, so the half-typed text in between is never kept.
 One that leads to another profile is kept for the profile it was made in, before the switch starts.
 Searching again for a kept search moves it to the top, and one that differs only in case or accents replaces the older spelling.
 A seventh search pushes out the oldest.
@@ -1365,16 +1365,17 @@ Vivid before 1.50 doesn't read the record, and 1.50 reads everything in it but w
 - **iCloud accounts.** Signing out of iCloud or switching to another account never takes a playlist off the device.
   Another account gets what this device has, logins included, and gives it that account's playlists.
 - **Limits.** A record over 700 KB isn't sent, so changes stay on the device that made them.
-  Hidden and pinned categories, hidden channels, orders and the viewer's names are left out first, so they never hold up a login or a favourite.
+  Groups, hidden and pinned categories, hidden channels, orders and the viewer's names are left out first, so they never hold up a login or a favourite.
   Up to 1,000 channels can be hidden one by one for each server and profile, over all its playlists.
   The same goes for 1,000 categories chosen one by one, and for how much room their IDs and order take up; Hide All takes none.
   Up to 100 categories can be pinned, over all its playlists, and then Pin Category isn't offered.
   Up to 30 groups with 1,000 channels between them can be made for each server and profile.
+  When two devices make more than that between them, every device keeps the groups made first and the channels added first, and the rest wait in the record until there's room.
   Up to 500 categories and 500 channels can be renamed, each kind within 48 KB, over all its playlists.
   With no more room, choosing Rename Channel or Rename Category says so before anything is typed, and one that's already renamed can still be changed, to anything that fits.
   One more than there's room for isn't hidden, rather than showing something hidden before, and Vivid says there's no room.
   A playlist's own order holds up to 2,000 categories, and all the orders together 96 KB; any past that follow in the playlist's order, and a move that can't be kept isn't made.
-  When two devices' choices come to more than a limit together, the latest ones stay.
+  When two devices' other choices come to more than a limit together, the latest ones stay.
   What's hidden and renamed is only sent while the record has 200 KB to spare, because Vivid 1.50 and earlier can't leave it out to make room for a favourite or a login.
   A record this version can't read is never written over, and an entry a later version wrote is kept as it came.
 
@@ -1678,10 +1679,13 @@ The channels on screen have their own guide asked for as they do in Live, when t
 - **Channels** are matched on every word typed, in the playlist's name or the viewer's own, in every playlist whose channels have been read.
   Hidden channels and categories are left out.
 - **On Now and Upcoming** look through the titles in the whole EPG and any External EPG, as far ahead as Vivid keeps them, from two letters on.
-  A service with no whole EPG has nothing under them but events, as the guides read channel by channel aren't searched.
+  An External EPG's programmes are found where Live shows them, in the time the playlist's own guide leaves.
+  With neither there's nothing under them but events, as the guides read channel by channel aren't searched.
+  Each moves to its own heading as it starts or ends.
 - **Events** in a channel's name are found by their teams or title, and stand under On Now or Upcoming and not under Channels.
 - **Several of the same.** The first few under a heading show each programme once before the same one on another channel.
 - **Limits.** Up to 200 under each heading, with the whole count beside it.
+- **Leaving it.** When the last playlist goes or Live is turned off, what was typed is cleared, so it isn't sent to the media server as a search of its own.
 
 #### Catch-up
 

@@ -5,9 +5,9 @@ import SwiftUI
 /// channel playing, or in sight for something to come.
 struct LiveSearchResults: View {
     let query: String
-    /// Given the channel, and whether it's to be played: what's still to come
-    /// is only shown in the guide.
-    let onOpen: (LiveBroadcast, _ plays: Bool) -> Void
+    /// Given the channel, whether it's to be played, as what's still to come
+    /// is only shown in the guide, and the words that found it.
+    let onOpen: (LiveBroadcast, _ plays: Bool, _ found: String) -> Void
 
     @State private var model = LiveSearchModel()
     @State private var width: CGFloat = 0
@@ -29,17 +29,20 @@ struct LiveSearchResults: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         section(.channels, Text(verbatim: String(localized: "search.live.channels", defaultValue: "Channels", comment: "Search: over the live channels whose names match")),
                                 model.finds.channels, of: model.finds.channelCount) { Array($0.prefix($1)) } row: { channel in
-                            LiveSearchRow(channel: channel, isWide: isWide, logos: logos) { onOpen(channel, true) }
+                            LiveSearchRow(channel: channel, isWide: isWide, logos: logos) { onOpen(channel, true, model.found) }
                                 .onAppear { model.row(channel.id, isShown: true) }
                                 .onDisappear { model.row(channel.id, isShown: false) }
                         }
                         section(.onNow, Text("On Now", comment: "Search: over the programmes and events that match and are on live channels now"),
                                 model.finds.onNow, of: model.finds.onNowCount, best: LiveShowing.best) { showing in
-                            LiveSearchRow(channel: showing.channel, showing: showing, isWide: isWide, logos: logos) { onOpen(showing.channel, true) }
+                            LiveSearchRow(channel: showing.channel, showing: showing, isWide: isWide, logos: logos) { onOpen(showing.channel, true, model.found) }
                         }
                         section(.upcoming, Text(verbatim: String(localized: "search.live.upcoming", defaultValue: "Upcoming", comment: "Search: over the programmes and events that match and are still to come on live channels")),
                                 model.finds.upcoming, of: model.finds.upcomingCount, best: LiveShowing.best) { showing in
-                            LiveSearchRow(channel: showing.channel, showing: showing, isWide: isWide, logos: logos) { onOpen(showing.channel, false) }
+                            LiveSearchRow(channel: showing.channel, showing: showing, isWide: isWide, logos: logos) {
+                                // It can have started this second.
+                                onOpen(showing.channel, showing.isOn(at: .now), model.found)
+                            }
                         }
                     }
                 }
@@ -105,6 +108,8 @@ struct LiveSearchResults: View {
                 EmptyStateView(icon: LiveSidebarModel.librarySymbol, title: "Search Live", subtitle: "Find channels and what’s on them")
             } else if model.isReading {
                 ProgressView()
+            } else if model.hasFailed {
+                EmptyStateView(icon: LiveSidebarModel.librarySymbol, title: "Couldn’t Load", subtitle: "A playlist couldn’t be read, so its channels weren’t searched.")
             } else {
                 EmptyStateView(icon: LiveSidebarModel.librarySymbol, title: "No results", subtitle: "Try a different search term")
             }
@@ -156,6 +161,9 @@ private struct LiveSearchRow: View {
         var under: String?
         /// The channel, where when it starts takes its line.
         var channel: String?
+        /// When something more than a day off is on, which is only in the
+        /// middle.
+        var spokenTime: String?
     }
 
     private var words: Words {
@@ -171,7 +179,8 @@ private struct LiveSearchRow: View {
             }
             let channel = channel.shownName(showing.channelName), isBelow = !isOn && !isWide
             return Words(name: showing.title, isLive: showing.isEvent && isOn, title: isBelow ? nil : channel, left: left,
-                         over: range == nil || isToday ? nil : LiveEventText.day(showing.start, at: now), under: range, channel: isBelow ? channel : nil)
+                         over: range == nil || isToday ? nil : LiveEventText.day(showing.start, at: now), under: range, channel: isBelow ? channel : nil,
+                         spokenTime: isOn ? nil : LiveEventText.starts(showing.start, at: now))
         }
         _ = store.guide.revision(channel.id)
         // The event in the channel's name stands in for a guide.
@@ -209,7 +218,7 @@ private struct LiveSearchRow: View {
             .frame(maxWidth: .infinity, minHeight: LiveSearchLook.rowHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel(Text(verbatim: [words.name, words.isLive ? LiveEventText.live : nil, words.title ?? words.channel, words.left, category, playlist]
+        .accessibilityLabel(Text(verbatim: [words.name, words.isLive ? LiveEventText.live : nil, words.title ?? words.channel, words.left ?? words.spokenTime, category, playlist]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
         .buttonStyle(LiveSearchRowStyle())
         #if os(tvOS)

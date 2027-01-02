@@ -127,6 +127,66 @@ final class LiveSearchTests: XCTestCase {
         _ = id
     }
 
+    /// Every match is looked at before a heading is cut short: hundreds of
+    /// events can't hide a channel that isn't one.
+    func testManyEventsLeaveTheChannelsTheirPlace() async throws {
+        service.channels = (1...300).map { ["stream_id": $0, "name": "Arena \($0): Ironbark v Tide \($0) @ 31 Dec 0\($0 % 2 == 0 ? 7 : 9):00 PM ET", "category_id": "2"] }
+            + [["stream_id": 900, "name": "The Ironbark Channel", "category_id": "2"]]
+        let store = makeStore()
+        _ = try await add(store)
+        let finds = await store.find("ironbark")
+        XCTAssertEqual(finds.channels.map(\.streamID), [900])
+        XCTAssertEqual([finds.channelCount, finds.onNowCount, finds.upcomingCount], [1, 150, 150])
+        XCTAssertEqual(finds.onNow.count, 150)
+    }
+
+    func testOnlyANameWithATimeIsReadForAnEvent() {
+        for name in ["EPL 02: Albion 19:30 Wanderers 30/12", "Arena 1: A v B @ 7PM", "Arena 1: A v B @ 7 pm ET", "A (2026-12-31 19:00:00)"] {
+            XCTAssertTrue(LiveEventReader.saysATime(name), name)
+        }
+        for name in ["UK: Harbour One", "Channel 4 HD", "Arena 01: NO EVENT", "24/7 | Ferry", "Radio 101 - Harbour", ""] {
+            XCTAssertFalse(LiveEventReader.saysATime(name), name)
+        }
+    }
+
+    /// As far ahead as a guide is kept.
+    func testAProgrammeThreeDaysOffIsFound() async throws {
+        whole.answer = guide([("one", -30, 30, "News"), ("one", 70 * 60, 71 * 60, "Night Ferry")])
+        let store = makeStore()
+        _ = try await add(store)
+        let finds = await store.find("night ferry")
+        XCTAssertEqual(words(finds.upcoming), ["Harbour One: Night Ferry"])
+    }
+
+    /// An added guide's programme that the playlist's own only covers the start
+    /// of is found for the rest of it, as Live shows it.
+    func testTheRestOfAProgrammeInAnAddedGuideIsFound() async throws {
+        whole.answer = guide([("one", -30, -20, "Evening Report"), ("one", 300, 360, "News")])
+        let store = makeStore(), id = try await add(store)
+        whole.answer = guide([("one", -30, 30, "Evening Extra")])
+        try await store.addExternalGuide("http://epg.example/guide", to: id)
+        let finds = await store.find("evening")
+        XCTAssertEqual(words(finds.onNow), ["Harbour One: Evening Extra"])
+        XCTAssertEqual(finds.onNow.first?.start, now.addingTimeInterval(-20 * 60))
+    }
+
+    /// Left open, each goes to its own heading as time passes.
+    func testHeadingsFollowTheClock() async throws {
+        whole.answer = guide([("one", -60, 0, "Night Ferry"), ("lan", 1, 60, "Night Ferry")], names: [("lan", "Lantern")])
+        now -= 1
+        let store = makeStore()
+        _ = try await add(store)
+        let model = LiveSearchModel(store: store, pause: .milliseconds(1))
+        model.search("night ferry")
+        try await wait("the search") { model.found == "night ferry" }
+        XCTAssertEqual(words(model.finds.onNow), ["Harbour One: Night Ferry"])
+        XCTAssertEqual(words(model.finds.upcoming), ["Lantern: Night Ferry"])
+        now += 62
+        try await wait("the next look") { words(model.finds.onNow) == ["Lantern: Night Ferry"] }
+        XCTAssertTrue(model.finds.upcoming.isEmpty)
+        model.disappeared()
+    }
+
     func testAChannelIsFoundByEitherOfItsNames() async throws {
         let store = makeStore(), id = try await add(store)
         XCTAssertTrue(store.rename(try XCTUnwrap(store.renaming(channel: "broadcast.\(id).5")), to: "Harbour Lights"))
@@ -166,7 +226,8 @@ final class LiveSearchTests: XCTestCase {
         XCTAssertEqual(model.found, "")
     }
 
-    /// A whole service's worth: 28,000 channels and 360,000 programmes.
+    /// A whole service's worth: 28,000 channels and 84,000 programmes, each on
+    /// four of them.
     func testALargeGuideIsSearchedQuickly() async throws {
         let count = 7_000
         service.channels = (0..<28_000).map { ["stream_id": $0 + 1, "name": "Channel \($0)", "category_id": "2", "epg_channel_id": "c\($0 % count)"] }

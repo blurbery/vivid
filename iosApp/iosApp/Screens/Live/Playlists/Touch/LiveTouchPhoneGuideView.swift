@@ -19,6 +19,8 @@ struct LiveTouchPhoneGuideInput: Equatable {
     /// The player has the whole screen, so nobody can see the guide.
     var isCovered = false
     var isEditing = false
+    /// Goes up as a channel is chosen in Search, to be brought in sight.
+    var opened = 0
 }
 
 /// Live's guide on iPhone and the closed iPhone Duo, for Vivid's own
@@ -1624,7 +1626,8 @@ struct LiveTouchPhoneGuide: View {
                 bottomRoom: bottomRoom,
                 isActive: scenePhase == .active,
                 isCovered: LiveBroadcastPlayback.shared.phase == .fullScreen || LivePlayback.shared.phase == .fullScreen,
-                isEditing: isEditingOrder
+                isEditing: isEditingOrder,
+                opened: LiveOpening.shared.count
             ),
             onRequest: onRequest,
             onOwn: onOwn

@@ -44,6 +44,9 @@ struct LiveTouchWideGuide: UIViewRepresentable {
 
     private func update(_ view: LiveTouchWideGuideView) {
         view.onRequest = onRequest
+        // A channel chosen in Search is brought in sight, even in the section
+        // that's showing.
+        _ = LiveOpening.shared.count
         view.update(metrics: metrics)
         view.update(spoilers: "\(settings.episodeSpoilerScope) \(settings.hidesEpisodeTitles)")
         view.show(section, arrival: arrival, from: LiveNowLineMove.Place(LiveTouchWideMetrics.own(pageWidth: pageWidth, typeSize: typeSize)))
@@ -303,12 +306,15 @@ final class LiveTouchWideGuideView: UIView, LiveTouchPastRows, UIScrollViewDeleg
         canvas.center = CGPoint(x: bounds.midX, y: bounds.midY)
         // Set again, even to the same, it ends the give past either end.
         if scrollView.frame != bounds { scrollView.frame = bounds }
+        let isPlaced = keptRows != nil && bounds.height > 0
         if let rows = keptRows, bounds.height > 0 {
             keptRows = nil
             // The list can have got shorter while another tab was open.
             position.y = min(rows * canvas.guide.rowHeight, max(0, furthest.y))
         }
         syncScrollView()
+        // For the next layout, as nothing says it has scrolled.
+        if isPlaced { remember() }
         layoutFocusTargets()
         playArrival()
         LiveTouchPast.shared.stand(by: self)

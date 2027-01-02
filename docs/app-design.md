@@ -276,9 +276,11 @@ Movie and series results open above the retained search page, as full-screen pag
 People whose names match show in a [People row](server-connections.md#people) above the results, under the type tabs, on the same cards and heading as a title's Cast & Crew rail, and a person opens their person page inside Search.
 Collections, playlists, studios and networks whose names match show in [their own row](server-connections.md#collections-playlists-and-studios) above it.
 With Live on and a playlist added, a Live tab stands after Series (approved by blurbery, 2 January 2027).
-It lists the channels, what's on now and what's coming up that match, under Channels, On Now and Upcoming, each with how many there are, its first four rows and Show All ([Searching Live](server-connections.md#searching-live)).
+It lists the channels, what's on now and what's coming up that match, under Channels, On Now and Upcoming, each with how many there are ([Searching Live](server-connections.md#searching-live)).
 A channel's row has its logo, its name, what's on with the time left, and its playlist and category; iPad and the open Duo add what's next.
-Under On Now and Upcoming the programme's name leads, over the channel it's on.
+A heading by itself lists everything, and with more than one each starts with up to four rows, with Show All when it has more.
+Under On Now and Upcoming the programme's name leads, over the channel it's on, and each moves to its own heading as it starts or ends.
+A playlist that couldn't be read says so when nothing was found.
 A tap on a channel or on something that's on now opens Live with it playing, and a tap on something to come opens Live with its channel in sight.
 Pressing and holding offers Add to Favourites and Add to Group.
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
@@ -835,8 +837,8 @@ With no playlist none of this exists: there's no handle, no sidebar and no Favou
   Nothing that's playing stops, and the logo stays the playlist's.
   The viewer's own channels in My Channels have no Rename Channel, there or in Favourites, as Edit Channel has their Name.
   Folding or unfolding an iPhone Duo keeps the box and what's been typed.
-- **Pinned categories:** Pin Category moves a category out of its playlist's list to just under Favourites, with a pin for its symbol and after any pinned before it (approved by blurbery, 1 January 2027).
-  It stays there whatever Sort, Hide All or a refresh does, and its channels are still in the playlist's own list.
+- **Pinned categories:** Pin Category moves a category out of its playlist's list to under Favourites and the viewer's groups, with a pin for its symbol and after any pinned before it (approved by blurbery, 1 January 2027).
+  It stays there whatever Sort, Hide All or a refresh does, and while its playlist is closed.
   Its menu is Unpin Category, which puts it back where it was in its playlist, Rename Category and Edit Sidebar.
   Two pinned categories with the same name each show their playlist's name at the end of the row.
   One the service drops isn't listed, and is back in its place if it returns.
@@ -965,7 +967,7 @@ My Channels have no multiview, and a device that shows fewer than four says so.
     Let go anywhere else, it goes back to its place.
   - Holding any picture offers Hear This One, Full Screen and Remove.
     The only picture on can't be removed.
-- **The channels:** Live Now, Favourites, pinned categories and the rest in the sidebar's order, in a bar like Live's bar of times.
+- **The channels:** Live Now, Favourites, the viewer's groups, pinned categories and the rest in the sidebar's order, those of a closed playlist too, in a bar like Live's bar of times.
   Live ones come first, then ordinary programmes, events to come, and ones that are over or empty.
   The order is set as a category opens and never moves while it shows.
   - A tap on a channel adds it, or takes it off when it's on.

@@ -13561,6 +13561,47 @@
         }
       }
     },
+    "A playlist couldn’t be read, so its channels weren’t searched." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Playlist konnte nicht gelesen werden, daher wurden ihre Kanäle nicht durchsucht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer una lista, así que no se ha buscado en sus canales."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une playlist n’a pas pu être lue, ses chaînes n’ont donc pas été prises en compte."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込めないプレイリストがあるため、そのチャンネルは検索されませんでした。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een afspeellijst kon niet worden gelezen, dus de kanalen erin zijn niet doorzocht."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有播放列表无法读取，因此未搜索其中的频道。"
+          }
+        }
+      }
+    },
     "A request is ready to watch." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19298,6 +19339,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此频道没有节目表。"
+          }
+        }
+      }
+    },
+    "No room for another group. Delete one first." : {
+      "comment" : "Live: a short note when a group can't be made, because the viewer has as many groups as Vivid keeps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Platz für eine weitere Gruppe. Lösche zuerst eine."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No cabe otro grupo. Elimina antes uno."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus de place pour un autre groupe. Supprimez-en un d’abord."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これ以上グループを作成できません。先に1つ削除してください。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geen ruimte voor nog een groep. Verwijder er eerst een."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法再新建分组。请先删除一个分组。"
           }
         }
       }

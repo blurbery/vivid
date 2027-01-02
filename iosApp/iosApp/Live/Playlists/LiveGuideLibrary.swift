@@ -477,6 +477,8 @@ final class LiveGuideLibrary {
         let map = shelf.map, version = shelf.version
         if let known = shelf.titles, known.version == version { return Searchable(file: file, map: map, titles: known.titles) }
         let titles = await Self.titles(file)
+        // Search has closed, or something else was typed: they may not be all.
+        guard !Task.isCancelled else { return nil }
         if shelf.version == version { shelf.titles = (version, titles) }
         return Searchable(file: file, map: map, titles: titles)
     }

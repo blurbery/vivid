@@ -52,9 +52,13 @@ struct SearchView: View {
                 updateRequests()
                 Task { await model.mediaTypeDidChange() }
             }
-            // The last playlist went, or Live was turned off.
+            // The last playlist went, or Live was turned off. What was typed
+            // was for the channels here, so no server is asked about it.
             .onChange(of: offersLive) { _, offers in
-                if !offers, model.mediaType == .live { model.mediaType = .all }
+                if !offers, model.mediaType == .live {
+                    model.query = ""
+                    model.mediaType = .all
+                }
             }
             .onChange(of: MediaRequestsSource.identity) {
                 updateRequests()
@@ -104,9 +108,11 @@ struct SearchView: View {
     }
 
     private var liveResults: some View {
-        LiveSearchResults(query: model.query) { channel, plays in
-            rememberSearch(model.query)
-            LiveOpening.shared.open(channel, plays: plays, router: router)
+        LiveSearchResults(query: model.query) { channel, plays, found in
+            rememberSearch(found)
+            // On iPhone and iPad this page has a router of its own, which has
+            // no tabs.
+            LiveOpening.shared.open(channel, plays: plays, router: router.appRouter ?? router)
         }
     }
 

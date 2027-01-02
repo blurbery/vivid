@@ -308,6 +308,8 @@ final class TVLiveModel {
         } else {
             keepInView()
             refreshSubject()
+            // The same channel can be the last one now, or no longer.
+            lookForEnd()
         }
     }
 
@@ -446,7 +448,7 @@ final class TVLiveModel {
         canvas.setFocus(nil)
     }
 
-    func move(_ direction: MoveCommandDirection, isHeld: Bool = false) {
+    func move(_ direction: MoveCommandDirection, isHeld: Bool = false, isSwipe: Bool = false) {
         let heading: Navigation.Direction
         switch direction {
         case .up: heading = .up
@@ -455,10 +457,10 @@ final class TVLiveModel {
         case .right: heading = isRightToLeft ? .left : .right
         @unknown default: return
         }
-        move(heading, isHeld: isHeld)
+        move(heading, isHeld: isHeld, isSwipe: isSwipe)
     }
 
-    func move(_ direction: Navigation.Direction, isHeld: Bool = false, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    func move(_ direction: Navigation.Direction, isHeld: Bool = false, isSwipe: Bool = false, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard zone == .guide, !isLanding, var focus else { return }
         dropReading()
         // Never step from something the clock has since taken away.
@@ -467,7 +469,8 @@ final class TVLiveModel {
             show(present, animated: false)
             focus = present
         }
-        let loops = direction == .down && loop.takes(isHeld: isHeld, at: time)
+        let loops = direction == .down && loop.takes(isPress: !isHeld && !isSwipe, at: time)
+            && Navigation.isAtEnd(focus, in: guide, metrics: canvas.metrics, viewport: viewport)
         let step = Navigation.move(direction, from: focus, anchor: anchor, loops: loops, in: guide)
         anchor = step.anchor
         switch step.result {

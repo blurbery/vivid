@@ -30,6 +30,16 @@ struct TVLivePlaylistLayer: View {
 
     private static let screen = TVLiveSidebarLayout.screen
 
+    /// As the groups are now: another device can change them while this is
+    /// open.
+    private func groupMenu(_ menu: TVLivePlaylists.Menu) -> some View {
+        let groups = side.groupActions(for: menu.item)
+        let top = max(40, min(menu.rowTop, Self.screen.height - 40 - TVLiveGroupMenu.height(groups)))
+        return TVLiveGroupMenu(actions: groups, focus: focus) { side.perform($0, on: menu.item) } close: { side.closeMenu() }
+            .padding(.leading, TVLivePlaylistMenu.leading)
+            .padding(.top, top)
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             if side.section != .library {
@@ -41,9 +51,7 @@ struct TVLivePlaylistLayer: View {
             TVLiveSidebar(side: side, focus: focus, isNear: isNear, isHidden: isGrabberHidden)
             if let menu = side.menu {
                 if menu.isGroups {
-                    TVLiveGroupMenu(actions: menu.actions, focus: focus) { side.perform($0, on: menu.item) } close: { side.closeMenu() }
-                        .padding(.leading, TVLivePlaylistMenu.leading)
-                        .padding(.top, max(40, min(menu.rowTop, Self.screen.height - 40 - TVLiveGroupMenu.height(menu.actions))))
+                    groupMenu(menu)
                 } else {
                     let view = TVLivePlaylistMenu(side: side, menu: menu, focus: focus)
                     view

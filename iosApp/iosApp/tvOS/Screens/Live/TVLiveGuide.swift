@@ -25,7 +25,7 @@ struct TVLiveGuide: View {
         // Only a swipe's move commands step. An arrow press has stepped
         // already, as its button went down.
         .onMoveCommand { direction in
-            if remote.isSwipe(direction) { model.move(direction) }
+            if remote.isSwipe(direction) { model.move(direction, isSwipe: true) }
         }
         .onExitCommand { model.back() }
         .onPlayPauseCommand { model.playPause() }

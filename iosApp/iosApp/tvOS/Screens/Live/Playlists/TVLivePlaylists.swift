@@ -245,19 +245,27 @@ final class TVLivePlaylists {
         // kept while the app stays open. Someone who is adding a channel
         // stays where they are.
         if page.zone == .guide { store.openOnPlaylist() }
+        let wanted = store.wantedChannel.flatMap { $0.section == section ? $0.channelID : nil }
+        store.wantedChannel = nil
         guard section != .library else { return }
         if zone == .own {
             zone = .guide
             page.standDown()
             // Another tab was open, and this is a new page: the box is back
             // on the channel it was on.
-            showSection(from: nil, on: store.leftOn.flatMap { $0.section == section ? $0.channelID : nil })
+            showSection(from: nil, on: store.leftOn.flatMap { $0.section == section ? $0.channelID : nil }, wanted: wanted)
             claimFocus()
         } else if hasFeed, feed.section != section {
-            // The store chose another section while the page was away with
-            // the sidebar open: a category had gone from its playlist.
-            showSection(from: nil)
+            // The store chose another section while the page was away: a
+            // category had gone from its playlist, or a channel was chosen in
+            // Search.
+            showSection(from: nil, wanted: wanted)
         } else {
+            // The box goes to it and not back to where it was left.
+            if hasFeed, let wanted, zone == .guide, let row = list.index(of: wanted, near: nil) {
+                hasLeftForTopBar = false
+                show(.channel(wanted, row: row), animated: false)
+            }
             feed.start(at: clockNow())
             startClock()
             if drawnSpoilers != TVLiveWords.spoilerSettings { redrawWords() }
@@ -589,7 +597,8 @@ final class TVLivePlaylists {
             land(on: row.id)
             guard case .channelGroup(let id) = section else { return }
             return LiveGroups.askToRename(id, store: store, saving: { Self.sliding($0) }, ended: { [weak self] in
-                if let self, zone == .sidebar, editing == nil { land(on: row.id) }
+                // Another device can have deleted it meanwhile.
+                if let self, zone == .sidebar, editing == nil { land(on: heir(of: row.id, from: before, to: sidebar.rows)) }
             })
         case .deleteGroup:
             land(on: row.id)
@@ -710,7 +719,7 @@ final class TVLivePlaylists {
     /// Shows the chosen section from its top, with the box on the channel
     /// that's playing if the section has it, otherwise on the first. `old`
     /// is where the now line stood in the guide it takes over from.
-    private func showSection(from old: LiveNowLineMove.Place?, on channelID: String? = nil) {
+    private func showSection(from old: LiveNowLineMove.Place?, on channelID: String? = nil, wanted: String? = nil) {
         hasFeed = true
         let now = clockNow()
         lastMinute = Int((now.timeIntervalSinceReferenceDate / 60).rounded(.down))
@@ -723,7 +732,7 @@ final class TVLivePlaylists {
         anchor = nil
         hasLeftForTopBar = false
         changes &+= 1
-        land(preferring: playingID ?? channelID, animated: false)
+        land(preferring: wanted ?? playingID ?? channelID, animated: false)
         if let old { LiveNowLineMove.play(from: old, on: feed.canvas) }
         relist()
     }
@@ -1124,7 +1133,10 @@ final class TVLivePlaylists {
         case .sortBy: store.setFavouriteSort(store.favouriteSort.next)
         case .editOrder: break
         }
-        if section.isPicked { feed.reload(animated: false) }
+        guard section.isPicked else { return }
+        feed.reload(animated: false)
+        // Its row has gone from under VoiceOver.
+        if list.index(of: item.id, near: nil) == nil { claimFocus() }
     }
 
     /// The same rows for VoiceOver, which has no second step: the groups are
@@ -1132,6 +1144,9 @@ final class TVLivePlaylists {
     func spokenActions(for item: Item) -> [TVLivePlaylistMenu.Action] {
         actions(for: item).joined().flatMap { $0 == .addToGroup ? Array(TVLiveGroupMenu.actions(for: item.id, in: store).joined()) : [$0] }
     }
+
+    /// Add to Group's rows for a channel, as the groups are now.
+    func groupActions(for item: Item) -> [[TVLivePlaylistMenu.Action]] { TVLiveGroupMenu.actions(for: item.id, in: store) }
 
     /// Puts a channel in a group or takes it out.
     private func group(_ action: TVLivePlaylistMenu.Action, _ item: Item) {
@@ -1183,7 +1198,7 @@ final class TVLivePlaylists {
     }
 
     /// One press of a direction, or one repeat while it's held.
-    func move(_ direction: MoveCommandDirection, repeats: Int = 0) {
+    func move(_ direction: MoveCommandDirection, repeats: Int = 0, isSwipe: Bool = false) {
         let heading: Navigation.Direction
         switch direction {
         case .up: heading = .up
@@ -1192,10 +1207,10 @@ final class TVLivePlaylists {
         case .right: heading = page.isRightToLeft ? .left : .right
         @unknown default: return
         }
-        move(heading, repeats: repeats)
+        move(heading, repeats: repeats, isSwipe: isSwipe)
     }
 
-    func move(_ direction: Navigation.Direction, repeats: Int = 0, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    func move(_ direction: Navigation.Direction, repeats: Int = 0, isSwipe: Bool = false, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard zone == .guide, hasFeed else { return }
         if isEditingOrder {
             switch direction {
@@ -1219,7 +1234,8 @@ final class TVLivePlaylists {
             show(present, animated: false)
             focus = present
         }
-        let loops = direction == .down && loop.takes(isHeld: repeats > 0, at: time)
+        let loops = direction == .down && loop.takes(isPress: repeats == 0 && !isSwipe, at: time)
+            && Navigation.isAtEnd(focus, in: list, metrics: feed.canvas.guide, viewport: viewport)
         let step = Navigation.move(direction, from: focus, anchor: anchor, repeats: repeats, loops: loops, in: guide)
         anchor = step.anchor
         switch step.result {

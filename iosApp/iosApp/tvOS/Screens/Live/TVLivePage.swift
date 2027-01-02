@@ -92,7 +92,10 @@ struct TVLivePage: View {
                     .transition(.opacity)
             }
             if let menu = model.menu {
-                if let groups = menu.groups {
+                if menu.groups != nil {
+                    // As they are now: another device can change them while
+                    // this is open.
+                    let groups = TVLiveGroupMenu.actions(for: menu.channel.id, in: .shared)
                     TVLiveGroupMenu(actions: groups, focus: $target) { model.perform($0, on: menu.channel) } close: { model.closeMenu() }
                         .padding(.leading, TVLivePlaylistMenu.leading)
                         .padding(.top, max(40, min(menu.rowTop, Self.screen.height - 40 - TVLiveGroupMenu.height(groups))))

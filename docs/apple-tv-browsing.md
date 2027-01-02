@@ -541,7 +541,8 @@ Search uses seven posters across the available safe-area width, without the prev
 Collections, playlists, studios and networks whose names match come first, in one row on Library's Collections cards and Home's logo tiles.
 With Live on and a playlist added, a Live tab stands after Series, and the field says "Search movies, series and channels..." (approved by blurbery, 2 January 2027).
 It lists what matches under three headings, each with how many there are: Channels, On Now and Upcoming ([Searching Live](server-connections.md#searching-live)).
-Each starts with four rows, and Show All opens the rest in place.
+A heading by itself lists everything, and with more than one each starts with up to four rows, with Show All when it has more.
+Each programme moves to its own heading as it starts or ends.
 A row is the guide's: the channel's logo on its tile, its name over what's on and how long is left, then what's next and its time, and the category and playlist at the far end.
 Under On Now and Upcoming the programme's name leads, over the channel it's on.
 Focus is the guide's grey box around the logo, the name and what's on, never the whole row.
@@ -714,8 +715,9 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   New Group brings up the system keyboard, and the channel is the new group's first.
   Holding Select on a group offers Move Up, Move Down, Rename Group and Delete Group, which asks first.
 - At the end of a guide longer than the screen, a line under the last channel says "Press Down again for the top" (approved by blurbery, 2 January 2027).
-  Holding Down stops at the last channel, and one more press goes to the first.
-  My Channels does the same from Add Channel once it's longer than the screen.
+  Holding Down or swiping stops at the last channel, and one more press goes to the first.
+  My Channels does the same from Add Channel.
+  A guide that fits the screen stays where it is.
 - A category, a group or Favourites has a guide of its own in the same place (`LivePlaylistGuideCanvas`), with the rows My Channels has: the channel's logo on a tile, then its name over what's on, and one box around all three.
   The top half shows the channel's logo in the poster's place, its name as the playlist has it, what's on in words, its times and what it's about; a channel with no guide says so.
 - A channel whose name carries an event, such as "Harbour AU 12: Cricket Mariners v Tides @ Dec 31 6:00PM AEST", shows the event ([Live Events](live-events.md), approved by blurbery, 1 January 2027).
@@ -756,7 +758,7 @@ With no playlist the page is exactly as described above: no sidebar, no grabber 
   The first category has no Move to Top.
   A playlist's own row offers Edit Sidebar, with Move Up and Move Down when there's more than one playlist.
   A category that was open gives way to the next one in its playlist, or the one before when it was the last.
-- Pin Category moves a category to just under Favourites, after any pinned before it, and Unpin Category puts it back where it was.
+- Pin Category moves a category to under Favourites and the viewer's groups, after any pinned before it, and Unpin Category puts it back where it was.
   It stays there whatever Sort, Hide All or a refresh does, and two with the same name each show their playlist's.
   In Edit Sidebar the pinned ones come first, under Pinned: a press unpins one and a hold moves it among them.
 - Rename Category, and Rename Channel in a playlist channel's menu, bring up the system keyboard with the current name in it.
@@ -799,7 +801,7 @@ Apple TV 4K (2nd generation) shows two and later models four; Apple TV HD and Ap
 
 - The four-picture circle at full screen opens it with the channels up, or brings back the last set of pictures while the channel that's on is one of them.
   Add to Multiview in a channel's menu opens on the pictures, with the playing channel large and the chosen one small.
-- **Choosing:** the pictures move up and the channels stand under them: the categories, with Live Now first (every event that's on, in any playlist), then Favourites, pinned categories and the rest in the sidebar's order, without hidden ones.
+- **Choosing:** the pictures move up and the channels stand under them: the categories, with Live Now first (every event that's on, in any playlist), then Favourites, the viewer's groups, pinned categories and the rest in the sidebar's order, those of a closed playlist too, without hidden ones.
   Under those is a row of cards, each with the channel's logo on Live's grey tile, its short name with LIVE, a start time or Ended after it, and what's on.
   What's live comes first, then channels with programmes, events to come, and what's over or empty; the order is set as the row opens and doesn't move.
   A category shows at most 1,000 cards, with what was live as the row opened always among them.
