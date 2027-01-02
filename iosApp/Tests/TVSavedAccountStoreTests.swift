@@ -566,6 +566,19 @@ final class TVSavedAccountStoreTests: XCTestCase {
             XCTAssertTrue(left.showsSelector)
             left.closeSelectorAfterSwitch()
             XCTAssertFalse(left.showsSelector, "the next choice closes it")
+
+            // The one before is saved first, which can take a moment.
+            let early = try makeAlwaysAskingStore()
+            early.showsSelector = fromSelector
+            early.noteChoice()
+            away(early)
+            early.beginSwitch()
+            early.closeSelectorAfterSwitch()
+            XCTAssertTrue(early.showsSelector)
+            early.noteChoice()
+            early.beginSwitch()
+            early.closeSelectorAfterSwitch()
+            XCTAssertFalse(early.showsSelector, "and it's used once")
         }
     }
 

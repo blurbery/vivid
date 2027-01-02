@@ -48,7 +48,7 @@ extension PhoneSavedProfilesScreen {
 
         /// A profile's own page counts only once a new login is started there.
         private var isSigningIn: Bool {
-            account.map { store.needsLogin($0) } ?? true || codeSignIn.isActive || !password.isEmpty
+            account.map { store.needsLogin($0) || (!username.isEmpty && username != $0.username) } ?? true || codeSignIn.isActive || !password.isEmpty
         }
 
         private var registeredAddress: String? {

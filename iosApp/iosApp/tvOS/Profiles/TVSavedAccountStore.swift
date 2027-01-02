@@ -70,6 +70,9 @@ final class TVSavedAccountStore {
     /// Who's watching came due after the switch under way began, so the
     /// switch leaves it showing.
     @ObservationIgnored private var askedWhileSwitching = false
+    /// A profile has been chosen, and the one before is still being saved. The
+    /// switch hasn't begun, but the choice has been made.
+    @ObservationIgnored private var hasChosen = false
     private(set) var busy = false
     /// The server is being asked about a username and password, and nothing
     /// has changed yet. The page with the form stays up meanwhile, or a
@@ -594,7 +597,7 @@ final class TVSavedAccountStore {
         // Who's watching already showing has nothing more to ask, and asking
         // again would play its animation over a page opened from it. Once a
         // profile has been chosen there, it does.
-        if alwaysAsks, accounts.count > 1, signInPages.isEmpty, !showsSelector || replacesPages { return true }
+        if alwaysAsks, accounts.count > 1, signInPages.isEmpty, !showsSelector || replacesPages || hasChosen { return true }
         return Date().timeIntervalSince1970 - since >= 15 * 60
             && (accounts.count > 1 || activeID.map { hasPIN($0) } == true)
     }
@@ -610,7 +613,7 @@ final class TVSavedAccountStore {
 
     private func askWhoIsWatching() {
         unlockedID = nil
-        askedWhileSwitching = busy
+        askedWhileSwitching = busy || hasChosen
         showsSelector = true
         showsAnimation = true
     }
@@ -643,7 +646,7 @@ final class TVSavedAccountStore {
             selectorKeepsVideo = carriesOn
         } else if carriesOn, video.isOnScreen {
             unlockedID = nil
-            askedWhileSwitching = busy
+            askedWhileSwitching = busy || hasChosen
             selectorWaitsForVideo = true
         } else {
             askWhoIsWatching()
@@ -955,9 +958,22 @@ final class TVSavedAccountStore {
         persist()
     }
 
+    /// From the choice until `beginSwitch`, or `dropChoice` when it can't.
+    func noteChoice() {
+        hasChosen = true
+        askedWhileSwitching = false
+    }
+
+    private func dropChoice() {
+        hasChosen = false
+        askedWhileSwitching = false
+    }
+
     func beginSwitch() {
         busy = true; error = nil
-        askedWhileSwitching = false
+        // Leaving since the choice still counts.
+        if !hasChosen { askedWhileSwitching = false }
+        hasChosen = false
     }
 
     /// The switch got there, so Who's watching has its answer, unless it came
@@ -968,9 +984,10 @@ final class TVSavedAccountStore {
     }
 
     func select(_ account: TVSavedAccount, router: AppRouter) async {
-        guard let (saved, endsWindow) = sessionForSwitch(to: account) else { return }
+        guard !hasChosen, let (saved, endsWindow) = sessionForSwitch(to: account) else { return }
+        noteChoice()
         await captureCurrent(refreshMetadata: false)
-        guard !busy else { return }
+        guard !busy else { return dropChoice() }
         beginSwitch()
         defer { busy = false; Task { await captureCurrent() } }
         // Before the restore, which cancels requests and then refuses any

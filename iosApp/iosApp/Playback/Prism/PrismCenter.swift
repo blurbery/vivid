@@ -191,6 +191,7 @@ final class PrismCenter {
         // Not the open player's while its title is looked up either: coming
         // back to Vivid can close that player before the answer.
         invitationWaits = true
+        let viewer = LibraryOwner.now
         resolveTask?.cancel()
         resolveTask = Task { @MainActor [weak self] in
             let outcome = await PrismContentResolver(lookup: PrismServerLookup()).resolve(title)
@@ -203,6 +204,12 @@ final class PrismCenter {
             // join waits for it, then looks again.
             if self.libraryReadiness(toJoin: true) != .ready {
                 self.waitForLibrary(then: incoming)
+                return
+            }
+            // Or someone else has been chosen since, and what was found is in
+            // the library of whoever was watching before.
+            if LibraryOwner.now != viewer {
+                self.joinIncoming(incoming)
                 return
             }
             self.invitationWaits = false
@@ -223,6 +230,17 @@ final class PrismCenter {
             case .unavailable:
                 self.waitForLibrary(then: incoming)
             }
+        }
+    }
+
+    /// Whose library a title is looked up in.
+    private struct LibraryOwner: Equatable {
+        let account: String?
+        let server: String?
+        let profile: String?
+
+        @MainActor static var now: Self {
+            .init(account: TVSavedAccountStore.shared.activeID, server: ServerRegistry.shared.activeServerId, profile: AuthService.shared.profileId)
         }
     }
 
@@ -785,16 +803,10 @@ final class PrismCenter {
         return session != nil
     }
 
-    /// An invitation still waiting to join isn't the open
-    /// player's, so on iPhone and iPad it goes on waiting whatever that player
-    /// does.
-    private var sessionIsThePlayers: Bool {
-        #if os(iOS)
-        !invitationWaits
-        #else
-        true
-        #endif
-    }
+    /// An invitation still waiting to join isn't the open player's, so it goes
+    /// on waiting whatever that player does. Who's watching closes the player
+    /// on Apple TV.
+    private var sessionIsThePlayers: Bool { !invitationWaits }
 
     /// Closing the player leaves its session.
     func playerClosed(_ player: PlayerViewModel) {
