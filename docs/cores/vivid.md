@@ -81,7 +81,8 @@ Progress goes to `LiveRecordingPlaces` on the device, and `isPlayingRecording` k
 A playlist's real channels don't use the player above.
 They have their own in `iosApp/iosApp/Live/Player/`, on the same engine, so work on live TV can't reach films, episodes or Vivid's own channels.
 `LiveBroadcastPlayer` owns a `VividPlaybackController` and never a `PlayerViewModel`, `LiveBroadcastPlayback` decides what plays and where, and `LiveBroadcastHost` goes round the Live page to show it.
-Several channels at once, one large and up to three small, are in [Multiview](../live-multiview.md); each has a `LiveBroadcastPlayer` of its own, and the rules below hold for every one of them unless that guide says otherwise.
+`LiveBroadcastPlayback.showsGuide` puts the same picture in a smaller place at full screen, with the guide under it on [Apple TV](../apple-tv-browsing.md#live) and [iPhone and iPad](../app-design.md#the-guide-in-the-player-on-iphone-ipad-and-iphone-duo), and a channel chosen there goes to the same player.
+Several channels at once, one large and up to three small or all the same size, are in [Multiview](../live-multiview.md); each has a `LiveBroadcastPlayer` of its own, and the rules below hold for every one of them unless that guide says otherwise.
 The host is always there, because Vivid's own channels play inside it and playlists come and go with sync while they do.
 Without a playlist it draws nothing and changes nothing on the page.
 
@@ -164,7 +165,8 @@ Why a channel failed goes from the preview when another plays there or the page 
 - **Names.** A refresh can give a channel another name, as playlists do with their event channels.
   The player and Now Playing take it within five seconds, on the same stream.
 - **Match Content on Apple TV.** The engine's own matching stays off, and `LiveBroadcastDisplayPlan` decides.
-  The TV is never asked for the preview, once when the picture has filled the screen, and back to 60 Hz before it shrinks.
+  The TV is never asked for the preview, once when the picture has filled the screen, and back to 60 Hz before it shrinks to the page.
+  Opening the guide or multiview from full screen leaves the TV as it is.
   The rate is the one measured from the decoded pictures, doubled for interlaced channels; the rate a stream claims only chooses between two close ones, such as 59.94 and 60.
   A rate no TV has a mode for changes nothing, and an HDR channel without a rate is matched for its range.
   Each change can black the screen out, so another format has to last five minutes before the TV is asked again, and an advert break doesn't count.

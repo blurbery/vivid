@@ -415,6 +415,22 @@ final class PlayerOrientationCoordinator {
         applyPolicy(preferring: interfaceOrientation?.exactMask ?? currentDeviceMask())
     }
 
+    /// The player's lock as it is now, which may not be the saved one.
+    var currentLock: UIInterfaceOrientationMask? { rotationState.lockedOrientation }
+
+    /// Puts back a lock `followDevice` released, now that what needed the
+    /// screen to turn has gone.
+    func restoreLock(_ lock: UIInterfaceOrientationMask) {
+        guard isPlayerActive, currentLock == nil else { return }
+        refreshInterfaceOrientation()
+        rotationState.activate(lockedOrientation: lock)
+        guard requestsGeometryToFollowDevice else {
+            invalidateAllScenes()
+            return
+        }
+        applyPolicy(preferring: lock)
+    }
+
     func deactivatePlayer() {
         if !isPlayerActive { return }
         rotationState.deactivate()

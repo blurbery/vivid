@@ -11,10 +11,9 @@ enum LiveMultiviewDevice {
     /// Nil for none at all.
     static func limit(model: String, memory: UInt64) -> Int? {
         if model.hasPrefix("AppleTV") {
-            // HD: none. 4K (1st generation): two. The ones since, and any to
-            // come: four.
+            // HD: none. 4K, every generation, and any to come: four.
             let number = model.dropFirst("AppleTV".count).split(separator: ",").first.flatMap { Int($0) } ?? 0
-            return number < 6 ? nil : number == 6 ? 2 : LiveMultiview.most
+            return number < 6 ? nil : LiveMultiview.most
         }
         // A 6 GB device says a little less than that of itself.
         return memory >= 5 * 1_073_741_824 ? LiveMultiview.most : 2
